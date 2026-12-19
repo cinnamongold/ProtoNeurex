@@ -78,6 +78,8 @@ test('sequential conflicting training retains older capability with interference
   // contradictionDetection is disabled here to isolate feature 20's balancing
   // from feature 12's conflict handling; both modes keep the same other flags.
   const b = fixture(2);
+  // Isolate interference control from the newer chemistry layer.
+  b.setFeature('neurochemistry', false);
   const off = Brain.fromSave(clone(b.snapshot()));
   off.setFeature('interferenceManagement', false);
   const onCounts = counts(b, 'kavo signal', 20);

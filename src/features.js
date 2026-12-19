@@ -42,7 +42,8 @@ export const FEATURE_KEYS = Object.freeze([
   'metacognitiveFailureDetection',
   'selfSupervisedLearning',
   'resourceAwareScheduling',
-  'continualEvaluation'
+  'continualEvaluation',
+  'neurochemistry'
 ]);
 
 export const FEATURE_DEFAULTS = Object.freeze({
@@ -85,7 +86,8 @@ export const FEATURE_DEFAULTS = Object.freeze({
   metacognitiveFailureDetection: true,
   selfSupervisedLearning: true,
   resourceAwareScheduling: true,
-  continualEvaluation: true
+  continualEvaluation: true,
+  neurochemistry: true
 });
 
 export function normalizeFeatureFlags(raw) {

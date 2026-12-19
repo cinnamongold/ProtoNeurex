@@ -39,6 +39,10 @@ import {
 import {
   CONTINUAL_BOUNDS, emptyContinualState, cleanEvaluationTasks, selectEvaluationTasks, scoreContinualTask, stableHash, continualCheckpointSummary
 } from './continual.js';
+import {
+  CHEMISTRY_BOUNDS, emptyChemistryState, restoreChemistryState, chemistryObserveExample, chemistryOutcomeUpdate,
+  chemistryTick, chemistryNeuralReward, summarizeChemistry
+} from './chemistry.js';
 
 const MAX_CHAT = 150;
 const MAX_RECENT = 12;
@@ -154,6 +158,7 @@ export class Brain {
     this.schedulerState = emptySchedulerState();
     this.continualState = emptyContinualState();
     this._continualBusy = false;
+    this.chemistryState = emptyChemistryState();
   }
 
   // --- feature 24: information-seeking behavior ----------------------------
@@ -2209,6 +2214,8 @@ export class Brain {
   teach({ input, replyText, context = '', source = 'teach', now = this._now() }) {
     const res = this.store.teach({ input, replyText, context, source, now });
     if (!res.ok) return res;
+    const chemistryOn = !!this.settings.features.neurochemistry;
+    const chemistryNovelty = chemistryOn ? this._chemistryNoveltyShare(input) : 0;
     // Tokenizer learns dialogue only; guidance text is learned as tokens for
     // guidance features but never enters dialogue corpus rebuilds.
     this.tokenizer.observe(input);
@@ -2218,7 +2225,15 @@ export class Brain {
     // existing record's weight, so that case rebuilds from the store.
     if (!res.deduped) this.language.appendExperience(res.record);
     else this.rebuild();
-    if (!res.deduped) this.lastNeuralFeedback = this._feedback(input, res.record.reply, { reward: 0.8 });
+    let chemistryEncoding = null, chemistryOutcome = null;
+    if (chemistryOn) {
+      chemistryEncoding = this._applyChemistryEncoding({ novelty: chemistryNovelty, source: res.deduped ? 'confirmation' : 'teach', turn: this.seq, at: now });
+      if (res.deduped) chemistryOutcome = this._applyChemistryOutcome({ outcome: 'success', source: 'confirmation', novelty: chemistryNovelty, turn: this.seq, at: now });
+    }
+    if (!res.deduped) {
+      const neuralReward = chemistryOn ? chemistryNeuralReward(this.chemistryState, 0.8) : 0.8;
+      this.lastNeuralFeedback = this._feedback(input, res.record.reply, { reward: neuralReward });
+    }
     this._resolveCalibrationTeach({ inputKey: this._calibrationKey(input), replySig: signature(res.record.reply), now });
     const strategy = this._confirmStrategyFromTeach({ input, replyText: res.record.reply, now });
     if (strategy?.applied && this.lastDiagnostics) this.lastDiagnostics.strategySelection = this.strategySelectionSummary();
@@ -2227,8 +2242,11 @@ export class Brain {
     const selfSupervised = !res.deduped ? this._observeSelfSupervisedRecord(res.record, { source: 'taught', turn: this.seq, at: now }) : null;
     const schedulerOutcome = this._confirmSchedulerFromTeach({ input, replyText: res.record.reply, now });
     if (schedulerOutcome && this.lastDiagnostics) this.lastDiagnostics.schedulerState = this.schedulerSummary();
+    if (chemistryOn && !res.deduped && schedulerOutcome?.outcome === 'success') {
+      chemistryOutcome = this._applyChemistryOutcome({ outcome: 'success', source: 'confirmation', novelty: chemistryNovelty, turn: this.seq, at: now });
+    }
     const continual = this._maybeContinualUpdate({ now, reason: 'teach' });
-    return { ...res, neural: this.lastNeuralFeedback, strategy, exploration, selfSupervised, schedulerOutcome, continual };
+    return { ...res, neural: this.lastNeuralFeedback, strategy, exploration, selfSupervised, schedulerOutcome, continual, chemistryEncoding, chemistryOutcome };
   }
 
   learnEquivalence(a, b, now = this._now()) {
@@ -2462,6 +2480,7 @@ export class Brain {
     const replayProfile = this._replayProfile(replayBatch);
     const schedulerPlan = this._planInference();
     const buildStart = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+    const chemistryTurn = this._tickChemistry({ turn: this.seq, at: now });
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
@@ -2470,7 +2489,8 @@ export class Brain {
         neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain,
         calibrationOutcome: this._calibrationOutcome(), attributionState: this.attributionState,
         creditState: this.creditState, strategyState: this.strategyState, explorationState: this.explorationState,
-        selfSupervisedState: this.selfSupervisedState, scheduler: schedulerPlan
+        selfSupervisedState: this.selfSupervisedState, scheduler: schedulerPlan,
+        chemistryState: this.chemistryState
       }
     });
     const buildMs = Math.max(0, ((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now()) - buildStart);
@@ -2745,7 +2765,11 @@ export class Brain {
     const schedulerTurn = this._recordSchedulerTurn({
       plan: schedulerPlan, observed: schedulerObserved, turn: this.seq, at: now, messageId: reply.id
     });
+    if (reply && result.selection?.chemistry) reply.chemistry = result.selection.chemistry;
     if (this.lastDiagnostics) {
+      this.lastDiagnostics.chemistry = this.chemistrySummary();
+      this.lastDiagnostics.chemistryTurn = chemistryTurn;
+      this.lastDiagnostics.chemistrySelection = result.selection?.chemistry || null;
       this.lastDiagnostics.metacognition = result.metacognition || null;
       this.lastDiagnostics.metacognitionState = this.metacognitionSummary();
       this.lastDiagnostics.metacognitionTurn = metacognitionTurn;
@@ -2788,6 +2812,8 @@ export class Brain {
     for (let i = promptIndex - 1; i >= 0; i--) { if (this.chat[i].role === 'user') { priorUser = this.chat[i].text; break; } }
     const prompt = this.chat[promptIndex].text;
     const parsed = parseGuidance(text);
+    const chemistryOn = !!this.settings.features.neurochemistry;
+    const chemistryNovelty = chemistryOn ? this._chemistryNoveltyShare(prompt) : 0;
     const res = this.store.correct({
       experienceId: msg.experienceId || null,
       input: prompt,
@@ -2805,7 +2831,10 @@ export class Brain {
     this.tokenizer.observe(res.record.reply);
     for (const g of res.record.guidance) this.tokenizer.learn(g.text);
     this.rebuild();
-    this.lastNeuralFeedback = this._feedback(prompt, res.record.reply, { reward: 1.0 });
+    const chemistryOutcome = chemistryOn
+      ? this._applyChemistryOutcome({ outcome: 'failure', source: 'correction', novelty: chemistryNovelty, turn: this.seq, at: now }) : null;
+    const neuralReward = chemistryOn ? chemistryNeuralReward(this.chemistryState, 1.0) : 1.0;
+    this.lastNeuralFeedback = this._feedback(prompt, res.record.reply, { reward: neuralReward });
     const selfSupervised = this._observeSelfSupervisedRecord(res.record, { source: 'correction', turn: this.seq, at: now });
     const attribution = this._recordErrorAttribution({
       msg, input: prompt, originalText: msg.text, correctedText: res.record.reply,
@@ -2863,8 +2892,58 @@ export class Brain {
       this.lastDiagnostics.schedulerState = this.schedulerSummary();
       this.lastDiagnostics.schedulerTurn = schedulerOutcome;
       this.lastDiagnostics.continualEvaluation = this.continualEvaluationSummary();
+      this.lastDiagnostics.chemistry = this.chemistrySummary();
     }
-    return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback, attribution, credit, strategy, exploration, selfSupervised, schedulerOutcome, continual };
+    return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback, attribution, credit, strategy, exploration, selfSupervised, schedulerOutcome, continual, chemistryOutcome };
+  }
+
+  // --- owner extra: neuromodulator / chemistry layer ----------------------
+  _chemistryNoveltyShare(input) {
+    if (!this.settings.features.neurochemistry) return 0;
+    try {
+      const keys = [...new Set(this.language.contentKeys(this.language.keyList(String(input ?? ''))).filter(k => this.language._isLexicalKey(k)))].slice(0, 16);
+      if (!keys.length) return 0;
+      const counts = this.language.keyDocCounts instanceof Map ? this.language.keyDocCounts : new Map();
+      const unknown = keys.filter(k => !(counts.get(k) > 0)).length;
+      return Math.max(0, Math.min(1, unknown / keys.length));
+    } catch { return 0; }
+  }
+
+  _applyChemistryEncoding({ novelty = 0, source = 'teach', turn = null, at = '' } = {}) {
+    if (!this.settings.features.neurochemistry) return { mode: 'off', active: false, applied: false, reason: 'feature-off' };
+    this.chemistryState = chemistryObserveExample(this.chemistryState, { novelty, source, turn, at, bounds: CHEMISTRY_BOUNDS });
+    const summary = this.chemistrySummary();
+    const out = { ...summary, applied: true, event: this.chemistryState.last };
+    if (this.lastDiagnostics) this.lastDiagnostics.chemistry = summary;
+    return out;
+  }
+
+  _applyChemistryOutcome({ outcome = 'success', source = 'teach', novelty = 0, turn = null, at = '' } = {}) {
+    if (!this.settings.features.neurochemistry) return { mode: 'off', active: false, applied: false, reason: 'feature-off' };
+    this.chemistryState = chemistryOutcomeUpdate(this.chemistryState, { outcome, source, novelty, turn, at, bounds: CHEMISTRY_BOUNDS });
+    const summary = this.chemistrySummary();
+    const out = { ...summary, applied: true, outcome, event: this.chemistryState.last };
+    if (this.lastDiagnostics) this.lastDiagnostics.chemistry = summary;
+    return out;
+  }
+
+  _tickChemistry({ turn = null, at = '' } = {}) {
+    if (!this.settings.features.neurochemistry) return null;
+    this.chemistryState = chemistryTick(this.chemistryState, { turn, at });
+    return this.chemistrySummary();
+  }
+
+  _chemistrySnapshot() {
+    return JSON.parse(JSON.stringify(this.chemistryState || emptyChemistryState()));
+  }
+
+  _restoreChemistry(raw) {
+    this.chemistryState = restoreChemistryState(raw);
+  }
+
+  chemistrySummary() {
+    const on = !!this.settings.features.neurochemistry;
+    return summarizeChemistry(this.chemistryState || emptyChemistryState(), { mode: 'chemistry', active: on, featureOn: on });
   }
 
   // --- persistence --------------------------------------------------------
@@ -2896,6 +2975,7 @@ export class Brain {
       selfSupervised: this._selfSupervisedSnapshot(),
       resourceScheduler: this._schedulerSnapshot(),
       continualEvaluation: this._continualSnapshot(),
+      neurochemistry: this._chemistrySnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -2942,6 +3022,7 @@ export class Brain {
     brain._restoreSelfSupervised(save.selfSupervised);
     brain._restoreScheduler(save.resourceScheduler);
     brain._restoreContinual(save.continualEvaluation);
+    brain._restoreChemistry(save.neurochemistry);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -2988,6 +3069,7 @@ export class Brain {
       selfSupervised: this.selfSupervisedSummary(),
       resourceScheduler: this.schedulerSummary(),
       continualEvaluation: this.continualEvaluationSummary(),
+      neurochemistry: this.chemistrySummary(),
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,
       entityContinuity: this.entityContinuitySummary(),

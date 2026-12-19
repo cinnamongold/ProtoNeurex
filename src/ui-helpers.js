@@ -209,6 +209,29 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       observed: st.lastEvent.observed ? { ...st.lastEvent.observed } : undefined
     } : null
   }) : null;
+  const redactChemistry = c => c ? ({
+    mode: c.mode, active: !!c.active, applied: !!c.applied, reason: c.reason,
+    levels: c.levels ? { ...c.levels } : undefined, tonic: c.tonic ? { ...c.tonic } : undefined,
+    phasic: c.phasic ? { ...c.phasic } : undefined, baselines: c.baselines ? { ...c.baselines } : undefined,
+    expectedReward: c.expectedReward, learningRate: c.learningRate, temperatureMultiplier: c.temperatureMultiplier,
+    factor: c.factor, normalizedFactor: c.normalizedFactor, support: c.support, coverage: c.coverage,
+    chosenFactor: c.chosenFactor, chosenNormalizedFactor: c.chosenNormalizedFactor, chosenReason: c.chosenReason,
+    eventCount: c.eventCount ?? (c.events || []).length, totals: c.totals ? { ...c.totals } : undefined,
+    events: Array.isArray(c.events) ? c.events.map(e => ({
+      type: e.type, outcome: e.outcome, source: e.source, reward: e.reward, rpe: e.rpe, reset: !!e.reset,
+      dopamine: e.dopamine, serotonin: e.serotonin, acetylcholine: e.acetylcholine, norepinephrine: e.norepinephrine,
+      expectedReward: e.expectedReward, learningRate: e.learningRate, novelty: e.novelty, turn: e.turn, at: e.at
+    })) : undefined,
+    last: c.last ? ({
+      type: c.last.type, outcome: c.last.outcome, source: c.last.source, reward: c.last.reward, rpe: c.last.rpe,
+      reset: !!c.last.reset, dopamine: c.last.dopamine, serotonin: c.last.serotonin, acetylcholine: c.last.acetylcholine,
+      norepinephrine: c.last.norepinephrine, expectedReward: c.last.expectedReward, learningRate: c.last.learningRate,
+      novelty: c.last.novelty, turn: c.last.turn, at: c.last.at
+    }) : null,
+    bounds: c.bounds ? JSON.parse(JSON.stringify(c.bounds)) : null,
+    model: c.model, realWorldClaim: false, clinicalClaim: false,
+    boostedCandidates: c.boostedCandidates, discountedCandidates: c.discountedCandidates
+  }) : null;
   const redactContinualSummary = st => st ? ({
     mode: st.mode, active: !!st.active, checkpointCount: st.checkpointCount ?? 0,
     evaluationCount: st.evaluationCount ?? 0, updateCount: st.updateCount ?? 0,
@@ -716,6 +739,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       if (copy.selection.exploration) copy.selection.exploration = redactExplorationProfile(copy.selection.exploration);
       if (copy.selection.metacognition) copy.selection.metacognition = redactMetacognition(copy.selection.metacognition);
       if (copy.selection.selfSupervised) copy.selection.selfSupervised = redactSelfSupervised(copy.selection.selfSupervised);
+      if (copy.selection.chemistry) copy.selection.chemistry = redactChemistry(copy.selection.chemistry);
       if (copy.selection.scheduler) copy.selection.scheduler = redactScheduler(copy.selection.scheduler);
     }
     if (copy.attribution) copy.attribution = redactAttribution(copy.attribution);
@@ -733,6 +757,11 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (copy.schedulerTurn) copy.schedulerTurn = redactScheduler(copy.schedulerTurn);
     if (copy.schedulerState) copy.schedulerState = redactSchedulerSummary(copy.schedulerState);
     if (copy.continualEvaluation) copy.continualEvaluation = redactContinualSummary(copy.continualEvaluation);
+    if (copy.chemistry) copy.chemistry = redactChemistry(copy.chemistry);
+    if (copy.chemistryState) copy.chemistryState = redactChemistry(copy.chemistryState);
+    if (copy.chemistryTurn) copy.chemistryTurn = redactChemistry(copy.chemistryTurn);
+    if (copy.chemistrySelection) copy.chemistrySelection = redactChemistry(copy.chemistrySelection);
+    if (copy.neurochemistry) copy.neurochemistry = redactChemistry(copy.neurochemistry);
     return copy;
   };
   const redactStats = stats => {
@@ -765,6 +794,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (s.selfSupervised) s.selfSupervised = redactSelfSupervised(s.selfSupervised);
     if (s.resourceScheduler) s.resourceScheduler = redactSchedulerSummary(s.resourceScheduler);
     if (s.continualEvaluation) s.continualEvaluation = redactContinualSummary(s.continualEvaluation);
+    if (s.neurochemistry) s.neurochemistry = redactChemistry(s.neurochemistry);
     if (s.novelty) {
       const n = s.novelty;
       s.novelty = {

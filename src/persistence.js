@@ -443,6 +443,22 @@ export function validateSave(save) {
       return { ok: false, error: 'Continual evaluation state is invalid' };
     }
   }
+  if (save.neurochemistry !== undefined) {
+    const nc = save.neurochemistry;
+    const plain = v => v && typeof v === 'object' && !Array.isArray(v);
+    const inRange = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+    const nonNegInt = v => Number.isInteger(v) && v >= 0;
+    const levelsOk = nc && plain(nc.tonic) && plain(nc.phasic) &&
+      inRange(nc.tonic.dopamine, 0, 1) && inRange(nc.tonic.serotonin, 0, 1) &&
+      inRange(nc.tonic.acetylcholine, 0, 1) && inRange(nc.tonic.norepinephrine, 0, 1) &&
+      inRange(nc.phasic.dopamine, -1, 1) && inRange(nc.phasic.norepinephrine, 0, 1) &&
+      inRange(nc.expectedReward, -1, 1) && inRange(nc.learningRate, 0, 1);
+    const totalsOk = plain(nc?.totals) && ['ticks', 'updates', 'encodings', 'confirmations', 'corrections', 'resets', 'ignored'].every(k => nonNegInt(nc.totals[k]));
+    const eventsOk = Array.isArray(nc?.events) && nc.events.length <= 24 && nc.events.every(e => plain(e) && typeof e.type === 'string' && e.type.length <= 32);
+    if (!plain(nc) || !levelsOk || !totalsOk || !eventsOk || (nc.last !== null && nc.last !== undefined && !plain(nc.last))) {
+      return { ok: false, error: 'Neurochemistry state is invalid' };
+    }
+  }
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];
   if (!modes.includes(save.settings.neuralMode)) save.settings.neuralMode = 'on';

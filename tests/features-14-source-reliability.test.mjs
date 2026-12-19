@@ -61,6 +61,8 @@ test('source reliability data contract tracks confirmations, errors and provenan
 
 test('held-out claim weighting favors the reliable source only with the feature on', () => {
   const b = sourceFixture();
+  // Isolate the source-reliability baseline from the newer chemistry layer.
+  b.setFeature('neurochemistry', false);
   let onBell = 0, offBell = 0;
   for (let seed = 1; seed <= 16; seed++) {
     const on = run(b, 'lumo', seed);

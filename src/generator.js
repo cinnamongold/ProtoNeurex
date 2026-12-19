@@ -7,6 +7,7 @@ import { makeRng } from './prng.js';
 import { parseTemporalQuery } from './features.js';
 import { STRATEGY_BOUNDS, strategyBucketFor, strategyCandidateFactor } from './strategies.js';
 import { adaptiveExploration } from './exploration.js';
+import { chemistryCandidateFactor, chemistryTemperatureMultiplier } from './chemistry.js';
 import { metacognitiveFailureProfile } from './metacognition.js';
 import { selfSupervisedCandidateFactor } from './selfsupervised.js';
 
@@ -1247,6 +1248,16 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     c.selfSupervisedReason = selfSupervised.reason;
     c.selfSupervisedPrediction = selfSupervised.prediction;
     c.selfSupervisedConfidence = selfSupervised.confidence;
+    // Neuromodulator layer: bounded serotonin value gate and acetylcholine
+    // attention gate multiply candidate factors relative to the strongest
+    // candidate. Neutral baseline levels leave every factor exactly 1.
+    const chemistry = chemistryCandidateFactor(c, {
+      featureOn: !!language.features?.neurochemistry, state: options.chemistryState || null
+    });
+    c.chemistryFactor = chemistry.factor;
+    c.chemistryReason = chemistry.reason;
+    c.chemistrySupport = chemistry.support;
+    c.chemistryCoverage = chemistry.coverage;
     // Bound frame variables are role substitutions, not class slots; do not
     // apply the mismatch penalty to repeated-variable binding frames.
     const abstractionFactor = c.abstractionFit < 0 && language.features?.conceptAbstraction && !(c.bindings && c.bindings.length)
@@ -1297,6 +1308,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const maxAttribution = candidates.reduce((m, c) => Math.max(m, c.attributionFactor ?? 1), 0);
   const maxCredit = candidates.reduce((m, c) => Math.max(m, c.creditFactor ?? 1), 0);
   const maxSelfSupervised = candidates.reduce((m, c) => Math.max(m, c.selfSupervisedFactor ?? 1), 0);
+  const maxChemistry = candidates.reduce((m, c) => Math.max(m, c.chemistryFactor ?? 1), 0);
   for (const c of candidates) {
     const raw = c.consolidationFactor ?? 1;
     const normalized = minConsolidation > 0 ? raw / minConsolidation : 1;
@@ -1319,7 +1331,10 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     const rawSelfSupervised = c.selfSupervisedFactor ?? 1;
     const selfSupervisedNorm = maxSelfSupervised > 0 ? rawSelfSupervised / maxSelfSupervised : 1;
     c.selfSupervisedFactorNormalized = +selfSupervisedNorm.toFixed(4);
-    c.final *= normalized * novNorm * constraintNorm * causalNorm * attributionNorm * creditNorm * selfSupervisedNorm * (c.strategyFactor ?? 1);
+    const rawChemistry = c.chemistryFactor ?? 1;
+    const chemistryNorm = maxChemistry > 0 ? rawChemistry / maxChemistry : 1;
+    c.chemistryFactorNormalized = +chemistryNorm.toFixed(4);
+    c.final *= normalized * novNorm * constraintNorm * causalNorm * attributionNorm * creditNorm * selfSupervisedNorm * chemistryNorm * (c.strategyFactor ?? 1);
   }
   // Indirect evidence changes selection only when one retrieved candidate
   // explains the input distinctly better than every other retrieved candidate.
@@ -1424,7 +1439,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   });
   const confidence = Math.max(0, Math.min(1, provisionalConfidence - (metacognition.penalty || 0)));
   const noveltyPenalty = noveltyProfile?.active ? cfg.noveltyUncertainty * (noveltyProfile.score || 0) : 0;
-  const temp = Math.max(0.07, cfg.selectionTemperature * exploration.temperatureMultiplier * Math.exp(-3 * confidence));
+  const chemistryTemp = language.features?.neurochemistry && options.chemistryState
+    ? chemistryTemperatureMultiplier(options.chemistryState) : 1;
+  const temp = Math.max(0.07, cfg.selectionTemperature * exploration.temperatureMultiplier * chemistryTemp * Math.exp(-3 * confidence));
   const explorationProfile = {
     ...exploration, poolSize: targetPoolSize,
     scheduledPoolCap,
@@ -1581,6 +1598,17 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
         discountedCandidates: candidates.filter(c => (c.strategyFactor ?? 1) < 1).length,
         selectedFamily: chosen.strategySelectedFamily || chosen.strategyFamily || null
       },
+      chemistry: {
+        mode: language.features?.neurochemistry ? 'chemistry' : 'off', active: !!language.features?.neurochemistry,
+        applied: chemistryTemp !== 1 || !!chosen.chemistryReason && chosen.chemistryReason !== 'neutral-baseline' && chosen.chemistryReason !== 'feature-off',
+        temperatureMultiplier: +chemistryTemp.toFixed(4),
+        chosenFactor: chosen.chemistryFactor ?? 1, chosenNormalizedFactor: chosen.chemistryFactorNormalized ?? 1,
+        chosenReason: chosen.chemistryReason || null, chosenSupport: chosen.chemistrySupport ?? 0,
+        chosenCoverage: chosen.chemistryCoverage ?? 0,
+        boostedCandidates: candidates.filter(c => (c.chemistryFactor ?? 1) > 1).length,
+        discountedCandidates: candidates.filter(c => (c.chemistryFactor ?? 1) < 1).length,
+        reason: !language.features?.neurochemistry ? 'feature-off' : (chemistryTemp !== 1 ? 'temperature-and-value-gates' : (chosen.chemistryReason || 'neutral-baseline'))
+      },
       selfSupervised: {
         mode: language.features?.selfSupervisedLearning ? 'self-supervised' : 'off',
         active: !!language.features?.selfSupervisedLearning,
@@ -1614,7 +1642,13 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
         unresolved: contradictionProfile.unresolved, resolved: contradictionProfile.resolved,
         uncertainty: contradictionProfile.uncertainty, scope: contradictionProfile.contextual ? contradictionProfile.contextual.scopeKey : null
       } : null,
-      pool: pool.map(c => ({ text: c.text, final: +c.final.toFixed(4) }))
+      pool: pool.map(c => ({
+        text: c.text, final: +c.final.toFixed(4),
+        chemistryFactor: c.chemistryFactor ?? 1,
+        chemistryFactorNormalized: c.chemistryFactorNormalized ?? 1,
+        chemistrySupport: c.chemistrySupport ?? 0,
+        chemistryCoverage: c.chemistryCoverage ?? 0
+      }))
     },
     retrieval: {
       broadened, indirect: indirectEvidence.slice(0, 6), scoredDocs: scoredDocs.length,
