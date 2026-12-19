@@ -44,6 +44,8 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   subgoalGain: 0.4,
   constraintGain: 0.6,
   causalGain: 0.35,
+  competitionGain: 0.12,
+  refinementPenalty: 0.18,
   selectionTemperature: 0.48
 });
 
@@ -71,6 +73,94 @@ export function repetitionFactor(sig, recentSignatures = [], options = {}) {
   }
   if (shortExempt && sig.split(' ').length <= 2) worst *= 0.35;
   return Math.max(1 - maxPenalty, 1 - worst);
+}
+
+// Feature 31: internal candidate competition. Compares the strongest
+// candidates pairwise across generic learned evidence dimensions and lets a
+// Condorcet consensus winner replace a higher scalar score only when the gap
+// is inside the bounded competition gain and the winner is backed by at
+// least two independent non-final evidence dimensions. No reliable output
+// (neutral factor) when the pool is single, tied, conflicted or the margin is
+// too wide.
+const COMPETITION_OFF = Object.freeze({
+  mode: 'off', active: false, decisive: false, applied: false, reason: 'feature-off',
+  entrants: 0, pairs: 0, winnerIndex: -1, winner: null, top: null,
+  votesForWinner: 0, votesForTop: 0, evidenceDimensions: [], marginRatio: null,
+  factor: 1, provenance: []
+});
+
+function competitionCmp(a, b) {
+  const voteA = [], voteB = [];
+  const add = (name, delta, eps = 0.02) => {
+    if (delta > eps) { voteA.push(name); return 1; }
+    if (delta < -eps) { voteB.push(name); return -1; }
+    return 0;
+  };
+  add('constraint', (a.constraintFactor ?? 1) - (b.constraintFactor ?? 1), 0.02);
+  add('correction', (a.correction ?? 0) - (b.correction ?? 0), 0.05);
+  add('support', Math.log1p(a.experienceIds?.length || 0) - Math.log1p(b.experienceIds?.length || 0), 0.1);
+  add('guidance', (a.guidance ?? 0) - (b.guidance ?? 0), 0.08);
+  add('association', (a.assoc ?? 0) - (b.assoc ?? 0), 0.05);
+  const coh = c => (c.relation ? 1 : 0) + (c.agreement ? 1 : 0) + (c.role ? 1 : 0) + (c.phrase ? 1 : 0) + (c.bindings?.length ? 1 : 0) + (c.indirectBoosted ? 1 : 0) + (c.subgoals?.matched ? 1 : 0) + (c.goal?.applied ? 1 : 0);
+  add('coherence', coh(a) - coh(b), 0.5);
+  const totalA = voteA.length, totalB = voteB.length;
+  if (totalA !== totalB) return totalA > totalB ? { winner: a, voteA, voteB } : { winner: b, voteA, voteB };
+  if (a.final !== b.final) return a.final > b.final ? { winner: a, voteA, voteB } : { winner: b, voteA, voteB };
+  return { winner: a.text.localeCompare(b.text) <= 0 ? a : b, voteA, voteB };
+}
+
+export function runCandidateCompetition(candidates, { gain = 0.12 } = {}) {
+  const pool = candidates.filter(c => Number.isFinite(c.final) && c.final > 0)
+    .slice().sort((a, b) => b.final - a.final || a.text.localeCompare(b.text)).slice(0, 5);
+  if (!pool.length) return { ...COMPETITION_OFF, mode: 'competition', active: true, reason: 'no-supported-candidates', entrants: 0 };
+  if (pool.length === 1) return { ...COMPETITION_OFF, mode: 'competition', active: true, reason: 'single-supported-candidate', entrants: 1, winnerIndex: 0 };
+  // Unresolved contradictions must stay distinguishable from weak evidence:
+  // do not let a pairwise consensus silently settle a flagged genuine conflict.
+  if (pool.some(c => c.contradiction && c.contradiction.matched && c.contradiction.status === 'unresolved')) {
+    return { ...COMPETITION_OFF, mode: 'competition', active: true, decisive: false, reason: 'unresolved-contradiction', entrants: pool.length, pairs: 0, winnerIndex: -1, top: pool[0].text };
+  }
+  const wins = new Map(pool.map(c => [c, 0]));
+  const comparisons = [];
+  let pairs = 0;
+  for (let i = 0; i < pool.length; i++) {
+    for (let j = i + 1; j < pool.length; j++) {
+      const r = competitionCmp(pool[i], pool[j]);
+      wins.set(r.winner, (wins.get(r.winner) || 0) + 1);
+      pairs++;
+      comparisons.push({ a: i, b: j, winner: pool.indexOf(r.winner), voteA: r.voteA, voteB: r.voteB });
+    }
+  }
+  const condorcet = pool.filter(c => wins.get(c) === pool.length - 1);
+  const top = pool[0];
+  if (condorcet.length !== 1) {
+    return { ...COMPETITION_OFF, mode: 'competition', active: true, decisive: false, reason: 'no-condorcet-winner', entrants: pool.length, pairs, winnerIndex: -1, top: top.text, comparisons };
+  }
+  const winner = condorcet[0];
+  const winnerIndex = pool.indexOf(winner);
+  const topComp = comparisons.find(c => (c.a === winnerIndex && c.b === 0) || (c.b === winnerIndex && c.a === 0));
+  const dims = winnerIndex === 0 ? [] : (topComp ? (topComp.winner === winnerIndex ? topComp.voteB : topComp.voteA) : []);
+  const winnerVotes = dims.length;
+  const topVotes = topComp ? (topComp.winner === winnerIndex ? topComp.voteA.length : topComp.voteB.length) : 0;
+  const base = {
+    ...COMPETITION_OFF, mode: 'competition', active: true, decisive: true, entrants: pool.length, pairs,
+    winnerIndex, winner: winner.text, top: top.text, votesForWinner: winnerVotes, votesForTop: topVotes,
+    evidenceDimensions: dims, provenance: (winner.experienceIds || []).slice(0, 6), comparisons,
+    marginRatio: +(top.final / Math.max(1e-9, winner.final)).toFixed(4)
+  };
+  if (winnerIndex === 0) {
+    return { ...base, applied: false, reason: 'existing-top-consensus', factor: 1 };
+  }
+  const closeEnough = winner.final * (1 + gain) > top.final;
+  if (dims.length < 2) {
+    return { ...base, applied: false, reason: 'insufficient-independent-evidence', factor: 1 };
+  }
+  if (!closeEnough) {
+    return { ...base, applied: false, reason: 'top-margin-too-wide', factor: 1 };
+  }
+  const factor = +(1 + gain).toFixed(4);
+  winner.competitionFactor = factor;
+  winner.final *= factor;
+  return { ...base, applied: true, reason: 'condorcet-consensus-override', factor };
 }
 
 // Neural activity for this input. In 'off' mode no activity and no readout
@@ -928,6 +1018,15 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       }
     }
   }
+  let competition = { ...COMPETITION_OFF };
+  if (language.features?.candidateCompetition) {
+    for (const c of candidates) c.competitionFactor = 1;
+    competition = runCandidateCompetition(candidates, { gain: cfg.competitionGain });
+    if (competition.applied && competition.winnerIndex >= 0) {
+      const w = candidates.find(c => c.text === competition.winner);
+      if (w) w.competitionFactor = competition.factor;
+    }
+  }
   candidates.sort((a, b) => b.final - a.final || a.text.localeCompare(b.text));
 
   // 7. Seeded exploration among the strongest supported candidates. The
@@ -1064,10 +1163,19 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     chosen,
     candidates: candidates.slice(0, 24),
     selection: {
+      chosenText: chosen.text,
       poolSize: pool.length, chosenIndex, chosenProbability: +chosenProbability.toFixed(4),
       temperature: +temp.toFixed(4), confidence: +confidence.toFixed(4), ambiguous, topMargin: +topMargin.toFixed(4),
       calibratedConfidence: calibration.confidence, uncertaintyLevel, unsure, hedged,
       conflicted, variantsInPool: poolVariantKeys.size,
+      competition: competition ? {
+        mode: competition.mode, active: !!competition.active, decisive: !!competition.decisive,
+        applied: !!competition.applied, reason: competition.reason, entrants: competition.entrants,
+        pairs: competition.pairs, winnerIndex: competition.winnerIndex, winner: competition.winner || null,
+        top: competition.top || null, votesForWinner: competition.votesForWinner, votesForTop: competition.votesForTop,
+        evidenceDimensions: competition.evidenceDimensions || [], marginRatio: competition.marginRatio ?? null,
+        factor: competition.factor ?? 1, provenance: (competition.provenance || []).slice(0, 6)
+      } : null,
       novelty: { mode: noveltyProfile?.mode || 'off', status: noveltyProfile?.status || 'off', score: noveltyProfile?.score || 0, confidencePenalty: +noveltyPenalty.toFixed(4) },
       contradiction: contradictionProfile && contradictionProfile.active ? {
         groupId: contradictionProfile.groupId, kind: contradictionProfile.kind,
@@ -1113,8 +1221,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     temporal: typeof language.temporalSummary === 'function' ? language.temporalSummary(inputText, temporalQuery.queryTime) : null,
     entities: entityProfile || null,
     workingMemory: wmProfile || null,
-    calibration,
-    hedge: hedged ? { style: 'learned-alternatives', alternativeCount: 2 } : null,
+          calibration,
+      competition,
+      hedge: hedged ? { style: 'learned-alternatives', alternativeCount: 2 } : null,
     hedgeText: hedged ? hedgeText : null,
     guidanceKeys,
     guidance: profile ? {

@@ -504,7 +504,14 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     }
     if (Array.isArray(copy.guidanceKeys)) copy.guidanceKeys = [];
     if (copy.selection) {
-      copy.selection = { ...copy.selection, pool: (copy.selection.pool || []).map(p => ({ final: p.final })) };
+      copy.selection = { ...copy.selection, chosenText: copy.selection.chosenText ? { redacted: true } : null, pool: (copy.selection.pool || []).map(p => ({ final: p.final })) };
+      if (copy.selection.competition) {
+        const comp = copy.selection.competition;
+        copy.selection.competition = {
+          ...comp, winner: comp.winner ? { redacted: true } : null, top: comp.top ? { redacted: true } : null,
+          evidenceDimensions: (comp.evidenceDimensions || []).slice(), provenance: (comp.provenance || []).map(() => 'redacted')
+        };
+      }
     }
     return copy;
   };

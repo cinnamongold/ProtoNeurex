@@ -32,7 +32,13 @@ export const FEATURE_KEYS = Object.freeze([
   'constraintPropagation',
   'counterfactualReasoning',
   'causalHypothesisLearning',
-  'outcomePrediction'
+  'outcomePrediction',
+  'candidateCompetition',
+  'iterativeRefinement',
+  'errorAttribution',
+  'crossTurnCredit',
+  'strategySelection',
+  'adaptiveExploration'
 ]);
 
 export const FEATURE_DEFAULTS = Object.freeze({
@@ -65,7 +71,13 @@ export const FEATURE_DEFAULTS = Object.freeze({
   constraintPropagation: true,
   counterfactualReasoning: true,
   causalHypothesisLearning: true,
-  outcomePrediction: true
+  outcomePrediction: true,
+  candidateCompetition: true,
+  iterativeRefinement: true,
+  errorAttribution: true,
+  crossTurnCredit: true,
+  strategySelection: true,
+  adaptiveExploration: true
 });
 
 export function normalizeFeatureFlags(raw) {
