@@ -37,12 +37,13 @@ code{background:#ffffff12;padding:0 4px;border-radius:5px}
 @media(prefers-reduced-motion:reduce){.message{animation:none}}
 
 .notice{position:absolute;left:12px;right:12px;top:66px;z-index:6;background:#2a2233;border:1px solid #b9afff55;padding:9px 12px;border-radius:14px;font-size:13px}
-.panel{position:absolute;inset:58px 10px 76px;z-index:5;background:#141419f5;border:1px solid var(--line);border-radius:20px;padding:12px;display:flex;flex-direction:column;gap:8px;overflow:auto}
+.panel{position:absolute;inset:58px 10px 76px;z-index:5;background:#141419;border:1px solid var(--line);border-radius:20px;padding:12px;display:flex;flex-direction:column;gap:8px;overflow:auto}
 .panel-head{display:flex;justify-content:space-between;align-items:center}
 .panel-head h2{font-size:17px;margin:0}
 #neuronCanvas{width:100%;height:min(300px,40vh);background:#0f0f15;border-radius:14px;touch-action:none;cursor:pointer}
-.map-controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.map-controls button{min-height:34px;padding:4px 10px}
+.map-controls{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.map-controls button{min-height:34px;padding:4px 8px}
+.cell-nav{display:inline-flex;align-items:center;gap:5px;flex-wrap:nowrap}
 .map-controls select{background:#202028;border:1px solid var(--line);border-radius:10px;padding:3px 6px}
 #cellInfo{font-size:12px;white-space:pre-wrap;line-height:1.5;overflow-wrap:anywhere}
 

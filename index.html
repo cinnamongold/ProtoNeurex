@@ -29,8 +29,10 @@
     <div class="map-controls">
       <span id="mapScale"></span>
       <button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomFit">Fit all</button>
-      <label>Neuron <select id="cellSelect" aria-label="Select neuron"></select></label>
-      <button id="prevCell" aria-label="Previous neuron">‹</button><button id="nextCell" aria-label="Next neuron">›</button>
+      <span class="cell-nav">
+        <label>Neuron <select id="cellSelect" aria-label="Select neuron"></select></label>
+        <button id="prevCell" aria-label="Previous neuron">‹</button><button id="nextCell" aria-label="Next neuron">›</button>
+      </span>
     </div>
     <div id="cellInfo" class="muted">Select a neuron.</div>
   </section>

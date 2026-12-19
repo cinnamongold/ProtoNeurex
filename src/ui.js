@@ -1,6 +1,6 @@
 // Browser UI. Thin layer over Brain: no learning logic lives here.
 import { Brain } from './brain.js';
-import { BrainStorage, MemoryBackend, importBackup } from './persistence.js';
+import { BrainStorage, MemoryBackend, importBackup, SAVE_VERSION } from './persistence.js';
 import { parseGuidance, guidanceLineMask, formatGuidanceForDisplay } from './guidance.js';
 import { parseSeeds, messageLabel, isCorrectable, buildDiagnosticsReport } from './ui-helpers.js';
 
@@ -81,13 +81,17 @@ function persist() {
   return res;
 }
 
+function plural(n, one, many = one + 's') {
+  return n + ' ' + (n === 1 ? one : many);
+}
+
 function updateStatus() {
   const s = brain.stats();
   $('statusLine').textContent = s.experiences === 0
     ? 'untrained · no learned language'
-    : s.experiences + ' experiences · ' + s.corrections + ' fixes · ' + s.guideLines + ' guidance lines';
+    : plural(s.experiences, 'experience') + ' · ' + plural(s.corrections, 'fix', 'fixes') + ' · ' + plural(s.guideLines, 'guidance line');
   const st = $('storageLine');
-  if (st) st.textContent = 'Saved locally in this browser (schema v3). Vocabulary ' + s.vocabulary + ' tokens · ' + s.merges + ' learned subwords.';
+  if (st) st.textContent = 'Saved locally in this browser (schema v' + SAVE_VERSION + '). Vocabulary ' + s.vocabulary + ' tokens · ' + s.merges + ' learned subwords.';
 }
 
 // ---------- Chat rendering --------------------------------------------------
@@ -313,7 +317,7 @@ $('teachSave').addEventListener('click', () => {
   }
   persist();
   $('teachDialog').close();
-  notify('Learned example ' + res.record.id + (res.deduped ? ' (confirmation added)' : '') + (res.record.guidance.length ? ' with ' + res.record.guidance.length + ' guidance line(s)' : ''));
+  notify('Learned example ' + res.record.id + (res.deduped ? ' (confirmation added)' : '') + (res.record.guidance.length ? ' with ' + plural(res.record.guidance.length, 'guidance line') : ''));
 });
 
 // ---------- Seeds modal -------------------------------------------------------
@@ -467,6 +471,7 @@ $('guidanceGain').addEventListener('input', () => { brain.setSetting('guidanceGa
 $('saveNow').addEventListener('click', () => {
   const res = storage.save(brain.snapshot(), { force: true });
   $('backupStatus').textContent = res.ok ? 'Saved locally (' + (res.current || 0) + ' development points).' : 'Save failed: ' + (res.error || res.reason);
+  notify($('backupStatus').textContent);
   updateStatus();
 });
 
@@ -485,6 +490,7 @@ $('exportBackup').addEventListener('click', () => {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   download('protoneuronz-next-' + stamp + '.pnb', brain.toBackupJSON(), 'application/json');
   $('backupStatus').textContent = 'Backup exported (.pnb).';
+  notify('Backup exported (.pnb)');
 });
 $('importBackup').addEventListener('click', () => $('backupFile').click());
 $('backupFile').addEventListener('change', async ev => {
@@ -587,13 +593,19 @@ $('induceSubwords').addEventListener('click', () => {
     : 'No token pair reached the frequency threshold yet.';
   renderLab();
   $('labInfo').textContent = created.length ? 'New subwords: ' + created.map(c => '“' + c.text + '” (#' + c.id + ')').join(', ') : 'No token pair reached the frequency threshold yet.';
+  scrollLabToStatus();
 });
 $('liveNeural').addEventListener('click', () => {
   brain.neural.step(12, { plastic: false });
   drawNeuronMap();
   showCell(selectedCell);
   $('labInfo').textContent = 'Stepped 12 ticks. Spikes ' + brain.neural.spikes + ', activity energy ' + brain.neural.activityEnergy().toFixed(2) + '.';
+  scrollLabToStatus();
 });
+function scrollLabToStatus() {
+  const inner = $('labDialog').querySelector('.sheet-inner');
+  if (inner) inner.scrollTop = inner.scrollHeight;
+}
 
 // ---------- Neuron map ---------------------------------------------------------
 function openNeuronPanel() {
@@ -759,7 +771,7 @@ function boot() {
   renderChat();
   updateStatus();
   $('storageLine').textContent = loaded.ok
-    ? 'Loaded saved brain (schema v3).'
+    ? 'Loaded saved brain (schema v' + SAVE_VERSION + ').'
     : loaded.reason === 'corrupt' ? 'Saved brain was unreadable; starting fresh.' : 'Starting a fresh brain. Data stays in this browser.';
 }
 
