@@ -685,6 +685,7 @@ export class Brain {
         entityContinuity: c.entityContinuity || null, entityFactor: c.entityFactor ?? 1,
         wm: c.wm || null, wmFactor: c.wmFactor ?? 1,
         consolidation: c.consolidation || null, consolidationFactor: c.consolidationFactor ?? 1,
+        interference: c.interference || null, interferenceFactor: c.interferenceFactor ?? 1,
         correction: +(c.correction ?? 0).toFixed(4), context: +(c.context ?? 0).toFixed(4),
         correctionEvidence: c.correctionEvidence ? {
           applied: (c.correctionEvidence.applied || []).map(a => ({ id: a.id, kind: a.kind, from: a.oldText, to: a.newText, count: a.count, confidence: a.confidence })),
@@ -714,6 +715,7 @@ export class Brain {
       contradictions: result.contradictions || null,
       beliefs: result.beliefs || null,
       consolidation: result.consolidation || null,
+      interference: result.interference || null,
       sources: result.sources || null,
       temporal: result.temporal || null,
       entities: result.entities || entityProfile || null,
@@ -921,6 +923,7 @@ export class Brain {
       correctionsAnalyzed: this.language.correctionStats?.corrections || 0,
       beliefs: this.language.beliefSummary ? this.language.beliefSummary() : null,
       consolidation: this.language.consolidationSummary ? this.language.consolidationSummary() : null,
+      interference: this.language.interferenceSummary ? this.language.interferenceSummary() : null,
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,
       entityContinuity: this.entityContinuitySummary(),

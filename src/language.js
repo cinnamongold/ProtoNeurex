@@ -2229,6 +2229,7 @@ export class LanguageModel {
     this._buildSources();
     this._buildTemporal();
     this._buildConsolidations();
+    this._buildInterference();
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
     this.totals.guidanceRecords = this.docs.filter(d => d.guidanceKeys.length).length;
@@ -2965,6 +2966,114 @@ export class LanguageModel {
         exceptionDocIds: e.exceptionDocIds.slice(), docIds: e.docIds.slice(), guidedDocs: e.guidedDocs
       })),
       profile: inputKeys ? this.consolidationProfile(inputKeys) : null
+    };
+  }
+
+  // Feature 20: interference management. Group experiences by input and
+  // context scope and keep the earliest reply's representative evidence as
+  // an anchor. When newer conflicting evidence grows beyond the anchor's
+  // support, the anchor reply gets a bounded retention factor; heavily
+  // supported newer evidence can still adapt because the factor saturates.
+  _interferenceVariantKey(doc) {
+    return [...new Set((doc.replyKeys || []).filter(k => this._isLexicalKey(k)))].join(' ');
+  }
+
+  _interferenceInputKey(doc) {
+    const inKey = [...new Set((doc.inputKeys || []).filter(k => this._isLexicalKey(k)))].join(' ');
+    return inKey + '||' + (doc.contextKey || '');
+  }
+
+  _buildInterference() {
+    this.interference = [];
+    this.interferenceByInput = new Map();
+    if (!this.features.interferenceManagement) return;
+    const groups = new Map();
+    for (const doc of this.docs) {
+      const key = this._interferenceInputKey(doc);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(doc);
+    }
+    const out = [];
+    for (const [groupKey, docs] of groups.entries()) {
+      if (docs.length < 2) continue;
+      const variants = new Map();
+      for (const doc of docs) {
+        const vk = this._interferenceVariantKey(doc);
+        if (!vk) continue;
+        if (!variants.has(vk)) variants.set(vk, { replyKey: vk, docs: [], support: 0, firstOrder: this.docs.indexOf(doc) });
+        const v = variants.get(vk);
+        v.docs.push(doc.id);
+        v.support += Math.max(1, Number(doc.rec?.support) || 1);
+        if (v.replyText == null) v.replyText = doc.rec.reply;
+      }
+      if (variants.size < 2) continue;
+      const ordered = [...variants.values()].sort((a, b) => a.firstOrder - b.firstOrder || a.replyKey.localeCompare(b.replyKey));
+      const prior = ordered[0];
+      const newer = ordered.slice(1);
+      const newSupport = newer.reduce((n, v) => n + v.support, 0);
+      const supportRatio = newSupport / Math.max(1, prior.support);
+      const rawRisk = Math.max(0, Math.min(1, (newSupport - prior.support) / (newSupport + prior.support)));
+      // Retention protection fades once newer evidence is more than 3x the
+      // representative anchor support, so strong consistent updates adapt.
+      const adaptationFade = supportRatio > 3 ? Math.max(0, 1 - (supportRatio - 3) / 4) : 1;
+      const risk = rawRisk * adaptationFade;
+      if (!(risk > 0) && !(rawRisk > 0)) continue;
+      out.push({
+        id: 'interference:' + groupKey, groupKey,
+        inputKey: [...new Set((docs[0].inputKeys || []).filter(k => this._isLexicalKey(k)))].join(' '),
+        contextKey: docs[0].contextKey || '',
+        representativeDocId: prior.docs[0], priorReplyKey: prior.replyKey, priorReplyText: prior.replyText || '',
+        priorDocIds: prior.docs.slice(), priorSupport: prior.support,
+        newReplies: newer.map(v => ({ replyKey: v.replyKey, replyText: v.replyText || '', docIds: v.docs.slice(), support: v.support })),
+        newSupport, supportRatio: +supportRatio.toFixed(4), rawRisk: +rawRisk.toFixed(4), adaptationFade: +adaptationFade.toFixed(4),
+        totalDocs: docs.length, risk: +risk.toFixed(4)
+      });
+      if (out.length >= 64) break;
+    }
+    out.sort((a, b) => b.risk - a.risk || b.newSupport - a.newSupport || a.id.localeCompare(b.id));
+    this.interference = out.slice(0, 64);
+    for (const g of this.interference) {
+      if (!this.interferenceByInput.has(g.inputKey)) this.interferenceByInput.set(g.inputKey, []);
+      this.interferenceByInput.get(g.inputKey).push(g);
+    }
+  }
+
+  interferenceCandidate(inputKeys = [], replyText = '', { gain = 0.8 } = {}) {
+    if (!this.features.interferenceManagement) return { mode: 'off', factor: 1, risk: 0, reason: 'feature-off' };
+    const inKey = [...new Set((inputKeys || []).filter(k => this._isLexicalKey(k)))].join(' ');
+    const groups = this.interferenceByInput.get(inKey) || [];
+    const replyKey = [...new Set(this.keyList(replyText).filter(k => this._isLexicalKey(k)))].join(' ');
+    if (!groups.length) return { mode: 'managed', factor: 1, risk: 0, reason: 'no-interference' };
+    let best = null;
+    for (const g of groups) {
+      if (g.priorReplyKey !== replyKey || !(g.risk > 0)) continue;
+      if (!best || g.risk > best.risk) best = g;
+    }
+    if (!best) return { mode: 'managed', factor: 1, risk: 0, reason: 'not-prior-anchor' };
+    const factor = +(1 + gain * best.risk).toFixed(4);
+    return {
+      mode: 'managed', factor, risk: best.risk, reason: 'protect-representative-prior',
+      anchorId: best.id, representativeDocId: best.representativeDocId,
+      priorSupport: best.priorSupport, newSupport: best.newSupport, priorDocIds: best.priorDocIds.slice(0, 6)
+    };
+  }
+
+  interferenceSummary(inputKeys = null) {
+    if (!this.features.interferenceManagement) return { mode: 'off', groupCount: 0, anchorCount: 0, groups: [], profile: null };
+    const keys = inputKeys ? [...new Set((inputKeys || []).filter(k => this._isLexicalKey(k)))] : null;
+    const keyStr = keys ? keys.join(' ') : null;
+    const groups = keyStr ? (this.interferenceByInput.get(keyStr) || []) : this.interference;
+    return {
+      mode: 'managed', groupCount: this.interference.length, anchorCount: this.interference.length,
+      groups: groups.slice(0, 12).map(g => ({
+        id: g.id, inputKey: g.inputKey, contextKey: g.contextKey,
+        representativeDocId: g.representativeDocId, priorReplyKey: g.priorReplyKey, priorReplyText: g.priorReplyText,
+        priorDocIds: g.priorDocIds.slice(), priorSupport: g.priorSupport,
+        newReplies: g.newReplies.map(v => ({ replyKey: v.replyKey, replyText: v.replyText, docIds: v.docIds.slice(), support: v.support })),
+        newSupport: g.newSupport, supportRatio: g.supportRatio, rawRisk: g.rawRisk, adaptationFade: g.adaptationFade,
+        totalDocs: g.totalDocs, risk: g.risk
+      })),
+      profile: keyStr ? this.interferenceCandidate(keys, '') : null
     };
   }
 

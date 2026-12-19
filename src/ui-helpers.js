@@ -101,6 +101,9 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       if (c.consolidation) {
         out.consolidation = { mode: c.consolidation.mode, factor: c.consolidation.factor, score: c.consolidation.score, coverage: c.consolidation.coverage, matchedCount: (c.consolidation.matched || []).length, reason: c.consolidation.reason };
       }
+      if (c.interference) {
+        out.interference = { mode: c.interference.mode, factor: c.interference.factor, risk: c.interference.risk, reason: c.interference.reason, priorSupport: c.interference.priorSupport, newSupport: c.interference.newSupport, priorDocCount: (c.interference.priorDocIds || []).length };
+      }
       if (Array.isArray(out.sources)) out.sources = out.sources.map(() => 'redacted');
       return out;
     });
@@ -167,6 +170,18 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
         ambiguous: !!copy.entities.ambiguous, reason: copy.entities.reason,
         referentCount: copy.entities.referent ? 1 : 0, referents: (copy.entities.referents || []).map(r => ({ confidence: r.confidence, recency: r.recency, mentions: r.mentions, relation: r.relation, docCount: (r.docIds || []).length })),
         priorTurns: copy.entities.priorTurns, currentTurn: copy.entities.currentTurn, minConfidence: copy.entities.minConfidence
+      };
+    }
+    if (copy.interference) {
+      copy.interference = {
+        mode: copy.interference.mode, groupCount: copy.interference.groupCount, anchorCount: copy.interference.anchorCount,
+        groups: (copy.interference.groups || []).map(g => ({
+          representativeDocId: g.representativeDocId, priorSupport: g.priorSupport, newSupport: g.newSupport,
+          supportRatio: g.supportRatio, rawRisk: g.rawRisk, adaptationFade: g.adaptationFade, risk: g.risk,
+          totalDocs: g.totalDocs, priorDocCount: (g.priorDocIds || []).length,
+          newReplies: (g.newReplies || []).map(v => ({ support: v.support, docCount: (v.docIds || []).length }))
+        })),
+        profile: copy.interference.profile ? { mode: copy.interference.profile.mode, factor: copy.interference.profile.factor, risk: copy.interference.profile.risk, reason: copy.interference.profile.reason } : null
       };
     }
     if (copy.consolidation) {
@@ -244,6 +259,13 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
   const redactStats = stats => {
     if (!stats || typeof stats !== 'object') return stats;
     const s = JSON.parse(JSON.stringify(stats));
+    if (s.interference) {
+      s.interference = {
+        mode: s.interference.mode, groupCount: s.interference.groupCount, anchorCount: s.interference.anchorCount,
+        groups: (s.interference.groups || []).map(g => ({ representativeDocId: g.representativeDocId, priorSupport: g.priorSupport, newSupport: g.newSupport, risk: g.risk, rawRisk: g.rawRisk, adaptationFade: g.adaptationFade, priorDocCount: (g.priorDocIds || []).length, newReplies: (g.newReplies || []).map(v => ({ support: v.support, docCount: (v.docIds || []).length })) })),
+        profile: s.interference.profile ? { mode: s.interference.profile.mode, factor: s.interference.profile.factor, risk: s.interference.profile.risk, reason: s.interference.profile.reason } : null
+      };
+    }
     if (s.consolidation) {
       s.consolidation = {
         mode: s.consolidation.mode, entryCount: s.consolidation.entryCount, keyCount: s.consolidation.keyCount,

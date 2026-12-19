@@ -31,6 +31,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   entityGain: 1.0,
   wmGain: 0.8,
   consolidationGain: 0.5,
+  interferenceGain: 0.8,
   temporalGain: 0.5,
   temporalStalePenalty: 0.75,
   selectionTemperature: 0.48
@@ -730,6 +731,13 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       : { mode: 'off', factor: 1, score: 0, coverage: 0, matched: [], reason: 'unavailable' };
     c.consolidation = consolidation;
     c.consolidationFactor = consolidation.factor;
+    // Interference management: older representative evidence on an input gets
+    // a bounded retention factor when newer conflicting evidence outgrows it.
+    const interference = typeof language.interferenceCandidate === 'function'
+      ? language.interferenceCandidate(inputKeys, c.text, { gain: cfg.interferenceGain })
+      : { mode: 'off', factor: 1, risk: 0, reason: 'unavailable' };
+    c.interference = interference;
+    c.interferenceFactor = interference.factor;
     // Source reliability weights supporting citations by their observed
     // confirmation/correction history. Unknown or uncited sources stay 1.
     const source = language.features?.sourceReliability && typeof language.sourceWeightFor === 'function'
@@ -764,6 +772,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       * entityFactor
       * wmFactor
       * c.consolidationFactor
+      * c.interferenceFactor
       * source.factor
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
@@ -871,6 +880,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     contradictions: typeof language.contradictionSummary === 'function' ? language.contradictionSummary(inputKeys, prevKeys) : null,
     beliefs: typeof language.beliefSummary === 'function' ? language.beliefSummary() : null,
     consolidation: typeof language.consolidationSummary === 'function' ? language.consolidationSummary(inputKeys) : null,
+    interference: typeof language.interferenceSummary === 'function' ? language.interferenceSummary(inputKeys) : null,
     sources: typeof language.sourceSummary === 'function' ? language.sourceSummary() : null,
     temporal: typeof language.temporalSummary === 'function' ? language.temporalSummary(inputText, temporalQuery.queryTime) : null,
     entities: entityProfile || null,
