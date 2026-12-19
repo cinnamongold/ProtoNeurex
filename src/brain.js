@@ -326,7 +326,8 @@ export class Brain {
         } : { applied: [], matches: [], mistakes: [] },
         repetition: +c.repetition.toFixed(4), final: +c.final.toFixed(4),
         verbatim: c.verbatim, experiences: c.experienceIds,
-        approximations: c.approximations || [], paths: c.paths || []
+        approximations: c.approximations || [], paths: c.paths || [],
+        indirectExplain: +(c.indirectExplain ?? 0).toFixed(4), indirectPaths: c.indirectPaths || [], indirectBoosted: !!c.indirectBoosted
       })),
       guidanceKeys: result.guidanceKeys || [],
       guidance: result.guidance || null,

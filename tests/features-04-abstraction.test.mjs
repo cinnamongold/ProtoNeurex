@@ -91,13 +91,24 @@ test('held-out slot transfer picks the reply of the matching abstract class only
     return { hit, total };
   };
   const on = score(b);
-  assert.ok(on.hit >= 15, `abstraction on accuracy: ${on.hit}/${on.total}`);
+  assert.equal(on.hit, on.total, `abstraction on accuracy: ${on.hit}/${on.total}`);
 
   const offBrain = Brain.fromSave(JSON.parse(JSON.stringify(b.snapshot())));
   offBrain.setFeature('conceptAbstraction', false);
   const off = score(offBrain);
   assert.ok(off.hit <= 10, `abstraction off should be near chance: ${off.hit}/${off.total}`);
   assert.ok(on.hit >= off.hit + 5, `on ${on.hit} vs off ${off.hit}`);
+});
+
+test('regression: a class-conflicting candidate cannot steal a held-out pick on a low-margin seed', () => {
+  const b = trained();
+  const { msg, brain: rb } = run(b, 'kavo brings luma', 4);
+  assert.equal(msg.text, 'luma sings softly', 'seed 4 must keep the class-matching reply');
+  const good = rb.lastDiagnostics.candidates.find(c => c.text === 'luma sings softly');
+  const bad = rb.lastDiagnostics.candidates.find(c => c.text === 'luma rests quietly');
+  assert.equal(good.abstraction, 1);
+  assert.ok(bad && bad.abstraction === -1, 'wrong-class candidate is marked with class conflict');
+  assert.ok(good.final > bad.final * 1.3, `class conflict receives a clear discount: ${good.final} vs ${bad.final}`);
 });
 
 test('negative control: unseen words have no class and receive no class fit or boost', () => {

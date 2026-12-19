@@ -21,6 +21,8 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   roleGain: 1.0,
   agreementGain: 1.0,
   analogyGain: 1.0,
+  multiHopGain: 1.5,
+  abstractionMismatchPenalty: 0.6,
   selectionTemperature: 0.48
 });
 
@@ -582,10 +584,47 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       : null;
     c.repetition = repetitionFactor(signature(c.text), recentSigs, { maxPenalty: cfg.maxPenalty, penaltyWindow: cfg.penaltyWindow });
     c.relevance = c.relevanceScore ?? 0;
+    // Aggregated multi-hop support for this reply: only paths of two or more
+    // hops count, and each path keeps its independence/shared-provenance
+    // discount. A reply that names more strongly supported indirect targets
+    // explains the input better without letting direct one-hop neighbours win
+    // by default.
+    let indirectExplain = 0;
+    let indirectPaths = [];
+    const retrievedCandidate = (c.origins || []).includes('reuse') || (c.baseRelevance ?? 0) > 0;
+    if (useAggregatedPaths && indirect && indirect.size && retrievedCandidate) {
+      const replyKeys = [...new Set(language.contentKeys(keys))];
+      const entries = [];
+      for (const k of replyKeys) {
+        const h = indirect.get(k);
+        if (!h || h.hop < 2 || !(h.weight > 0)) continue;
+        // Only independent multi-hop evidence counts; a single provenance
+        // chain does not get an extra selection boost beyond its relevance.
+        if ((h.independentGroups || 1) < 2) continue;
+        const contribution = h.weight * (1 + 0.25 * Math.max(0, (h.independentGroups || 1) - 1)) * (h.sharedDocDiscount ?? 1);
+        entries.push({
+          target: k, hop: h.hop, weight: +h.weight.toFixed(4), independentGroups: h.independentGroups ?? 1,
+          sharedDocDiscount: h.sharedDocDiscount ?? 1, contribution: +contribution.toFixed(4),
+          path: h.path, docIds: (h.docIds || []).slice(0, 6)
+        });
+      }
+      entries.sort((a, b) => b.contribution - a.contribution || a.target.localeCompare(b.target));
+      const top = entries.slice(0, 3);
+      indirectExplain = Math.min(1, top.reduce((n, e) => n + e.contribution, 0));
+      indirectPaths = top;
+    }
+    c.indirectExplain = +indirectExplain.toFixed(4);
+    c.indirectPaths = indirectPaths;
+    c.indirectBoosted = false;
+    // Bound frame variables are role substitutions, not class slots; do not
+    // apply the mismatch penalty to repeated-variable binding frames.
+    const abstractionFactor = c.abstractionFit < 0 && language.features?.conceptAbstraction && !(c.bindings && c.bindings.length)
+      ? cfg.abstractionMismatchPenalty : 1;
     // One covered input key is ordinary alignment; only extra concepts that
     // no single verbatim reply explains together earn the composition bonus.
     const coverageBonus = 1 + cfg.compositionGain * Math.max(0, c.coverage - Math.max(1, bestVerbatimCoverage));
     c.final = c.base
+      * abstractionFactor
       * (1 + 1.8 * c.neuralAlignment * (neuralMode === 'off' ? 0 : cfg.neuralGain))
       * (1 + cfg.guidanceGain * c.guidance)
       * (1 + cfg.associationGain * c.assoc)
@@ -600,6 +639,24 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       * (1 + cfg.analogyGain * (c.analogy ? 0.1 : 0))
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
+  }
+  // Indirect evidence changes selection only when one retrieved candidate
+  // explains the input distinctly better than every other retrieved candidate.
+  // Dense concept graphs otherwise give almost every reply a similar
+  // multi-hop trace; requiring a 1.35x margin over the runner-up keeps that
+  // weak shared signal from perturbing unrelated decisions.
+  if (useAggregatedPaths) {
+    const eligible = candidates
+      .filter(c => c.indirectExplain > 0 && ((c.origins || []).includes('reuse') || (c.baseRelevance ?? 0) > 0))
+      .sort((a, b) => b.indirectExplain - a.indirectExplain || a.text.localeCompare(b.text));
+    if (eligible.length) {
+      const best = eligible[0];
+      const runnerUp = eligible[1]?.indirectExplain || 0;
+      if (best.indirectExplain >= 0.35 && best.indirectExplain > 1.35 * runnerUp) {
+        best.indirectBoosted = true;
+        best.final *= 1 + cfg.multiHopGain * best.indirectExplain;
+      }
+    }
   }
   candidates.sort((a, b) => b.final - a.final || a.text.localeCompare(b.text));
 
@@ -629,7 +686,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   const roleStrength = pool[0].role ? 1 : 0;
   const agreementStrength = pool[0].agreement ? 1 : 0;
   const analogyStrength = pool[0].analogy ? 1 : 0;
-  let confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength));
+  const indirectStrength = pool[0].indirectBoosted ? Math.min(1, pool[0].indirectExplain || 0) : 0;
+  let confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength + 0.5 * indirectStrength));
   if (conflicted) confidence = Math.max(0, confidence - 0.5 * Math.max(0.2, contradictionProfile.uncertainty || 0.5));
   else if (unresolvedConflict) confidence = Math.max(0, confidence - 0.15);
   const temp = Math.max(0.07, cfg.selectionTemperature * Math.exp(-3 * confidence));

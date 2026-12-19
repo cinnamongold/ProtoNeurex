@@ -120,6 +120,18 @@ test('real reply retrieval uses aggregated paths only with the feature on', () =
   assert.ok(onCand && onCand.relevance > 0);
   assert.equal(offCand.relevance, 0);
   assert.ok(onCand.experiences.includes('exp_7'));
+  // Aggregated indirect evidence explains the input better than direct
+  // neighbours and can be chosen, while feature off never chooses it.
+  assert.equal(onRuns.filter(r => r.msg.text === 'loron glints softly').length, 6, 'indirect reply is chosen on all seeds');
+  assert.ok(offRuns.every(r => r.msg.text !== 'loron glints softly'), 'feature off does not choose the indirect reply');
+  assert.ok(onCand.indirectExplain > 0.5, 'indirect explanation score is reported');
+  assert.equal(onCand.indirectBoosted, true, 'distinctive indirect explanation earns the selection boost');
+  assert.ok(onCand.indirectPaths.some(p => p.target === 'loron' && p.hop >= 2 && p.independentGroups >= 2));
+  const direct = onRuns[0].cands.find(c => c.text === 'wavo glints');
+  assert.ok(direct && onCand.indirectExplain > direct.indirectExplain, 'indirect candidate explains more input evidence than the direct candidate');
+  assert.equal(direct.indirectBoosted, false, 'weak direct candidate is not boosted');
+  assert.equal(offCand.indirectExplain, 0);
+  assert.deepEqual(offCand.indirectPaths, []);
   const ev = onRuns[0].diag.retrieval.indirect.filter(p => p.to === 'loron');
   assert.ok(ev.length >= 1);
   assert.ok(ev.some(p => p.independentGroups >= 2 && p.docIds.length >= 2 && p.weight > 0));
