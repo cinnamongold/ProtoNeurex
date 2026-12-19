@@ -1,0 +1,170 @@
+{
+  "generatedAt": "2026-12-19T04:59:43.207Z",
+  "suiteA_structural": {
+    "turns": 50,
+    "emptyRate": 0,
+    "expectedCandidateRate": 1,
+    "expectedChosenRate": 0.52,
+    "mrr": 1,
+    "novelChosenRate": 0.52,
+    "verbatimChosenRate": 0.48,
+    "compositionCandidates": 20,
+    "compositionChosenNovel": false,
+    "reproducible": true,
+    "distinctAcross24Seeds": 3,
+    "perPrompt": [
+      {
+        "input": "welcome neo",
+        "expected": "glad to see neo!",
+        "chosenHit": 0.6,
+        "candHit": 1,
+        "distinct": 3
+      },
+      {
+        "input": "fen tuli",
+        "expected": "the fen holds tuli",
+        "chosenHit": 0.5,
+        "candHit": 1,
+        "distinct": 3
+      },
+      {
+        "input": "dax sees vora",
+        "expected": "vora greets dax warmly",
+        "chosenHit": 0.5,
+        "candHit": 1,
+        "distinct": 3
+      },
+      {
+        "input": "tova brings plim",
+        "expected": "plim arrives with tova",
+        "chosenHit": 0.5,
+        "candHit": 1,
+        "distinct": 3
+      },
+      {
+        "input": "lori at noon",
+        "expected": "lori rests at noon.",
+        "chosenHit": 0.5,
+        "candHit": 1,
+        "distinct": 3
+      }
+    ]
+  },
+  "suiteB_unfamiliar": {
+    "one-unknown-slot": {
+      "input": "welcome quorvax",
+      "expected": "glad to see quorvax!",
+      "emptyRate": 0,
+      "expectedCandidateRate": 1,
+      "expectedChosenRate": 0.1667
+    },
+    "unknown-second-slot": {
+      "input": "fen quorvax",
+      "expected": "the fen holds quorvax",
+      "emptyRate": 0,
+      "expectedCandidateRate": 1,
+      "expectedChosenRate": 0.1667
+    },
+    "misspelling": {
+      "input": "wlecome ivy",
+      "expected": "glad to see ivy!",
+      "emptyRate": 0,
+      "expectedCandidateRate": 1,
+      "expectedChosenRate": 0
+    },
+    "mostly-unknown": {
+      "input": "dax zibble wug",
+      "expected": null,
+      "emptyRate": 0,
+      "expectedCandidateRate": null,
+      "expectedChosenRate": null
+    },
+    "all-unknown": {
+      "input": "zibble wubba flarn",
+      "expected": null,
+      "emptyRate": 0,
+      "expectedCandidateRate": null,
+      "expectedChosenRate": null
+    },
+    "acquisition": {
+      "acquired": true,
+      "recalled": false,
+      "reply": "dax rings soft"
+    }
+  },
+  "suiteC_guidance": {
+    "pairsCompared": 20,
+    "meanTargetScoreDelta": 2.1711,
+    "pairedChoiceChangeRate": 0.5,
+    "rawCommentLeaks": 0,
+    "perInput": [
+      {
+        "input": "torch north",
+        "prefer": "the torch is bright",
+        "meanScoreDelta": 2.1711,
+        "choiceChanged": 5
+      },
+      {
+        "input": "ember north",
+        "prefer": "the ember is bright",
+        "meanScoreDelta": 2.1711,
+        "choiceChanged": 5
+      }
+    ],
+    "guidanceKeyCount": 5
+  },
+  "suiteD_correctionTransfer": {
+    "heldOutCandidateRate": 0.5,
+    "heldOutChosenRate": 0.25,
+    "uncorrectedPatternRate": 0.5,
+    "taughtCorrectedRate": 0,
+    "details": [
+      {
+        "input": "vemi nol",
+        "expected": "vemi zub nol",
+        "candidateRate": 1,
+        "chosenRate": 0.5
+      },
+      {
+        "input": "juna lim",
+        "expected": "juna zub lim",
+        "candidateRate": 0,
+        "chosenRate": 0
+      }
+    ]
+  },
+  "suiteE_correctionBasics": {
+    "punctuationCorrectionAccepted": true,
+    "supportUnchanged": true,
+    "revisionsAfterFix": 2,
+    "repeatedCorrectionChanged": false,
+    "revisionsAfterRepeat": 2,
+    "cancelNoop": true
+  },
+  "suiteF_performance": {
+    "n50": {
+      "totalTeachMs": 266.8,
+      "meanTeachMs": 5.34,
+      "meanRespondMs": 28.71,
+      "rebuildMs": 7.51,
+      "heapUsedMB": 24.9,
+      "templates": 50
+    },
+    "n200": {
+      "totalTeachMs": 6793.8,
+      "meanTeachMs": 33.97,
+      "meanRespondMs": 89.04,
+      "rebuildMs": 67.33,
+      "heapUsedMB": 74.7,
+      "templates": 202
+    },
+    "n500": {
+      "totalTeachMs": 57145.6,
+      "meanTeachMs": 114.29,
+      "meanRespondMs": 200.34,
+      "rebuildMs": 266.22,
+      "heapUsedMB": 62.1,
+      "templates": 503
+    }
+  }
+}
