@@ -121,6 +121,127 @@ export class Brain {
     this.wm = this._emptyWorkingMemory();
     this.lastWmProfile = null;
     this.replay = this._emptyReplay();
+    this.calibrationState = this._emptyCalibrationState();
+  }
+
+  // --- feature 23: calibrated uncertainty outcome tracking -----------------
+  // Recent prediction confidences and correction/teaching feedback form a
+  // bounded learned outcome record used as a small calibration bias.
+  _emptyCalibrationState() {
+    return { predictions: [], correct: 0, errors: 0, brierSum: 0, lastConfidence: null, lastUncertaintyLevel: null, lastUnsure: null, lastHedged: null };
+  }
+
+  _calibrationKey(text) {
+    return [...new Set(this.language.keyList(String(text ?? '')).filter(k => this.language._isLexicalKey(k)))].slice(0, 12).join(' ');
+  }
+
+  _calibrationOutcome() {
+    if (!this.settings.features.calibratedUncertainty) return 0;
+    const s = this.calibrationState;
+    const total = s.correct + s.errors;
+    if (!total) return 0;
+    const bias = ((s.correct - s.errors) / Math.max(4, total)) * 0.15;
+    return +Math.max(-0.15, Math.min(0.15, bias)).toFixed(4);
+  }
+
+  _recordCalibrationPrediction({ confidence, inputKey, replySig, hedged = false, unsure = false, level = null, turn = this.seq, at = this._now() }) {
+    if (!this.settings.features.calibratedUncertainty) return;
+    const s = this.calibrationState;
+    if (!Number.isFinite(confidence)) return;
+    const conf = +Math.max(0, Math.min(1, confidence)).toFixed(4);
+    s.predictions.push({
+      turn, inputKey: String(inputKey || '').slice(0, 160), replySig: String(replySig || '').slice(0, 160),
+      confidence: conf, hedged: !!hedged, at, outcome: null
+    });
+    s.lastConfidence = conf;
+    s.lastUncertaintyLevel = typeof level === 'string' ? level : (conf < 0.35 ? 'high' : (conf < 0.6 ? 'moderate' : 'low'));
+    s.lastUnsure = !!unsure;
+    s.lastHedged = !!hedged;
+    while (s.predictions.length > 24) s.predictions.shift();
+  }
+
+  _settlePrediction(pred, outcome, { now, resolution }) {
+    const s = this.calibrationState;
+    pred.outcome = outcome;
+    pred.resolvedAt = now;
+    pred.resolution = resolution;
+    if (outcome === 1) s.correct++; else s.errors++;
+    s.brierSum = +(s.brierSum + Math.pow(pred.confidence - outcome, 2)).toFixed(4);
+  }
+
+  _markCalibrationMistake({ inputKey = null, now = this._now(), reason = 'correction' } = {}) {
+    if (!this.settings.features.calibratedUncertainty) return null;
+    const s = this.calibrationState;
+    for (let i = s.predictions.length - 1; i >= 0; i--) {
+      const p = s.predictions[i];
+      if (p.outcome !== null) continue;
+      if (inputKey && p.inputKey !== inputKey) continue;
+      this._settlePrediction(p, 0, { now, resolution: reason });
+      return p;
+    }
+    return null;
+  }
+
+  _resolveCalibrationTeach({ inputKey, replySig, now = this._now() } = {}) {
+    if (!this.settings.features.calibratedUncertainty) return null;
+    const s = this.calibrationState;
+    for (let i = s.predictions.length - 1; i >= 0; i--) {
+      const p = s.predictions[i];
+      if (p.outcome !== null || p.inputKey !== inputKey) continue;
+      const outcome = p.replySig === replySig ? 1 : 0;
+      this._settlePrediction(p, outcome, { now, resolution: outcome === 1 ? 'confirmed-by-teach' : 'different-reply-taught' });
+      return p;
+    }
+    return null;
+  }
+
+  _calibrationSnapshot() {
+    const s = this.calibrationState;
+    return {
+      predictions: s.predictions.map(p => ({ ...p })),
+      correct: s.correct, errors: s.errors, brierSum: s.brierSum,
+      lastConfidence: s.lastConfidence, lastUncertaintyLevel: s.lastUncertaintyLevel,
+      lastUnsure: s.lastUnsure, lastHedged: s.lastHedged
+    };
+  }
+
+  _restoreCalibration(raw) {
+    const clean = this._emptyCalibrationState();
+    if (!raw || typeof raw !== 'object') { this.calibrationState = clean; return; }
+    const nonNegInt = v => Number.isInteger(v) && v >= 0 ? v : 0;
+    clean.correct = nonNegInt(raw.correct);
+    clean.errors = nonNegInt(raw.errors);
+    clean.brierSum = Number.isFinite(raw.brierSum) && raw.brierSum >= 0 ? raw.brierSum : 0;
+    clean.lastConfidence = Number.isFinite(raw.lastConfidence) ? Math.max(0, Math.min(1, raw.lastConfidence)) : null;
+    clean.lastUncertaintyLevel = typeof raw.lastUncertaintyLevel === 'string' ? raw.lastUncertaintyLevel : null;
+    clean.lastUnsure = typeof raw.lastUnsure === 'boolean' ? raw.lastUnsure : null;
+    clean.lastHedged = typeof raw.lastHedged === 'boolean' ? raw.lastHedged : null;
+    const str = (v, max = 160) => typeof v === 'string' ? v.slice(0, max) : '';
+    if (Array.isArray(raw.predictions)) {
+      clean.predictions = raw.predictions.filter(p => p && typeof p === 'object')
+        .slice(-24).map(p => ({
+          turn: Number.isFinite(p.turn) ? p.turn : 0, inputKey: str(p.inputKey), replySig: str(p.replySig),
+          confidence: Number.isFinite(p.confidence) ? Math.max(0, Math.min(1, p.confidence)) : 0,
+          hedged: !!p.hedged, at: str(p.at, 80), outcome: p.outcome === 0 || p.outcome === 1 ? p.outcome : null,
+          ...(typeof p.resolvedAt === 'string' ? { resolvedAt: p.resolvedAt } : {}),
+          ...(typeof p.resolution === 'string' ? { resolution: p.resolution } : {})
+        }));
+    }
+    this.calibrationState = clean;
+  }
+
+  calibrationSummary() {
+    const s = this.calibrationState;
+    const mode = this.settings.features.calibratedUncertainty ? 'calibrated' : 'off';
+    return {
+      mode, active: mode === 'calibrated',
+      predictions: s.predictions.length, openPredictions: s.predictions.filter(p => p.outcome === null).length,
+      correct: s.correct, errors: s.errors, brierSum: s.brierSum,
+      brierScore: s.predictions.some(p => p.outcome !== null) ? +(s.brierSum / Math.max(1, s.correct + s.errors)).toFixed(4) : null,
+      outcomeBias: this._calibrationOutcome(),
+      lastConfidence: s.lastConfidence, lastUncertaintyLevel: s.lastUncertaintyLevel,
+      lastUnsure: s.lastUnsure, lastHedged: s.lastHedged
+    };
   }
 
   // --- feature 21: spaced internal replay ---------------------------------
@@ -750,6 +871,7 @@ export class Brain {
     if (!res.deduped) this.language.appendExperience(res.record);
     else this.rebuild();
     if (!res.deduped) this.lastNeuralFeedback = this._feedback(input, res.record.reply, { reward: 0.8 });
+    this._resolveCalibrationTeach({ inputKey: this._calibrationKey(input), replySig: signature(res.record.reply), now });
     return { ...res, neural: this.lastNeuralFeedback };
   }
 
@@ -837,10 +959,20 @@ export class Brain {
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
       neuralMode: this.settings.neuralMode, entityProfile, wmProfile, replayProfile,
-      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain }
+      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, calibrationOutcome: this._calibrationOutcome() }
     });
-    this._recordEntityTurn(raw, result.status === 'ok' && result.chosen ? result.chosen.text : '', now);
+    const calibration = result.calibration || null;
+    const hedgedReply = !!(calibration?.hedged && result.hedgeText);
+    const displayedText = result.status === 'ok' && result.chosen ? (hedgedReply ? result.hedgeText : result.chosen.text) : '';
+    this._recordEntityTurn(raw, displayedText, now);
     this._recordWorkingMemory(raw, result, now, priorUser);
+    if (result.status === 'ok' && result.chosen) {
+      this._recordCalibrationPrediction({
+        confidence: calibration?.confidence ?? 0, inputKey: this._calibrationKey(raw),
+        replySig: signature(displayedText), hedged: hedgedReply, unsure: !!calibration?.unsure,
+        level: calibration?.uncertaintyLevel || null, turn: this.seq, at: now
+      });
+    }
     this.lastDiagnostics = {
       turn: this.seq, seed: useSeed, status: result.status,
       candidates: (result.candidates || []).map(c => ({
@@ -892,6 +1024,9 @@ export class Brain {
       replay: result.replay || replayProfile || null,
       replayState: this.replaySummary(),
       novelty: result.novelty || null,
+      calibration,
+      hedge: result.hedge || null,
+      calibrationState: this.calibrationSummary(),
       sources: result.sources || null,
       temporal: result.temporal || null,
       entities: result.entities || entityProfile || null,
@@ -908,27 +1043,34 @@ export class Brain {
       selection: result.selection || null,
       neural: result.neural || { mode: this.settings.neuralMode }
     };
+    this.lastDiagnostics.calibrationState = this.calibrationSummary();
     if (result.status !== 'ok' || !result.chosen) {
       return this._reply({ kind: 'status', text: result.statusText, at: now, replyKind: result.status || 'insufficient-language' });
     }
     const chosen = result.chosen;
-    // Map displayed reply to an experience for correction lineage.
+    // Map displayed reply to an experience for correction lineage. A hedged
+    // reply lists learned alternatives, so it does not map to one experience.
     let experienceId = null;
-    if (chosen.experienceIds.length === 1 && (chosen.kind === 'reuse' || chosen.kind === 'analogy')) {
-      experienceId = chosen.experienceIds[0];
-    } else if (chosen.verbatim) {
-      const match = this.language.docs.find(d => signature(d.rec.reply) === signature(chosen.text));
-      if (match) experienceId = match.id;
+    if (!hedgedReply) {
+      if (chosen.experienceIds.length === 1 && (chosen.kind === 'reuse' || chosen.kind === 'analogy')) {
+        experienceId = chosen.experienceIds[0];
+      } else if (chosen.verbatim) {
+        const match = this.language.docs.find(d => signature(d.rec.reply) === signature(chosen.text));
+        if (match) experienceId = match.id;
+      }
     }
-    this._rememberOutput(chosen.text);
+    this._rememberOutput(displayedText);
     // A generated reply is a hypothesis, not evidence: it is recorded in a
     // transient list and never added to the store, support counts or learning.
     this.selfGeneratedTurns = (this.selfGeneratedTurns || 0) + 1;
-    this.hypotheses.push({ text: chosen.text, kind: chosen.kind, seed: useSeed, at: now });
+    this.hypotheses.push({ text: displayedText, kind: hedgedReply ? 'hedged' : chosen.kind, seed: useSeed, at: now });
     while (this.hypotheses.length > 24) this.hypotheses.shift();
     return this._reply({
-      kind: 'generated', subtype: chosen.kind, text: chosen.text, at: now, replyKind: chosen.kind,
+      kind: 'generated', subtype: hedgedReply ? 'hedged' : chosen.kind, text: displayedText, at: now, replyKind: hedgedReply ? 'hedged' : chosen.kind,
       experienceId, provenance: chosen.experienceIds, seed: useSeed,
+      hedged: hedgedReply, alternatives: hedgedReply ? calibration.alternatives.slice() : undefined,
+      confidence: calibration?.active ? calibration.confidence : null,
+      uncertainty: calibration?.active ? { level: calibration.uncertaintyLevel, confidence: calibration.confidence, unsure: calibration.unsure, hedged: hedgedReply, hedgeSuppressed: calibration.hedgeSuppressed } : null,
       neural: { mode: this.settings.neuralMode, alignment: +chosen.neuralAlignment.toFixed(4) },
       guidance: +chosen.guidance.toFixed(4), correction: +(chosen.correction ?? 0).toFixed(4),
       repetition: +chosen.repetition.toFixed(4)
@@ -1015,6 +1157,7 @@ export class Brain {
       if (this.wm.resolved.length > 12) this.wm.resolved = this.wm.resolved.slice(-12);
     }
     this._rememberOutput(res.record.reply);
+    this._markCalibrationMistake({ inputKey: this._calibrationKey(prompt), now, reason: 'correction' });
     void parsed;
     return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback };
   }
@@ -1038,6 +1181,7 @@ export class Brain {
       entityContinuity: this._entitySnapshot(),
       workingMemory: this._workingMemorySnapshot(),
       replay: this._replaySnapshot(),
+      calibration: this._calibrationSnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -1074,6 +1218,7 @@ export class Brain {
     brain._restoreEntityState(save.entityContinuity);
     brain._restoreWorkingMemory(save.workingMemory);
     brain._restoreReplay(save.replay);
+    brain._restoreCalibration(save.calibration);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -1104,6 +1249,7 @@ export class Brain {
       interference: this.language.interferenceSummary ? this.language.interferenceSummary() : null,
       replay: this.replaySummary(),
       novelty: this.language.noveltySummary ? this.language.noveltySummary() : null,
+      calibration: this.calibrationSummary(),
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,
       entityContinuity: this.entityContinuitySummary(),

@@ -190,6 +190,25 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
         profile: copy.interference.profile ? { mode: copy.interference.profile.mode, factor: copy.interference.profile.factor, risk: copy.interference.profile.risk, reason: copy.interference.profile.reason } : null
       };
     }
+    if (copy.calibration) {
+      const c = copy.calibration;
+      copy.calibration = {
+        mode: c.mode, active: !!c.active, confidence: c.confidence, uncertaintyLevel: c.uncertaintyLevel,
+        unsure: !!c.unsure, hedged: !!c.hedged, threshold: c.threshold, conflictBypass: !!c.conflictBypass,
+        hedgeSuppressed: c.hedgeSuppressed, alternativeCount: (c.alternatives || []).length,
+        alternativeFinals: (c.alternativeFinals || []).slice(), components: c.components,
+        evidenceCount: (c.evidenceIds || []).length, supportSum: c.supportSum, revisedDocs: c.revisedDocs, reason: c.reason
+      };
+    }
+    if (copy.calibrationState) {
+      const cs = copy.calibrationState;
+      copy.calibrationState = {
+        mode: cs.mode, active: !!cs.active, predictions: cs.predictions, openPredictions: cs.openPredictions,
+        correct: cs.correct, errors: cs.errors, brierSum: cs.brierSum, brierScore: cs.brierScore, outcomeBias: cs.outcomeBias,
+        lastConfidence: cs.lastConfidence, lastUncertaintyLevel: cs.lastUncertaintyLevel, lastUnsure: cs.lastUnsure, lastHedged: cs.lastHedged
+      };
+    }
+    if (copy.hedge) copy.hedge = { style: copy.hedge.style, alternativeCount: copy.hedge.alternativeCount };
     if (copy.novelty) {
       const n = copy.novelty;
       copy.novelty = {
@@ -290,6 +309,9 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
   const redactStats = stats => {
     if (!stats || typeof stats !== 'object') return stats;
     const s = JSON.parse(JSON.stringify(stats));
+    if (s.calibration) {
+      s.calibration = { ...s.calibration, active: !!s.calibration.active };
+    }
     if (s.novelty) {
       const n = s.novelty;
       s.novelty = {

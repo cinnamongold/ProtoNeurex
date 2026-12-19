@@ -35,6 +35,9 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   replayGain: 0.25,
   noveltyReusePenalty: 0.45,
   noveltyUncertainty: 0.35,
+  calibrationThreshold: 0.35,
+  calibrationNoveltyPenalty: 0.35,
+  calibrationConflictPenalty: 0.25,
   temporalGain: 0.5,
   temporalStalePenalty: 0.75,
   selectionTemperature: 0.48
@@ -606,6 +609,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     c.coverage = coverageKeys.reduce((n, k) => n + (replySet.has(k) ? 1 : 0), 0);
     if (c.verbatim && c.coverage > bestVerbatimCoverage) bestVerbatimCoverage = c.coverage;
   }
+  const bestNonVerbatimCoverage = candidates.reduce((m, c) => c.verbatim ? m : Math.max(m, c.coverage || 0), 0);
   const recentSigs = recentOutputs.map(signature);
   const noveltyProfile = language.features?.noveltyDetection && typeof language.noveltyProfile === 'function'
     ? language.noveltyProfile(inputKeys)
@@ -771,7 +775,10 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     if (noveltyProfile?.active) {
       let factor = 1;
       let reason = 'neutral';
-      if (c.verbatim && noveltyProfile.score > 0) {
+      // Only discount verbatim reuse that is still competitive on input
+      // coverage; a low-coverage stored reply is already handled by the
+      // composition/coverage bonus and must not be double-penalized.
+      if (c.verbatim && noveltyProfile.score > 0 && c.coverage >= bestNonVerbatimCoverage) {
         if (noveltyProfile.status === 'novel') { factor = 1 - cfg.noveltyReusePenalty * noveltyProfile.score; reason = 'discount-verbatim-reuse-novel'; }
         else if (noveltyProfile.status === 'paraphrase') { factor = 1 - cfg.noveltyReusePenalty * 0.35 * noveltyProfile.score; reason = 'discount-verbatim-reuse-paraphrase'; }
         else if (noveltyProfile.status === 'rare-known') { factor = 1 - cfg.noveltyReusePenalty * 0.25 * noveltyProfile.score; reason = 'discount-verbatim-reuse-rare'; }
@@ -902,6 +909,79 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       if (x <= 0) { chosen = pool[i]; chosenIndex = i; chosenProbability = weights[i] / total; break; }
     }
   }
+  // Calibrated uncertainty: combine evidence strength (weighted supporting
+  // documents), consistency (distinct-candidate margin), observed outcomes
+  // (corrections, reliability, belief revisions and recent feedback bias),
+  // with penalties for distributional novelty and unresolved conflicts.
+  // Low confidence is surfaced by listing learned alternative replies rather
+  // than asserting one candidate as certain; raw thresholds are documented in
+  // docs/FEATURES.md and never encode domain knowledge.
+  let calibration;
+  let hedgeText = null;
+  let hedged = false;
+  let unsure = false;
+  let uncertaintyLevel = 'off';
+  if (!language.features?.calibratedUncertainty) {
+    calibration = {
+      mode: 'off', active: false, confidence: 0, uncertaintyLevel: 'off', unsure: false, hedged: false,
+      threshold: cfg.calibrationThreshold, conflictBypass: false, hedgeSuppressed: 'feature-off', alternatives: [],
+      components: { evidenceStrength: 0, consistency: 0, outcome: 0, noveltyPenalty: 0, conflictPenalty: 0, outcomeBias: 0 },
+      evidenceIds: [], supportSum: 0, revisedDocs: 0, reason: 'feature-off'
+    };
+  } else {
+    const docById = new Map(language.docs.map(doc => [doc.id, doc]));
+    const evidenceIds = [...new Set(chosen.experienceIds || [])].slice(0, 16);
+    let supportSum = 0, revisedDocs = 0;
+    for (const id of evidenceIds) {
+      const rec = docById.get(id)?.rec;
+      if (!rec) continue;
+      supportSum += Math.max(1, Number(rec.support) || 1);
+      if (Array.isArray(rec.revisions) && rec.revisions.length > 1) revisedDocs++;
+    }
+    const evidenceStrength = supportSum / (supportSum + 2);
+    const topSig = signature(pool[0].text);
+    const rival = candidates.find(c => signature(c.text) !== topSig);
+    const distinctMargin = rival ? Math.max(0, (pool[0].final - rival.final) / (Math.abs(pool[0].final) || 1)) : 0.8;
+    const consistency = Math.min(1, distinctMargin / 0.35);
+    let outcome = 0.5 + 0.25 * Math.max(-1, Math.min(1, ((chosen.sourceReliability ?? cfg.sourceNeutral) - cfg.sourceNeutral) / Math.max(0.01, 1 - cfg.sourceNeutral)));
+    if (chosen.correctionEvidence?.applied?.length) outcome += 0.12;
+    if (chosen.correctionEvidence?.mistakes?.length) outcome -= 0.25;
+    if (chosen.belief?.status === 'superseded' || chosen.belief?.status === 'retracted') outcome -= 0.35;
+    else if (chosen.belief?.status === 'active' && chosen.belief.revised) outcome += 0.08;
+    const outcomeBias = Math.max(-0.15, Math.min(0.15, Number(options.calibrationOutcome) || 0));
+    outcome = Math.max(0, Math.min(1, outcome + outcomeBias));
+    const noveltyScore = noveltyProfile?.active ? (noveltyProfile.score || 0) : 0;
+    const conflictUncertainty = (unresolvedConflict && contradictionProfile?.active) ? Math.max(0, contradictionProfile.uncertainty || 0) : 0;
+    const noveltyPenalty = cfg.calibrationNoveltyPenalty * noveltyScore;
+    const conflictPenalty = cfg.calibrationConflictPenalty * conflictUncertainty;
+    const confidenceCal = Math.max(0, Math.min(0.95, 0.1 + 0.4 * evidenceStrength + 0.35 * consistency + 0.15 * outcome - noveltyPenalty - conflictPenalty));
+    const altCands = [];
+    const seenAlt = new Set();
+    for (const c of [chosen, ...candidates]) {
+      const sig = signature(c.text);
+      if (!sig || seenAlt.has(sig)) continue;
+      seenAlt.add(sig);
+      altCands.push({ text: c.text, final: +c.final.toFixed(4), experienceIds: (c.experienceIds || []).slice(0, 6) });
+      if (altCands.length >= 2) break;
+    }
+    const conflictBypass = conflicted && unresolvedConflict;
+    unsure = confidenceCal < cfg.calibrationThreshold;
+    hedged = unsure && !conflictBypass && altCands.length >= 2;
+    if (hedged) hedgeText = altCands.map(a => a.text).join(' / ');
+    const hedgeSuppressed = unsure && !hedged ? (conflictBypass ? 'conflict-balancing-path' : 'single-distinct-candidate') : null;
+    uncertaintyLevel = confidenceCal < cfg.calibrationThreshold ? 'high' : (confidenceCal < 0.6 ? 'moderate' : 'low');
+    calibration = {
+      mode: 'calibrated', active: true, confidence: +confidenceCal.toFixed(4), uncertaintyLevel,
+      unsure, hedged, threshold: cfg.calibrationThreshold, conflictBypass, hedgeSuppressed,
+      alternatives: altCands.map(a => a.text), alternativeFinals: altCands.map(a => a.final),
+      components: {
+        evidenceStrength: +evidenceStrength.toFixed(4), consistency: +consistency.toFixed(4), outcome: +outcome.toFixed(4),
+        noveltyPenalty: +noveltyPenalty.toFixed(4), conflictPenalty: +conflictPenalty.toFixed(4), outcomeBias
+      },
+      evidenceIds, supportSum, revisedDocs,
+      reason: hedged ? 'low-confidence-learned-alternatives' : (unsure ? 'low-confidence-' + (hedgeSuppressed || 'unhedged') : 'confidence-above-threshold')
+    };
+  }
   return {
     status: 'ok',
     chosen,
@@ -909,6 +989,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     selection: {
       poolSize: pool.length, chosenIndex, chosenProbability: +chosenProbability.toFixed(4),
       temperature: +temp.toFixed(4), confidence: +confidence.toFixed(4), ambiguous, topMargin: +topMargin.toFixed(4),
+      calibratedConfidence: calibration.confidence, uncertaintyLevel, unsure, hedged,
       conflicted, variantsInPool: poolVariantKeys.size,
       novelty: { mode: noveltyProfile?.mode || 'off', status: noveltyProfile?.status || 'off', score: noveltyProfile?.score || 0, confidencePenalty: +noveltyPenalty.toFixed(4) },
       contradiction: contradictionProfile && contradictionProfile.active ? {
@@ -951,6 +1032,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     temporal: typeof language.temporalSummary === 'function' ? language.temporalSummary(inputText, temporalQuery.queryTime) : null,
     entities: entityProfile || null,
     workingMemory: wmProfile || null,
+    calibration,
+    hedge: hedged ? { style: 'learned-alternatives', alternativeCount: 2 } : null,
+    hedgeText: hedged ? hedgeText : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),

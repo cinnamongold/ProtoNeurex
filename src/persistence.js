@@ -269,6 +269,17 @@ export function validateSave(save) {
       return { ok: false, error: 'Spaced replay state is invalid' };
     }
   }
+  if (save.calibration !== undefined) {
+    const cal = save.calibration;
+    if (!cal || typeof cal !== 'object' || !Array.isArray(cal.predictions) || cal.predictions.length > 24 ||
+      !Number.isInteger(cal.correct) || cal.correct < 0 || !Number.isInteger(cal.errors) || cal.errors < 0 ||
+      !Number.isFinite(cal.brierSum) || cal.brierSum < 0 ||
+      cal.predictions.some(p => !p || typeof p !== 'object' || typeof p.inputKey !== 'string' || typeof p.replySig !== 'string' ||
+        !Number.isFinite(p.confidence) || p.confidence < 0 || p.confidence > 1 ||
+        (p.outcome !== null && p.outcome !== 0 && p.outcome !== 1))) {
+      return { ok: false, error: 'Calibration state is invalid' };
+    }
+  }
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];
   if (!modes.includes(save.settings.neuralMode)) save.settings.neuralMode = 'on';
