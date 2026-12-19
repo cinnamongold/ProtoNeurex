@@ -110,6 +110,38 @@ export class Brain {
     this.seq = 1;
     this.lastDiagnostics = null;
     this.lastNeuralFeedback = null;
+    // Unfamiliar terms seen in conversation: contextual observations only,
+    // never definitions. Bounded; oldest least-seen entries are evicted.
+    this.unfamiliar = new Map();
+  }
+
+  _observeUnfamiliar(text, prevText, now) {
+    const observed = [];
+    for (const t of this.language.tokens(text)) {
+      if (!/^[\p{L}\p{N}]/u.test(t.text) || t.text.length < 2) continue;
+      const key = t.key;
+      if (this.language.vocabKeys.has(key)) continue;
+      if (this.language.canonKey(key) !== key) continue;
+      let entry = this.unfamiliar.get(key);
+      if (!entry) {
+        if (this.unfamiliar.size >= 512) {
+          let victim = null, victimScore = Infinity;
+          for (const [k, v] of this.unfamiliar) {
+            const score = (v.count || 1) * 1e13 + (Date.parse(v.lastSeen || '') || 0);
+            if (score < victimScore) { victimScore = score; victim = k; }
+          }
+          if (victim) this.unfamiliar.delete(victim);
+        }
+        entry = { key, surface: t.text, count: 0, firstSeen: now, lastSeen: now, contexts: [] };
+        this.unfamiliar.set(key, entry);
+      }
+      entry.count++;
+      entry.lastSeen = now;
+      const ctx = String(prevText || '').trim().slice(0, 80);
+      if (ctx && !entry.contexts.includes(ctx) && entry.contexts.length < 4) entry.contexts.push(ctx);
+      observed.push(key);
+    }
+    return observed;
   }
 
   _id() { return 'm' + (this.seq++); }
@@ -233,6 +265,7 @@ export class Brain {
     }
 
     // 4. Generative reply from learned language.
+    this._observeUnfamiliar(raw, priorUser, now);
     const useSeed = Number.isFinite(seed) ? (seed >>> 0) : freshSeed();
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
@@ -253,15 +286,19 @@ export class Brain {
           mistakes: (c.correctionEvidence.mistakes || []).map(m => ({ id: m.id, from: m.from, to: m.to, count: m.count, confidence: m.confidence }))
         } : { applied: [], matches: [], mistakes: [] },
         repetition: +c.repetition.toFixed(4), final: +c.final.toFixed(4),
-        verbatim: c.verbatim, experiences: c.experienceIds
+        verbatim: c.verbatim, experiences: c.experienceIds,
+        approximations: c.approximations || [], paths: c.paths || []
       })),
       guidanceKeys: result.guidanceKeys || [],
       guidance: result.guidance || null,
+      retrieval: result.retrieval || { broadened: 0, indirect: [], scoredDocs: 0 },
       correctionRules: (this.language.editRules || []).map(r => ({
         id: r.id, kind: r.kind, from: r.oldText, to: r.newText, left: r.left, right: r.right,
         count: r.count, confidence: +r.confidence.toFixed(3), conflicted: r.conflicted, experiences: r.experiences
       })),
-      unfamiliar: result.unfamiliar || [],
+      unfamiliar: (result.unfamiliar || []).map(u => ({
+        ...u, observations: this.unfamiliar.get(u.key)?.count || 0
+      })),
       selection: result.selection || null,
       neural: result.neural || { mode: this.settings.neuralMode }
     };
@@ -351,6 +388,7 @@ export class Brain {
       settings: { ...this.settings },
       chat: this.chat.map(m => ({ ...m })),
       recentOutputs: this.recentOutputs.slice(),
+      unfamiliar: [...this.unfamiliar.values()].map(e => ({ ...e, contexts: e.contexts.slice() })),
       seq: this.seq,
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
@@ -372,6 +410,17 @@ export class Brain {
     brain.created = save.created || brain.created;
     brain.chat = save.chat.map(m => ({ ...m }));
     brain.recentOutputs = save.recentOutputs.slice();
+    brain.unfamiliar = new Map();
+    for (const e of Array.isArray(save.unfamiliar) ? save.unfamiliar : []) {
+      if (!e || typeof e.key !== 'string' || !e.key) continue;
+      brain.unfamiliar.set(e.key, {
+        key: e.key, surface: typeof e.surface === 'string' ? e.surface : e.key,
+        count: Number.isFinite(e.count) ? e.count : 1,
+        firstSeen: typeof e.firstSeen === 'string' ? e.firstSeen : '',
+        lastSeen: typeof e.lastSeen === 'string' ? e.lastSeen : '',
+        contexts: Array.isArray(e.contexts) ? e.contexts.filter(x => typeof x === 'string').slice(0, 4) : []
+      });
+    }
     brain.seq = Math.max(Number.isInteger(save.seq) ? save.seq : 1, brain.chat.length + 1);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
@@ -389,6 +438,8 @@ export class Brain {
       guideLines: guidanceRecords.reduce((n, r) => n + r.guidance.length, 0),
       correctionsAnalyzed: this.language.correctionStats?.corrections || 0,
       editRules: (this.language.editRules || []).length,
+      unfamiliarTerms: this.unfamiliar.size,
+      unfamiliarObservations: [...this.unfamiliar.values()].reduce((n, e) => n + e.count, 0),
       chatTurns: this.chat.length,
       vocabulary: this.tokenizer.tokens.filter(t => t.kind !== 'special').length,
       merges: this.tokenizer.merges.length,

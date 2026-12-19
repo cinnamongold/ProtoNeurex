@@ -60,12 +60,59 @@ export function isCorrectable(msg) {
 }
 
 export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat = [], includeChat = false, tokenizer = null, experiences = [] }) {
+  // Redaction removes every text-bearing field from the turn, including new
+  // diagnostic evidence (rewrite surfaces, approximations, guidance keys,
+  // paths, selection pool), so an export without conversation keeps counts
+  // and numbers only.
   const redactTurn = turn => {
-    if (!turn || includeChat) return turn;
-    return {
-      ...turn,
-      candidates: (turn.candidates || []).map(({ text, ...rest }) => rest)
-    };
+    if (!turn || includeChat) return JSON.parse(JSON.stringify(turn));
+    const copy = JSON.parse(JSON.stringify(turn));
+    copy.candidates = (copy.candidates || []).map(c => {
+      const out = { ...c };
+      delete out.text;
+      out.approximations = (c.approximations || []).map(a => ({ position: a.position, similarity: a.similarity }));
+      out.pathCount = (c.paths || []).length;
+      delete out.paths;
+      if (c.correctionEvidence) {
+        out.correctionEvidence = {
+          appliedCount: (c.correctionEvidence.applied || []).length,
+          matchCount: (c.correctionEvidence.matches || []).length,
+          mistakeCount: (c.correctionEvidence.mistakes || []).length
+        };
+      }
+      return out;
+    });
+    if (Array.isArray(copy.correctionRules)) {
+      copy.correctionRules = copy.correctionRules.map(r => {
+        const { from, to, left, right, ...rest } = r;
+        return { ...rest, hasContext: left !== '*' || right !== '*' };
+      });
+    }
+    if (Array.isArray(copy.unfamiliar)) {
+      copy.unfamiliar = copy.unfamiliar.map(u => ({
+        equivalence: u.equivalence, observations: u.observations,
+        neighborCount: (u.lexicalNeighbors || []).length
+      }));
+    }
+    if (copy.retrieval) {
+      copy.retrieval = {
+        broadened: copy.retrieval.broadened, scoredDocs: copy.retrieval.scoredDocs,
+        indirectCount: (copy.retrieval.indirect || []).length
+      };
+    }
+    if (copy.guidance) {
+      copy.guidance = {
+        ...copy.guidance,
+        keys: (copy.guidance.keys || []).map(({ key, ...rest }) => rest),
+        conflictCount: (copy.guidance.conflict || []).length, conflict: [],
+        sources: (copy.guidance.sources || []).map(s => ({ id: s.id, relevance: s.relevance, keyCount: (s.keys || []).length }))
+      };
+    }
+    if (Array.isArray(copy.guidanceKeys)) copy.guidanceKeys = [];
+    if (copy.selection) {
+      copy.selection = { ...copy.selection, pool: (copy.selection.pool || []).map(p => ({ final: p.final })) };
+    }
+    return copy;
   };
   const report = {
     format: 'PNZNextDiagnostics',

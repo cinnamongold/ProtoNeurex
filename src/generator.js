@@ -76,7 +76,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     return {
       status: 'insufficient-language',
       statusText: 'No learned language yet. Teach at least one example so the brain has vocabulary and structure to build a reply.',
-      chosen: null, candidates: [], seed, neural: { mode: neuralMode, energyBefore: neuralCtx.energyBefore, energyAfter: neuralCtx.energyAfter ?? neuralCtx.energyBefore }
+      chosen: null, candidates: [], seed, unfamiliar: [],
+      retrieval: { broadened: 0, indirect: [], scoredDocs: 0 },
+      neural: { mode: neuralMode, energyBefore: neuralCtx.energyBefore, energyAfter: neuralCtx.energyAfter ?? neuralCtx.energyBefore }
     };
   }
 
@@ -96,11 +98,34 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     return neuralAlignIds(ids);
   };
 
-  // 1. Retrieve relevant experiences.
+  // Unfamiliar input terms: words with no learned dialogue occurrence and no
+  // learned equivalence. They are reported with lexical neighbors only; no
+  // meaning is assigned here.
+  const unfamiliar = [];
+  const seenUnf = new Set();
+  if (typeof language.lexicalNeighbors === 'function') {
+    for (const t of language.tokens(inputText)) {
+      if (!/^[\p{L}\p{N}]/u.test(t.text) || t.text.length < 2) continue;
+      const k = t.key;
+      if (seenUnf.has(k) || language.vocabKeys.has(k)) continue;
+      seenUnf.add(k);
+      const eq = language.canonKey(k) !== k;
+      unfamiliar.push({ key: k, surface: t.text, lexicalNeighbors: language.lexicalNeighbors(k, 3), equivalence: eq });
+    }
+  }
+
+  // 1. Retrieve relevant experiences, broadening when direct evidence is weak.
+  const indirect = typeof language.indirectPaths === 'function' ? language.indirectPaths(inputKeys) : new Map();
   const scoredDocs = [];
+  let broadened = 0;
+  const indirectEvidence = [];
   for (const doc of language.docs) {
-    const rel = language.relevance(doc, inputKeys, inputConcept, prevKeys);
-    if (rel.eligible && rel.score > 0) scoredDocs.push({ doc, ...rel });
+    const rel = language.relevance(doc, inputKeys, inputConcept, prevKeys, { indirect });
+    if (rel.eligible && rel.score > 0) {
+      scoredDocs.push({ doc, ...rel });
+      if (rel.broadened) broadened++;
+      if (rel.paths && rel.paths.length) indirectEvidence.push(...rel.paths.map(p => ({ docId: doc.id, ...p })));
+    }
   }
   scoredDocs.sort((a, b) => b.score - a.score || (b.doc.rec.support || 1) - (a.doc.rec.support || 1) || (a.doc.id < b.doc.id ? -1 : 1));
   const focus = scoredDocs.slice(0, 5);
@@ -125,12 +150,15 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       if (base > prev.base) prev.base = base;
       for (const id of experienceIds) if (id && !prev.experienceIds.includes(id)) prev.experienceIds.push(id);
       if (extra.origin && !prev.origins.includes(extra.origin)) prev.origins.push(extra.origin);
+      if (extra.approximations) for (const a of extra.approximations) if (!prev.approximations.some(x => x.input === a.input && x.matched === a.matched)) prev.approximations.push(a);
+      if (extra.paths) for (const p of extra.paths) if (!prev.paths.some(x => x.to === p.to && x.from === p.from)) prev.paths.push(p);
       return;
     }
     const entry = {
       text: clean, kind, base, experienceIds: [...new Set(experienceIds.filter(Boolean))],
       origins: [extra.origin || kind], verbatim: storedSigs.has(sig), tokenIds: clipTokens(tokenizer.segment(clean, { learn: false }).map(t => t.id)),
-      appliedCorrections: extra.applied || [], correctionRuleIds: extra.correctionRuleIds || []
+      appliedCorrections: extra.applied || [], correctionRuleIds: extra.correctionRuleIds || [],
+      approximations: extra.approximations || [], paths: extra.paths || [], baseRelevance: extra.baseRelevance ?? 0
     };
     seenText.set(sig, entry);
     candidates.push(entry);
@@ -139,18 +167,25 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   // 2. Structural template substitution (learned from aligned examples).
   const segByKey = new Map();
   for (const t of language.tokens(inputText)) if (!segByKey.has(language.canonKey(t.text))) segByKey.set(language.canonKey(t.text), t.text);
-  for (const { tpl, newKey } of language.matchTemplates(inputKeys)) {
+  for (const { tpl, newKey, approx = [], minSim = 1 } of language.matchTemplates(inputKeys)) {
     const replacement = segByKey.get(newKey) || newKey;
     const text = language.applyTemplate(tpl, replacement);
     const topRel = focus[0]?.score || 0;
     const novelty = newKey === language.canonKey(newKey) && !language.docs.some(d => d.inputKeys.includes(newKey)) ? 0.15 : 0;
     const structural = 0.12 * Math.log1p(Math.max(0, (tpl.patternSupport || 1) - 1));
-    push(text, 'analogy', 0.95 + 0.1 * Math.log1p(tpl.support) + structural + 0.45 * topRel + novelty, [tpl.experienceId], { origin: 'template' });
+    // Lexical approximations (for example a misspelled fixed word) lower the
+    // base score and are reported as a hypothesis, not as equivalence.
+    const approxFactor = approx.length ? 0.72 + 0.28 * minSim : 1;
+    push(text, 'analogy', (0.95 + 0.1 * Math.log1p(tpl.support) + structural + 0.45 * topRel + novelty) * approxFactor, [tpl.experienceId], {
+      origin: approx.length ? 'fuzzy-template' : 'template', approximations: approx.slice(), baseRelevance: topRel
+    });
   }
 
   // 3. Reuse of relevant experiences (natural phrase reuse).
   for (const f of focus.slice(0, 4)) {
-    push(f.doc.rec.reply, 'reuse', 0.4 + 0.8 * f.score + 0.05 * Math.log1p(f.doc.rec.support || 1), [f.doc.id], { origin: 'reuse' });
+    push(f.doc.rec.reply, 'reuse', 0.4 + 0.8 * f.score + 0.05 * Math.log1p(f.doc.rec.support || 1), [f.doc.id], {
+      origin: 'reuse', baseRelevance: f.score, paths: f.paths || [], approximations: f.fuzzy ? f.approximations : []
+    });
   }
 
   // 4. Composition: splice two relevant replies at an observed shared token.
@@ -307,8 +342,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
 
   if (!candidates.length) {
     return {
-      status: 'cannot-construct', chosen: null, candidates: [], seed,
+      status: 'cannot-construct', chosen: null, candidates: [], seed, unfamiliar,
       statusText: 'Learned language exists, but no reply could be built from it yet. Teach a few more examples.',
+      retrieval: { broadened, indirect: indirectEvidence.slice(0, 6), scoredDocs: scoredDocs.length },
       neural: { mode: neuralMode, energyBefore: neuralCtx.energyBefore, energyAfter: neuralCtx.energyAfter ?? neuralCtx.energyBefore }
     };
   }
@@ -317,6 +353,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   const recentSigs = recentOutputs.map(signature);
   for (const c of candidates) {
     const keys = language.keyList(c.text);
+    c.relevanceScore = c.baseRelevance || 0;
     c.neuralAlignment = neuralAlignIds(c.tokenIds);
     c.guidance = language.guidanceScore(keys, guidanceKeys, profile);
     // Correction evidence: boosts corrected forms that match learned scope
@@ -343,6 +380,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   // 7. Seeded exploration among the strongest supported candidates.
   const pool = candidates.slice(0, cfg.selectionPool);
   let chosen = pool[0];
+  let chosenIndex = 0, chosenProbability = 1;
   if (pool.length > 1) {
     // Softmax over final scores: a clearly better candidate usually wins,
     // while near-equal supported candidates explore with the turn seed.
@@ -350,12 +388,21 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     const weights = pool.map((c, i) => Math.exp((c.final - top) / 0.35) / (1 + i * 0.05));
     const total = weights.reduce((a, b) => a + b, 0);
     let x = rng.next() * total;
-    for (let i = 0; i < pool.length; i++) { x -= weights[i]; if (x <= 0) { chosen = pool[i]; break; } }
+    for (let i = 0; i < pool.length; i++) {
+      x -= weights[i];
+      if (x <= 0) { chosen = pool[i]; chosenIndex = i; chosenProbability = weights[i] / total; break; }
+    }
   }
   return {
     status: 'ok',
     chosen,
     candidates: candidates.slice(0, 24),
+    selection: {
+      poolSize: pool.length, chosenIndex, chosenProbability: +chosenProbability.toFixed(4),
+      temperature: 0.35, pool: pool.map(c => ({ text: c.text, final: +c.final.toFixed(4) }))
+    },
+    retrieval: { broadened, indirect: indirectEvidence.slice(0, 6), scoredDocs: scoredDocs.length },
+    unfamiliar,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),

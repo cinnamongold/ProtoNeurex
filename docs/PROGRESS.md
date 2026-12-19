@@ -14,14 +14,14 @@ git push -u origin HEAD
 
 ## Milestones
 
-- [x] M0: `.gitignore`, local Phase 1 commit, baseline measurement harness and baseline metrics.
-- [x] M1: Differential learning from corrections (item 2). New `src/differential.js`, stored analyses per correction in `corrections`, learned context-scoped rewrite rules, rewritten candidate variants and correction scoring. Tests in `tests/differential.test.mjs` (7). 61/61 pass.
-- [ ] M2: Guidance changes inference (item 4).
-- [ ] M3: Unfamiliar input and progressive inference (item 5).
+- [x] M0: `.gitignore`, local Phase 1 commit, baseline harness (`scripts/benchmark.mjs`), baseline metrics (`docs/baseline.phase1.json`).
+- [x] M1: Differential learning from corrections (item 2). New `src/differential.js`, stored analyses per correction, learned context-scoped rewrite rules, rewritten candidates and correction scoring. Tests in `tests/differential.test.mjs` (7).
+- [x] M2: Guidance changes inference (item 4). Learned guidance→input/reply/outcome-feature evidence, idf and reliability weights, per-input profile, conflict/uncertainty, candidate construction bias and scoring. Whitespace tokens removed from associations and Dice overlap. Tests in `tests/guidance-inference.test.mjs` (6).
+- [x] M3: Unfamiliar input and progressive inference (item 5). Lexical similarity, fuzzy template matches (discounted, reported), soft Dice, bounded multi-hop concept paths with discount and node budget, unfamiliar-term observation log (no definitions), diagnostics vocabulary redaction. Tests in `tests/unfamiliar.test.mjs` (7). 74/74 pass.
 - [ ] M4: Generation engine, context, structure and reinforcement (items 6, 7, 8).
-- [ ] M5: Neural integration ablations (item 2 of the top-level rules).
+- [ ] M5: Neural integration ablations (top-level rule 2, item 2 tests).
 - [ ] M6: Persistence v4, performance, diagnostics and final report (items 9-13).
 
 ## Next
 
-M2: guidance must change actual inference (guidance profile with evidence weights, scope, conflict and uncertainty, feature targets, construction bias, paired-brain tests).
+M4: multi-slot frames, contextual similarity and context-conditioned associations, contradiction retention, self-generated material kept separate, composition improvements, generation quality tests.

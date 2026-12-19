@@ -144,8 +144,8 @@ test('guidance scope follows input relevance: unrelated inputs do not inherit an
   brain.teach({ input: 'harbor beta', replyText: 'red beacon turns\n# tone steady' });
   brain.teach({ input: 'meadow gamma', replyText: 'soft grass sways' });
   brain.teach({ input: 'meadow delta', replyText: 'green hills rest' });
-  const harbor = run(brain, 'harbor zeta', 2, { mode: 'off' });
-  const meadow = run(brain, 'meadow zeta', 2, { mode: 'off' });
+  const harbor = run(brain, 'harbor quorvax', 2, { mode: 'off' });
+  const meadow = run(brain, 'meadow quorvax', 2, { mode: 'off' });
   assert.ok(harbor.diag.guidance.keys.length > 0, 'harbor-like input activates its guidance');
   assert.ok(meadow.diag.guidance.keys.length === 0, 'unrelated input has no active guidance, got: ' + meadow.diag.guidance.keys.map(k => k.key));
 });

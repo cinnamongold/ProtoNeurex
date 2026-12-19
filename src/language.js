@@ -96,6 +96,115 @@ export class LanguageModel {
     return this.tokens(text).map(t => t.key);
   }
 
+  contentKeys(keys) {
+    return (keys || []).filter(k => k && k.trim());
+  }
+
+  // --- lexical similarity and unfamiliar input ---------------------------
+  // Edit-distance similarity between two surface keys. This is lexical
+  // evidence only; it is never treated as meaning equivalence.
+  lexicalSimilarity(a, b) {
+    if (a === b) return 1;
+    if (!a || !b || /\s/.test(a) || /\s/.test(b)) return 0;
+    if (a.length < 3 || b.length < 3) return 0;
+    const cacheKey = a < b ? a + '\u0000' + b : b + '\u0000' + a;
+    const cached = this._caches.key.get(cacheKey);
+    if (cached !== undefined) return cached;
+    const maxLen = Math.max(a.length, b.length);
+    if (Math.abs(a.length - b.length) / maxLen > 0.6) { this._caches.key.set(cacheKey, 0); return 0; }
+    const prev = new Array(b.length + 1);
+    const cur = new Array(b.length + 1);
+    for (let j = 0; j <= b.length; j++) prev[j] = j;
+    for (let i = 1; i <= a.length; i++) {
+      cur[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      }
+      for (let j = 0; j <= b.length; j++) prev[j] = cur[j];
+    }
+    const sim = Math.max(0, 1 - prev[b.length] / maxLen);
+    this._caches.key.set(cacheKey, sim);
+    return sim;
+  }
+
+  // Soft Dice overlap: exact token matches plus lexical near-matches above a
+  // threshold. Used only when direct lexical evidence is weak.
+  softDice(aKeys, bKeys, threshold = 0.7) {
+    const A = [...new Set(this.contentKeys(aKeys))];
+    const B = [...new Set(this.contentKeys(bKeys))];
+    if (!A.length || !B.length) return { score: 0, approximations: [] };
+    const Bset = new Set(B);
+    const approximations = [];
+    let softShared = 0;
+    const usedB = new Set();
+    for (const a of A) {
+      if (Bset.has(a)) { softShared += 1; usedB.add(a); continue; }
+      let best = null, bestSim = threshold;
+      for (const b of B) {
+        if (usedB.has(b) || Math.abs(a.length - b.length) > 2) continue;
+        const sim = this.lexicalSimilarity(a, b);
+        if (sim > bestSim) { bestSim = sim; best = b; }
+      }
+      if (best) { softShared += bestSim; usedB.add(best); approximations.push({ input: a, matched: best, similarity: +bestSim.toFixed(3) }); }
+    }
+    return { score: (2 * softShared) / (A.length + B.length), approximations };
+  }
+
+  // Top known vocabulary keys that are lexically close to an unfamiliar key.
+  lexicalNeighbors(key, limit = 3, threshold = 0.6) {
+    const found = [];
+    for (const k of this.vocabKeys) {
+      if (k === key || k.length < 3 || !/[\p{L}\p{N}]/u.test(k)) continue;
+      const sim = this.lexicalSimilarity(key, k);
+      if (sim >= threshold) found.push({ key: k, similarity: +sim.toFixed(3) });
+    }
+    found.sort((a, b) => b.similarity - a.similarity || a.key.localeCompare(b.key));
+    return found.slice(0, limit);
+  }
+
+  // Bounded multi-hop walk over learned co-occurrence concepts. Returns a map
+  // from reached keys to their best discounted path. Cycles are impossible
+  // along one path; fan-out, depth and node count are capped.
+  indirectPaths(inputKeys, { maxHops = 2, fanout = 5, maxNodes = 48, discount = 0.55 } = {}) {
+    const reached = new Map();
+    const starts = [...new Set(this.contentKeys(inputKeys))].filter(k => this.concepts.has(k)).slice(0, 8);
+    if (!starts.length) return reached;
+    let frontier = starts.map(k => ({ key: k, weight: 1, path: [k] }));
+    const visited = new Set(starts);
+    let nodes = starts.length;
+    for (let hop = 1; hop <= maxHops && frontier.length; hop++) {
+      const next = [];
+      for (const item of frontier) {
+        const row = this.concepts.get(item.key);
+        if (!row) continue;
+        const neighbors = [...row].filter(([k, w]) => k.trim() && w > 0 && !item.path.includes(k))
+          .sort((a, b) => b[1] - a[1]).slice(0, fanout);
+        if (!neighbors.length) continue;
+        const rowMax = neighbors[0][1] || 1;
+        for (const [n, w] of neighbors) {
+          const strength = Math.log1p(w) / Math.log1p(rowMax);
+          const weight = item.weight * discount * strength;
+          if (weight < 0.08) continue;
+          // The node budget covers every distinct key the walk may report.
+          if (!visited.has(n)) {
+            if (nodes >= maxNodes) continue;
+            visited.add(n);
+            nodes++;
+          }
+          const prev = reached.get(n);
+          if (!prev || weight > prev.weight) {
+            reached.set(n, { weight, hop, path: [...item.path, n], via: item.key });
+            next.push({ key: n, weight, path: [...item.path, n] });
+          }
+        }
+      }
+      next.sort((a, b) => b.weight - a.weight);
+      frontier = next.slice(0, 12);
+    }
+    return reached;
+  }
+
   keyString(text) {
     return this.keyList(text).join(' ');
   }
@@ -687,36 +796,84 @@ export class LanguageModel {
   }
 
   // Relevance of an experience to the current input and prior turn.
-  relevance(doc, inputKeys, inputConcept, prevKeys) {
-    const lexical = this.dice(inputKeys, doc.inputKeys);
-    const concept = this.cosineMaps(inputConcept, this.conceptVector(doc.inputKeys.concat(doc.replyKeys))) ;
+  // Direct lexical and concept evidence come first. When that evidence is
+  // weak, bounded lexical near-matches and multi-hop concept paths are added
+  // with a discount and are reported separately as hypotheses.
+  relevance(doc, inputKeys, inputConcept, prevKeys, opts = {}) {
+    const directLexical = this.dice(inputKeys, doc.inputKeys);
+    let lexical = directLexical;
+    let fuzzy = 0, approximations = [];
+    if (directLexical < 0.5) {
+      const soft = this.softDice(inputKeys, doc.inputKeys);
+      if (soft.score > lexical) {
+        lexical = 0.8 * soft.score;
+        fuzzy = +soft.score.toFixed(4);
+        approximations = soft.approximations.slice(0, 3);
+      }
+    }
+    const concept = this.cosineMaps(inputConcept, this.conceptVector(doc.inputKeys.concat(doc.replyKeys)));
     const prevDice = prevKeys?.length ? this.dice(prevKeys, doc.contextKeys) : 0;
     let contextScore = 0;
     if (doc.contextKey) {
       // Scoped examples only count when the preceding context matches.
-      const contextMatch = prevKeys?.length ? this.dice(prevKeys, doc.contextKeys) : 0;
-      if (contextMatch < 0.5) return { score: 0, lexical, concept, contextScore: 0, scoped: true, eligible: false };
+      let contextMatch = prevKeys?.length ? Math.max(this.dice(prevKeys, doc.contextKeys), 0.75 * this.softDice(prevKeys, doc.contextKeys).score) : 0;
+      if (contextMatch < 0.5) return { score: 0, lexical, directLexical, fuzzy, concept, indirect: 0, paths: [], approximations, contextScore: 0, scoped: true, eligible: false, broadened: false };
       contextScore = contextMatch;
     }
-    const score = lexical * 1.0 + concept * 0.35 + prevDice * 0.25 + contextScore * 0.5;
-    return { score, lexical, concept, contextScore, scoped: !!doc.contextKey, eligible: true };
+    let indirect = 0, paths = [];
+    const indirectMap = opts.indirect;
+    if (indirectMap && indirectMap.size && (directLexical + concept * 0.35) < 0.55) {
+      const docKeys = [...new Set(this.contentKeys(doc.inputKeys.concat(doc.replyKeys)))];
+      const hits = [];
+      for (const k of docKeys) {
+        const h = indirectMap.get(k);
+        if (h) hits.push({ key: k, ...h });
+      }
+      hits.sort((a, b) => b.weight - a.weight);
+      const top = hits.slice(0, 3);
+      let sum = 0;
+      for (const h of top) sum += h.weight;
+      indirect = Math.min(1, sum / Math.sqrt(Math.max(1, top.length) + 1));
+      paths = top.map(h => ({ from: h.path[0], to: h.key, path: h.path, hop: h.hop, weight: +h.weight.toFixed(3) }));
+    }
+    const score = lexical * 1.0 + concept * 0.35 + prevDice * 0.25 + contextScore * 0.5 + indirect * 0.35;
+    return {
+      score, lexical, directLexical, fuzzy, concept, indirect, paths, approximations,
+      contextScore, scoped: !!doc.contextKey, eligible: true, broadened: fuzzy > 0 || indirect > 0
+    };
   }
 
-  // Substitution candidates from structural templates.
-  matchTemplates(inputKeys) {
+  // Substitution candidates from structural templates. Fixed pattern tokens
+  // may match lexically close input tokens (edit distance) with a discount and
+  // a reported approximation; this is not semantic equivalence.
+  matchTemplates(inputKeys, { fuzzy = true, threshold = 0.7 } = {}) {
     const results = [];
     for (const tpl of this.templates) {
       if (tpl.patternKeys.length !== inputKeys.length) continue;
       let mismatch = -1, ok = true;
+      const approx = [];
       for (let i = 0; i < inputKeys.length; i++) {
         if (tpl.patternKeys[i] === '*') { mismatch = i; continue; }
-        if (tpl.patternKeys[i] !== inputKeys[i]) { ok = false; break; }
+        if (tpl.patternKeys[i] === inputKeys[i]) continue;
+        if (fuzzy) {
+          const a = tpl.patternKeys[i], b = inputKeys[i];
+          if (a.trim() && b.trim() && /[\p{L}\p{N}]/u.test(a) && /[\p{L}\p{N}]/u.test(b)) {
+            const sim = this.lexicalSimilarity(b, a);
+            if (sim >= threshold) {
+              approx.push({ position: i, input: b, learned: a, similarity: +sim.toFixed(3) });
+              continue;
+            }
+          }
+        }
+        ok = false; break;
       }
       if (!ok || mismatch !== tpl.slotPos) continue;
       const newKey = inputKeys[tpl.slotPos];
       if (!newKey || newKey === tpl.slotKey) continue; // exact match handled as reuse
-      results.push({ tpl, newKey });
+      const minSim = approx.length ? Math.min(...approx.map(a => a.similarity)) : 1;
+      results.push({ tpl, newKey, approx, minSim });
     }
+    results.sort((a, b) => b.minSim - a.minSim || b.tpl.weight - a.tpl.weight);
     return results;
   }
 
