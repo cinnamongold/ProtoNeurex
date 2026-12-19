@@ -598,6 +598,194 @@ export class LanguageModel {
     };
   }
 
+  // --- feature 08: latent grammatical roles ------------------------------
+  // Group expressions by how input positions map to the reply skeleton.
+  // Non-mapped positions become latent roles. Low-cardinality roles with
+  // repeated keys (for example a predicate class) are closed anchors; wide or
+  // mapped argument roles are open and accept unseen keys unless the key has
+  // an observed profile in a conflicting role (swapped-role control).
+  _roleThreshold(support) { return Math.max(2, Math.sqrt(Math.max(1, support))); }
+
+  ensureLatentRoles() {
+    if (!this._rolesDirty) return this.roleFrames;
+    this._rolesDirty = false;
+    this.roleFrames = [];
+    if (!this.features.latentRoles) return this.roleFrames;
+    const docs = this.docs.slice(0, 400);
+    const groups = new Map();
+    for (const doc of docs) {
+      const inLex = this.tokensWithOffsets(doc.rec.input).filter(t => this._isLexicalKey(t.key));
+      const outLex = this.tokensWithOffsets(doc.rec.reply).filter(t => this._isLexicalKey(t.key));
+      const ik = inLex.map(t => t.key), ok = outLex.map(t => t.key);
+      if (!ik.length || !ok.length) continue;
+      if (new Set(ik).size !== ik.length) continue;
+      const mapped = [];
+      const replyOwner = new Map();
+      for (let i = 0; i < ik.length; i++) {
+        const hits = [];
+        for (let j = 0; j < ok.length; j++) if (ok[j] === ik[i]) hits.push(j);
+        if (hits.length !== 1) continue;
+        mapped.push({ inputPos: i, replyPositions: hits.slice(), key: ik[i] });
+        replyOwner.set(hits[0], i);
+      }
+      if (!mapped.length) continue;
+      const replySkeletonKeys = ok.map((k, j) => replyOwner.has(j) ? '*' : k);
+      const literalCount = replySkeletonKeys.filter(k => k !== '*').length;
+      if (!literalCount) continue;
+      const mappingSig = mapped.map(m => m.inputPos + '>' + m.replyPositions.join(',')).join(';');
+      const sig = [ik.length, ok.length, mappingSig, replySkeletonKeys.join('\u0001')].join('|');
+      let g = groups.get(sig);
+      if (!g) {
+        g = {
+          sig, inputLen: ik.length, replyLen: ok.length, mapping: mapped,
+          replyOwner, replySkeletonKeys, records: [], docIds: new Set()
+        };
+        groups.set(sig, g);
+      }
+      if (g.records.length >= 60) continue;
+      g.records.push({ doc, ik, ok, inLex, outLex });
+      g.docIds.add(doc.id);
+    }
+    const built = [];
+    for (const g of groups.values()) {
+      if (g.records.length < 2) continue;
+      const support = g.records.length;
+      const mappedPos = new Set(g.mapping.map(m => m.inputPos));
+      const allKeys = new Set();
+      for (const r of g.records) for (const k of r.ik) allKeys.add(k);
+      const roles = [];
+      for (let pos = 0; pos < g.inputLen; pos++) {
+        const counts = new Map();
+        const seenDocs = new Map();
+        for (const r of g.records) {
+          const k = r.ik[pos];
+          counts.set(k, (counts.get(k) || 0) + 1);
+          if (!seenDocs.has(k)) seenDocs.set(k, []);
+          if (seenDocs.get(k).length < 6) seenDocs.get(k).push(r.doc.id);
+        }
+        const keys = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b));
+        const isMapped = mappedPos.has(pos);
+        const closed = !isMapped && keys.length <= this._roleThreshold(support);
+        const mapping = g.mapping.find(m => m.inputPos === pos) || null;
+        roles.push({
+          roleId: 'role_' + pos, inputPos: pos, kind: isMapped ? 'mapped-argument' : closed ? 'closed-anchor' : 'open-role',
+          role: isMapped ? 'argument' : closed ? 'anchor' : 'open-argument',
+          keys, knownKeys: keys.slice(), keyCount: keys.length, support,
+          docIds: keys.flatMap(k => seenDocs.get(k) || []).slice(0, 8),
+          replyPositions: mapping ? mapping.replyPositions.slice() : [],
+          counts: Object.fromEntries(keys.map(k => [k, counts.get(k)]))
+        });
+      }
+      // Role profile for conflict checks: a key observed in one role cannot be
+      // placed in another role of the same frame.
+      const keyRoles = new Map();
+      for (const role of roles) {
+        for (const k of role.keys) {
+          if (!keyRoles.has(k)) keyRoles.set(k, new Set());
+          keyRoles.get(k).add(role.roleId);
+        }
+      }
+      // Reply skeleton parts with exact literal spacing/punctuation preserved.
+      const rep = g.records[0];
+      const replyText = rep.doc.rec.reply;
+      const parts = [];
+      let cursor = 0;
+      for (let j = 0; j < rep.outLex.length; j++) {
+        const span = rep.outLex[j];
+        if (span.start > cursor) parts.push({ literal: replyText.slice(cursor, span.start) });
+        if (g.replyOwner.has(j)) parts.push({ slot: g.replyOwner.get(j) });
+        else parts.push({ literal: span.text });
+        cursor = span.end;
+      }
+      if (cursor < replyText.length) parts.push({ literal: replyText.slice(cursor) });
+      const inputPattern = rep.ik.map((k, i) => mappedPos.has(i) ? '*' : k).join(' ');
+      const replyPattern = g.replySkeletonKeys.map(k => k === '*' ? '*' : k).join(' ');
+      const roleSignature = roles.map(r => r.kind + ':' + r.roleId).join('|');
+      built.push({
+        id: '', inputLen: g.inputLen, replyLen: g.replyLen, mapping: g.mapping, roles, keyRoles,
+        replyParts: parts, inputPattern, replyPattern, roleSignature,
+        support, docIds: [...g.docIds].slice(0, 12), mappingSignature: g.mapping.map(m => m.inputPos + '>' + m.replyPositions.join(',')).join(';')
+      });
+    }
+    built.sort((a, b) => b.support - a.support || a.inputPattern.localeCompare(b.inputPattern));
+    built.slice(0, 24).forEach((f, i) => { f.id = 'roleframe_' + (i + 1); });
+    this.roleFrames = built.slice(0, 24);
+    return this.roleFrames;
+  }
+
+  matchLatentRoles(inputOrKeys, { surfaceByKey = new Map() } = {}) {
+    if (!this.features.latentRoles) return [];
+    this.ensureLatentRoles();
+    const text = Array.isArray(inputOrKeys) ? inputOrKeys.join('') : String(inputOrKeys ?? '');
+    const inLex = this.tokensWithOffsets(text).filter(t => this._isLexicalKey(t.key));
+    const keys = inLex.map(t => t.key);
+    const matches = [];
+    for (const frame of this.roleFrames) {
+      if (keys.length !== frame.inputLen) continue;
+      if (new Set(keys).size !== keys.length) continue;
+      let ok = true;
+      const roles = [];
+      for (const role of frame.roles) {
+        const k = keys[role.inputPos];
+        const otherRoles = [...(frame.keyRoles.get(k) || [])].filter(id => id !== role.roleId);
+        if (role.kind === 'closed-anchor') {
+          if (!role.keys.includes(k)) { ok = false; break; }
+        } else if (otherRoles.length) {
+          // Swapped-role control: this key was only ever observed in a
+          // different role of this frame, so the open role does not accept it.
+          ok = false; break;
+        }
+        roles.push({
+          roleId: role.roleId, inputPos: role.inputPos, kind: role.kind, role: role.role, key: k,
+          known: role.keys.includes(k), novel: !role.keys.includes(k), conflict: false
+        });
+      }
+      if (!ok) continue;
+      const replacements = new Map();
+      for (const r of roles) {
+        const surface = surfaceByKey.get(r.key) || inLex[r.inputPos].text || r.key;
+        replacements.set(r.inputPos, surface);
+      }
+      const outText = frame.replyParts.map(p => p.slot !== undefined ? (replacements.get(p.slot) || keys[p.slot] || '') : p.literal).join('').trim();
+      const openPositions = roles.filter(r => r.kind !== 'closed-anchor').map(r => r.inputPos);
+      const novelPositions = roles.filter(r => r.novel).map(r => r.inputPos);
+      matches.push({
+        frame, text: outText, roles, openPositions, novelPositions,
+        prediction: {
+          roles: roles.map(r => ({ inputPos: r.inputPos, roleId: r.roleId, kind: r.kind, role: r.role, key: r.key, known: r.known, novel: r.novel })),
+          closed: roles.filter(r => r.kind === 'closed-anchor').map(r => r.key),
+          open: openPositions
+        }
+      });
+    }
+    matches.sort((a, b) => b.frame.support - a.frame.support || a.frame.id.localeCompare(b.frame.id));
+    return matches;
+  }
+
+  latentRoleSummary(keys = []) {
+    if (!this.features.latentRoles) {
+      return { mode: 'off', frameCount: 0, active: [], frames: [] };
+    }
+    this.ensureLatentRoles();
+    const text = Array.isArray(keys) ? keys.join('') : String(keys ?? '');
+    const matches = this.matchLatentRoles(text);
+    return {
+      mode: 'latent-roles',
+      frameCount: this.roleFrames.length,
+      frames: this.roleFrames.slice(0, 8).map(f => ({
+        id: f.id, inputPattern: f.inputPattern, replyPattern: f.replyPattern, support: f.support, docIds: f.docIds.slice(),
+        roleSignature: f.roleSignature, mappingSignature: f.mappingSignature,
+        roles: f.roles.map(r => ({ roleId: r.roleId, inputPos: r.inputPos, kind: r.kind, role: r.role, keys: r.keys.slice(0, 8), keyCount: r.keyCount, support: r.support, docIds: r.docIds.slice(0, 4), replyPositions: r.replyPositions.slice() }))
+      })),
+      active: matches.slice(0, 4).map(m => ({
+        frameId: m.frame.id, support: m.frame.support, docIds: m.frame.docIds.slice(0, 6),
+        inputPattern: m.frame.inputPattern, replyPattern: m.frame.replyPattern,
+        roles: m.roles, openPositions: m.openPositions, novelPositions: m.novelPositions,
+        prediction: m.prediction, text: m.text
+      }))
+    };
+  }
+
   // --- feature 07: hierarchical phrase discovery -------------------------
   // Repeated contiguous n-grams become phrase units. Longer units link to
   // their maximal sub-phrases (levels), followers are learned from the token
