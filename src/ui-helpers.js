@@ -80,6 +80,25 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
           mistakeCount: (c.correctionEvidence.mistakes || []).length
         };
       }
+      // Newer evidence blocks contain text-bearing keys, beliefs and history;
+      // redacted reports keep only their numeric/status shape.
+      if (c.belief) {
+        out.belief = {
+          status: c.belief.status, confidence: c.belief.confidence, support: c.belief.support,
+          revised: !!c.belief.revised, contested: !!c.belief.contested,
+          historyCount: (c.belief.history || []).length, dependentCount: (c.belief.dependents || []).length
+        };
+      }
+      if (c.temporal) {
+        out.temporal = { factor: c.temporal.factor, mode: c.temporal.mode, validAt: !!c.temporal.validAt, reason: c.temporal.reason, historyCount: c.temporal.historyCount };
+      }
+      if (c.entityContinuity) {
+        out.entityContinuity = { mode: c.entityContinuity.mode, confidence: c.entityContinuity.confidence, matched: !!c.entityContinuity.matched, sourceTurnCount: (c.entityContinuity.sourceTurns || []).length };
+      }
+      if (c.wm) {
+        out.wm = { mode: c.wm.mode, overlap: c.wm.overlap, strength: c.wm.strength, matchedKeyCount: (c.wm.matchedKeys || []).length, matchedInputCount: (c.wm.matchedInput || []).length, olderGoalTurns: (c.wm.olderGoalTurns || []).slice(), unresolved: c.wm.unresolved };
+      }
+      if (Array.isArray(out.sources)) out.sources = out.sources.map(() => 'redacted');
       return out;
     });
     if (Array.isArray(copy.correctionRules)) {
@@ -97,7 +116,103 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (copy.retrieval) {
       copy.retrieval = {
         broadened: copy.retrieval.broadened, scoredDocs: copy.retrieval.scoredDocs,
-        indirectCount: (copy.retrieval.indirect || []).length
+        indirectCount: (copy.retrieval.indirect || []).length,
+        mode: copy.retrieval.mode, totalDocs: copy.retrieval.totalDocs,
+        evaluatedDocs: copy.retrieval.evaluatedDocs, candidateDocs: copy.retrieval.candidateDocs,
+        skippedDocs: copy.retrieval.skippedDocs, postingsQueried: copy.retrieval.postingsQueried
+      };
+    }
+    if (copy.episodic) {
+      copy.episodic = {
+        mode: copy.episodic.mode, totalDocs: copy.episodic.totalDocs,
+        candidateDocs: copy.episodic.candidateDocs, evaluatedDocs: copy.episodic.evaluatedDocs,
+        skippedDocs: copy.episodic.skippedDocs, postingsQueried: copy.episodic.postingsQueried,
+        reduction: copy.episodic.reduction, scoredDocs: copy.episodic.scoredDocs,
+        retrievedCount: (copy.episodic.retrievedIds || []).length
+      };
+    }
+    if (copy.beliefs) {
+      copy.beliefs = {
+        mode: copy.beliefs.mode, inputs: copy.beliefs.inputs, claims: copy.beliefs.claims,
+        active: copy.beliefs.active, superseded: copy.beliefs.superseded, retracted: copy.beliefs.retracted,
+        revisedInputs: copy.beliefs.revisedInputs, contestedInputs: copy.beliefs.contestedInputs,
+        dependentLinks: copy.beliefs.dependentLinks, eventCount: (copy.beliefs.events || []).length
+      };
+    }
+    if (copy.sources) {
+      copy.sources = {
+        mode: copy.sources.mode, neutral: copy.sources.neutral, recordCount: copy.sources.recordCount,
+        sources: (copy.sources.sources || []).map(s => ({
+          confirmations: s.confirmations, errors: s.errors, reliability: s.reliability, uncertainty: s.uncertainty,
+          experienceCount: (s.experiences || []).length,
+          correctedCount: (s.correctedExperiences || []).length,
+          withdrawnCount: (s.withdrawnExperiences || []).length
+        }))
+      };
+    }
+    if (copy.temporal) {
+      copy.temporal = {
+        mode: copy.temporal.mode, inputs: copy.temporal.inputs, events: copy.temporal.events,
+        now: copy.temporal.now, queryTime: copy.temporal.queryTime,
+        historyCount: (copy.temporal.history || []).length, recalledCount: (copy.temporal.recalled || []).length,
+        stateProgression: !!copy.temporal.stateProgression
+      };
+    }
+    if (copy.entities) {
+      copy.entities = {
+        mode: copy.entities.mode, active: !!copy.entities.active, resolved: !!copy.entities.resolved,
+        ambiguous: !!copy.entities.ambiguous, reason: copy.entities.reason,
+        referentCount: copy.entities.referent ? 1 : 0, referents: (copy.entities.referents || []).map(r => ({ confidence: r.confidence, recency: r.recency, mentions: r.mentions, relation: r.relation, docCount: (r.docIds || []).length })),
+        priorTurns: copy.entities.priorTurns, currentTurn: copy.entities.currentTurn, minConfidence: copy.entities.minConfidence
+      };
+    }
+    if (copy.workingMemory) {
+      copy.workingMemory = {
+        mode: copy.workingMemory.mode, active: !!copy.workingMemory.active,
+        reason: copy.workingMemory.reason, blockedByRecentContext: !!copy.workingMemory.blockedByRecentContext,
+        focusKeyCount: (copy.workingMemory.focusKeys || []).length,
+        focusWeights: (copy.workingMemory.focusKeys || []).map(k => k.weight),
+        matchedKeyCount: (copy.workingMemory.matchedKeys || []).length,
+        olderGoals: (copy.workingMemory.olderGoals || []).map(g => ({ id: g.id, turn: g.turn, weight: g.weight })),
+        unresolvedCount: (copy.workingMemory.unresolved || []).length,
+        nextTurn: copy.workingMemory.nextTurn
+      };
+    }
+    if (copy.entityContinuity) {
+      copy.entityContinuity = {
+        mode: copy.entityContinuity.mode, active: !!copy.entityContinuity.active,
+        turnCounter: copy.entityContinuity.turnCounter,
+        turns: (copy.entityContinuity.turns || []).map(t => ({ turn: t.turn, keyCount: (t.keys || []).length, replyKeyCount: (t.replyKeys || []).length, at: t.at, correctedAt: t.correctedAt })),
+        entities: (copy.entityContinuity.entities || []).map(e => ({ weight: e.weight, mentions: e.mentions, lastTurn: e.lastTurn })),
+        profile: copy.entityContinuity.profile ? {
+          mode: copy.entityContinuity.profile.mode, active: !!copy.entityContinuity.profile.active,
+          resolved: !!copy.entityContinuity.profile.resolved, ambiguous: !!copy.entityContinuity.profile.ambiguous,
+          reason: copy.entityContinuity.profile.reason, referentCount: copy.entityContinuity.profile.referent ? 1 : 0,
+          referentConfidence: copy.entityContinuity.profile.referent?.confidence ?? null,
+          referentCountTotal: (copy.entityContinuity.profile.referents || []).length,
+          priorTurns: copy.entityContinuity.profile.priorTurns
+        } : null
+      };
+    }
+    if (copy.workingMemoryState) {
+      const w = copy.workingMemoryState;
+      copy.workingMemoryState = {
+        mode: w.mode, active: !!w.active, turnCounter: w.turnCounter, lastUpdate: w.lastUpdate,
+        goals: (w.goals || []).map(g => ({ id: g.id, turn: g.turn, weight: g.weight, status: g.status, ambiguous: !!g.ambiguous, conflicted: !!g.conflicted, keyCount: (g.keys || []).length, replyKeyCount: (g.replyKeys || []).length, focusKeyCount: (g.focusKeys || []).length, resolvedCount: (g.resolvedUnresolved || []).length })),
+        entities: (w.entities || []).map(e => ({ weight: e.weight, lastTurn: e.lastTurn, goalCount: (e.goalIds || []).length })),
+        unresolved: (w.unresolved || []).map(u => ({ id: u.id, turn: u.turn, kind: u.kind, occurrences: u.occurrences, keyCount: (u.keys || []).length, at: u.at, detail: u.detail })),
+        resolved: (w.resolved || []).map(u => ({ id: u.id, turn: u.turn, kind: u.kind, resolvedTurn: u.resolvedTurn, resolvedBy: u.resolvedBy, resolvedAt: u.resolvedAt, resolvedByKeyCount: (u.resolvedByKeys || []).length })),
+        resolvedCount: w.resolvedCount, bounds: w.bounds
+      };
+    }
+    if (copy.episodicIndex) {
+      copy.episodicIndex = {
+        mode: copy.episodicIndex.mode, totalDocs: copy.episodicIndex.totalDocs,
+        postings: copy.episodicIndex.postings, tagCategories: copy.episodicIndex.tagCategories,
+        updates: copy.episodicIndex.updates, conceptUpdates: copy.episodicIndex.conceptUpdates,
+        conceptDirtyDocs: copy.episodicIndex.conceptDirtyDocs,
+        provenanceCount: (copy.episodicIndex.provenance || []).length,
+        lastQuery: copy.episodicIndex.lastQuery ? { mode: copy.episodicIndex.lastQuery.mode, totalDocs: copy.episodicIndex.lastQuery.totalDocs, candidateDocs: copy.episodicIndex.lastQuery.candidateDocs, evaluatedDocs: copy.episodicIndex.lastQuery.evaluatedDocs, postingsQueried: copy.episodicIndex.lastQuery.postingsQueried } : null
       };
     }
     if (copy.guidance) {
@@ -114,11 +229,72 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     }
     return copy;
   };
+  const redactStats = stats => {
+    if (!stats || typeof stats !== 'object') return stats;
+    const s = JSON.parse(JSON.stringify(stats));
+    if (s.beliefs) {
+      s.beliefs = {
+        mode: s.beliefs.mode, inputs: s.beliefs.inputs, claims: s.beliefs.claims,
+        active: s.beliefs.active, superseded: s.beliefs.superseded, retracted: s.beliefs.retracted,
+        revisedInputs: s.beliefs.revisedInputs, contestedInputs: s.beliefs.contestedInputs,
+        dependentLinks: s.beliefs.dependentLinks, eventCount: (s.beliefs.events || []).length,
+        activeClaims: (s.beliefs.activeClaims || []).map(c => ({ status: c.status, confidence: c.confidence, support: c.support, revised: !!c.revised }))
+      };
+    }
+    if (s.sources) {
+      s.sources = {
+        mode: s.sources.mode, neutral: s.sources.neutral, recordCount: s.sources.recordCount,
+        sources: (s.sources.sources || []).map(x => ({
+          confirmations: x.confirmations, errors: x.errors, reliability: x.reliability, uncertainty: x.uncertainty,
+          experienceCount: (x.experiences || []).length, correctedCount: (x.correctedExperiences || []).length,
+          withdrawnCount: (x.withdrawnExperiences || []).length
+        }))
+      };
+    }
+    if (s.temporal) s.temporal = { mode: s.temporal.mode, inputs: s.temporal.inputs, events: s.temporal.events, now: s.temporal.now, queryTime: s.temporal.queryTime };
+    if (s.entityContinuity) {
+      const ec = s.entityContinuity;
+      s.entityContinuity = {
+        mode: ec.mode, active: !!ec.active, turnCounter: ec.turnCounter,
+        turns: (ec.turns || []).map(t => ({ turn: t.turn, keyCount: (t.keys || []).length, replyKeyCount: (t.replyKeys || []).length, at: t.at })),
+        entities: (ec.entities || []).map(e => ({ weight: e.weight, mentions: e.mentions, lastTurn: e.lastTurn })),
+        profile: ec.profile ? {
+          mode: ec.profile.mode, active: !!ec.profile.active, resolved: !!ec.profile.resolved,
+          ambiguous: !!ec.profile.ambiguous, reason: ec.profile.reason,
+          referentCount: ec.profile.referent ? 1 : 0,
+          referentConfidence: ec.profile.referent?.confidence ?? null,
+          referentCountTotal: (ec.profile.referents || []).length, priorTurns: ec.profile.priorTurns
+        } : null
+      };
+    }
+    if (s.workingMemory) {
+      const w = s.workingMemory;
+      s.workingMemory = {
+        mode: w.mode, active: !!w.active, turnCounter: w.turnCounter, lastUpdate: w.lastUpdate,
+        goals: (w.goals || []).map(g => ({ id: g.id, turn: g.turn, weight: g.weight, status: g.status, ambiguous: !!g.ambiguous, conflicted: !!g.conflicted, keyCount: (g.keys || []).length, replyKeyCount: (g.replyKeys || []).length, focusKeyCount: (g.focusKeys || []).length, resolvedCount: (g.resolvedUnresolved || []).length })),
+        entities: (w.entities || []).map(e => ({ weight: e.weight, lastTurn: e.lastTurn, goalCount: (e.goalIds || []).length })),
+        unresolved: (w.unresolved || []).map(u => ({ id: u.id, turn: u.turn, kind: u.kind, occurrences: u.occurrences, keyCount: (u.keys || []).length, at: u.at, detail: u.detail })),
+        resolved: (w.resolved || []).map(u => ({ id: u.id, turn: u.turn, kind: u.kind, resolvedTurn: u.resolvedTurn, resolvedBy: u.resolvedBy, resolvedAt: u.resolvedAt, resolvedByKeyCount: (u.resolvedByKeys || []).length })),
+        resolvedCount: w.resolvedCount, bounds: w.bounds,
+        profile: w.profile ? { mode: w.profile.mode, reason: w.profile.reason, blockedByRecentContext: !!w.profile.blockedByRecentContext, focusKeyCount: (w.profile.focusKeys || []).length, matchedKeyCount: (w.profile.matchedKeys || []).length, olderGoals: (w.profile.olderGoals || []).map(g => ({ id: g.id, turn: g.turn, weight: g.weight })), unresolvedCount: (w.profile.unresolved || []).length } : null
+      };
+    }
+    if (s.episodicIndex) {
+      const e = s.episodicIndex;
+      s.episodicIndex = {
+        mode: e.mode, totalDocs: e.totalDocs, postings: e.postings, tagCategories: e.tagCategories,
+        updates: e.updates, conceptUpdates: e.conceptUpdates, conceptDirtyDocs: e.conceptDirtyDocs,
+        provenanceCount: (e.provenance || []).length,
+        lastQuery: e.lastQuery ? { mode: e.lastQuery.mode, totalDocs: e.lastQuery.totalDocs, candidateDocs: e.lastQuery.candidateDocs, evaluatedDocs: e.lastQuery.evaluatedDocs, postingsQueried: e.lastQuery.postingsQueried } : null
+      };
+    }
+    return s;
+  };
   const report = {
     format: 'PNZNextDiagnostics',
     schema: 1,
     created: new Date().toISOString(),
-    stats,
+    stats: redactStats(stats),
     settings,
     lastTurn: redactTurn(lastDiagnostics),
     tokenizer: tokenizer ? { tokens: tokenizer.tokens.length, merges: tokenizer.merges.slice() } : null,

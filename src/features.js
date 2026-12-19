@@ -19,7 +19,8 @@ export const FEATURE_KEYS = Object.freeze([
   'sourceReliability',
   'temporalKnowledge',
   'entityContinuity',
-  'workingMemory'
+  'workingMemory',
+  'episodicIndexing'
 ]);
 
 export const FEATURE_DEFAULTS = Object.freeze({
@@ -39,7 +40,8 @@ export const FEATURE_DEFAULTS = Object.freeze({
   sourceReliability: true,
   temporalKnowledge: true,
   entityContinuity: true,
-  workingMemory: true
+  workingMemory: true,
+  episodicIndexing: true
 });
 
 export function normalizeFeatureFlags(raw) {

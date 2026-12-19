@@ -89,6 +89,10 @@ export class LanguageModel {
     this.timeline = new Map();       // canonical input key -> validity-interval claims
     this.temporalNowMs = null;
     this.temporalEventCount = 0;
+    this.episodic = {
+      postings: new Map(), docById: new Map(), docTags: new Map(), docConceptTags: new Map(),
+      docOrder: new Map(), dirtyConcept: new Set(), updates: 0, conceptUpdates: 0, lastQuery: null
+    };
     this.totals = { experiences: 0, replyTokens: 0, templates: 0, guidanceRecords: 0 };
   }
 
@@ -2633,6 +2637,201 @@ export class LanguageModel {
     }
   }
 
+  // --- feature 18: episodic memory indexing ------------------------------
+  // Every active experience document is indexed under learned surface keys,
+  // concept neighbours, fuzzy character bigrams, context keys, guidance keys,
+  // structural shape features and provenance. New documents update postings
+  // incrementally; concept postings refresh only for documents whose keys can
+  // be affected by newly observed co-occurrence edges.
+  _episodeDocKeys(list, max = 16) {
+    const out = [];
+    for (const k of list || []) {
+      if (typeof k !== 'string' || !k.trim() || out.includes(k)) continue;
+      out.push(k);
+      if (out.length >= max) break;
+    }
+    return out;
+  }
+
+  _episodeBigrams(keys, max = 24) {
+    const out = new Set();
+    for (const k of keys) {
+      const s = String(k);
+      if (s.length < 3 || !/[\p{L}\p{N}]/u.test(s)) continue;
+      for (let i = 0; i < s.length - 1; i++) {
+        out.add(s.slice(i, i + 2));
+        if (out.size >= max) return out;
+      }
+    }
+    return out;
+  }
+
+  _episodeAddPosting(tag, docId) {
+    const idx = this.episodic;
+    let set = idx.postings.get(tag);
+    if (!set) { set = new Set(); idx.postings.set(tag, set); }
+    set.add(docId);
+  }
+
+  _indexEpisodeDoc(doc) {
+    const idx = this.episodic;
+    if (!idx || !doc) return;
+    const tags = [];
+    const add = tag => {
+      if (tag && !tags.includes(tag)) { tags.push(tag); this._episodeAddPosting(tag, doc.id); }
+    };
+    const inKeys = [...new Set((doc.inputKeys || []).filter(k => k && k.trim()))];
+    const replyKeys = [...new Set((doc.replyKeys || []).filter(k => k && k.trim()))];
+    const ctxKeys = [...new Set((doc.contextKeys || []).filter(k => k && k.trim()))];
+    for (const k of inKeys.slice(0, 16)) add('in:' + k);
+    for (const k of replyKeys.slice(0, 16)) add('reply:' + k);
+    for (const k of ctxKeys.slice(0, 12)) add('ctx:' + k);
+    for (const bg of this._episodeBigrams(inKeys)) add('bg:' + bg);
+    for (const bg of this._episodeBigrams(ctxKeys)) add('bgctx:' + bg);
+    const rec = doc.rec || {};
+    const origin = rec.provenance?.origin;
+    if (origin) add('src:' + origin);
+    for (const g of (doc.guidanceKeys || []).slice(0, 8)) add('guide:' + g);
+    add('shape:in:' + Math.min(12, inKeys.length));
+    add('shape:out:' + Math.min(12, replyKeys.length));
+    add(doc.contextKey ? 'scope:scoped' : 'scope:open');
+    const supportBucket = Math.min(5, Math.floor(Math.log2(Math.max(1, Number(rec.support) || 1))));
+    add('support:' + supportBucket);
+    idx.docTags.set(doc.id, tags);
+    idx.docById.set(doc.id, doc);
+    idx.docOrder.set(doc.id, idx.docOrder.size);
+    idx.updates++;
+    // Mark documents whose learned concept vector may have changed because a
+    // key they contain now has new co-occurrence edges from this document.
+    idx.dirtyConcept.add(doc.id);
+    const touched = [...new Set([...inKeys, ...replyKeys])].slice(0, 32);
+    for (const key of touched) {
+      for (const prefix of ['in:', 'reply:', 'ctx:']) {
+        const ids = idx.postings.get(prefix + key);
+        if (ids) for (const id of ids) idx.dirtyConcept.add(id);
+      }
+    }
+  }
+
+  ensureEpisodicConceptIndex() {
+    const idx = this.episodic;
+    if (!idx.dirtyConcept.size) return;
+    const dirty = [...idx.dirtyConcept];
+    idx.dirtyConcept.clear();
+    for (const id of dirty) {
+      const doc = idx.docById.get(id);
+      if (!doc) continue;
+      const old = idx.docConceptTags.get(id) || [];
+      for (const tag of old) {
+        const set = idx.postings.get(tag);
+        if (!set) continue;
+        set.delete(id);
+        if (!set.size) idx.postings.delete(tag);
+      }
+      const keys = [...(doc.inputKeys || []), ...(doc.replyKeys || []), ...(doc.contextKeys || [])];
+      const cv = this.conceptVector(keys);
+      const tags = [];
+      for (const neighbor of cv.keys()) {
+        const tag = 'concept:' + neighbor;
+        tags.push(tag);
+        this._episodeAddPosting(tag, id);
+      }
+      idx.docConceptTags.set(id, tags);
+      idx.conceptUpdates++;
+    }
+  }
+
+  // Retrieval candidate generation. The postings union is a superset of every
+  // document that can receive positive relevance from exact keys, fuzzy
+  // bigrams, concept neighbours, context keys or multi-hop targets; linear
+  // relevance scoring is then run only on this candidate set.
+  episodicDocs(inputKeys, inputConcept = null, prevKeys = [], { indirect = null } = {}) {
+    const idx = this.episodic;
+    const totalDocs = this.docs.length;
+    if (!this.features.episodicIndexing) {
+      return {
+        docs: this.docs.slice(),
+        stats: {
+          mode: 'linear', totalDocs, candidateDocs: totalDocs, evaluatedDocs: totalDocs,
+          skippedDocs: 0, postingsQueried: 0, reduction: 0, updates: idx.updates, conceptUpdates: idx.conceptUpdates
+        }
+      };
+    }
+    this.ensureConcepts();
+    this.ensureEpisodicConceptIndex();
+    const inputKeysClean = this._episodeDocKeys(inputKeys, 24);
+    const prevKeysClean = this._episodeDocKeys(prevKeys, 20);
+    const concept = inputConcept || this.conceptVector(inputKeysClean);
+    const prevConcept = prevKeysClean.length ? this.conceptVector(prevKeysClean) : new Map();
+    const ids = new Set();
+    let postingsQueried = 0;
+    const collect = tag => {
+      const set = idx.postings.get(tag);
+      if (!set) return;
+      postingsQueried++;
+      for (const id of set) ids.add(id);
+    };
+    for (const k of inputKeysClean) { collect('in:' + k); collect('reply:' + k); }
+    for (const bg of this._episodeBigrams(inputKeysClean)) collect('bg:' + bg);
+    for (const k of prevKeysClean) collect('ctx:' + k);
+    for (const bg of this._episodeBigrams(prevKeysClean)) collect('bgctx:' + bg);
+    for (const k of concept.keys()) collect('concept:' + k);
+    for (const k of prevConcept.keys()) collect('concept:' + k);
+    if (indirect && indirect.size) {
+      const targets = [...indirect.keys()].sort((a, b) => (indirect.get(b)?.weight || 0) - (indirect.get(a)?.weight || 0) || a.localeCompare(b));
+      for (const k of targets.slice(0, 64)) { collect('in:' + k); collect('reply:' + k); }
+    }
+    const docs = [...ids].map(id => idx.docById.get(id)).filter(Boolean)
+      .sort((a, b) => (idx.docOrder.get(a.id) || 0) - (idx.docOrder.get(b.id) || 0));
+    const candidateDocs = docs.length;
+    const stats = {
+      mode: 'indexed', totalDocs, candidateDocs, evaluatedDocs: candidateDocs,
+      skippedDocs: Math.max(0, totalDocs - candidateDocs), postingsQueried,
+      reduction: totalDocs ? +(1 - candidateDocs / totalDocs).toFixed(4) : 0,
+      updates: idx.updates, conceptUpdates: idx.conceptUpdates,
+      retrievedIds: docs.map(d => d.id)
+    };
+    idx.lastQuery = { ...stats, retrievedIds: undefined, at: Date.now() };
+    return { docs, stats };
+  }
+
+  episodicQuery(text, { prevText = '', indirect = null } = {}) {
+    const inputKeys = Array.isArray(text) ? text : this.keyList(text);
+    const prevKeys = Array.isArray(prevText) ? prevText : this.keyList(prevText);
+    const inputConcept = this.conceptVector(inputKeys);
+    return this.episodicDocs(inputKeys, inputConcept, prevKeys, { indirect });
+  }
+
+  episodesForTag(tag) {
+    const set = this.episodic.postings.get(tag);
+    if (!set) return [];
+    return [...set].map(id => this.episodic.docById.get(id)).filter(Boolean)
+      .sort((a, b) => (this.episodic.docOrder.get(a.id) || 0) - (this.episodic.docOrder.get(b.id) || 0))
+      .map(d => d.id);
+  }
+
+  episodicSummary(inputKeys = null, inputConcept = null, prevKeys = []) {
+    const idx = this.episodic;
+    const categories = { in: 0, reply: 0, ctx: 0, bg: 0, bgctx: 0, concept: 0, src: 0, guide: 0, shape: 0, scope: 0, support: 0, other: 0 };
+    for (const tag of idx.postings.keys()) {
+      const prefix = tag.slice(0, tag.indexOf(':') >= 0 ? tag.indexOf(':') : tag.length);
+      if (categories[prefix] !== undefined) categories[prefix]++; else categories.other++;
+    }
+    const base = {
+      mode: this.features.episodicIndexing ? 'indexed' : 'off',
+      totalDocs: this.docs.length, postings: idx.postings.size, tagCategories: categories,
+      updates: idx.updates, conceptUpdates: idx.conceptUpdates, conceptDirtyDocs: idx.dirtyConcept.size,
+      provenance: [...idx.postings.keys()].filter(t => t.startsWith('src:')).sort(),
+      lastQuery: idx.lastQuery
+    };
+    if (inputKeys) {
+      const keys = Array.isArray(inputKeys) ? inputKeys : this.keyList(inputKeys);
+      const result = this.episodicDocs(keys, inputConcept || this.conceptVector(keys), prevKeys);
+      return { ...base, query: result.stats };
+    }
+    return base;
+  }
+
   // Feature 16: learned contextual relationship between a previously seen
   // entity key and the current turn's content keys. Evidence is distributional
   // co-occurrence only; no semantic entity type or pronoun list is used.
@@ -2700,7 +2899,13 @@ export class LanguageModel {
     }
     if (!labels.length) return { factor: 1, reliability: neutral, sources: [] };
     const reliability = total / labels.length;
-    const factor = Math.max(min, Math.min(max, 1 + gain * (reliability - neutral)));
+    // Conservative calibration: confirmation history raises the reliability
+    // estimate, but only below-neutral reliability discounts a candidate.
+    // Sources without observed errors stay weight 1, so unobserved history does
+    // not inflate composed replies relative to uncited ones.
+    const factor = reliability < neutral
+      ? Math.max(min, Math.min(max, 1 + gain * (reliability - neutral)))
+      : 1;
     return { factor: +factor.toFixed(4), reliability: +reliability.toFixed(4), sources: [...new Set(labels)], citedIds: ids.slice(0, 12) };
   }
 
@@ -2987,6 +3192,7 @@ export class LanguageModel {
     };
     if (outKeys.length === 0) return;
     this.docs.push(doc);
+    this._indexEpisodeDoc(doc);
     this.totals.replyTokens += outKeys.length;
 
     // N-grams with boundary markers.

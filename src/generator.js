@@ -184,7 +184,14 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const scoredDocs = [];
   let broadened = 0;
   const indirectEvidence = [];
-  for (const doc of language.docs) {
+  const useEpisodic = !!language.features?.episodicIndexing && typeof language.episodicDocs === 'function';
+  let episodicQuery = null;
+  let docPool = language.docs;
+  if (useEpisodic) {
+    episodicQuery = language.episodicDocs(inputKeys, inputConcept, prevKeys, { indirect });
+    docPool = episodicQuery.docs;
+  }
+  for (const doc of docPool) {
     const rel = language.relevance(doc, inputKeys, inputConcept, prevKeys, { indirect });
     if (rel.eligible && rel.score > 0) {
       scoredDocs.push({ doc, ...rel });
@@ -569,7 +576,17 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     return {
       status: 'cannot-construct', chosen: null, candidates: [], seed, unfamiliar,
       statusText: 'Learned language exists, but no reply could be built from it yet. Teach a few more examples.',
-      retrieval: { broadened, indirect: indirectEvidence.slice(0, 6), scoredDocs: scoredDocs.length },
+      retrieval: {
+        broadened, indirect: indirectEvidence.slice(0, 6), scoredDocs: scoredDocs.length,
+        mode: useEpisodic ? 'indexed' : 'linear', totalDocs: language.docs.length,
+        evaluatedDocs: docPool.length, candidateDocs: docPool.length,
+        skippedDocs: Math.max(0, language.docs.length - docPool.length),
+        postingsQueried: episodicQuery?.stats?.postingsQueried || 0
+      },
+      episodic: useEpisodic ? { ...episodicQuery.stats, scoredDocs: scoredDocs.length } : {
+        mode: 'linear', totalDocs: language.docs.length, candidateDocs: docPool.length,
+        evaluatedDocs: docPool.length, skippedDocs: 0, postingsQueried: 0, reduction: 0, scoredDocs: scoredDocs.length
+      },
       neural: { mode: neuralMode, energyBefore: neuralCtx.energyBefore, energyAfter: neuralCtx.energyAfter ?? neuralCtx.energyBefore }
     };
   }
@@ -818,7 +835,17 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       } : null,
       pool: pool.map(c => ({ text: c.text, final: +c.final.toFixed(4) }))
     },
-    retrieval: { broadened, indirect: indirectEvidence.slice(0, 6), scoredDocs: scoredDocs.length },
+    retrieval: {
+      broadened, indirect: indirectEvidence.slice(0, 6), scoredDocs: scoredDocs.length,
+      mode: useEpisodic ? 'indexed' : 'linear', totalDocs: language.docs.length,
+      evaluatedDocs: docPool.length, candidateDocs: docPool.length,
+      skippedDocs: Math.max(0, language.docs.length - docPool.length),
+      postingsQueried: episodicQuery?.stats?.postingsQueried || 0
+    },
+    episodic: useEpisodic ? { ...episodicQuery.stats, scoredDocs: scoredDocs.length } : {
+      mode: 'linear', totalDocs: language.docs.length, candidateDocs: docPool.length,
+      evaluatedDocs: docPool.length, skippedDocs: 0, postingsQueried: 0, reduction: 0, scoredDocs: scoredDocs.length
+    },
     unfamiliar,
     concepts: typeof language.conceptSummary === 'function' ? language.conceptSummary(inputKeys, 3) : null,
     senses: senseProfile || null,

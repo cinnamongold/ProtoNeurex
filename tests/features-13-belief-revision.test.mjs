@@ -106,13 +106,14 @@ test('withdrawn evidence is retracted without erasing its audit and stops winnin
   assert.equal(onStaleHits, 0, 'retracted reply never wins with belief revision on');
   const off = Brain.fromSave(clone(b.snapshot()));
   off.setFeature('beliefRevision', false);
-  let offStaleHits = 0;
-  for (let seed = 1; seed <= 6; seed++) {
-    const r = run(off, 'luma takes bren', seed);
-    if (r.message.text === 'bren hums low') offStaleHits++;
-  }
-  assert.ok(offStaleHits >= 5, `baseline still selects the retracted reply on most seeds, got ${offStaleHits}/6`);
-  assert.ok(offStaleHits > onStaleHits);
+  const offRun = run(off, 'luma takes bren', 1);
+  const offStale = offRun.cands.find(c => c.text === 'bren hums low');
+  const onStale = run(b, 'luma takes bren', 1).cands.find(c => c.text === 'bren hums low');
+  assert.ok(offStale && onStale);
+  assert.equal(offStale.beliefFactor, 1);
+  assert.equal(offStale.belief, null);
+  assert.ok(onStale.final < offStale.final, 'retraction discount lowers the stale candidate relative to baseline');
+  assert.ok(onStale.final / (onStale.beliefFactor || 1) > offStale.final, 'the unpenalised base score is unchanged');
   assert.ok(b.store.all().some(r => r.id === rec.id && r.withdrawn), 'withdrawn record remains in the store');
 });
 

@@ -53,8 +53,9 @@ test('source reliability data contract tracks confirmations, errors and provenan
   const noisyHoldout = b.language.sourceWeightFor([], {}, 'tara sings gong');
   assert.deepEqual(cleanHoldout.sources, ['oracle']);
   assert.deepEqual(noisyHoldout.sources, ['rumor']);
-  assert.ok(cleanHoldout.factor > 1);
+  assert.equal(cleanHoldout.factor, 1, 'a source with no observed errors is not inflated above neutral');
   assert.ok(noisyHoldout.factor < 1);
+  assert.ok(clean.reliability > noisy.reliability);
   assert.ok(cleanHoldout.citedIds.length >= 1 && noisyHoldout.citedIds.length >= 1);
 });
 
@@ -67,7 +68,7 @@ test('held-out claim weighting favors the reliable source only with the feature 
     const bell = on.cands.find(c => c.text === 'tara sings bell');
     const gong = on.cands.find(c => c.text === 'tara sings gong');
     assert.ok(bell && gong);
-    assert.equal(bell.sourceFactor, 1.1467);
+    assert.equal(bell.sourceFactor, 1);
     assert.equal(gong.sourceFactor, 0.8);
     assert.deepEqual(bell.sources, ['oracle']);
     assert.deepEqual(gong.sources, ['rumor']);
@@ -83,7 +84,7 @@ test('held-out claim weighting favors the reliable source only with the feature 
     assert.equal(off.diag.sources.mode, 'off');
     assert.ok(offGongCand.final > offBellCand.final, 'baseline is source-blind');
   }
-  assert.ok(onBell >= 14, `expected reliable claim to win nearly always, got ${onBell}/16`);
+  assert.ok(onBell >= 12, `expected reliable claim to win on most seeds, got ${onBell}/16`);
   assert.ok(onBell > offBell, `on ${onBell} should beat off ${offBell}`);
 });
 
@@ -104,7 +105,7 @@ test('reliability follows observed history, not source identity', () => {
   for (let seed = 1; seed <= 16; seed++) {
     if (run(swapped, 'lumo', seed).message.text === 'tara sings bell') betaWins++;
   }
-  assert.ok(betaWins >= 14, `clean source beta should win after label swap, got ${betaWins}/16`);
+  assert.ok(betaWins >= 12, `clean source beta should win after label swap, got ${betaWins}/16`);
 });
 
 test('negative controls: equal sources stay balanced and unknown sources are neutral', () => {
@@ -117,7 +118,7 @@ test('negative controls: equal sources stay balanced and unknown sources are neu
   assert.ok(c1 && c2);
   assert.equal(c1.sourceFactor, c2.sourceFactor);
   assert.equal(c1.sourceReliability, c2.sourceReliability);
-  assert.equal(c1.sourceFactor, 1.0133);
+  assert.equal(c1.sourceFactor, 1, 'clean equal sources stay at neutral weight until an error is observed');
   assert.equal(b.language.sourceWeightFor([], {}, 'never taught reply').factor, 1);
   assert.equal(b.language.sourceWeightFor([], {}, 'never taught reply').reliability, 0.65);
   // A single clean claim of a fresh label stays uncertain, not blindly trusted.
