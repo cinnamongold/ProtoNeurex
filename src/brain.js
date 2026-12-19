@@ -27,6 +27,18 @@ import {
 import {
   EXPLORATION_BOUNDS, emptyExplorationState, recordExplorationOutcome, explorationSummary as summarizeExploration
 } from './exploration.js';
+import {
+  METACOGNITION_BOUNDS, emptyMetacognitionState, recordMetacognitionTurn, metacognitionSummary as summarizeMetacognition
+} from './metacognition.js';
+import {
+  SELF_SUPERVISED_BOUNDS, emptySelfSupervisedState, observeSelfSupervised, selfSupervisedSummary as summarizeSelfSupervised
+} from './selfsupervised.js';
+import {
+  SCHEDULER_BOUNDS, emptySchedulerState, planInference, recordSchedulerTurn, schedulerOutcomeUpdate, schedulerSummary as summarizeScheduler
+} from './scheduler.js';
+import {
+  CONTINUAL_BOUNDS, emptyContinualState, cleanEvaluationTasks, selectEvaluationTasks, scoreContinualTask, stableHash, continualCheckpointSummary
+} from './continual.js';
 
 const MAX_CHAT = 150;
 const MAX_RECENT = 12;
@@ -137,6 +149,11 @@ export class Brain {
     this.creditState = emptyCreditState();
     this.strategyState = emptyStrategyState();
     this.explorationState = emptyExplorationState();
+    this.metacognitionState = emptyMetacognitionState();
+    this.selfSupervisedState = emptySelfSupervisedState();
+    this.schedulerState = emptySchedulerState();
+    this.continualState = emptyContinualState();
+    this._continualBusy = false;
   }
 
   // --- feature 24: information-seeking behavior ----------------------------
@@ -1063,6 +1080,518 @@ export class Brain {
     return summarizeExploration(this.explorationState, { mode: on ? 'adaptive' : 'off', active: on });
   }
 
+  // --- feature 37: metacognitive failure detection -------------------------
+  _cleanMetacognitionEvent(raw) {
+    const e = raw && typeof raw === 'object' ? raw : {};
+    const str = (v, max = 80) => typeof v === 'string' ? v.slice(0, max) : null;
+    const num = v => Number.isFinite(v) ? v : null;
+    const round4 = v => +(Math.round((Number(v) || 0) * 10000) / 10000).toFixed(4);
+    const flags = Array.isArray(e.flags) ? e.flags.slice(0, 8).map(f => ({
+      code: str(f?.code, 48) || 'unknown-signal', severity: round4(Math.max(0, Math.min(1, f?.severity || 0))),
+      evidence: f?.evidence && typeof f.evidence === 'object' ? JSON.parse(JSON.stringify(f.evidence)) : {}
+    })) : [];
+    return {
+      mode: e.mode === 'off' ? 'off' : 'metacognitive', active: e.mode !== 'off', applied: !!e.applied,
+      reason: str(e.reason) || 'no-profile', eventId: str(e.eventId, 60), turn: num(e.turn), at: str(e.at, 40),
+      messageId: str(e.messageId, 60), detected: !!e.detected, flagCount: flags.length, flags,
+      severity: round4(e.severity), penalty: round4(e.penalty), confidence: round4(e.confidence),
+      uncertainty: ['none', 'moderate', 'high'].includes(e.uncertainty) ? e.uncertainty : 'none',
+      bounds: { ...METACOGNITION_BOUNDS }
+    };
+  }
+
+  _recordMetacognitionTurn({ profile = null, msg = null, turn = this.seq, now = this._now() } = {}) {
+    const off = { mode: 'off', active: false, applied: false, reason: 'feature-off', eventId: null, turn, at: now, messageId: msg?.id || null, detected: false, flagCount: 0, flags: [], severity: 0, penalty: 0, confidence: 0, uncertainty: 'none', bounds: { ...METACOGNITION_BOUNDS } };
+    if (!this.settings.features.metacognitiveFailureDetection) return off;
+    const next = recordMetacognitionTurn(this.metacognitionState, { profile, turn, at: now, messageId: msg?.id || null, bounds: METACOGNITION_BOUNDS });
+    this.metacognitionState = next;
+    return this._cleanMetacognitionEvent(next.last);
+  }
+
+  _metacognitionSnapshot() {
+    const s = this.metacognitionState || emptyMetacognitionState();
+    return {
+      events: (s.events || []).slice(-METACOGNITION_BOUNDS.maxEvents).map(e => this._cleanMetacognitionEvent(e)),
+      totals: { ...emptyMetacognitionState().totals, ...(s.totals || {}) },
+      last: s.last ? this._cleanMetacognitionEvent(s.last) : null
+    };
+  }
+
+  _restoreMetacognition(raw) {
+    const clean = emptyMetacognitionState();
+    if (!raw || typeof raw !== 'object') { this.metacognitionState = clean; return; }
+    const nonNeg = v => Number.isInteger(v) && v >= 0 ? v : 0;
+    for (const k of Object.keys(clean.totals)) clean.totals[k] = nonNeg(raw.totals?.[k]);
+    if (Array.isArray(raw.events)) clean.events = raw.events.filter(e => e && typeof e === 'object').slice(-METACOGNITION_BOUNDS.maxEvents).map(e => this._cleanMetacognitionEvent(e));
+    clean.last = raw.last && typeof raw.last === 'object' ? this._cleanMetacognitionEvent(raw.last) : null;
+    this.metacognitionState = clean;
+  }
+
+  metacognitionSummary() {
+    const on = !!this.settings.features.metacognitiveFailureDetection;
+    return summarizeMetacognition(this.metacognitionState, { mode: on ? 'metacognitive' : 'off', active: on });
+  }
+
+  // --- feature 38: incremental self-supervised learning -------------------
+  _observeSelfSupervised({ keys = [], source = 'user-turn', recordId = null, messageId = null, turn = this.seq, at = this._now() } = {}) {
+    const off = { mode: 'off', active: false, applied: false, reason: 'feature-off', observationId: null, at, turn, source, recordId, messageId, labeled: false, keyCount: 0, pairCount: 0, relationCount: 0, bounds: { ...SELF_SUPERVISED_BOUNDS } };
+    if (!this.settings.features.selfSupervisedLearning) return off;
+    const next = observeSelfSupervised(this.selfSupervisedState, { keys, source, turn, at, recordId, messageId, bounds: SELF_SUPERVISED_BOUNDS });
+    this.selfSupervisedState = next;
+    return next.last;
+  }
+
+  _selfSupervisedKeys(text) {
+    const raw = this.language.keyList(String(text ?? ''));
+    return [...new Set(raw.filter(k => typeof k === 'string' && k && !k.startsWith('<') && /^[\p{L}\p{N}]/u.test(k)))].slice(0, SELF_SUPERVISED_BOUNDS.maxKeysPerObservation);
+  }
+
+  // Only user-provided records count: taught input+reply sequence, real
+  // corrections, and guidance keys (as keys only, never as dialogue).
+  _observeSelfSupervisedRecord(rec, { source = 'taught', turn = this.seq, at = this._now() } = {}) {
+    if (!this.settings.features.selfSupervisedLearning || !rec) return null;
+    const inputKeys = this._selfSupervisedKeys(rec.input);
+    const replyKeys = this._selfSupervisedKeys(rec.reply);
+    const combined = [...inputKeys, ...replyKeys].slice(0, SELF_SUPERVISED_BOUNDS.maxKeysPerObservation);
+    let last = combined.length >= 2 ? this._observeSelfSupervised({ keys: combined, source, recordId: rec.id || null, turn, at }) : null;
+    for (const g of rec.guidance || []) {
+      const gk = this._selfSupervisedKeys(g.text || g);
+      if (gk.length >= 2) last = this._observeSelfSupervised({ keys: gk, source: 'guidance', recordId: rec.id || null, turn, at });
+    }
+    return last;
+  }
+
+  _observeSelfSupervisedUserTurn(text, { messageId = null, turn = this.seq, at = this._now() } = {}) {
+    if (!this.settings.features.selfSupervisedLearning) return null;
+    const keys = this._selfSupervisedKeys(text);
+    if (keys.length < 2) return null;
+    return this._observeSelfSupervised({ keys, source: 'user-turn', messageId, turn, at });
+  }
+
+  _selfSupervisedSnapshot() {
+    const s = this.selfSupervisedState || emptySelfSupervisedState();
+    return {
+      relations: (s.relations || []).map(r => ({ ...r, sources: { ...(r.sources || {}) }, recordIds: (r.recordIds || []).slice() })),
+      observations: (s.observations || []).slice(-SELF_SUPERVISED_BOUNDS.maxObservations).map(o => ({ ...o })),
+      totals: { ...emptySelfSupervisedState().totals, ...(s.totals || {}) },
+      last: s.last ? { ...s.last } : null
+    };
+  }
+
+  _restoreSelfSupervised(raw) {
+    const clean = emptySelfSupervisedState();
+    if (!raw || typeof raw !== 'object') { this.selfSupervisedState = clean; return; }
+    const nonNeg = v => Number.isInteger(v) && v >= 0 ? v : 0;
+    for (const k of Object.keys(clean.totals)) clean.totals[k] = nonNeg(raw.totals?.[k]);
+    if (Array.isArray(raw.relations)) {
+      clean.relations = raw.relations.filter(r => r && typeof r === 'object' && typeof r.from === 'string' && typeof r.to === 'string')
+        .slice(0, SELF_SUPERVISED_BOUNDS.maxRelations).map(r => ({
+          id: typeof r.id === 'string' && r.id ? r.id.slice(0, 100) : (String(r.from).slice(0, 40) + '>' + String(r.to).slice(0, 40)),
+          from: String(r.from).slice(0, 40), to: String(r.to).slice(0, 40), count: nonNeg(r.count), weighted: Math.max(0, Number(r.weighted) || 0),
+          sources: { taught: 0, correction: 0, 'user-turn': 0, guidance: 0, ...(r.sources || {}) },
+          recordIds: Array.isArray(r.recordIds) ? r.recordIds.filter(x => typeof x === 'string').slice(0, 4) : [],
+          lastTurn: Number.isFinite(r.lastTurn) ? r.lastTurn : null, lastAt: typeof r.lastAt === 'string' ? r.lastAt.slice(0, 40) : null
+        }));
+    }
+    if (Array.isArray(raw.observations)) clean.observations = raw.observations.filter(o => o && typeof o === 'object').slice(-SELF_SUPERVISED_BOUNDS.maxObservations).map(o => ({
+      mode: o.mode === 'off' ? 'off' : 'self-supervised', active: !!o.active, applied: !!o.applied,
+      observationId: typeof o.observationId === 'string' ? o.observationId.slice(0, 60) : null,
+      at: typeof o.at === 'string' ? o.at.slice(0, 40) : '', turn: Number.isFinite(o.turn) ? o.turn : null,
+      source: ['taught', 'correction', 'user-turn', 'guidance'].includes(o.source) ? o.source : 'user-turn',
+      recordId: typeof o.recordId === 'string' ? o.recordId.slice(0, 80) : null,
+      messageId: typeof o.messageId === 'string' ? o.messageId.slice(0, 80) : null,
+      labeled: !!o.labeled, keyCount: nonNeg(o.keyCount), pairCount: nonNeg(o.pairCount), relationCount: nonNeg(o.relationCount), reason: typeof o.reason === 'string' ? o.reason.slice(0, 80) : 'observed'
+    }));
+    clean.last = raw.last && typeof raw.last === 'object' ? JSON.parse(JSON.stringify(raw.last)) : null;
+    this.selfSupervisedState = clean;
+  }
+
+  selfSupervisedSummary() {
+    const on = !!this.settings.features.selfSupervisedLearning;
+    return summarizeSelfSupervised(this.selfSupervisedState, { mode: on ? 'self-supervised' : 'off', active: on });
+  }
+
+  // --- feature 39: resource-aware inference scheduling --------------------
+  setInferenceBudget({ level = null, maxWorkUnits = null } = {}) {
+    const next = JSON.parse(JSON.stringify(this.schedulerState || emptySchedulerState()));
+    if (level !== null && ['constrained', 'balanced', 'generous'].includes(level)) next.budgetLevel = level;
+    if (maxWorkUnits !== null) {
+      if (Number.isFinite(maxWorkUnits) && maxWorkUnits > 0) next.maxWorkUnits = Math.min(64, Math.max(1, Math.round(maxWorkUnits)));
+      else next.maxWorkUnits = null;
+    }
+    this.schedulerState = { ...emptySchedulerState(), ...next };
+    return { ok: true, ...this.schedulerSummary() };
+  }
+
+  _planInference({ cancel = false } = {}) {
+    const on = !!this.settings.features.resourceAwareScheduling;
+    const s = this.schedulerState || emptySchedulerState();
+    return planInference({
+      featureOn: on, level: s.budgetLevel || 'generous', maxWorkUnits: s.maxWorkUnits ?? null,
+      state: s, cancel, bounds: SCHEDULER_BOUNDS
+    });
+  }
+
+  _recordSchedulerTurn({ plan = null, observed = null, turn = this.seq, at = this._now(), messageId = null, outcome = 'observed', source = 'turn' } = {}) {
+    const off = { mode: 'off', active: false, applied: false, reason: 'feature-off', eventId: null, turn, at, messageId, level: 'generous', workUnits: 0, outcome: 'observed', source, skipped: [], observed: {}, bounds: { ...SCHEDULER_BOUNDS } };
+    if (!this.settings.features.resourceAwareScheduling) return off;
+    const next = recordSchedulerTurn(this.schedulerState || emptySchedulerState(), { plan, observed, turn, at, messageId, outcome, source, bounds: SCHEDULER_BOUNDS });
+    this.schedulerState = next;
+    return JSON.parse(JSON.stringify(next.lastEvent || off));
+  }
+
+  _applySchedulerOutcome({ msg = null, outcome = 'failure', source = 'correction', turn = this.seq, now = this._now() } = {}) {
+    const off = { mode: 'off', active: false, applied: false, reason: 'feature-off', eventId: null, outcome: null }
+    if (!this.settings.features.resourceAwareScheduling) return off;
+    const res = schedulerOutcomeUpdate(this.schedulerState || emptySchedulerState(), {
+      messageId: msg?.id || null, outcome, source, turn, at: now
+    });
+    if (res.applied) this.schedulerState = res.state;
+    return res.applied ? res.event : { ...off, mode: 'scheduled', active: true, reason: 'no-matching-scheduled-turn' };
+  }
+
+  _confirmSchedulerFromTeach({ input = '', replyText = '', now = this._now() } = {}) {
+    if (!this.settings.features.resourceAwareScheduling) return null;
+    const inSig = signature(input), replySig = signature(replyText);
+    if (!inSig || !replySig) return null;
+    for (let i = this.chat.length - 1; i >= 0; i--) {
+      const m = this.chat[i];
+      if (!m || m.role !== 'brain' || m.kind !== 'generated') continue;
+      let prompt = '';
+      for (let j = i - 1; j >= 0; j--) if (this.chat[j] && this.chat[j].role === 'user') { prompt = this.chat[j].text; break; }
+      if (signature(prompt) !== inSig || signature(m.text) !== replySig) continue;
+      const res = schedulerOutcomeUpdate(this.schedulerState || emptySchedulerState(), {
+        messageId: m.id || null, outcome: 'success', source: 'confirmation',
+        turn: Number.isFinite(m.decisionTrace?.turn) ? m.decisionTrace.turn : this.seq, at: now
+      });
+      if (res.applied) { this.schedulerState = res.state; return res.event; }
+    }
+    return null;
+  }
+
+  _schedulerSnapshot() {
+    const s = this.schedulerState || emptySchedulerState();
+    return {
+      budgetLevel: s.budgetLevel || 'generous', maxWorkUnits: Number.isFinite(s.maxWorkUnits) ? s.maxWorkUnits : null,
+      stages: JSON.parse(JSON.stringify(s.stages || {})),
+      events: (s.events || []).slice(-SCHEDULER_BOUNDS.maxEvents).map(e => JSON.parse(JSON.stringify(e))),
+      totals: { ...emptySchedulerState().totals, ...(s.totals || {}) },
+      lastPlan: s.lastPlan ? JSON.parse(JSON.stringify(s.lastPlan)) : null,
+      lastEvent: s.lastEvent ? JSON.parse(JSON.stringify(s.lastEvent)) : null
+    };
+  }
+
+  _restoreScheduler(raw) {
+    const clean = emptySchedulerState();
+    if (!raw || typeof raw !== 'object') { this.schedulerState = clean; return; }
+    const nonNeg = v => Number.isInteger(v) && v >= 0 ? v : 0;
+    if (['constrained', 'balanced', 'generous'].includes(raw.budgetLevel)) clean.budgetLevel = raw.budgetLevel;
+    if (Number.isFinite(raw.maxWorkUnits) && raw.maxWorkUnits > 0) clean.maxWorkUnits = Math.min(64, Math.max(1, Math.round(raw.maxWorkUnits)));
+    for (const k of Object.keys(clean.totals)) clean.totals[k] = nonNeg(raw.totals?.[k]);
+    for (const stage of Object.keys(clean.stages)) {
+      const r = raw.stages?.[stage] || {};
+      clean.stages[stage] = {
+        runs: nonNeg(r.runs), skipped: nonNeg(r.skipped), successes: nonNeg(r.successes), failures: nonNeg(r.failures),
+        totalMs: Math.max(0, Number(r.totalMs) || 0), totalWorkUnits: nonNeg(r.totalWorkUnits)
+      };
+    }
+    if (Array.isArray(raw.events)) clean.events = raw.events.filter(e => e && typeof e === 'object').slice(-SCHEDULER_BOUNDS.maxEvents).map(e => JSON.parse(JSON.stringify(e)));
+    clean.lastPlan = raw.lastPlan && typeof raw.lastPlan === 'object' ? JSON.parse(JSON.stringify(raw.lastPlan)) : null;
+    clean.lastEvent = raw.lastEvent && typeof raw.lastEvent === 'object' ? JSON.parse(JSON.stringify(raw.lastEvent)) : null;
+    this.schedulerState = clean;
+  }
+
+  schedulerSummary() {
+    const on = !!this.settings.features.resourceAwareScheduling;
+    const s = this.schedulerState || emptySchedulerState();
+    return summarizeScheduler(s, { mode: on ? 'scheduled' : 'off', active: on, budgetLevel: s.budgetLevel || 'generous', maxWorkUnits: s.maxWorkUnits ?? null });
+  }
+
+  // --- feature 40: continual evaluation and rollback ----------------------
+  _continualLearningPayload() {
+    const snap = JSON.parse(JSON.stringify(this.snapshot()));
+    delete snap.continualEvaluation;
+    return snap;
+  }
+
+  _continualFingerprint(payload) {
+    return stableHash(payload);
+  }
+
+  _continualCleanCheckpoint(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.payload || typeof raw.payload !== 'object') return null;
+    const tasks = cleanEvaluationTasks(raw.tasks, CONTINUAL_BOUNDS);
+    return {
+      checkpointId: typeof raw.checkpointId === 'string' && raw.checkpointId ? raw.checkpointId.slice(0, 80) : 'ck_unknown',
+      label: typeof raw.label === 'string' ? raw.label.slice(0, CONTINUAL_BOUNDS.maxLabelLength) : '',
+      auto: !!raw.auto, createdAt: typeof raw.createdAt === 'string' ? raw.createdAt.slice(0, 40) : '',
+      tasks,
+      summary: {
+        experienceCount: Number.isInteger(raw.summary?.experienceCount) && raw.summary.experienceCount >= 0 ? raw.summary.experienceCount : 0,
+        correctionCount: Number.isInteger(raw.summary?.correctionCount) && raw.summary.correctionCount >= 0 ? raw.summary.correctionCount : 0,
+        updateCount: Number.isInteger(raw.summary?.updateCount) && raw.summary.updateCount >= 0 ? raw.summary.updateCount : 0,
+        fingerprint: typeof raw.summary?.fingerprint === 'string' ? raw.summary.fingerprint : this._continualFingerprint(raw.payload),
+        payloadBytes: Number.isFinite(raw.summary?.payloadBytes) ? raw.summary.payloadBytes : JSON.stringify(raw.payload).length
+      },
+      payload: raw.payload
+    };
+  }
+
+  _continualCleanEvaluation(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const num = v => Number.isFinite(v) ? +v.toFixed(4) : 0;
+    return {
+      ok: raw.ok !== false, evaluationId: typeof raw.evaluationId === 'string' ? raw.evaluationId.slice(0, 80) : null,
+      checkpointId: typeof raw.checkpointId === 'string' ? raw.checkpointId.slice(0, 80) : null,
+      at: typeof raw.at === 'string' ? raw.at.slice(0, 40) : '', turn: Number.isFinite(raw.turn) ? raw.turn : null,
+      auto: !!raw.auto, taskCount: Number.isInteger(raw.taskCount) && raw.taskCount >= 0 ? raw.taskCount : 0,
+      seedCount: Number.isInteger(raw.seedCount) && raw.seedCount >= 0 ? raw.seedCount : 0,
+      runCount: Number.isInteger(raw.runCount) && raw.runCount >= 0 ? raw.runCount : 0,
+      current: { accuracy: num(raw.current?.accuracy), passed: Number.isInteger(raw.current?.passed) ? raw.current.passed : 0, total: Number.isInteger(raw.current?.total) ? raw.current.total : 0 },
+      baseline: { accuracy: num(raw.baseline?.accuracy), passed: Number.isInteger(raw.baseline?.passed) ? raw.baseline.passed : 0, total: Number.isInteger(raw.baseline?.total) ? raw.baseline.total : 0 },
+      delta: num(raw.delta), regression: !!raw.regression, baselineReliable: !!raw.baselineReliable,
+      heldOut: raw.heldOut !== false, source: typeof raw.source === 'string' ? raw.source.slice(0, 40) : 'checkpoint-tasks',
+      reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 80) : 'evaluated',
+      taskResults: Array.isArray(raw.taskResults) ? raw.taskResults.slice(0, CONTINUAL_BOUNDS.maxTasks).map(r => ({
+        taskId: typeof r?.taskId === 'string' ? r.taskId.slice(0, 80) : null, passed: !!r?.passed,
+        accuracy: num(r?.accuracy), expectedLength: r?.expectedLength ?? null, gotLength: r?.gotLength ?? null
+      })) : []
+    };
+  }
+
+  createCheckpoint({ label = '', tasks = null, now = this._now(), auto = false } = {}) {
+    if (!this.settings.features.continualEvaluation) {
+      return { ok: false, reason: 'feature-off', mode: 'off', active: false };
+    }
+    const state = JSON.parse(JSON.stringify(this.continualState || emptyContinualState()));
+    const bounds = { ...CONTINUAL_BOUNDS, ...(state.bounds || {}) };
+    const explicit = Array.isArray(tasks) && tasks.length ? cleanEvaluationTasks(tasks, bounds) : [];
+    const probes = explicit.length ? explicit : selectEvaluationTasks(this.store.all(), bounds);
+    for (const t of probes) {
+      if (!t.expectedKeyCount && this.language && typeof this.language.keyList === 'function') {
+        t.expectedKeyCount = this.language.contentKeys(this.language.keyList(t.expectedReply)).length;
+      }
+    }
+    const payload = this._continualLearningPayload();
+    const records = payload.experiences?.records || [];
+    const experienceCount = records.filter(r => r && r.kind !== 'equivalence' && !r.withdrawn).length;
+    const correctionCount = records.filter(r => r && (r.kind === 'corrected' || (Array.isArray(r.revisions) && r.revisions.length > 1))).length;
+    const count = (state.totals?.checkpoints || 0) + (state.totals?.noReliable || 0);
+    const checkpointId = 'ck_' + this.seq + '_' + (count + 1);
+    const cp = {
+      checkpointId, label: String(label ?? '').slice(0, bounds.maxLabelLength), auto: !!auto,
+      createdAt: String(now ?? ''), tasks: probes,
+      summary: {
+        experienceCount, correctionCount, updateCount: state.updates || 0,
+        fingerprint: this._continualFingerprint(payload), payloadBytes: JSON.stringify(payload).length
+      },
+      payload
+    };
+    state.checkpoints = Array.isArray(state.checkpoints) ? state.checkpoints : [];
+    state.checkpoints.push(cp);
+    while (state.checkpoints.length > bounds.maxCheckpoints) state.checkpoints.shift();
+    state.totals = { ...emptyContinualState().totals, ...(state.totals || {}) };
+    state.totals.checkpoints++;
+    if (auto) state.totals.autoCheckpoints++;
+    state.updates = 0;
+    state.lastCheckpoint = continualCheckpointSummary(cp);
+    state.bounds = bounds;
+    this.continualState = state;
+    return { ok: true, mode: 'continual', active: true, checkpoint: state.lastCheckpoint, taskCount: probes.length, heldOut: true };
+  }
+
+  listCheckpoints() {
+    const s = this.continualState || emptyContinualState();
+    return (s.checkpoints || []).map(cp => continualCheckpointSummary(cp));
+  }
+
+  _evaluateSnapshotTasks(snapshot, tasks, seeds, now) {
+    const results = [];
+    for (const task of tasks) {
+      let passCount = 0;
+      let lastGot = 0;
+      for (const seed of seeds) {
+        const probe = Brain.fromSave(JSON.parse(JSON.stringify(snapshot)));
+        probe.chat = [];
+        probe.recentOutputs = [];
+        const msg = probe.respond(task.input, { seed, now });
+        const scored = scoreContinualTask(task, msg?.text || '');
+        lastGot = scored.gotLength;
+        if (scored.passed) passCount++;
+      }
+      results.push({
+        taskId: task.taskId, passed: passCount === seeds.length,
+        accuracy: +(passCount / seeds.length).toFixed(4), expectedLength: task.expectedSignature.length, gotLength: lastGot
+      });
+    }
+    const passedRuns = results.reduce((n, r) => n + Math.round(r.accuracy * seeds.length), 0);
+    const totalRuns = tasks.length * seeds.length;
+    const passedTasks = results.filter(r => r.passed).length;
+    return {
+      accuracy: totalRuns ? +(passedRuns / totalRuns).toFixed(4) : 0,
+      passed: passedRuns, total: totalRuns, passedTasks, taskCount: tasks.length,
+      seedCount: seeds.length, taskResults: results
+    };
+  }
+
+  evaluateLearning({ checkpointId = null, tasks = null, seeds = null, now = this._now(), auto = false } = {}) {
+    const off = { ok: false, mode: 'off', active: false, reason: 'feature-off', regression: false, delta: 0, current: null, baseline: null, taskCount: 0, taskResults: [] };
+    if (!this.settings.features.continualEvaluation) return off;
+    const state = JSON.parse(JSON.stringify(this.continualState || emptyContinualState()));
+    const bounds = { ...CONTINUAL_BOUNDS, ...(state.bounds || {}) };
+    const checkpoints = Array.isArray(state.checkpoints) ? state.checkpoints : [];
+    const cp = checkpointId ? checkpoints.find(c => c.checkpointId === checkpointId) : checkpoints[checkpoints.length - 1];
+    if (!cp || !cp.payload) {
+      return { ...off, mode: 'continual', active: true, checkpointId: checkpointId || null, reason: 'no-checkpoint' };
+    }
+    const explicit = Array.isArray(tasks) && tasks.length ? cleanEvaluationTasks(tasks, bounds) : [];
+    const probes = explicit.length ? explicit : cleanEvaluationTasks(cp.tasks, bounds);
+    if (!probes.length) return { ...off, mode: 'continual', active: true, checkpointId: cp.checkpointId, reason: 'no-held-out-tasks' };
+    const seedList = Array.isArray(seeds) && seeds.length ? seeds.filter(Number.isFinite).map(s => s >>> 0).slice(0, 3) : bounds.seeds.slice();
+    const useSeeds = seedList.length ? seedList : [1];
+    const currentSnapshot = this._continualLearningPayload();
+    const current = this._evaluateSnapshotTasks(currentSnapshot, probes, useSeeds, now);
+    const baseline = this._evaluateSnapshotTasks(cp.payload, probes, useSeeds, now);
+    const threshold = Number.isFinite(bounds.tolerance) ? bounds.tolerance : 0.15;
+    const baselineReliable = baseline.total > 0 && baseline.passed > 0;
+    const delta = +(current.accuracy - baseline.accuracy).toFixed(4);
+    const regression = !!(baselineReliable && delta < -threshold && current.passed < baseline.passed);
+    const reason = regression ? 'regression-detected' : (baselineReliable ? 'no-regression' : 'insufficient-baseline');
+    const evalCount = (state.totals?.evaluations || 0) + (state.totals?.noReliable || 0);
+    const event = {
+      ok: true, mode: 'continual', active: true,
+      evaluationId: 'ev_' + this.seq + '_' + (evalCount + 1), checkpointId: cp.checkpointId,
+      at: String(now ?? ''), turn: this.seq, auto: !!auto,
+      taskCount: probes.length, seedCount: useSeeds.length, runCount: current.total,
+      current: { accuracy: current.accuracy, passed: current.passed, total: current.total },
+      baseline: { accuracy: baseline.accuracy, passed: baseline.passed, total: baseline.total },
+      delta, regression, baselineReliable, heldOut: true,
+      source: explicit.length ? 'explicit-tasks' : 'checkpoint-tasks', reason,
+      taskResults: current.taskResults
+    };
+    state.evaluations = Array.isArray(state.evaluations) ? state.evaluations : [];
+    state.evaluations.push(event);
+    while (state.evaluations.length > bounds.maxEvaluations) state.evaluations.shift();
+    state.totals = { ...emptyContinualState().totals, ...(state.totals || {}) };
+    state.totals.evaluations++;
+    if (regression) state.totals.regressions++;
+    if (auto) state.totals.autoEvaluations++;
+    state.lastEvaluation = event;
+    state.bounds = bounds;
+    this.continualState = state;
+    return event;
+  }
+
+  rollbackToCheckpoint(checkpointId, { now = this._now() } = {}) {
+    if (!this.settings.features.continualEvaluation) return { ok: false, restored: false, reason: 'feature-off' };
+    const state = JSON.parse(JSON.stringify(this.continualState || emptyContinualState()));
+    const bounds = { ...CONTINUAL_BOUNDS, ...(state.bounds || {}) };
+    const cp = (state.checkpoints || []).find(c => c.checkpointId === checkpointId);
+    if (!cp || !cp.payload) return { ok: false, restored: false, reason: 'checkpoint-not-found', checkpointId };
+    const beforeFingerprint = this._continualFingerprint(this._continualLearningPayload());
+    const savedDiagnostics = this.lastDiagnostics;
+    const restored = Brain.fromSave(JSON.parse(JSON.stringify(cp.payload)));
+    for (const key of Object.keys(restored)) {
+      if (key === 'continualState' || key === 'lastDiagnostics' || key === '_continualBusy') continue;
+      this[key] = restored[key];
+    }
+    this.continualState = state;
+    this.lastDiagnostics = savedDiagnostics;
+    this.rebuild();
+    const afterPayload = this._continualLearningPayload();
+    const afterFingerprint = this._continualFingerprint(afterPayload);
+    const exactRecovery = afterFingerprint === cp.summary?.fingerprint;
+    const rollbackCount = (state.totals?.rollbacks || 0) + 1;
+    const event = {
+      ok: true, rollbackId: 'rb_' + this.seq + '_' + rollbackCount, checkpointId: cp.checkpointId,
+      at: String(now ?? ''), turn: this.seq, exactRecovery, unrelatedPreserved: exactRecovery,
+      fingerprintBefore: beforeFingerprint, fingerprintAfter: afterFingerprint,
+      checkpointFingerprint: cp.summary?.fingerprint || null,
+      restoredExperienceCount: afterPayload.experiences?.records?.filter(r => r && r.kind !== 'equivalence' && !r.withdrawn).length || 0
+    };
+    state.totals = { ...emptyContinualState().totals, ...(state.totals || {}) };
+    state.totals.rollbacks++;
+    state.lastRollback = event;
+    state.bounds = bounds;
+    this.continualState = state;
+    if (this.lastDiagnostics) this.lastDiagnostics.continualEvaluation = this.continualEvaluationSummary();
+    return { ...event, restored: true, mode: 'continual', active: true };
+  }
+
+  _maybeContinualUpdate({ now = this._now(), reason = 'update' } = {}) {
+    if (!this.settings.features.continualEvaluation || this._continualBusy) return null;
+    const bounds = { ...CONTINUAL_BOUNDS, ...(this.continualState?.bounds || {}) };
+    const state = JSON.parse(JSON.stringify(this.continualState || emptyContinualState()));
+    state.updates = (Number.isInteger(state.updates) ? state.updates : 0) + 1;
+    this.continualState = state;
+    if (state.updates < Math.max(1, bounds.autoInterval)) return null;
+    this._continualBusy = true;
+    let evaluation = null, checkpoint = null;
+    try {
+      const last = (this.continualState.checkpoints || []).slice(-1)[0];
+      if (last) evaluation = this.evaluateLearning({ checkpointId: last.checkpointId, now, auto: true });
+      checkpoint = this.createCheckpoint({ label: 'auto-' + reason, now, auto: true });
+    } finally {
+      this._continualBusy = false;
+    }
+    return { evaluation, checkpoint, reason };
+  }
+
+  _continualSnapshot() {
+    const s = this.continualState || emptyContinualState();
+    return {
+      checkpoints: (s.checkpoints || []).slice(-CONTINUAL_BOUNDS.maxCheckpoints).map(cp => JSON.parse(JSON.stringify(cp))),
+      evaluations: (s.evaluations || []).slice(-CONTINUAL_BOUNDS.maxEvaluations).map(e => JSON.parse(JSON.stringify(e))),
+      updates: Number.isInteger(s.updates) && s.updates >= 0 ? s.updates : 0,
+      totals: { ...emptyContinualState().totals, ...(s.totals || {}) },
+      lastEvaluation: s.lastEvaluation ? JSON.parse(JSON.stringify(s.lastEvaluation)) : null,
+      lastRollback: s.lastRollback ? JSON.parse(JSON.stringify(s.lastRollback)) : null,
+      lastCheckpoint: s.lastCheckpoint ? JSON.parse(JSON.stringify(s.lastCheckpoint)) : null
+    };
+  }
+
+  _restoreContinual(raw) {
+    const clean = emptyContinualState();
+    if (!raw || typeof raw !== 'object') { this.continualState = clean; return; }
+    const nonNeg = v => Number.isInteger(v) && v >= 0 ? v : 0;
+    for (const k of Object.keys(clean.totals)) clean.totals[k] = nonNeg(raw.totals?.[k]);
+    clean.updates = nonNeg(raw.updates);
+    if (Array.isArray(raw.checkpoints)) {
+      clean.checkpoints = raw.checkpoints.map(cp => {
+        const cleaned = this._continualCleanCheckpoint(cp);
+        return cleaned;
+      }).filter(Boolean).slice(-CONTINUAL_BOUNDS.maxCheckpoints);
+    }
+    if (Array.isArray(raw.evaluations)) clean.evaluations = raw.evaluations.map(e => this._continualCleanEvaluation(e)).filter(Boolean).slice(-CONTINUAL_BOUNDS.maxEvaluations);
+    clean.lastEvaluation = raw.lastEvaluation ? this._continualCleanEvaluation(raw.lastEvaluation) : null;
+    clean.lastRollback = raw.lastRollback && typeof raw.lastRollback === 'object' ? JSON.parse(JSON.stringify(raw.lastRollback)) : null;
+    clean.lastCheckpoint = raw.lastCheckpoint && typeof raw.lastCheckpoint === 'object' ? JSON.parse(JSON.stringify(raw.lastCheckpoint)) : null;
+    clean.bounds = { ...CONTINUAL_BOUNDS, ...(raw.bounds || {}) };
+    this.continualState = clean;
+  }
+
+  continualEvaluationSummary() {
+    const on = !!this.settings.features.continualEvaluation;
+    const s = this.continualState || emptyContinualState();
+    const bounds = { ...CONTINUAL_BOUNDS, ...(s.bounds || {}) };
+    const checkpoints = (s.checkpoints || []).map(cp => continualCheckpointSummary(cp));
+    const lastEvaluation = s.lastEvaluation ? this._continualCleanEvaluation(s.lastEvaluation) : null;
+    const lastRollback = s.lastRollback ? JSON.parse(JSON.stringify(s.lastRollback)) : null;
+    if (!on) return {
+      mode: 'off', active: false, checkpointCount: checkpoints.length, evaluationCount: (s.evaluations || []).length,
+      updateCount: s.updates || 0, updateInterval: bounds.autoInterval, totals: { ...emptyContinualState().totals, ...(s.totals || {}) },
+      bounds, checkpoints, lastEvaluation, lastRollback
+    };
+    return {
+      mode: 'continual', active: true, checkpointCount: checkpoints.length,
+      evaluationCount: (s.evaluations || []).length, updateCount: s.updates || 0,
+      updatesSinceCheckpoint: s.updates || 0, updateInterval: bounds.autoInterval,
+      totals: { ...emptyContinualState().totals, ...(s.totals || {}) }, bounds,
+      checkpoints, lastCheckpoint: checkpoints[checkpoints.length - 1] || null,
+      lastEvaluation, lastRollback
+    };
+  }
+
   // --- feature 21: spaced internal replay ---------------------------------
   // Brain-owned bounded schedule of replayed documents. Replay only produces
   // a transient candidate boost for the turn; it never edits support,
@@ -1695,7 +2224,11 @@ export class Brain {
     if (strategy?.applied && this.lastDiagnostics) this.lastDiagnostics.strategySelection = this.strategySelectionSummary();
     const exploration = this._confirmExplorationFromTeach({ input, replyText: res.record.reply, now });
     if (exploration?.applied && this.lastDiagnostics) this.lastDiagnostics.adaptiveExploration = this.explorationSummary();
-    return { ...res, neural: this.lastNeuralFeedback, strategy, exploration };
+    const selfSupervised = !res.deduped ? this._observeSelfSupervisedRecord(res.record, { source: 'taught', turn: this.seq, at: now }) : null;
+    const schedulerOutcome = this._confirmSchedulerFromTeach({ input, replyText: res.record.reply, now });
+    if (schedulerOutcome && this.lastDiagnostics) this.lastDiagnostics.schedulerState = this.schedulerSummary();
+    const continual = this._maybeContinualUpdate({ now, reason: 'teach' });
+    return { ...res, neural: this.lastNeuralFeedback, strategy, exploration, selfSupervised, schedulerOutcome, continual };
   }
 
   learnEquivalence(a, b, now = this._now()) {
@@ -1833,9 +2366,27 @@ export class Brain {
   }
 
   // Main chat turn. Commands are deterministic; conversation is generated.
-  respond(text, { seed = null, now = this._now() } = {}) {
+  respond(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
     const raw = String(text ?? '').trim();
     if (!raw) return null;
+    // Feature 39: an explicitly cancelled inference returns before any chat,
+    // learning, tokenizer, neural or persisted state mutation.
+    if (cancelInference && this.settings.features.resourceAwareScheduling) {
+      const plan = this._planInference({ cancel: true });
+      const msg = {
+        id: 'cancelled_' + this.seq, role: 'brain', at: now, kind: 'status',
+        text: 'Inference cancelled before any learned state changed.', replyKind: 'inference-cancelled', cancelled: true,
+        scheduler: {
+          mode: plan.mode, active: false, level: plan.level, cancelled: true, reason: plan.reason,
+          caps: { ...(plan.caps || {}) }, knowledgeRetained: true
+        }
+      };
+      this.lastDiagnostics = {
+        turn: this.seq, seed: null, status: 'cancelled', candidates: [], cancellation: true,
+        scheduler: msg.scheduler, schedulerState: this.schedulerSummary(), knowledgeRetained: true
+      };
+      return msg;
+    }
     // A user reply after a learned question resolves or ignores that inquiry.
     const resolvedInquiry = this._resolveInquiryFromUser(raw, { turn: this.seq, at: now });
     // Preceding user turns (up to two) are contextual evidence for this turn.
@@ -1909,12 +2460,28 @@ export class Brain {
     this.lastWmProfile = wmProfile;
     const replayBatch = this._advanceReplay(now);
     const replayProfile = this._replayProfile(replayBatch);
+    const schedulerPlan = this._planInference();
+    const buildStart = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
       neuralMode: this.settings.neuralMode, entityProfile, wmProfile, replayProfile,
-      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, calibrationOutcome: this._calibrationOutcome(), attributionState: this.attributionState, creditState: this.creditState, strategyState: this.strategyState, explorationState: this.explorationState }
+      options: {
+        neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain,
+        calibrationOutcome: this._calibrationOutcome(), attributionState: this.attributionState,
+        creditState: this.creditState, strategyState: this.strategyState, explorationState: this.explorationState,
+        selfSupervisedState: this.selfSupervisedState, scheduler: schedulerPlan
+      }
     });
+    const buildMs = Math.max(0, ((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now()) - buildStart);
+    // Feature 38: remember real user wording as unlabeled experience for
+    // future predictions. Generated output is never observed or stored.
+    const currentUserMsg = [...this.chat].reverse().find(m => m.role === 'user');
+    const selfSupervisedTurn = this._observeSelfSupervisedUserTurn(raw, { messageId: currentUserMsg?.id || null, turn: this.seq, at: now });
+    const schedulerObserved = {
+      ...(result.scheduler?.observed || { retrievalDocs: 0, candidates: 0, poolSize: 0, refinementRounds: 0, consolidation: true }),
+      ms: +buildMs.toFixed(3)
+    };
     const calibration = result.calibration || null;
     const inquiry = resolvedInquiry
       ? { mode: this.settings.features.informationSeeking ? 'inquiry' : 'off', active: this.settings.features.informationSeeking, asked: false, reason: 'inquiry-outcome-recorded', frameCount: (this.language.inquiryFrames || []).length, framesAvailable: (this.language.inquiryFrames || []).length, question: null, frameId: null, optionTexts: [], optionFinals: [], optionCount: 0, entropy: 0, expectedInfoGain: 0, helpfulness: 0 }
@@ -1965,6 +2532,10 @@ export class Brain {
         strategySource: c.strategySource || 'prior', strategyEvidenceCount: c.strategyEvidenceCount ?? 0,
         strategyDelta: +(c.strategyDelta ?? 0).toFixed(4), strategyReason: c.strategyReason || null,
         strategyBucket: c.strategyBucket || null,
+        selfSupervisedFactor: c.selfSupervisedFactor ?? 1,
+        selfSupervisedFactorNormalized: c.selfSupervisedFactorNormalized ?? 1,
+        selfSupervisedMatchedCount: (c.selfSupervisedMatchedKeys || []).length,
+        selfSupervisedReason: c.selfSupervisedReason || null,
         refinementFactor: c.refinementFactor ?? 1, refinementIssues: (c.refinementIssues || []).slice(),
         abstraction: +(c.abstractionFit ?? 0).toFixed(2), bindings: c.bindings || [],
         relation: c.relation || null, phrase: c.phrase || null, role: c.role || null, agreement: c.agreement || null, analogy: c.analogy || null, contradiction: c.contradiction || null,
@@ -2010,6 +2581,14 @@ export class Brain {
       strategySelection: this.strategySelectionSummary(),
       exploration: result.exploration || null,
       adaptiveExploration: this.explorationSummary(),
+      metacognition: result.metacognition || null,
+      metacognitionState: this.metacognitionSummary(),
+      selfSupervised: result.selection?.selfSupervised || null,
+      selfSupervisedTurn,
+      selfSupervisedState: this.selfSupervisedSummary(),
+      scheduler: result.scheduler || null,
+      schedulerState: this.schedulerSummary(),
+      continualEvaluation: this.continualEvaluationSummary(),
       senseSummary: result.senseSummary || null,
       abstractions: result.abstractions || null,
       relations: result.relations || null,
@@ -2051,7 +2630,7 @@ export class Brain {
     this.lastDiagnostics.calibrationState = this.calibrationSummary();
     this.lastDiagnostics.inquiryState = this.inquirySummary();
     if (result.status !== 'ok' || !result.chosen) {
-      return this._reply({ kind: 'status', text: result.statusText, at: now, replyKind: result.status || 'insufficient-language', outcomePrediction });
+      return this._reply({ kind: 'status', text: result.statusText, at: now, replyKind: result.status || 'insufficient-language', outcomePrediction, metacognition: result.metacognition || null });
     }
     const chosen = result.chosen;
     // Map displayed reply to an experience for correction lineage. A hedged
@@ -2074,10 +2653,23 @@ export class Brain {
     while (this.hypotheses.length > 24) this.hypotheses.shift();
     const answeredCand = inquiryAnswered ? (result.candidates || []).find(c => c.text === resolvedInquiry.selectedOption) : null;
     const provenance = inquiryAsked ? [...new Set((inquiry.optionExperienceIds || []).flat())] : (answeredCand ? answeredCand.experienceIds : chosen.experienceIds);
-    return this._reply({
+    const reply = this._reply({
       kind: 'generated', subtype: replySubtype, text: displayedText, at: now, replyKind: replySubtype,
       experienceId, provenance, seed: useSeed,
       hedged: hedgedReply,
+      metacognition: result.metacognition ? {
+        mode: result.metacognition.mode, active: !!result.metacognition.active,
+        detected: !!result.metacognition.detected, flags: (result.metacognition.flagCodes || []).slice(),
+        severity: result.metacognition.severity, penalty: result.metacognition.penalty,
+        confidence: result.metacognition.confidence, uncertainty: result.metacognition.uncertainty,
+        reason: result.metacognition.reason
+      } : null,
+      scheduler: result.scheduler ? {
+        mode: result.scheduler.mode, active: !!result.scheduler.active, level: result.scheduler.level,
+        workUnits: result.scheduler.workUnits, caps: { ...(result.scheduler.caps || {}) },
+        executed: (result.scheduler.executed || []).slice(), skipped: (result.scheduler.skipped || []).slice(),
+        knowledgeRetained: true, reason: result.scheduler.reason
+      } : null,
       goal: result.goals?.active && result.goals.top ? {
         hypothesisId: result.goals.top.id, replyKey: result.goals.top.replyKey, replyText: result.goals.top.replyText,
         confidence: result.goals.confidence, decisive: result.goals.decisive, applied: result.goals.applied,
@@ -2129,6 +2721,11 @@ export class Brain {
         causalId: result.causal?.active ? (result.causal.top?.id || result.causal.hypothesisId || null) : null,
         refinementIssues: (chosen.refinementIssues || []).slice(),
         competitionApplied: !!(result.competition?.applied && result.competition?.winner === chosen.text),
+        metacognitionFlags: (result.metacognition?.flagCodes || []).slice(),
+        selfSupervisedMatchedCount: (chosen.selfSupervisedMatchedKeys || []).length,
+        selfSupervisedFactor: chosen.selfSupervisedFactor ?? 1,
+        schedulerLevel: result.scheduler?.level || 'generous',
+        schedulerWorkUnits: result.scheduler?.workUnits ?? 0,
         inputKeys: [...new Set(this.language.keyList(raw).filter(k => this.language._isLexicalKey(k)))].slice(0, 12),
         replyKeys: [...new Set(this.language.keyList(displayedText).filter(k => this.language._isLexicalKey(k)))].slice(0, 12)
       },
@@ -2144,6 +2741,21 @@ export class Brain {
       guidance: +chosen.guidance.toFixed(4), correction: +(chosen.correction ?? 0).toFixed(4),
       repetition: +chosen.repetition.toFixed(4)
     });
+    const metacognitionTurn = this._recordMetacognitionTurn({ profile: result.metacognition, msg: reply, turn: this.seq, now });
+    const schedulerTurn = this._recordSchedulerTurn({
+      plan: schedulerPlan, observed: schedulerObserved, turn: this.seq, at: now, messageId: reply.id
+    });
+    if (this.lastDiagnostics) {
+      this.lastDiagnostics.metacognition = result.metacognition || null;
+      this.lastDiagnostics.metacognitionState = this.metacognitionSummary();
+      this.lastDiagnostics.metacognitionTurn = metacognitionTurn;
+      this.lastDiagnostics.selfSupervisedTurn = selfSupervisedTurn;
+      this.lastDiagnostics.selfSupervisedState = this.selfSupervisedSummary();
+      this.lastDiagnostics.schedulerTurn = schedulerTurn;
+      this.lastDiagnostics.schedulerState = this.schedulerSummary();
+      this.lastDiagnostics.continualEvaluation = this.continualEvaluationSummary();
+    }
+    return reply;
   }
 
   _reply(fields) {
@@ -2158,7 +2770,8 @@ export class Brain {
     const res = this.store.withdraw(experienceId, { reason, now });
     if (!res.ok) return res;
     if (res.changed) this.rebuild();
-    return { ...res, beliefs: this.language.beliefSummary ? this.language.beliefSummary() : null };
+    const continual = res.changed ? this._maybeContinualUpdate({ now, reason: 'withdraw' }) : null;
+    return { ...res, beliefs: this.language.beliefSummary ? this.language.beliefSummary() : null, continual };
   }
 
   // Apply the "Fix this answer" modal result. The original stays in history.
@@ -2193,6 +2806,7 @@ export class Brain {
     for (const g of res.record.guidance) this.tokenizer.learn(g.text);
     this.rebuild();
     this.lastNeuralFeedback = this._feedback(prompt, res.record.reply, { reward: 1.0 });
+    const selfSupervised = this._observeSelfSupervisedRecord(res.record, { source: 'correction', turn: this.seq, at: now });
     const attribution = this._recordErrorAttribution({
       msg, input: prompt, originalText: msg.text, correctedText: res.record.reply,
       analysis: res.analysis, recordId: res.record.id, now
@@ -2203,6 +2817,7 @@ export class Brain {
     });
     const strategy = this._recordStrategyOutcome({ msg, outcome: 'failure', source: 'correction', now });
     const exploration = this._recordExplorationOutcome({ msg, outcome: 'failure', source: 'correction', now });
+    const schedulerOutcome = this._applySchedulerOutcome({ msg, outcome: 'failure', source: 'correction', turn: this.seq, now });
     msg.originalText = msg.originalText || msg.text;
     msg.text = res.record.reply;
     msg.kind = 'corrected';
@@ -2237,14 +2852,19 @@ export class Brain {
     }
     this._rememberOutput(res.record.reply);
     this._markCalibrationMistake({ inputKey: this._calibrationKey(prompt), now, reason: 'correction' });
+    const continual = this._maybeContinualUpdate({ now, reason: 'correction' });
     void parsed;
     if (this.lastDiagnostics) {
       this.lastDiagnostics.attribution = this.attributionSummary();
       this.lastDiagnostics.creditAssignment = this.creditAssignmentSummary();
       this.lastDiagnostics.strategySelection = this.strategySelectionSummary();
       this.lastDiagnostics.adaptiveExploration = this.explorationSummary();
+      this.lastDiagnostics.selfSupervisedState = this.selfSupervisedSummary();
+      this.lastDiagnostics.schedulerState = this.schedulerSummary();
+      this.lastDiagnostics.schedulerTurn = schedulerOutcome;
+      this.lastDiagnostics.continualEvaluation = this.continualEvaluationSummary();
     }
-    return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback, attribution, credit, strategy, exploration };
+    return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback, attribution, credit, strategy, exploration, selfSupervised, schedulerOutcome, continual };
   }
 
   // --- persistence --------------------------------------------------------
@@ -2272,6 +2892,10 @@ export class Brain {
       creditAssignment: this._creditSnapshot(),
       strategySelection: this._strategySnapshot(),
       adaptiveExploration: this._explorationSnapshot(),
+      metacognition: this._metacognitionSnapshot(),
+      selfSupervised: this._selfSupervisedSnapshot(),
+      resourceScheduler: this._schedulerSnapshot(),
+      continualEvaluation: this._continualSnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -2314,6 +2938,10 @@ export class Brain {
     brain._restoreCredit(save.creditAssignment);
     brain._restoreStrategy(save.strategySelection);
     brain._restoreExploration(save.adaptiveExploration);
+    brain._restoreMetacognition(save.metacognition);
+    brain._restoreSelfSupervised(save.selfSupervised);
+    brain._restoreScheduler(save.resourceScheduler);
+    brain._restoreContinual(save.continualEvaluation);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -2356,6 +2984,10 @@ export class Brain {
       creditAssignment: this.creditAssignmentSummary(),
       strategySelection: this.strategySelectionSummary(),
       adaptiveExploration: this.explorationSummary(),
+      metacognition: this.metacognitionSummary(),
+      selfSupervised: this.selfSupervisedSummary(),
+      resourceScheduler: this.schedulerSummary(),
+      continualEvaluation: this.continualEvaluationSummary(),
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,
       entityContinuity: this.entityContinuitySummary(),

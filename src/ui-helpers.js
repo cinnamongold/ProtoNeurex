@@ -149,6 +149,96 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       totalSuccess: st.last.totalSuccess, totalFailure: st.last.totalFailure
     } : null
   }) : null;
+  const redactGenericEvidence = e => Object.fromEntries(Object.entries(e && typeof e === 'object' ? e : {})
+    .map(([k, v]) => [k, typeof v === 'object' && v !== null ? { redacted: true, count: Array.isArray(v) ? v.length : undefined } : v])
+    .filter(([, v]) => typeof v === 'number' || typeof v === 'boolean' || v === null || (typeof v === 'object' && v)));
+  const redactMetacognition = p => p ? ({
+    mode: p.mode, active: !!p.active, detected: !!p.detected, applied: !!p.applied, reason: p.reason,
+    flagCodes: (p.flagCodes || []).slice(), flagCount: p.flagCount ?? (p.flags || []).length,
+    flags: (p.flags || []).map(f => ({ code: f.code, severity: f.severity, evidence: redactGenericEvidence(f.evidence) })),
+    severity: p.severity, penalty: p.penalty, confidence: p.confidence, uncertainty: p.uncertainty,
+    eventCount: p.eventCount, totals: p.totals ? { ...p.totals } : undefined,
+    flagCounts: p.flagCounts ? { ...p.flagCounts } : undefined, detectionRate: p.detectionRate,
+    signals: Array.isArray(p.signals) ? p.signals.slice() : undefined,
+    bounds: p.bounds ? { ...p.bounds } : null,
+    last: p.last ? redactMetacognition(p.last) : undefined
+  }) : null;
+  const redactSelfSupervised = s => s ? ({
+    mode: s.mode, active: !!s.active, applied: !!s.applied, reason: s.reason,
+    factor: s.factor, normalizedFactor: s.normalizedFactor, matchedCount: s.matchedCount,
+    confidence: s.confidence, boostedCandidates: s.boostedCandidates,
+    relationCount: s.relationCount, observationCount: s.observationCount,
+    totals: s.totals ? { ...s.totals } : undefined, sourceCounts: s.sourceCounts ? { ...s.sourceCounts } : undefined,
+    topRelations: Array.isArray(s.topRelations) ? s.topRelations.map(r => ({ redacted: true, count: r.count, sources: { ...(r.sources || {}) } })) : undefined,
+    predicted: s.predicted, support: s.support, predictions: Array.isArray(s.predictions) ? s.predictions.map(p => ({ redacted: true, probability: p.probability, count: p.count })) : undefined,
+    observationId: s.observationId, keyCount: s.keyCount, pairCount: s.pairCount,
+    last: s.last ? {
+      applied: !!s.last.applied, reason: s.last.reason, observationId: s.last.observationId,
+      at: s.last.at, turn: s.last.turn, source: s.last.source, recordId: s.last.recordId,
+      messageId: s.last.messageId, labeled: !!s.last.labeled, keyCount: s.last.keyCount,
+      pairCount: s.last.pairCount, relationCount: s.last.relationCount
+    } : null,
+    bounds: s.bounds ? { ...s.bounds } : null
+  }) : null;
+  const redactScheduler = p => p ? ({
+    mode: p.mode, active: !!p.active, applied: !!p.applied, reason: p.reason,
+    level: p.level, workUnits: p.workUnits, cancelled: !!p.cancelled,
+    allocations: p.allocations ? { ...p.allocations } : undefined,
+    caps: p.caps ? { ...p.caps } : undefined,
+    executed: Array.isArray(p.executed) ? p.executed.slice() : undefined,
+    skipped: Array.isArray(p.skipped) ? p.skipped.slice() : undefined,
+    utility: p.utility ? Object.fromEntries(Object.entries(p.utility).map(([k, v]) => [k, { utility: v.utility, reliability: v.reliability, evidence: v.evidence, source: v.source }])) : undefined,
+    knowledgeRetained: p.knowledgeRetained !== false,
+    retrievalLimited: p.retrievalLimited, observed: p.observed ? { ...p.observed } : undefined,
+    bounds: p.bounds ? { ...p.bounds } : null
+  }) : null;
+  const redactSchedulerSummary = st => st ? ({
+    mode: st.mode, active: !!st.active, budgetLevel: st.budgetLevel, maxWorkUnits: st.maxWorkUnits,
+    eventCount: st.eventCount ?? 0, totals: st.totals ? { ...st.totals } : null,
+    bounds: st.bounds ? { ...st.bounds } : null, levels: st.levels ? JSON.parse(JSON.stringify(st.levels)) : undefined,
+    knowledgeRetained: st.knowledgeRetained !== false,
+    stages: st.stages ? Object.fromEntries(Object.entries(st.stages).map(([k, v]) => [k, {
+      runs: v.runs, skipped: v.skipped, successes: v.successes, failures: v.failures,
+      totalMs: v.totalMs, totalWorkUnits: v.totalWorkUnits, utility: v.utility, source: v.source
+    }])) : undefined,
+    lastPlan: redactScheduler(st.lastPlan), lastEvent: st.lastEvent ? {
+      applied: !!st.lastEvent.applied, reason: st.lastEvent.reason, eventId: st.lastEvent.eventId,
+      turn: st.lastEvent.turn, at: st.lastEvent.at, messageId: st.lastEvent.messageId,
+      level: st.lastEvent.level, workUnits: st.lastEvent.workUnits, outcome: st.lastEvent.outcome,
+      source: st.lastEvent.source, skipped: Array.isArray(st.lastEvent.skipped) ? st.lastEvent.skipped.slice() : [],
+      observed: st.lastEvent.observed ? { ...st.lastEvent.observed } : undefined
+    } : null
+  }) : null;
+  const redactContinualSummary = st => st ? ({
+    mode: st.mode, active: !!st.active, checkpointCount: st.checkpointCount ?? 0,
+    evaluationCount: st.evaluationCount ?? 0, updateCount: st.updateCount ?? 0,
+    updatesSinceCheckpoint: st.updatesSinceCheckpoint, updateInterval: st.updateInterval,
+    totals: st.totals ? { ...st.totals } : null, bounds: st.bounds ? { ...st.bounds } : null,
+    checkpoints: (st.checkpoints || []).map(c => ({
+      checkpointId: c.checkpointId, label: c.label ? { redacted: true, length: String(c.label).length } : '',
+      auto: !!c.auto, createdAt: c.createdAt, taskCount: c.taskCount,
+      experienceCount: c.experienceCount, correctionCount: c.correctionCount,
+      updateCount: c.updateCount, fingerprint: c.fingerprint, payloadBytes: c.payloadBytes
+    })),
+    lastCheckpoint: st.lastCheckpoint ? {
+      checkpointId: st.lastCheckpoint.checkpointId, auto: !!st.lastCheckpoint.auto,
+      createdAt: st.lastCheckpoint.createdAt, taskCount: st.lastCheckpoint.taskCount,
+      experienceCount: st.lastCheckpoint.experienceCount, fingerprint: st.lastCheckpoint.fingerprint
+    } : null,
+    lastEvaluation: st.lastEvaluation ? {
+      ok: st.lastEvaluation.ok !== false, evaluationId: st.lastEvaluation.evaluationId,
+      checkpointId: st.lastEvaluation.checkpointId, at: st.lastEvaluation.at,
+      turn: st.lastEvaluation.turn, auto: !!st.lastEvaluation.auto,
+      taskCount: st.lastEvaluation.taskCount, runCount: st.lastEvaluation.runCount,
+      current: st.lastEvaluation.current, baseline: st.lastEvaluation.baseline,
+      delta: st.lastEvaluation.delta, regression: !!st.lastEvaluation.regression,
+      baselineReliable: !!st.lastEvaluation.baselineReliable,
+      heldOut: st.lastEvaluation.heldOut !== false, source: st.lastEvaluation.source,
+      reason: st.lastEvaluation.reason,
+      taskResults: (st.lastEvaluation.taskResults || []).map(r => ({ taskId: r.taskId, passed: !!r.passed, accuracy: r.accuracy }))
+    } : null,
+    lastRollback: st.lastRollback ? { ...st.lastRollback } : null
+  }) : null;
   const redactStrategySummary = st => st ? ({
     mode: st.mode, active: !!st.active, eventCount: st.eventCount ?? 0,
     contextCount: st.contextCount ?? 0, familyCount: st.familyCount ?? 0,
@@ -624,12 +714,25 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       }
       if (copy.selection.refinement) copy.selection.refinement = redactRefinement(copy.selection.refinement);
       if (copy.selection.exploration) copy.selection.exploration = redactExplorationProfile(copy.selection.exploration);
+      if (copy.selection.metacognition) copy.selection.metacognition = redactMetacognition(copy.selection.metacognition);
+      if (copy.selection.selfSupervised) copy.selection.selfSupervised = redactSelfSupervised(copy.selection.selfSupervised);
+      if (copy.selection.scheduler) copy.selection.scheduler = redactScheduler(copy.selection.scheduler);
     }
     if (copy.attribution) copy.attribution = redactAttribution(copy.attribution);
     if (copy.creditAssignment) copy.creditAssignment = redactCreditAssignment(copy.creditAssignment);
     if (copy.strategySelection) copy.strategySelection = redactStrategySummary(copy.strategySelection);
     if (copy.exploration) copy.exploration = redactExplorationProfile(copy.exploration);
     if (copy.adaptiveExploration) copy.adaptiveExploration = redactExplorationSummary(copy.adaptiveExploration);
+    if (copy.metacognition) copy.metacognition = redactMetacognition(copy.metacognition);
+    if (copy.metacognitionTurn) copy.metacognitionTurn = redactMetacognition(copy.metacognitionTurn);
+    if (copy.metacognitionState) copy.metacognitionState = redactMetacognition(copy.metacognitionState);
+    if (copy.selfSupervised) copy.selfSupervised = redactSelfSupervised(copy.selfSupervised);
+    if (copy.selfSupervisedTurn) copy.selfSupervisedTurn = redactSelfSupervised(copy.selfSupervisedTurn);
+    if (copy.selfSupervisedState) copy.selfSupervisedState = redactSelfSupervised(copy.selfSupervisedState);
+    if (copy.scheduler) copy.scheduler = redactScheduler(copy.scheduler);
+    if (copy.schedulerTurn) copy.schedulerTurn = redactScheduler(copy.schedulerTurn);
+    if (copy.schedulerState) copy.schedulerState = redactSchedulerSummary(copy.schedulerState);
+    if (copy.continualEvaluation) copy.continualEvaluation = redactContinualSummary(copy.continualEvaluation);
     return copy;
   };
   const redactStats = stats => {
@@ -658,6 +761,10 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (s.creditAssignment) s.creditAssignment = redactCreditAssignment(s.creditAssignment);
     if (s.strategySelection) s.strategySelection = redactStrategySummary(s.strategySelection);
     if (s.adaptiveExploration) s.adaptiveExploration = redactExplorationSummary(s.adaptiveExploration);
+    if (s.metacognition) s.metacognition = redactMetacognition(s.metacognition);
+    if (s.selfSupervised) s.selfSupervised = redactSelfSupervised(s.selfSupervised);
+    if (s.resourceScheduler) s.resourceScheduler = redactSchedulerSummary(s.resourceScheduler);
+    if (s.continualEvaluation) s.continualEvaluation = redactContinualSummary(s.continualEvaluation);
     if (s.novelty) {
       const n = s.novelty;
       s.novelty = {

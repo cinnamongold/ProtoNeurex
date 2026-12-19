@@ -69,8 +69,10 @@ test('temporal data contract exposes validity intervals, provenance and exact-ti
 
 test('current and historical queries select different states only with temporal knowledge on', () => {
   const b = stateFixture();
-  // Isolate temporal recall from adaptive exploration's novelty-dependent budget.
+  // Isolate temporal recall from adaptive exploration's novelty-dependent budget
+  // and feature 38 self-supervised candidate preferences.
   b.setFeature('adaptiveExploration', false);
+  b.setFeature('selfSupervisedLearning', false);
   let onCurrent = 0, onHistorical = 0, offCurrent = 0, offHistorical = 0;
   for (let seed = 1; seed <= 12; seed++) {
     const cur = run(b, 'kora hums at dawn', seed);

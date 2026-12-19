@@ -38,7 +38,11 @@ export const FEATURE_KEYS = Object.freeze([
   'errorAttribution',
   'crossTurnCredit',
   'strategySelection',
-  'adaptiveExploration'
+  'adaptiveExploration',
+  'metacognitiveFailureDetection',
+  'selfSupervisedLearning',
+  'resourceAwareScheduling',
+  'continualEvaluation'
 ]);
 
 export const FEATURE_DEFAULTS = Object.freeze({
@@ -77,7 +81,11 @@ export const FEATURE_DEFAULTS = Object.freeze({
   errorAttribution: true,
   crossTurnCredit: true,
   strategySelection: true,
-  adaptiveExploration: true
+  adaptiveExploration: true,
+  metacognitiveFailureDetection: true,
+  selfSupervisedLearning: true,
+  resourceAwareScheduling: true,
+  continualEvaluation: true
 });
 
 export function normalizeFeatureFlags(raw) {

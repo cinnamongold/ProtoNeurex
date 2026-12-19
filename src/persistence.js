@@ -373,6 +373,76 @@ export function validateSave(save) {
       return { ok: false, error: 'Adaptive exploration state is invalid' };
     }
   }
+  if (save.metacognition !== undefined) {
+    const mc = save.metacognition;
+    const nonNegInt = v => Number.isInteger(v) && v >= 0;
+    const totalsOk = mc && mc.totals && typeof mc.totals === 'object' && !Array.isArray(mc.totals) &&
+      ['turns', 'detected', 'clean', 'flags', 'noReliable'].every(k => nonNegInt(mc.totals[k]));
+    const eventOk = e => e && typeof e === 'object' && !Array.isArray(e) && typeof e.reason === 'string' &&
+      Array.isArray(e.flags) && e.flags.length <= 8 && e.flags.every(f => f && typeof f === 'object' && typeof f.code === 'string') &&
+      Number.isFinite(e.confidence) && Number.isFinite(e.severity);
+    if (!mc || typeof mc !== 'object' || Array.isArray(mc) || !totalsOk ||
+      !Array.isArray(mc.events) || mc.events.length > 24 || !mc.events.every(eventOk) ||
+      (mc.last !== null && mc.last !== undefined && !eventOk(mc.last))) {
+      return { ok: false, error: 'Metacognition state is invalid' };
+    }
+  }
+  if (save.selfSupervised !== undefined) {
+    const ss = save.selfSupervised;
+    const nonNegInt = v => Number.isInteger(v) && v >= 0;
+    const totalsOk = ss && ss.totals && typeof ss.totals === 'object' && !Array.isArray(ss.totals) &&
+      ['observations', 'labeled', 'unlabeled', 'pairsObserved', 'guidance', 'corrections', 'ignoredGenerated', 'noReliable'].every(k => nonNegInt(ss.totals[k]));
+    const relationsOk = ss && Array.isArray(ss.relations) && ss.relations.length <= 128 && ss.relations.every(r =>
+      r && typeof r === 'object' && !Array.isArray(r) && typeof r.from === 'string' && r.from.length > 0 && r.from.length <= 40 &&
+      typeof r.to === 'string' && r.to.length > 0 && r.to.length <= 40 && nonNegInt(r.count) && r.count > 0 &&
+      r.sources && typeof r.sources === 'object' && !Array.isArray(r.sources));
+    const observationsOk = ss && Array.isArray(ss.observations) && ss.observations.length <= 32 && ss.observations.every(o =>
+      o && typeof o === 'object' && !Array.isArray(o) && typeof o.reason === 'string' && Number.isInteger(o.keyCount) && o.keyCount >= 0);
+    if (!ss || typeof ss !== 'object' || Array.isArray(ss) || !totalsOk || !relationsOk || !observationsOk ||
+      (ss.last !== null && ss.last !== undefined && (typeof ss.last !== 'object' || Array.isArray(ss.last)))) {
+      return { ok: false, error: 'Self-supervised state is invalid' };
+    }
+  }
+  if (save.resourceScheduler !== undefined) {
+    const sc = save.resourceScheduler;
+    const nonNegInt = v => Number.isInteger(v) && v >= 0;
+    const totalsOk = sc && sc.totals && typeof sc.totals === 'object' && !Array.isArray(sc.totals) &&
+      ['turns', 'cancelled', 'skippedStages', 'noReliable'].every(k => nonNegInt(sc.totals[k]));
+    const stageOk = (r, k) => r && typeof r === 'object' && !Array.isArray(r) &&
+      ['runs', 'skipped', 'successes', 'failures', 'totalWorkUnits'].every(x => nonNegInt(r[x])) && Number.isFinite(r.totalMs) && r.totalMs >= 0;
+    const stagesOk = sc && sc.stages && typeof sc.stages === 'object' && !Array.isArray(sc.stages) &&
+      ['retrieval', 'exploration', 'refinement', 'consolidation'].every(k => stageOk(sc.stages[k], k));
+    const eventsOk = sc && Array.isArray(sc.events) && sc.events.length <= 24 && sc.events.every(e =>
+      e && typeof e === 'object' && !Array.isArray(e) && typeof e.reason === 'string' && Number.isFinite(e.workUnits));
+    if (!sc || typeof sc !== 'object' || Array.isArray(sc) || !totalsOk || !stagesOk || !eventsOk ||
+      !['constrained', 'balanced', 'generous'].includes(sc.budgetLevel) ||
+      (sc.maxWorkUnits !== null && sc.maxWorkUnits !== undefined && (!Number.isInteger(sc.maxWorkUnits) || sc.maxWorkUnits < 1 || sc.maxWorkUnits > 64))) {
+      return { ok: false, error: 'Resource scheduler state is invalid' };
+    }
+  }
+  if (save.continualEvaluation !== undefined) {
+    const ce = save.continualEvaluation;
+    const nonNegInt = v => Number.isInteger(v) && v >= 0;
+    const totalsOk = ce && ce.totals && typeof ce.totals === 'object' && !Array.isArray(ce.totals) &&
+      ['checkpoints', 'evaluations', 'regressions', 'rollbacks', 'autoCheckpoints', 'autoEvaluations', 'noReliable'].every(k => nonNegInt(ce.totals[k]));
+    const checkpointOk = c => c && typeof c === 'object' && !Array.isArray(c) &&
+      typeof c.checkpointId === 'string' && c.checkpointId.length > 0 && c.checkpointId.length <= 80 &&
+      typeof c.label === 'string' && typeof c.createdAt === 'string' && c.payload && typeof c.payload === 'object' && !Array.isArray(c.payload) &&
+      c.summary && typeof c.summary === 'object' && Array.isArray(c.tasks) && c.tasks.length <= 6 &&
+      c.tasks.every(t => t && typeof t === 'object' && typeof t.input === 'string' && typeof t.expectedReply === 'string' && t.input.length <= 200 && t.expectedReply.length <= 200);
+    const evaluationOk = e => e && typeof e === 'object' && !Array.isArray(e) &&
+      typeof e.reason === 'string' && (e.checkpointId === null || e.checkpointId === undefined || typeof e.checkpointId === 'string') &&
+      Number.isFinite(e.delta ?? 0) && (e.current === undefined || typeof e.current === 'object') && (e.baseline === undefined || typeof e.baseline === 'object');
+    const checkpoints = Array.isArray(ce?.checkpoints) ? ce.checkpoints : null;
+    if (!ce || typeof ce !== 'object' || Array.isArray(ce) || !totalsOk || !nonNegInt(ce.updates) ||
+      !Array.isArray(checkpoints) || checkpoints.length > 3 || !checkpoints.every(checkpointOk) ||
+      !Array.isArray(ce.evaluations) || ce.evaluations.length > 16 || !ce.evaluations.every(evaluationOk) ||
+      (ce.lastEvaluation !== null && ce.lastEvaluation !== undefined && !evaluationOk(ce.lastEvaluation)) ||
+      (ce.lastRollback !== null && ce.lastRollback !== undefined && typeof ce.lastRollback !== 'object') ||
+      (ce.lastCheckpoint !== null && ce.lastCheckpoint !== undefined && typeof ce.lastCheckpoint !== 'object')) {
+      return { ok: false, error: 'Continual evaluation state is invalid' };
+    }
+  }
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];
   if (!modes.includes(save.settings.neuralMode)) save.settings.neuralMode = 'on';

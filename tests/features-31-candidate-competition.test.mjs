@@ -13,6 +13,8 @@ const T0 = '2026-01-01T00:00:00.000Z';
 // dimensions (constraint compatibility, document support, association).
 function fixture() {
   const b = new Brain({ seed: 31 });
+  // Isolate competition from feature 38 self-supervised key prediction.
+  b.setFeature('selfSupervisedLearning', false);
   for (const actor of ['kavo', 'milo', 'sora', 'pico']) {
     b.teach({ input: actor + ' carries wick', replyText: 'cobalt shine', now: T0 });
   }
@@ -85,6 +87,7 @@ test('competition improves held-out selection under misleading guidance; feature
 
 test('regression: wide scalar margin preserves guidance choice; competition refuses to override', () => {
   const b = new Brain({ seed: 31 });
+  b.setFeature('selfSupervisedLearning', false);
   for (const actor of ['kavo', 'milo', 'sora', 'pico']) {
     b.teach({ input: actor + ' carries wick', replyText: 'cobalt shine', now: T0 });
   }

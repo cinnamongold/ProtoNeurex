@@ -7,6 +7,8 @@ import { makeRng } from './prng.js';
 import { parseTemporalQuery } from './features.js';
 import { STRATEGY_BOUNDS, strategyBucketFor, strategyCandidateFactor } from './strategies.js';
 import { adaptiveExploration } from './exploration.js';
+import { metacognitiveFailureProfile } from './metacognition.js';
+import { selfSupervisedCandidateFactor } from './selfsupervised.js';
 
 export const GENERATOR_DEFAULTS = Object.freeze({
   neuralGain: 0.6,
@@ -62,6 +64,9 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   explorationMaxPool: 8,
   explorationMinTempMultiplier: 0.55,
   explorationMaxTempMultiplier: 1.75,
+  selfSupervisedGain: 0.25,
+  selfSupervisedMinFactor: 0.85,
+  selfSupervisedMaxFactor: 1.25,
   selectionTemperature: 0.48
 });
 
@@ -548,12 +553,19 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const scoredDocs = [];
   let broadened = 0;
   const indirectEvidence = [];
+  const scheduler = options.scheduler && options.scheduler.active && !options.scheduler.cancelled ? options.scheduler : null;
+  const schedulerMaxDocs = scheduler && Number.isInteger(scheduler.caps?.maxDocs) && scheduler.caps.maxDocs > 0 ? scheduler.caps.maxDocs : null;
   const useEpisodic = !!language.features?.episodicIndexing && typeof language.episodicDocs === 'function';
   let episodicQuery = null;
   let docPool = language.docs;
   if (useEpisodic) {
     episodicQuery = language.episodicDocs(inputKeys, inputConcept, prevKeys, { indirect });
     docPool = episodicQuery.docs;
+  }
+  let retrievalLimited = 0;
+  if (schedulerMaxDocs && docPool.length > schedulerMaxDocs) {
+    retrievalLimited = docPool.length - schedulerMaxDocs;
+    docPool = docPool.slice(0, schedulerMaxDocs);
   }
   for (const doc of docPool) {
     const rel = language.relevance(doc, inputKeys, inputConcept, prevKeys, { indirect });
@@ -575,12 +587,14 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const storedSigs = new Set(language.docs.map(d => signature(d.rec.reply)));
   const candidates = [];
   const seenText = new Map();
+  let duplicateRoutes = 0;
   const push = (text, kind, base, experienceIds, extra = {}) => {
     const clean = String(text ?? '').trim();
     if (!clean) return;
     const sig = signature(clean);
     if (!sig) return;
     if (seenText.has(sig)) {
+      duplicateRoutes++;
       const prev = seenText.get(sig);
       // Keep the strongest base score, merge provenance and structured
       // evidence from later routes to the same reply.
@@ -1124,9 +1138,11 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     // Semantic consolidation: repeated cross-episode input→reply associations
     // boost replies that agree with consolidated links; rare exceptions and
     // missing evidence stay neutral or lower-confidence, never erased.
-    const consolidation = typeof language.consolidationCandidate === 'function'
-      ? language.consolidationCandidate(inputKeys, c.text, { gain: cfg.consolidationGain })
-      : { mode: 'off', factor: 1, score: 0, coverage: 0, matched: [], reason: 'unavailable' };
+    const consolidation = scheduler && scheduler.caps?.consolidation === false
+      ? { mode: 'scheduled-skip', factor: 1, score: 0, coverage: 0, matched: [], reason: 'scheduler-skipped-consolidation' }
+      : (typeof language.consolidationCandidate === 'function'
+        ? language.consolidationCandidate(inputKeys, c.text, { gain: cfg.consolidationGain })
+        : { mode: 'off', factor: 1, score: 0, coverage: 0, matched: [], reason: 'unavailable' });
     c.consolidation = consolidation;
     c.consolidationFactor = consolidation.factor;
     // Interference management: older representative evidence on an input gets
@@ -1222,6 +1238,15 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     c.strategyDelta = strategy.delta;
     c.strategyReason = strategy.reason;
     c.strategyBucket = strategyBucket;
+    // Feature 38: incremental self-supervised key prediction factor.
+    const selfSupervised = selfSupervisedCandidateFactor(c, {
+      language, inputKeys, state: options.selfSupervisedState, options: cfg
+    });
+    c.selfSupervisedFactor = selfSupervised.factor;
+    c.selfSupervisedMatchedKeys = selfSupervised.matchedKeys;
+    c.selfSupervisedReason = selfSupervised.reason;
+    c.selfSupervisedPrediction = selfSupervised.prediction;
+    c.selfSupervisedConfidence = selfSupervised.confidence;
     // Bound frame variables are role substitutions, not class slots; do not
     // apply the mismatch penalty to repeated-variable binding frames.
     const abstractionFactor = c.abstractionFit < 0 && language.features?.conceptAbstraction && !(c.bindings && c.bindings.length)
@@ -1271,6 +1296,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const maxCausal = candidates.reduce((m, c) => Math.max(m, c.causalFactor ?? 1), 0);
   const maxAttribution = candidates.reduce((m, c) => Math.max(m, c.attributionFactor ?? 1), 0);
   const maxCredit = candidates.reduce((m, c) => Math.max(m, c.creditFactor ?? 1), 0);
+  const maxSelfSupervised = candidates.reduce((m, c) => Math.max(m, c.selfSupervisedFactor ?? 1), 0);
   for (const c of candidates) {
     const raw = c.consolidationFactor ?? 1;
     const normalized = minConsolidation > 0 ? raw / minConsolidation : 1;
@@ -1290,7 +1316,10 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     const rawCredit = c.creditFactor ?? 1;
     const creditNorm = maxCredit > 0 ? rawCredit / maxCredit : 1;
     c.creditFactorNormalized = +creditNorm.toFixed(4);
-    c.final *= normalized * novNorm * constraintNorm * causalNorm * attributionNorm * creditNorm * (c.strategyFactor ?? 1);
+    const rawSelfSupervised = c.selfSupervisedFactor ?? 1;
+    const selfSupervisedNorm = maxSelfSupervised > 0 ? rawSelfSupervised / maxSelfSupervised : 1;
+    c.selfSupervisedFactorNormalized = +selfSupervisedNorm.toFixed(4);
+    c.final *= normalized * novNorm * constraintNorm * causalNorm * attributionNorm * creditNorm * selfSupervisedNorm * (c.strategyFactor ?? 1);
   }
   // Indirect evidence changes selection only when one retrieved candidate
   // explains the input distinctly better than every other retrieved candidate.
@@ -1320,9 +1349,12 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     }
   }
   // Feature 32: bounded iterative refinement of provisional candidates.
+  // Feature 39 may cap the rounds for the active resource budget.
+  const scheduledRounds = scheduler && Number.isInteger(scheduler.caps?.refinementMaxRounds)
+    ? Math.min(cfg.refinementMaxRounds, scheduler.caps.refinementMaxRounds) : cfg.refinementMaxRounds;
   const refinement = refineCandidatePool(candidates, {
     language, inputKeys, prevKeys, entityResolved: !!(entityProfile?.resolved && entityProfile.referent),
-    options: { refinementPenalty: cfg.refinementPenalty, refinementMaxRounds: cfg.refinementMaxRounds, refinementMinFactor: cfg.refinementMinFactor }
+    options: { refinementPenalty: cfg.refinementPenalty, refinementMaxRounds: scheduledRounds, refinementMinFactor: cfg.refinementMinFactor }
   });
   candidates.sort((a, b) => b.final - a.final || a.text.localeCompare(b.text));
 
@@ -1370,23 +1402,38 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   // 7. Seeded exploration among the strongest supported candidates. The
   // temperature is low relative to score gaps, so a learned preference is
   // usually kept while near-equal supported candidates still vary by seed.
-  const pool = candidates.slice(0, exploration.poolSize);
+  const scheduledPoolCap = scheduler && Number.isInteger(scheduler.caps?.poolCap) && scheduler.caps.poolCap > 0 ? scheduler.caps.poolCap : null;
+  const targetPoolSize = scheduledPoolCap ? Math.min(exploration.poolSize, scheduledPoolCap) : exploration.poolSize;
+  const pool = candidates.slice(0, targetPoolSize);
   const top = pool[0].final;
   const topMargin = pool.length > 1 ? (top - pool[1].final) / (top || 1) : 1;
   const poolVariantKeys = new Set(pool.map(c => c.contradiction?.matched ? c.contradiction.replyKey : null).filter(Boolean));
   const conflicted = unresolvedConflict && poolVariantKeys.size >= 2;
   const ambiguous = (pool.length > 1 && topMargin < 0.12 && signature(pool[0].text) !== signature(pool[1].text)) || conflicted;
-  let chosen = pool[0];
-  let chosenIndex = 0, chosenProbability = 1;
-  const confidence = evidenceConfidenceFor(pool[0], conflicted);
+  const provisionalConfidence = evidenceConfidenceFor(pool[0], conflicted);
+  const recentRepeatedFor = c => {
+    const sig = signature(c.text);
+    if (!sig) return 0;
+    return recentSigs.slice(-4).filter(s => s === sig || s.split(' / ').some(part => part.trim() === sig)).length;
+  };
+  let metacognition = metacognitiveFailureProfile({
+    featureOn: !!language.features?.metacognitiveFailureDetection,
+    candidate: pool[0], candidates, pool,
+    noveltyProfile, contradictionProfile, conflicted, unfamiliar, inputKeys,
+    duplicateRoutes, recentRepeated: recentRepeatedFor(pool[0])
+  });
+  const confidence = Math.max(0, Math.min(1, provisionalConfidence - (metacognition.penalty || 0)));
   const noveltyPenalty = noveltyProfile?.active ? cfg.noveltyUncertainty * (noveltyProfile.score || 0) : 0;
   const temp = Math.max(0.07, cfg.selectionTemperature * exploration.temperatureMultiplier * Math.exp(-3 * confidence));
   const explorationProfile = {
-    ...exploration,
+    ...exploration, poolSize: targetPoolSize,
+    scheduledPoolCap,
     availableCandidates: candidates.length, effectivePoolSize: pool.length,
     effectiveTemperature: +temp.toFixed(4), confidence: +confidence.toFixed(4),
     reason: exploration.reason === 'feature-off' ? 'feature-off' : (exploration.applied ? exploration.reason : 'neutral-exploration')
   };
+  let chosen = pool[0];
+  let chosenIndex = 0, chosenProbability = 1;
   if (pool.length > 1) {
     const weights = pool.map((c, i) => Math.exp((c.final - top) / temp) / (1 + i * 0.08));
     const total = weights.reduce((a, b) => a + b, 0);
@@ -1395,6 +1442,17 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       x -= weights[i];
       if (x <= 0) { chosen = pool[i]; chosenIndex = i; chosenProbability = weights[i] / total; break; }
     }
+  }
+  // Final metacognitive profile follows the actually chosen candidate when a
+  // seeded draw picks another supported reply. Diagnostics stay truthful to
+  // the emitted choice.
+  if (chosen !== pool[0]) {
+    metacognition = metacognitiveFailureProfile({
+      featureOn: !!language.features?.metacognitiveFailureDetection,
+      candidate: chosen, candidates, pool,
+      noveltyProfile, contradictionProfile, conflicted, unfamiliar, inputKeys,
+      duplicateRoutes, recentRepeated: recentRepeatedFor(chosen)
+    });
   }
   // Calibrated uncertainty: combine evidence strength (weighted supporting
   // documents), consistency (distinct-candidate margin), observed outcomes
@@ -1523,6 +1581,32 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
         discountedCandidates: candidates.filter(c => (c.strategyFactor ?? 1) < 1).length,
         selectedFamily: chosen.strategySelectedFamily || chosen.strategyFamily || null
       },
+      selfSupervised: {
+        mode: language.features?.selfSupervisedLearning ? 'self-supervised' : 'off',
+        active: !!language.features?.selfSupervisedLearning,
+        applied: (chosen.selfSupervisedFactor ?? 1) > 1,
+        factor: chosen.selfSupervisedFactor ?? 1,
+        normalizedFactor: chosen.selfSupervisedFactorNormalized ?? 1,
+        matchedCount: (chosen.selfSupervisedMatchedKeys || []).length,
+        matchedKeys: (chosen.selfSupervisedMatchedKeys || []).slice(0, 8),
+        confidence: +(chosen.selfSupervisedConfidence ?? 0).toFixed(4),
+        boostedCandidates: candidates.filter(c => (c.selfSupervisedFactor ?? 1) > 1).length,
+        reason: chosen.selfSupervisedReason || null
+      },
+      metacognition: {
+        mode: metacognition.mode, active: !!metacognition.active, detected: !!metacognition.detected,
+        flagCodes: (metacognition.flagCodes || []).slice(),
+        flags: (metacognition.flags || []).map(f => ({ code: f.code, severity: f.severity, evidence: { ...(f.evidence || {}) } })),
+        severity: metacognition.severity, penalty: metacognition.penalty,
+        confidence: metacognition.confidence, uncertainty: metacognition.uncertainty,
+        reason: metacognition.reason
+      },
+      scheduler: scheduler ? {
+        mode: 'scheduled', active: true, level: scheduler.level, workUnits: scheduler.workUnits,
+        allocations: { ...(scheduler.allocations || {}) }, caps: { ...(scheduler.caps || {}) },
+        executed: (scheduler.executed || []).slice(), skipped: (scheduler.skipped || []).slice(),
+        knowledgeRetained: true, reason: scheduler.reason
+      } : { mode: 'off', active: false, level: 'generous', knowledgeRetained: true, reason: 'feature-off' },
       exploration: explorationProfile,
       novelty: { mode: noveltyProfile?.mode || 'off', status: noveltyProfile?.status || 'off', score: noveltyProfile?.score || 0, confidencePenalty: +noveltyPenalty.toFixed(4) },
       contradiction: contradictionProfile && contradictionProfile.active ? {
@@ -1575,6 +1659,23 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       hedge: hedged ? { style: 'learned-alternatives', alternativeCount: 2 } : null,
     strategyBucket,
     exploration: explorationProfile,
+    metacognition,
+    scheduler: scheduler ? {
+      mode: 'scheduled', active: true, level: scheduler.level, workUnits: scheduler.workUnits,
+      allocations: { ...(scheduler.allocations || {}) }, caps: { ...(scheduler.caps || {}) },
+      executed: (scheduler.executed || []).slice(), skipped: (scheduler.skipped || []).slice(),
+      knowledgeRetained: true, reason: scheduler.reason, cancellation: false,
+      retrievalLimited,
+      observed: {
+        retrievalDocs: docPool.length, candidates: candidates.length, poolSize: pool.length,
+        refinementRounds: refinement?.rounds || 0,
+        consolidation: scheduler.caps?.consolidation !== false
+      }
+    } : {
+      mode: 'off', active: false, level: 'generous', knowledgeRetained: true, reason: 'feature-off',
+      retrievalLimited: 0,
+      observed: { retrievalDocs: docPool.length, candidates: candidates.length, poolSize: pool.length, refinementRounds: refinement?.rounds || 0, consolidation: true }
+    },
     hedgeText: hedged ? hedgeText : null,
     guidanceKeys,
     guidance: profile ? {

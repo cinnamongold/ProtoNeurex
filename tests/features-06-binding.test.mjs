@@ -11,6 +11,8 @@ const ROWS = [
 
 function trained() {
   const b = new Brain({ seed: 13 });
+  // Isolate binding from feature 38 key prediction.
+  b.setFeature('selfSupervisedLearning', false);
   for (const [input, reply] of ROWS) b.teach({ input, replyText: reply });
   return b;
 }
