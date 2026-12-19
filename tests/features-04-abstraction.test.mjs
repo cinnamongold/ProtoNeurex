@@ -114,6 +114,34 @@ test('negative control: unseen words have no class and receive no class fit or b
   assert.ok(cands.every(c => c.abstraction <= 0), 'unknown word gets no positive class fit');
 });
 
+test('abstraction retains member links and exceptions without entailing exceptional properties', () => {
+  const b = trained();
+  // One singer gets an extra individual property. It stays in the singer class
+  // because shared evidence dominates, but the private neighbour is retained
+  // as an exception and must not transfer to other members or novel inputs.
+  b.teach({ input: 'ren solos', replyText: 'ren sings softly and claps' });
+  b.language.ensureAbstractions();
+  assert.equal(b.language.abstractionFit('ren', 'luma'), 1, 'exceptional member remains in the shared class');
+  const cls = b.language.abstractClass('ren');
+  assert.ok(cls && cls.members.includes('luma') && cls.members.includes('tavi'));
+  assert.equal(cls.memberLinks.length, cls.members.length, 'each member links to supporting examples');
+  for (const link of cls.memberLinks) {
+    assert.ok(link.docs >= 1 && link.docIds.length >= 1, 'member link carries document provenance');
+  }
+  const renLink = cls.memberLinks.find(l => l.key === 'ren');
+  assert.ok(renLink && renLink.docs >= 4);
+  const exc = cls.exceptions.find(e => e.key === 'ren');
+  assert.ok(exc, 'member-specific deviation is retained as an exception');
+  assert.ok(exc.neighbors.some(n => n.key === 'claps' || n.key === 'solos'), 'exception names the private neighbour evidence');
+  assert.ok(exc.docIds.length >= 1);
+  const summary = b.language.abstractionSummary(['ren', 'luma'], 4);
+  const renEntry = summary.keys.find(k => k.key === 'ren');
+  assert.ok(renEntry.memberLinks.length > 0 && renEntry.exceptions.length > 0, 'summary exposes links and exceptions');
+  const { msg, brain: rb } = run(b, 'kavo brings luma', 1);
+  assert.equal(msg.text, 'luma sings softly');
+  assert.ok((rb.lastDiagnostics.candidates || []).every(c => !/claps|solos/.test(c.text)), 'exceptional property is not transferred to another class member');
+});
+
 test('abstractions stay bounded and deterministic across a save round trip and feature toggle', () => {
   const b = trained();
   const before = b.language.abstractionSummary(['ren', 'zenn', 'luma', 'kril']);

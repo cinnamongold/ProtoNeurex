@@ -379,9 +379,37 @@ export class LanguageModel {
       const docs = new Set();
       for (const m of g.members) for (const d of this._conceptDocs.get(m) || []) docs.add(d);
       const prototype = new Map(g.sum);
+      // Member provenance links each member to its supporting examples, and
+      // exceptions retain non-shared neighbours that belong to a member rather
+      // than the whole class. Exceptions are evidence for the member only; a
+      // class fit never transfers them to another member or a novel instance.
+      const memberLinks = [];
+      const sharedCounts = new Map();
+      for (const m of g.members) {
+        const row = this.concepts.get(m);
+        if (!row) continue;
+        for (const n of row.keys()) sharedCounts.set(n, (sharedCounts.get(n) || 0) + 1);
+      }
+      const majority = Math.floor(g.members.length / 2) + 1;
+      const shared = new Set();
+      for (const [n, c] of sharedCounts) if (c >= majority) shared.add(n);
+      const exceptions = [];
+      for (const m of g.members) {
+        const mDocs = [...(this._conceptDocs.get(m) || [])];
+        memberLinks.push({ key: m, docs: mDocs.length, docIds: mDocs.slice(0, 6) });
+        const row = this.concepts.get(m) || new Map();
+        const dev = [...row]
+          .filter(([n]) => !shared.has(n))
+          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+          .slice(0, 4)
+          .map(([n, w]) => ({ key: n, weight: +w.toFixed(4) }));
+        if (dev.length) exceptions.push({ key: m, neighbors: dev, docs: mDocs.length, docIds: mDocs.slice(0, 4) });
+      }
       const entry = {
         id,
         members: g.members.slice(0, 12),
+        memberLinks: memberLinks.slice(0, 12),
+        exceptions: exceptions.slice(0, 12),
         prototype,
         prototypeTop: topEntries(prototype, 8).map(([k, w]) => ({ key: k, weight: +w.toFixed(4) })),
         docs,
@@ -424,6 +452,8 @@ export class LanguageModel {
           key: k,
           classId: cls ? cls.id : null,
           members: cls ? cls.members.slice(0, limit) : [],
+          memberLinks: cls ? cls.memberLinks.slice(0, limit) : [],
+          exceptions: cls ? cls.exceptions.slice(0, limit) : [],
           docs: cls ? cls.docs.size : 0,
           prototypeTop: cls ? cls.prototypeTop.slice(0, limit).map(p => p.key) : []
         };

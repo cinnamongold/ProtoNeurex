@@ -92,6 +92,34 @@ test('negative control: inconsistent repeated input keys are rejected instead of
   assert.notEqual(msg.text, 'vemi bows to vemi');
 });
 
+test('swapped roles and novel combinations get distinct bound interpretations', () => {
+  const b = new Brain({ seed: 17 });
+  b.teach({ input: 'kavo bestows ren', replyText: 'kavo crowns ren and ren thanks kavo' });
+  b.teach({ input: 'milo bestows tavi', replyText: 'milo crowns tavi and tavi thanks milo' });
+  const forward = 'zuki crowns nora and nora thanks zuki';
+  const swapped = 'nora crowns zuki and zuki thanks nora';
+  for (let seed = 1; seed <= 8; seed++) {
+    const f = run(b, 'zuki bestows nora', seed);
+    const s = run(b, 'nora bestows zuki', seed);
+    assert.equal(f.msg.text, forward, 'novel combination binds subject and object to their reply roles');
+    assert.equal(s.msg.text, swapped, 'swapping input roles swaps the bound reply positions');
+    assert.notEqual(f.msg.text, s.msg.text, 'role order is preserved, not averaged as a bag');
+    const fc = (f.brain.lastDiagnostics.candidates || []).find(c => c.text === forward && c.bindings && c.bindings.length);
+    assert.ok(fc, 'forward bound candidate reported in diagnostics');
+    assert.ok(fc.bindings.filter(x => x.replyPositions.length > 1).length >= 2, 'both variables bind repeated reply roles');
+    assert.equal(f.brain.lastDiagnostics.bindings.mode, 'bound');
+    assert.ok(f.brain.lastDiagnostics.bindings.active.length >= 1);
+  }
+  const off = Brain.fromSave(JSON.parse(JSON.stringify(b.snapshot())));
+  off.setFeature('compositionalBinding', false);
+  for (const [prompt, expect] of [['zuki bestows nora', forward], ['nora bestows zuki', swapped]]) {
+    const r = run(off, prompt, 3);
+    assert.equal(r.brain.lastDiagnostics.bindings.mode, 'off');
+    assert.ok((r.brain.lastDiagnostics.candidates || []).every(c => !c.bindings || c.bindings.length === 0));
+    assert.ok(!(r.brain.lastDiagnostics.candidates || []).some(c => c.text === expect), 'feature off cannot compose the bound roles');
+  }
+});
+
 test('binding frames update dynamically as new examples arrive', () => {
   const b = trained();
   const before = b.language.bindingSummary(b.language.keyList('kavo sends vemi')).multiRefFrames;

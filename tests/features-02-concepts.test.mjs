@@ -96,6 +96,35 @@ test('concept mode and summary survive save round trip and rebuilding', () => {
   assert.equal(offRestored.language.conceptSummary(['kavo']).mode, 'raw');
 });
 
+test('held-out related concept retrieval separates a frequent unrelated term', () => {
+  const b = trained();
+  // zell is frequent (8 documents) but its contexts never overlap kavo's;
+  // frequency alone must not make it a related concept.
+  for (let i = 0; i < 8; i++) {
+    b.teach({ input: `zell wanders grom${i}`, replyText: `glim${i} waits` });
+  }
+  const lang = b.language;
+  lang.ensureConcepts();
+  const zellDocs = lang._conceptDocs.get('zell')?.size || 0;
+  assert.ok(zellDocs >= 8, 'unrelated term is frequent in the corpus');
+  const kavoTop = [...(lang.concepts.get('kavo') || new Map())].sort((a, c) => c[1] - a[1] || a[0].localeCompare(c[0]))[0]?.[0];
+  assert.equal(kavoTop, 'ren', 'held-out query kavo retrieves its related partner, not the frequent term');
+  assert.ok(lang.cosineMaps(lang.conceptVector(['kavo']), lang.conceptVector(['ren'])) > 0);
+  assert.equal(lang.cosineMaps(lang.conceptVector(['kavo']), lang.conceptVector(['zell'])), 0, 'frequent unrelated term has no similarity');
+  let retrieved = 0;
+  for (const [agent, partner] of PAIRS) {
+    const top = [...(lang.concepts.get(agent) || new Map())].sort((a, c) => c[1] - a[1] || a[0].localeCompare(c[0]))[0]?.[0];
+    if (top === partner) retrieved++;
+  }
+  assert.equal(retrieved, 4, 'held-out partner retrieval succeeds for all four learned contexts');
+  const summary = lang.conceptSummary(['kavo', 'zell'], 4);
+  const kavo = summary.keys.find(k => k.key === 'kavo');
+  const zell = summary.keys.find(k => k.key === 'zell');
+  assert.equal(kavo.neighbors[0].key, 'ren');
+  assert.ok(!kavo.neighbors.some(n => n.key === 'zell'));
+  assert.ok(zell.docs >= 8, 'frequent unrelated term provenance is visible without being related');
+});
+
 test('concept edges are bounded and ignore whitespace-only keys', () => {
   const b = trained();
   const sum = b.language.conceptSummary(['kavo', '   ', 'glow'], 3);

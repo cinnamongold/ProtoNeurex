@@ -79,7 +79,7 @@ test('held-out object filler is answered only when typed relations are on', () =
 
 test('negative controls: unknown predicate, reversed roles and unknown subject do not trigger the relation', () => {
   const b = trained();
-  for (const prompt of ['kavo ziffs vemi', 'vemi passes kavo', 'luma passes kavo', 'zorp hands ren']) {
+  for (const prompt of ['kavo ziffs vemi', 'vemi passes kavo', 'luma passes kavo', 'zorp hands ren', 'ren hands kavo']) {
     assert.equal(b.language.matchRelations(b.language.keyList(prompt)).length, 0, prompt);
     const { msg, brain: rb } = run(b, prompt, 2);
     assert.ok(msg && msg.text.length > 0);

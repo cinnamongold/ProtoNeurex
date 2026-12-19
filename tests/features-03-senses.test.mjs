@@ -75,6 +75,19 @@ test('prior context selects the matching sense on an untrained prompt only when 
   assert.ok(on.hit >= off.hit + 5, `on ${on.hit} vs off ${off.hit}`);
 });
 
+test('unseen context overlapping one sense prototype picks that sense without collapsing senses', () => {
+  const b = trained();
+  // 'rest near dalen' is never taught, but overlaps the dalen sense prototype.
+  const r = priorRun(b, 'rest near dalen', 'tell me about kora', 2);
+  const active = r.brain.lastDiagnostics.senses?.active || [];
+  assert.ok(active.some(a => a.key === 'kora' && a.senseId === 'sense:kora:0'), 'unseen context activates the matching sense');
+  assert.ok(r.msg.text.includes('wavo') || r.msg.text.includes('glims'), 'unseen context selects a sense-consistent reply');
+  const senses = r.brain.language.senseSummary(['kora']).keys[0].senses;
+  assert.equal(senses.length, 2, 'both learned senses remain available after an unseen context');
+  const other = priorRun(b, 'we rest near mirn', 'tell me about kora', 2);
+  assert.ok((other.brain.lastDiagnostics.senses?.active || []).some(a => a.senseId === 'sense:kora:1'));
+});
+
 test('negative control: unrelated prior context activates no sense and adds no bias', () => {
   const b = trained();
   const { brain, msg } = priorRun(b, 'we talk about weather', 'tell me about kora', 3);
