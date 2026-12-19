@@ -57,6 +57,7 @@ test('competition improves held-out selection under misleading guidance; feature
   const on = fixture();
   const off = fixture();
   off.setFeature('candidateCompetition', false);
+  off.setFeature('iterativeRefinement', false);
   const onCounts = {}, offCounts = {};
   for (let seed = 1; seed <= 8; seed++) {
     const a = Brain.fromSave(clone(on.snapshot())); a.chat = []; a.recentOutputs = [];
@@ -88,6 +89,7 @@ test('regression: wide scalar margin preserves guidance choice; competition refu
     b.teach({ input: actor + ' carries wick', replyText: 'cobalt shine', now: T0 });
   }
   b.teach({ input: 'tova carries wick', replyText: 'amber glow bright\n# prefer amber glow bright', now: T0 });
+  b.setFeature('iterativeRefinement', false);
   const m = b.respond('tova carries wick', { seed: 1, now: T0 });
   assert.equal(m.text, 'amber glow bright');
   const comp = b.lastDiagnostics.selection.competition;
@@ -173,6 +175,7 @@ test('competition is bounded and its derived evidence round-trips through snapsh
   const a = Brain.fromSave(clone(snap));
   const c = Brain.fromSave(clone(snap));
   c.setFeature('candidateCompetition', false);
+  c.setFeature('iterativeRefinement', false);
   a.chat = []; a.recentOutputs = []; c.chat = []; c.recentOutputs = [];
   a.respond('tova carries wick', { seed: 3, now: T0 });
   c.respond('tova carries wick', { seed: 3, now: T0 });
@@ -206,6 +209,7 @@ test('real reply path exposes competition and raw guidance cannot leak into dial
   assert.equal(b.lastDiagnostics.selection.competition.applied, true);
   const off = fixture();
   off.setFeature('candidateCompetition', false);
+  off.setFeature('iterativeRefinement', false);
   off.respond('tova carries wick', { seed: 4, now: T0 });
   assert.equal(off.lastDiagnostics.selection.chosenText, 'amber glow');
   assert.equal(off.lastDiagnostics.selection.competition.mode, 'off');

@@ -1309,6 +1309,7 @@ export class Brain {
         constraints: c.constraint || null, constraintFactor: c.constraintFactor ?? 1,         constraintFactorNormalized: c.constraintFactorNormalized ?? 1,
         causal: c.causal || null, causalFactor: c.causalFactor ?? 1, causalFactorNormalized: c.causalFactorNormalized ?? 1,
         competitionFactor: c.competitionFactor ?? 1,
+        refinementFactor: c.refinementFactor ?? 1, refinementIssues: (c.refinementIssues || []).slice(),
         abstraction: +(c.abstractionFit ?? 0).toFixed(2), bindings: c.bindings || [],
         relation: c.relation || null, phrase: c.phrase || null, role: c.role || null, agreement: c.agreement || null, analogy: c.analogy || null, contradiction: c.contradiction || null,
         belief: c.belief || null, beliefFactor: c.beliefFactor ?? 1,
@@ -1347,6 +1348,7 @@ export class Brain {
       causalState: this.language.causalSummary ? this.language.causalSummary() : null,
       outcome: outcomePrediction,
       outcomeState: this.language.outcomeSummary ? this.language.outcomeSummary() : null,
+      refinement: result.refinement || null,
       senseSummary: result.senseSummary || null,
       abstractions: result.abstractions || null,
       relations: result.relations || null,
@@ -1441,6 +1443,10 @@ export class Brain {
         sequenceCount: result.causal.sequenceCount, reason: result.causal.reason
       } : null,
       outcomePrediction,
+      refinement: result.refinement?.active ? {
+        rounds: result.refinement.rounds, changed: !!result.refinement.changed,
+        stopReason: result.refinement.stopReason, penalizedCount: result.refinement.penalizedCount
+      } : null,
       inquiry: inquiryAsked ? { frameId: inquiry.frameId, optionCount: inquiry.optionCount, expectedInfoGain: inquiry.expectedInfoGain, entropy: inquiry.entropy, helpfulness: inquiry.helpfulness } : null,
       inquiryOutcome: resolvedInquiry ? { frameId: resolvedInquiry.frameId, outcome: resolvedInquiry.outcome, selectedOption: resolvedInquiry.selectedOption || null } : null,
       confidence: calibration?.active ? calibration.confidence : null,

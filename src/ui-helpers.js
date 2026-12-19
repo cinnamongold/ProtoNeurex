@@ -121,6 +121,15 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     rules: (cs.rules || []).map(r => ({ id: r.id, antecedentCount: (r.antecedent || []).length, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length })),
     implications: (cs.implications || []).map(r => ({ id: r.id, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length }))
   });
+  const redactRefinement = r => ({
+    mode: r.mode, active: !!r.active, rounds: r.rounds, maxRounds: r.maxRounds, stopReason: r.stopReason,
+    changed: !!r.changed, penalizedCount: r.penalizedCount,
+    provisional: r.provisional ? { redacted: true } : null, refinedTop: r.refinedTop ? { redacted: true } : null,
+    trace: (r.trace || []).map(t => ({
+      round: t.round, candidate: t.candidate ? { redacted: true } : null, issues: (t.issues || []).slice(),
+      unsupportedCount: t.unsupportedCount, factor: t.factor, before: t.before, after: t.after
+    })), bounds: r.bounds, reason: r.reason
+  });
   const redactOutcomeProfile = p => ({
     mode: p.mode, active: !!p.active, predicted: !!p.predicted, abstain: !!p.abstain, status: p.status, reason: p.reason,
     source: p.source, stateKeyCount: (p.stateKeys || []).length, nextStateKeyCount: (p.nextStateKeys || []).length,
@@ -381,6 +390,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (copy.causalState) copy.causalState = redactCausalState(copy.causalState);
     if (copy.outcome) copy.outcome = redactOutcomeProfile(copy.outcome);
     if (copy.outcomeState) copy.outcomeState = redactOutcomeState(copy.outcomeState);
+    if (copy.refinement) copy.refinement = redactRefinement(copy.refinement);
     if (copy.counterfactual) copy.counterfactual = redactCounterfactual(copy.counterfactual);
     if (copy.inquiry) {
       const iq = copy.inquiry;
@@ -512,6 +522,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
           evidenceDimensions: (comp.evidenceDimensions || []).slice(), provenance: (comp.provenance || []).map(() => 'redacted')
         };
       }
+      if (copy.selection.refinement) copy.selection.refinement = redactRefinement(copy.selection.refinement);
     }
     return copy;
   };

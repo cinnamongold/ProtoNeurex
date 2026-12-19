@@ -46,6 +46,8 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   causalGain: 0.35,
   competitionGain: 0.12,
   refinementPenalty: 0.18,
+  refinementMaxRounds: 3,
+  refinementMinFactor: 0.45,
   selectionTemperature: 0.48
 });
 
@@ -162,6 +164,122 @@ export function runCandidateCompetition(candidates, { gain = 0.12 } = {}) {
   winner.final *= factor;
   return { ...base, applied: true, reason: 'condorcet-consensus-override', factor };
 }
+
+// Feature 32: iterative response refinement. Provisional candidates are
+// checked for learned structural inconsistencies (constraints, corrections,
+// stale belief/time, partial subgoals), unsupported claims relative to learned
+// input-related answer vocabulary, and context mismatch (resolved context or
+// entity evidence ignored while a rival matches it). One bounded penalty is
+// applied per provisional top per round; the loop stops when a top candidate
+// is clean, converges, or reaches maxRounds. No text is authored here.
+const REFINEMENT_OFF = Object.freeze({
+  mode: 'off', active: false, rounds: 0, maxRounds: 3, stopReason: 'feature-off',
+  changed: false, penalizedCount: 0, provisional: null, refinedTop: null, trace: [],
+  bounds: { maxRounds: 3, penaltyPerIssue: 0.18, minFactor: 0.45 }, reason: 'feature-off'
+});
+
+export function assessRefinementCandidate(c, { supportKeys = null, prevKeys = [], bestContext = 0, entityResolved = false, replyContentKeys = null } = {}) {
+  const issues = [];
+  const push = issue => { if (!issues.includes(issue)) issues.push(issue); };
+  const historicalValid = (c.temporalFactor ?? 1) > 1.0001 || c.temporal?.reason === 'valid-at-query-time';
+  if (c.constraint && c.constraint.compatible === false && !c.constraint.conflict) push('constraint-violation');
+  // Superseded beliefs and past mistakes are valid when a historical query
+  // explicitly asks for that state; their own feature factors already model
+  // the penalty in the current case, so refinement only adds it when the
+  // candidate is not temporally valid at the requested time.
+  if (!historicalValid && ((c.correction ?? 0) < -0.05 || (c.correctionEvidence?.mistakes?.length || 0) > 0)) push('correction-mistake');
+  if (!historicalValid && ((c.belief && (c.belief.status === 'superseded' || c.belief.status === 'retracted')) || (c.beliefFactor ?? 1) < 0.999)) push('stale-belief');
+  if ((c.temporalFactor ?? 1) < 0.999) push('stale-temporal');
+  if (c.subgoals && c.subgoals.active && c.subgoals.matched && c.subgoals.coverage > 0 && c.subgoals.matchedSubgoals < c.subgoals.subgoalCount) push('incomplete-subgoals');
+  if (prevKeys?.length && bestContext > 0.25 && Object.prototype.hasOwnProperty.call(c, 'context') && (c.context ?? 0) === 0) push('context-mismatch');
+  if (entityResolved && c.entityContinuity && c.entityContinuity.matched === false) push('entity-mismatch');
+  let unsupported = [];
+  if (supportKeys && replyContentKeys) unsupported = replyContentKeys.filter(k => !supportKeys.has(k));
+  if (unsupported.length) push('unsupported-claims');
+  return { issues, unsupportedKeys: unsupported.slice(0, 8), issueCount: issues.length };
+}
+
+export function refineCandidatePool(candidates, { language, inputKeys = [], prevKeys = [], entityResolved = false, options = {} } = {}) {
+  const maxRounds = options.refinementMaxRounds ?? 3;
+  const penalty = options.refinementPenalty ?? 0.18;
+  const minFactor = options.refinementMinFactor ?? 0.45;
+  const bounds = { maxRounds, penaltyPerIssue: penalty, minFactor };
+  const off = { ...REFINEMENT_OFF, bounds };
+  for (const c of candidates) { c.refinementFactor = 1; c.refinementIssues = []; }
+  if (!language?.features?.iterativeRefinement) return off;
+  if (!candidates.length) return { ...off, mode: 'iterative', active: true, stopReason: 'no-supported-candidates', reason: 'no-supported-candidates', bounds };
+  // Supported answer vocabulary for this input: input keys, reply keys of
+  // learned documents sharing at least one input key, and provenance docs of
+  // each candidate. A reply key outside this set is an unsupported claim.
+  const docById = new Map((language.docs || []).map(d => [d.id, d]));
+  const inputSet = new Set(inputKeys || []);
+  const inputContent = new Set(typeof language.contentKeys === 'function' ? language.contentKeys(inputKeys || []) : inputKeys || []);
+  const supportKeys = new Set(inputKeys || []);
+  const addTextKeys = t => {
+    if (typeof t !== 'string' || !t) return;
+    const keys = typeof language.keyList === 'function' ? language.keyList(t) : [];
+    for (const k of language.contentKeys(keys)) supportKeys.add(k);
+  };
+  const addDocKeys = doc => {
+    if (!doc) return;
+    for (const k of language.contentKeys(doc.replyKeys || [])) supportKeys.add(k);
+    for (const k of language.contentKeys(doc.inputKeys || [])) supportKeys.add(k);
+    const rec = doc.rec || doc;
+    addTextKeys(rec.reply); addTextKeys(rec.input);
+    for (const rev of rec.revisions || []) addTextKeys(rev.reply);
+  };
+  for (const doc of language.docs || []) {
+    const shares = (doc.inputKeys || []).some(k => inputSet.has(k) || inputContent.has(k));
+    if (shares) addDocKeys(doc);
+  }
+  for (const c of candidates) for (const id of c.experienceIds || []) addDocKeys(docById.get(id));
+  const order = candidates.slice().sort((a, b) => b.final - a.final || a.text.localeCompare(b.text));
+  const bestContext = Math.max(0, ...candidates.map(c => Number.isFinite(c.context) ? c.context : 0));
+  const firstText = order[0].text;
+  let rounds = 0, penalizedCount = 0, changed = false;
+  const trace = [];
+  let stopReason = 'consistent-provisional-output';
+  while (rounds < maxRounds) {
+    rounds++;
+    const provisional = order[0];
+    const replyContentKeys = typeof language.contentKeys === 'function'
+      ? language.contentKeys(language.keyList(candidateText(provisional)))
+      : [];
+    const anyEntityMatch = candidates.some(c => c.entityContinuity && c.entityContinuity.matched === true);
+    const assessment = assessRefinementCandidate(provisional, {
+      supportKeys, prevKeys, bestContext, entityResolved: !!(entityResolved && anyEntityMatch), replyContentKeys
+    });
+    provisional.refinementIssues = assessment.issues.slice();
+    if (!assessment.issues.length) {
+      stopReason = rounds === 1 && trace.length === 0 ? 'consistent-provisional-output' : 'refined-output-consistent';
+      break;
+    }
+    if (provisional.refinementFactor < 1) {
+      stopReason = 'best-available-with-issues';
+      break;
+    }
+    const factor = Math.max(minFactor, 1 - penalty * assessment.issues.length);
+    const before = provisional.final;
+    provisional.final *= factor;
+    provisional.refinementFactor = +factor.toFixed(4);
+    penalizedCount++;
+    changed = true;
+    trace.push({
+      round: rounds, candidate: provisional.text, issues: assessment.issues.slice(),
+      unsupportedCount: assessment.unsupportedKeys.length, factor: +factor.toFixed(4),
+      before: +before.toFixed(4), after: +provisional.final.toFixed(4)
+    });
+    order.sort((a, b) => b.final - a.final || a.text.localeCompare(b.text));
+    if (rounds >= maxRounds) { stopReason = 'max-rounds'; break; }
+  }
+  return {
+    mode: 'iterative', active: true, rounds, maxRounds, stopReason, changed, penalizedCount,
+    provisional: firstText, refinedTop: order[0].text, trace, bounds,
+    reason: stopReason
+  };
+}
+
+function candidateText(c) { return String(c?.text ?? ''); }
 
 // Neural activity for this input. In 'off' mode no activity and no readout
 // are used. The 'shuffled' control keeps the same activity and readout
@@ -1027,6 +1145,11 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       if (w) w.competitionFactor = competition.factor;
     }
   }
+  // Feature 32: bounded iterative refinement of provisional candidates.
+  const refinement = refineCandidatePool(candidates, {
+    language, inputKeys, prevKeys, entityResolved: !!(entityProfile?.resolved && entityProfile.referent),
+    options: { refinementPenalty: cfg.refinementPenalty, refinementMaxRounds: cfg.refinementMaxRounds, refinementMinFactor: cfg.refinementMinFactor }
+  });
   candidates.sort((a, b) => b.final - a.final || a.text.localeCompare(b.text));
 
   // 7. Seeded exploration among the strongest supported candidates. The
@@ -1176,6 +1299,13 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
         evidenceDimensions: competition.evidenceDimensions || [], marginRatio: competition.marginRatio ?? null,
         factor: competition.factor ?? 1, provenance: (competition.provenance || []).slice(0, 6)
       } : null,
+      refinement: refinement ? {
+        mode: refinement.mode, active: !!refinement.active, rounds: refinement.rounds, maxRounds: refinement.maxRounds,
+        stopReason: refinement.stopReason, changed: !!refinement.changed, penalizedCount: refinement.penalizedCount,
+        provisional: refinement.provisional || null, refinedTop: refinement.refinedTop || null,
+        trace: (refinement.trace || []).map(t => ({ ...t, issues: t.issues.slice() })), bounds: refinement.bounds,
+        reason: refinement.reason
+      } : null,
       novelty: { mode: noveltyProfile?.mode || 'off', status: noveltyProfile?.status || 'off', score: noveltyProfile?.score || 0, confidencePenalty: +noveltyPenalty.toFixed(4) },
       contradiction: contradictionProfile && contradictionProfile.active ? {
         groupId: contradictionProfile.groupId, kind: contradictionProfile.kind,
@@ -1223,6 +1353,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     workingMemory: wmProfile || null,
           calibration,
       competition,
+      refinement,
       hedge: hedged ? { style: 'learned-alternatives', alternativeCount: 2 } : null,
     hedgeText: hedged ? hedgeText : null,
     guidanceKeys,
