@@ -244,6 +244,13 @@ export function validateSave(save) {
     return { ok: false, error: 'Self-generated turn counter is invalid' };
   }
   if (!Number.isInteger(save.seq) || save.seq < 1) return { ok: false, error: 'Sequence counter is invalid' };
+  if (save.entityContinuity !== undefined) {
+    const ec = save.entityContinuity;
+    if (!ec || typeof ec !== 'object' || !Array.isArray(ec.turns) || ec.turns.length > 16 ||
+      ec.turns.some(t => !t || typeof t !== 'object' || typeof t.turn !== 'number' || !Array.isArray(t.keys))) {
+      return { ok: false, error: 'Entity continuity state is invalid' };
+    }
+  }
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];
   if (!modes.includes(save.settings.neuralMode)) save.settings.neuralMode = 'on';

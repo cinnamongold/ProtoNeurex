@@ -2633,6 +2633,28 @@ export class LanguageModel {
     }
   }
 
+  // Feature 16: learned contextual relationship between a previously seen
+  // entity key and the current turn's content keys. Evidence is distributional
+  // co-occurrence only; no semantic entity type or pronoun list is used.
+  contextRelation(entityKey, inputKeys = []) {
+    this.ensureConcepts();
+    const keys = [...new Set(this.contentKeys(inputKeys).filter(k => k && k !== entityKey))].slice(0, 12);
+    let best = { strength: 0, inputKey: null, docIds: [], pmi: 0, cooccurrence: 0 };
+    for (const k of keys) {
+      const docs = [...(this._edgeDocsFor(entityKey, k) || [])].slice(0, 8);
+      const count = (this._conceptRaw.get(entityKey)?.get(k) || 0) + (this._conceptRaw.get(k)?.get(entityKey) || 0);
+      const pmi = Math.max(0, this.concepts.get(entityKey)?.get(k) || 0, this.concepts.get(k)?.get(entityKey) || 0);
+      if (!docs.length && count <= 0) continue;
+      const docSupport = docs.length || Math.min(8, Math.max(1, count));
+      const pmiNorm = pmi > 0 ? pmi / (1 + pmi) : 0;
+      const strength = Math.min(1, (docSupport / (docSupport + 1)) * (0.5 + 0.5 * pmiNorm));
+      if (strength > best.strength || (strength === best.strength && k.localeCompare(best.inputKey || '') < 0)) {
+        best = { strength: +strength.toFixed(4), inputKey: k, docIds: docs, pmi: +pmi.toFixed(4), cooccurrence: count };
+      }
+    }
+    return best;
+  }
+
   sourceSummary() {
     if (!this.features.sourceReliability) return { mode: 'off', sources: [], neutral: 0.65, recordCount: 0 };
     return {

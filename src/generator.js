@@ -28,6 +28,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   beliefConfidenceGain: 0.25,
   sourceReliabilityGain: 0.8,
   sourceNeutral: 0.65,
+  entityGain: 1.0,
   temporalGain: 0.5,
   temporalStalePenalty: 0.75,
   selectionTemperature: 0.48
@@ -77,7 +78,7 @@ function clipTokens(ids, max = 16) {
 }
 
 // Build and score candidates. Returns { status, chosen, candidates, ... }.
-export function buildCandidates({ language, tokenizer, neural, inputText: rawInputText, prevText = '', prevPrevText = '', seed = 1, recentOutputs = [], neuralMode = 'on', options = {} }) {
+export function buildCandidates({ language, tokenizer, neural, inputText: rawInputText, prevText = '', prevPrevText = '', seed = 1, recentOutputs = [], neuralMode = 'on', entityProfile = null, options = {} }) {
   const cfg = { ...GENERATOR_DEFAULTS, ...options };
   // Temporal knowledge: an explicit ISO-like timestamp selects a historical
   // query time and is stripped from content matching. Without one the query
@@ -670,6 +671,20 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       temporalFactor = c.temporal.factor;
     }
     c.temporalFactor = +temporalFactor.toFixed(4);
+    // Entity continuity: a resolved prior referent boosts replies that name
+    // it; unresolved, explicit or missing profiles leave every score neutral.
+    let entityFactor = 1;
+    c.entityContinuity = null;
+    if (language.features?.entityContinuity && entityProfile?.resolved && entityProfile.referent) {
+      const replyKeys = new Set(language.contentKeys(keys));
+      const matched = replyKeys.has(entityProfile.referent.key);
+      c.entityContinuity = {
+        mode: entityProfile.mode, referent: entityProfile.referent.key,
+        confidence: entityProfile.referent.confidence, matched, sourceTurns: entityProfile.referent.sourceTurns || []
+      };
+      if (matched) entityFactor = 1 + cfg.entityGain * entityProfile.referent.confidence;
+    }
+    c.entityFactor = +entityFactor.toFixed(4);
     // Source reliability weights supporting citations by their observed
     // confirmation/correction history. Unknown or uncited sources stay 1.
     const source = language.features?.sourceReliability && typeof language.sourceWeightFor === 'function'
@@ -701,6 +716,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       * (1 + cfg.analogyGain * (c.analogy ? 0.1 : 0))
       * beliefFactor
       * temporalFactor
+      * entityFactor
       * source.factor
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
@@ -752,7 +768,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const agreementStrength = pool[0].agreement ? 1 : 0;
   const analogyStrength = pool[0].analogy ? 1 : 0;
   const indirectStrength = pool[0].indirectBoosted ? Math.min(1, pool[0].indirectExplain || 0) : 0;
-  let confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength + 0.5 * indirectStrength));
+  const entityStrength = pool[0].entityContinuity?.matched ? Math.min(1, pool[0].entityContinuity.confidence || 0) : 0;
+  let confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength + 0.5 * indirectStrength + 0.4 * entityStrength));
   if (conflicted) confidence = Math.max(0, confidence - 0.5 * Math.max(0.2, contradictionProfile.uncertainty || 0.5));
   else if (unresolvedConflict) confidence = Math.max(0, confidence - 0.15);
   const temp = Math.max(0.07, cfg.selectionTemperature * Math.exp(-3 * confidence));
@@ -797,6 +814,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     beliefs: typeof language.beliefSummary === 'function' ? language.beliefSummary() : null,
     sources: typeof language.sourceSummary === 'function' ? language.sourceSummary() : null,
     temporal: typeof language.temporalSummary === 'function' ? language.temporalSummary(inputText, temporalQuery.queryTime) : null,
+    entities: entityProfile || null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),

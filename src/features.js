@@ -17,7 +17,8 @@ export const FEATURE_KEYS = Object.freeze([
   'contradictionDetection',
   'beliefRevision',
   'sourceReliability',
-  'temporalKnowledge'
+  'temporalKnowledge',
+  'entityContinuity'
 ]);
 
 export const FEATURE_DEFAULTS = Object.freeze({
@@ -35,7 +36,8 @@ export const FEATURE_DEFAULTS = Object.freeze({
   contradictionDetection: true,
   beliefRevision: true,
   sourceReliability: true,
-  temporalKnowledge: true
+  temporalKnowledge: true,
+  entityContinuity: true
 });
 
 export function normalizeFeatureFlags(raw) {

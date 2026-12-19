@@ -116,6 +116,165 @@ export class Brain {
     this.unfamiliar = new Map();
     this.hypotheses = [];
     this.selfGeneratedTurns = 0;
+    this.entityState = this._emptyEntityState();
+    this.lastEntityProfile = null;
+  }
+
+  // --- feature 16: entity continuity ------------------------------------
+  // Conversation-local candidate referents derived from prior user turns and
+  // learned contextual co-occurrence. Missing or equally plausible evidence
+  // stays unresolved; no semantic entity classes or pronouns are built in.
+  _emptyEntityState() {
+    return { turnCounter: 0, turns: [], entities: new Map() };
+  }
+
+  _entityKeys(text) {
+    const raw = String(text ?? '');
+    if (!raw.trim()) return [];
+    const keys = [];
+    for (const k of this.language.contentKeys(this.language.keyList(raw))) {
+      if (!k || keys.includes(k)) continue;
+      if (typeof this.language._isLexicalKey === 'function' && !this.language._isLexicalKey(k)) continue;
+      keys.push(k);
+      if (keys.length >= 8) break;
+    }
+    return keys;
+  }
+
+  _entityProfile(rawInput) {
+    const base = {
+      mode: 'continuity', active: true, resolved: false, ambiguous: false, referent: null,
+      referents: [], reason: 'no-prior-entities', priorTurns: 0,
+      currentTurn: this.entityState.turnCounter + 1, minConfidence: 0.12
+    };
+    if (!this.settings.features.entityContinuity) return { ...base, mode: 'off', active: false, reason: 'feature-off' };
+    const prior = this.entityState.turns.slice(-3);
+    if (!prior.length) return base;
+    const currentKeys = this._entityKeys(rawInput);
+    const meta = new Map();
+    for (let i = 0; i < prior.length; i++) {
+      const age = prior.length - 1 - i;
+      const recency = Math.pow(0.65, age);
+      for (const key of prior[i].keys || []) {
+        let e = meta.get(key);
+        if (!e) { e = { key, recency: 0, mentions: 0, sourceTurns: [] }; meta.set(key, e); }
+        if (recency > e.recency) e.recency = recency;
+        e.mentions++;
+        if (!e.sourceTurns.includes(prior[i].turn)) e.sourceTurns.push(prior[i].turn);
+      }
+    }
+    const out = { ...base, priorTurns: prior.length };
+    if (!meta.size) return { ...out, reason: 'no-prior-entities' };
+    if (currentKeys.some(k => meta.has(k))) {
+      return { ...out, reason: 'explicit-entity-in-current-turn', priorEntities: [...meta.keys()].slice(0, 12) };
+    }
+    const referents = [];
+    for (const e of meta.values()) {
+      const rel = this.language.contextRelation(e.key, currentKeys);
+      const confidence = Math.max(0, Math.min(1, e.recency * (rel.strength || 0)));
+      referents.push({
+        key: e.key, confidence: +confidence.toFixed(4), recency: +e.recency.toFixed(3), mentions: e.mentions,
+        relation: rel.strength, relationInput: rel.inputKey, docIds: (rel.docIds || []).slice(0, 6),
+        cooccurrence: rel.cooccurrence, sourceTurns: e.sourceTurns.slice(-3)
+      });
+    }
+    referents.sort((a, b) => b.confidence - a.confidence || a.key.localeCompare(b.key));
+    out.referents = referents.slice(0, 8);
+    const positive = out.referents.filter(r => r.confidence >= out.minConfidence);
+    if (!positive.length) return { ...out, reason: 'no-learned-relation' };
+    const top = positive[0];
+    const second = positive[1] || null;
+    const clear = !second || (top.confidence >= second.confidence * 1.5 && top.confidence - second.confidence >= 0.12);
+    if (!clear) {
+      return { ...out, ambiguous: true, reason: 'ambiguous-referents', ambiguityGap: +(top.confidence - second.confidence).toFixed(4) };
+    }
+    return { ...out, resolved: true, reason: 'resolved-by-learned-context', referent: top };
+  }
+
+  _recordEntityTurn(rawInput, replyText, now = this._now()) {
+    if (!this.settings.features.entityContinuity) return;
+    const keys = this._entityKeys(rawInput);
+    if (!keys.length) return;
+    this.entityState.turnCounter++;
+    this.entityState.turns.push({
+      turn: this.entityState.turnCounter, keys, at: now,
+      replyKeys: this._entityKeys(replyText).slice(0, 8)
+    });
+    while (this.entityState.turns.length > 4) this.entityState.turns.shift();
+    const entities = new Map();
+    const len = this.entityState.turns.length;
+    for (let i = 0; i < len; i++) {
+      const recency = Math.pow(0.65, len - 1 - i);
+      if (recency < 0.2) continue;
+      for (const key of this.entityState.turns[i].keys || []) {
+        let e = entities.get(key);
+        if (!e) { e = { key, weight: 0, mentions: 0, lastTurn: 0 }; entities.set(key, e); }
+        if (recency > e.weight) e.weight = recency;
+        e.mentions++;
+        e.lastTurn = this.entityState.turns[i].turn;
+      }
+    }
+    this.entityState.entities = new Map([...entities.values()]
+      .sort((a, b) => b.weight - a.weight || b.lastTurn - a.lastTurn || a.key.localeCompare(b.key))
+      .slice(0, 12).map(e => [e.key, e]));
+  }
+
+  _entitySnapshot() {
+    return {
+      turnCounter: this.entityState.turnCounter,
+      turns: this.entityState.turns.map(t => ({ turn: t.turn, keys: t.keys.slice(), at: t.at || '', replyKeys: (t.replyKeys || []).slice(), ...(t.correctedAt ? { correctedAt: t.correctedAt } : {}) })),
+      entities: [...this.entityState.entities.values()].map(e => ({ key: e.key, weight: +e.weight.toFixed(4), mentions: e.mentions, lastTurn: e.lastTurn }))
+    };
+  }
+
+  _restoreEntityState(raw) {
+    const state = this._emptyEntityState();
+    if (!raw || typeof raw !== 'object') { this.entityState = state; return; }
+    const turnCounter = Number.isInteger(raw.turnCounter) && raw.turnCounter >= 0 ? raw.turnCounter : 0;
+    state.turnCounter = turnCounter;
+    if (Array.isArray(raw.turns)) {
+      state.turns = raw.turns.filter(t => t && typeof t === 'object' && Array.isArray(t.keys))
+        .slice(-4).map((t, i) => ({
+          turn: Number.isFinite(t.turn) ? t.turn : i + 1,
+          keys: t.keys.filter(k => typeof k === 'string' && k.trim()).slice(0, 8),
+          at: typeof t.at === 'string' ? t.at : '',
+          replyKeys: Array.isArray(t.replyKeys) ? t.replyKeys.filter(k => typeof k === 'string').slice(0, 8) : [],
+          ...(typeof t.correctedAt === 'string' && t.correctedAt ? { correctedAt: t.correctedAt } : {})
+        }));
+    }
+    this.entityState = state;
+    const saved = this.entityState;
+    this.entityState = this._emptyEntityState();
+    this.entityState.turnCounter = turnCounter;
+    this.entityState.turns = saved.turns;
+    const entities = new Map();
+    const len = this.entityState.turns.length;
+    for (let i = 0; i < len; i++) {
+      const recency = Math.pow(0.65, len - 1 - i);
+      if (recency < 0.2) continue;
+      for (const key of this.entityState.turns[i].keys) {
+        let e = entities.get(key);
+        if (!e) { e = { key, weight: 0, mentions: 0, lastTurn: 0 }; entities.set(key, e); }
+        if (recency > e.weight) e.weight = recency;
+        e.mentions++;
+        e.lastTurn = this.entityState.turns[i].turn;
+      }
+    }
+    this.entityState.entities = new Map([...entities.values()]
+      .sort((a, b) => b.weight - a.weight || b.lastTurn - a.lastTurn || a.key.localeCompare(b.key))
+      .slice(0, 12).map(e => [e.key, e]));
+  }
+
+  entityContinuitySummary() {
+    const base = {
+      mode: this.settings.features.entityContinuity ? 'continuity' : 'off',
+      active: !!this.settings.features.entityContinuity,
+      turnCounter: this.entityState.turnCounter,
+      turns: this.entityState.turns.map(t => ({ turn: t.turn, keys: t.keys.slice(), replyKeys: (t.replyKeys || []).slice(), at: t.at || '', ...(t.correctedAt ? { correctedAt: t.correctedAt } : {}) })),
+      entities: [...this.entityState.entities.values()].map(e => ({ key: e.key, weight: +e.weight.toFixed(4), mentions: e.mentions, lastTurn: e.lastTurn })),
+      profile: this.lastEntityProfile
+    };
+    return base;
   }
 
   _observeUnfamiliar(text, prevText, now) {
@@ -303,12 +462,15 @@ export class Brain {
     // 4. Generative reply from learned language.
     this._observeUnfamiliar(raw, priorUser, now);
     const useSeed = Number.isFinite(seed) ? (seed >>> 0) : freshSeed();
+    const entityProfile = this._entityProfile(raw);
+    this.lastEntityProfile = entityProfile;
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
-      neuralMode: this.settings.neuralMode,
+      neuralMode: this.settings.neuralMode, entityProfile,
       options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain }
     });
+    this._recordEntityTurn(raw, result.status === 'ok' && result.chosen ? result.chosen.text : '', now);
     this.lastDiagnostics = {
       turn: this.seq, seed: useSeed, status: result.status,
       candidates: (result.candidates || []).map(c => ({
@@ -321,6 +483,7 @@ export class Brain {
         belief: c.belief || null, beliefFactor: c.beliefFactor ?? 1,
         sourceFactor: c.sourceFactor ?? 1, sourceReliability: +(c.sourceReliability ?? 0.65).toFixed(4), sources: c.sources || [],
         temporal: c.temporal || null, temporalFactor: c.temporalFactor ?? 1,
+        entityContinuity: c.entityContinuity || null, entityFactor: c.entityFactor ?? 1,
         correction: +(c.correction ?? 0).toFixed(4), context: +(c.context ?? 0).toFixed(4),
         correctionEvidence: c.correctionEvidence ? {
           applied: (c.correctionEvidence.applied || []).map(a => ({ id: a.id, kind: a.kind, from: a.oldText, to: a.newText, count: a.count, confidence: a.confidence })),
@@ -350,6 +513,8 @@ export class Brain {
       beliefs: result.beliefs || null,
       sources: result.sources || null,
       temporal: result.temporal || null,
+      entities: result.entities || entityProfile || null,
+      entityContinuity: this.entityContinuitySummary(),
       correctionRules: (this.language.editRules || []).map(r => ({
         id: r.id, kind: r.kind, from: r.oldText, to: r.newText, left: r.left, right: r.right,
         count: r.count, confidence: +r.confidence.toFixed(3), conflicted: r.conflicted, experiences: r.experiences
@@ -442,6 +607,11 @@ export class Brain {
     msg.revisionCount = res.record.revisions.length;
     msg.guidanceCount = res.record.guidance.length;
     msg.scoped = !!res.record.context.after;
+    if (this.settings.features.entityContinuity && this.entityState.turns.length) {
+      const lastTurn = this.entityState.turns[this.entityState.turns.length - 1];
+      lastTurn.replyKeys = this._entityKeys(res.record.reply).slice(0, 8);
+      lastTurn.correctedAt = now;
+    }
     this._rememberOutput(res.record.reply);
     void parsed;
     return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback };
@@ -463,6 +633,7 @@ export class Brain {
       unfamiliar: [...this.unfamiliar.values()].map(e => ({ ...e, contexts: e.contexts.slice() })),
       selfGeneratedTurns: this.selfGeneratedTurns || 0,
       seq: this.seq,
+      entityContinuity: this._entitySnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -496,6 +667,7 @@ export class Brain {
       });
     }
     brain.seq = Math.max(Number.isInteger(save.seq) ? save.seq : 1, brain.chat.length + 1);
+    brain._restoreEntityState(save.entityContinuity);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -524,6 +696,7 @@ export class Brain {
       beliefs: this.language.beliefSummary ? this.language.beliefSummary() : null,
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,
+      entityContinuity: this.entityContinuitySummary(),
       editRules: (this.language.editRules || []).length,
       frames: (this.language.frames || []).length,
       contradictoryInputs,
