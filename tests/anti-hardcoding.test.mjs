@@ -10,17 +10,10 @@ const source = Object.fromEntries(files.map(f => [f, readFileSync(join(srcDir, f
 const all = Object.values(source).join('\n');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
-test('production code has no external model or CDN dependency', () => {
-  // Network access and remote URLs are confined to the owner-extra web search
-  // adapter (src/web.js). Every other module stays fully offline.
-  const nonWeb = Object.entries(source).filter(([f]) => f !== 'web.js').map(([, s]) => s).join('\n');
-  assert.ok(!/\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource/.test(nonWeb), 'network calls only allowed in src/web.js');
-  assert.ok(!/import\s+[^;]*from\s+['"]https?:/i.test(all), 'no remote module imports');
+test('production code has no external model or network dependency', () => {
+  assert.ok(!/\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource/.test(all), 'no network calls in src');
   assert.ok(!/huggingface|jsdelivr|unpkg|openai|anthropic|transformers|smollm/i.test(all + html), 'no external model or CDN reference');
-  assert.ok(!/https?:\/\//.test(nonWeb), 'remote URLs only allowed in src/web.js');
-  // No committed credentials: web.js reads optional proxy settings only from memory.
-  assert.ok(!/\b(?:api[_-]?key|secret|password|token)\b\s*[:=]\s*['"][A-Za-z0-9_\-]{12,}['"]/i.test(all), 'no hardcoded credentials');
-  assert.ok(!/Authorization\s*:\s*['"]Bearer\s+[A-Za-z0-9_\-]{8,}/i.test(all), 'no hardcoded bearer token');
+  assert.ok(!/https?:\/\//.test(all), 'no remote URLs in src');
 });
 
 test('production code has no fixture dialogue, answer tables or keyword-intent maps', () => {
@@ -44,7 +37,7 @@ test('index.html stays a thin shell that loads the real modules', () => {
   assert.ok(!/<script>[\s\S]{200,}<\/script>/.test(html), 'no embedded dialogue or logic blob in HTML');
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
   assert.equal(new Set(ids).size, ids.length, 'DOM ids are unique');
-  for (const id of ['fixDialog', 'teachDialog', 'neuronPanel', 'memoryDialog', 'settingsDialog', 'labDialog', 'fixScope', 'teachEditorHost', 'fixEditorHost', 'webSearchEnabled', 'webProxyUrl', 'webProxyKey', 'webProxySave', 'webSearchLine']) {
+  for (const id of ['fixDialog', 'teachDialog', 'neuronPanel', 'memoryDialog', 'settingsDialog', 'labDialog', 'fixScope', 'teachEditorHost', 'fixEditorHost']) {
     assert.ok(ids.includes(id), 'missing #' + id);
   }
   // The fix modal has explicit Save and Cancel controls.

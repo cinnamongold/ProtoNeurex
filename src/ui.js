@@ -3,7 +3,6 @@ import { Brain } from './brain.js';
 import { BrainStorage, MemoryBackend, importBackup } from './persistence.js';
 import { parseGuidance, guidanceLineMask, formatGuidanceForDisplay } from './guidance.js';
 import { parseSeeds, messageLabel, isCorrectable, buildDiagnosticsReport } from './ui-helpers.js';
-import { safeHttpUrl } from './web.js';
 
 const $ = id => document.getElementById(id);
 
@@ -108,32 +107,6 @@ function buildMessageElement(msg) {
     meta.textContent = label;
     div.append(meta);
   }
-  if (msg.role === 'brain' && msg.web?.used && Array.isArray(msg.web.sources) && msg.web.sources.length) {
-    const box = document.createElement('div');
-    box.className = 'web-sources';
-    const badge = document.createElement('span');
-    badge.className = 'web-badge';
-    badge.textContent = 'Web';
-    box.append(badge);
-    const list = document.createElement('div');
-    list.className = 'web-list';
-    for (const src of msg.web.sources.slice(0, 3)) {
-      const href = safeHttpUrl(src?.url || '');
-      if (!href) continue;
-      const link = document.createElement('a');
-      link.href = href;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.textContent = String(src.title || href);
-      const meta = document.createElement('span');
-      meta.className = 'web-meta';
-      meta.textContent = [src.provider || 'web', src.fetchedAt ? String(src.fetchedAt).slice(0, 10) : ''].filter(Boolean).join(' · ');
-      const row = document.createElement('div');
-      row.append(link, meta);
-      list.append(row);
-    }
-    if (list.childElementCount) { box.append(list); div.append(box); }
-  }
   if (msg.role === 'brain' && isCorrectable(msg)) {
     div.dataset.correctable = 'true';
     div.tabIndex = 0;
@@ -220,18 +193,15 @@ function bindFixGestures(el, messageId) {
 }
 
 // ---------- Chat input ------------------------------------------------------
-let chatBusy = false;
-$('composerForm').addEventListener('submit', async ev => {
+$('composerForm').addEventListener('submit', ev => {
   ev.preventDefault();
-  if (chatBusy) return;
   const input = $('text');
   const text = input.value.trim();
   if (!text) return;
   input.value = '';
-  chatBusy = true;
   try {
     const seed = debugSeed === null ? null : debugSeed;
-    const reply = await brain.respondWithSearch(text, seed === null ? {} : { seed });
+    const reply = brain.respond(text, seed === null ? {} : { seed });
     if (!reply) return;
     const userMsg = brain.chat[brain.chat.length - 2];
     appendMessage(userMsg);
@@ -239,8 +209,6 @@ $('composerForm').addEventListener('submit', async ev => {
     persist();
   } catch (err) {
     notify('Turn failed: ' + err.message);
-  } finally {
-    chatBusy = false;
   }
 });
 
@@ -490,39 +458,12 @@ function syncSettingsControls() {
   $('neuralMode').value = brain.settings.neuralMode;
   $('neuralGain').value = String(brain.settings.neuralGain);
   $('guidanceGain').value = String(brain.settings.guidanceGain);
-  $('webSearchEnabled').checked = !!brain.settings.features.websearch;
-  // Proxy endpoint and key are runtime-only; never refill the key field.
-  $('webProxyUrl').value = '';
-  $('webProxyKey').value = '';
-  $('webSearchLine').textContent = brain.webSummary().proxyConfigured
-    ? 'Proxy configured for this tab only. Built-in providers need no key.'
-    : 'Built-in providers: Wikipedia and Open Library (no key). Proxy settings stay in this tab only.';
   updateStatus();
 }
 $('settingsButton').addEventListener('click', () => { syncSettingsControls(); $('backupStatus').textContent = ''; $('settingsDialog').showModal(); });
 $('neuralMode').addEventListener('change', () => { brain.setNeuralMode($('neuralMode').value); persist(); });
 $('neuralGain').addEventListener('input', () => { brain.setSetting('neuralGain', $('neuralGain').value); persist(); });
 $('guidanceGain').addEventListener('input', () => { brain.setSetting('guidanceGain', $('guidanceGain').value); persist(); });
-$('webSearchEnabled').addEventListener('change', () => {
-  brain.setFeature('websearch', $('webSearchEnabled').checked);
-  persist();
-  $('webSearchLine').textContent = $('webSearchEnabled').checked
-    ? 'Web search is on. Unlearned questions can use Wikipedia or Open Library.'
-    : 'Web search is off. The brain works only from stored knowledge.';
-});
-$('webProxySave').addEventListener('click', () => {
-  const res = brain.configureWebSearch({ endpoint: $('webProxyUrl').value.trim(), token: $('webProxyKey').value });
-  $('webProxyKey').value = '';
-  if (!res.ok) {
-    $('webSearchLine').textContent = 'Proxy endpoint must be a valid http(s) URL.';
-    return;
-  }
-  $('webProxyUrl').value = '';
-  $('webSearchLine').textContent = res.proxyConfigured
-    ? 'Proxy configured for this tab only. It is not saved.'
-    : 'Proxy cleared. Built-in providers are used.';
-  // Deliberately no persist() here: proxy settings are memory-only.
-});
 $('saveNow').addEventListener('click', () => {
   const res = storage.save(brain.snapshot(), { force: true });
   $('backupStatus').textContent = res.ok ? 'Saved locally (' + (res.current || 0) + ' development points).' : 'Save failed: ' + (res.error || res.reason);

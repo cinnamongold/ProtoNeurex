@@ -1537,22 +1537,14 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       if (altCands.length >= 2) break;
     }
     const conflictBypass = conflicted && unresolvedConflict;
-    // A single web fact keeps its calibrated uncertainty, but is not blended
-    // with guessed alternatives: web text is untrusted data and must not be
-    // silently rewritten by unverified candidates.
-    const webBacked = (chosen.experienceIds || []).some(id => {
-      const doc = (language.docs || []).find(d => d.id === id);
-      const origin = doc?.rec?.provenance?.origin;
-      return typeof origin === 'string' && origin.startsWith('web:');
-    });
     unsure = confidenceCal < cfg.calibrationThreshold;
-    hedged = unsure && !conflictBypass && altCands.length >= 2 && !webBacked;
+    hedged = unsure && !conflictBypass && altCands.length >= 2;
     if (hedged) hedgeText = altCands.map(a => a.text).join(' / ');
-    const hedgeSuppressed = unsure && !hedged ? (webBacked ? 'web-source-single' : (conflictBypass ? 'conflict-balancing-path' : 'single-distinct-candidate')) : null;
+    const hedgeSuppressed = unsure && !hedged ? (conflictBypass ? 'conflict-balancing-path' : 'single-distinct-candidate') : null;
     uncertaintyLevel = confidenceCal < cfg.calibrationThreshold ? 'high' : (confidenceCal < 0.6 ? 'moderate' : 'low');
     calibration = {
       mode: 'calibrated', active: true, confidence: +confidenceCal.toFixed(4), uncertaintyLevel,
-      unsure, hedged, webBacked, threshold: cfg.calibrationThreshold, conflictBypass, hedgeSuppressed,
+      unsure, hedged, threshold: cfg.calibrationThreshold, conflictBypass, hedgeSuppressed,
       alternatives: altCands.map(a => a.text), alternativeFinals: altCands.map(a => a.final),
       components: {
         evidenceStrength: +evidenceStrength.toFixed(4), consistency: +consistency.toFixed(4), outcome: +outcome.toFixed(4),

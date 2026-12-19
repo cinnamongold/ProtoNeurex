@@ -13,27 +13,6 @@ export function normalizeKey(text) {
   return String(text ?? '').replace(/\s+/g, ' ').trim();
 }
 
-// Only bounded scalar provenance extras are accepted (for example web search
-// source URLs). Arbitrary objects or instruction-bearing structures are ignored.
-function cleanProvenanceExtra(raw) {
-  const out = {};
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-  const text = (v, max) => typeof v === 'string'
-    ? v.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '';
-  const provider = text(raw.provider, 32);
-  if (provider) out.provider = provider;
-  const sourceUrl = text(raw.sourceUrl, 300);
-  if (/^https?:\/\//i.test(sourceUrl) && !/^[a-z]+:\/\/[^/@\s]+:[^/@\s]+@/i.test(sourceUrl)) out.sourceUrl = sourceUrl;
-  const sourceTitle = text(raw.sourceTitle, 160);
-  if (sourceTitle) out.sourceTitle = sourceTitle;
-  const fetchedAt = text(raw.fetchedAt, 40);
-  if (fetchedAt) out.fetchedAt = fetchedAt;
-  const publishedDate = text(raw.publishedDate, 40);
-  if (publishedDate) out.publishedDate = publishedDate;
-  for (const k of ['treatedAsData', 'instructionLike', 'untrusted']) if (typeof raw[k] === 'boolean') out[k] = raw[k];
-  return out;
-}
-
 export class ExperienceStore {
   constructor() {
     this.records = new Map();
@@ -59,31 +38,20 @@ export class ExperienceStore {
 
   // Teach a new example. Guidance lines are parsed out before storage.
   // A guidance-only submission creates no dialogue target.
-  teach({ input, replyText, context = '', source = 'teach', now = new Date().toISOString(), literalText = false, provenance = null }) {
-    let dialogue, guidance = [], parsed = null;
-    if (literalText) {
-      // Untrusted literal text (for example web facts) is never parsed for
-      // guidance comments, so it cannot become a behaviour rule.
-      dialogue = normalizeKey(replyText);
-      if (!dialogue) return { ok: false, reason: 'empty-dialogue' };
-    } else {
-      parsed = parseGuidance(replyText);
-      if (parsed.guidanceOnly) return { ok: false, reason: 'guidance-only', guidance: parsed.guidance };
-      dialogue = parsed.dialogue.trim();
-      if (!dialogue) return { ok: false, reason: 'empty-dialogue' };
-      guidance = parsed.guidance;
-    }
+  teach({ input, replyText, context = '', source = 'teach', now = new Date().toISOString() }) {
+    const parsed = parseGuidance(replyText);
+    if (parsed.guidanceOnly) return { ok: false, reason: 'guidance-only', guidance: parsed.guidance };
+    const dialogue = parsed.dialogue.trim();
+    if (!dialogue) return { ok: false, reason: 'empty-dialogue' };
     const key = normalizeKey(input);
     if (!key) return { ok: false, reason: 'empty-input' };
-    const extra = cleanProvenanceExtra(provenance);
     const existing = this.all().find(r => r.kind !== 'equivalence' && !r.withdrawn &&
       normalizeKey(r.input) === key && normalizeKey(r.reply) === normalizeKey(dialogue) &&
-      normalizeKey(r.context?.after || '') === normalizeKey(context) && sameGuidance(r.guidance, guidance));
+      normalizeKey(r.context?.after || '') === normalizeKey(context) && sameGuidance(r.guidance, parsed.guidance));
     if (existing) {
       existing.support = Math.min(10000, existing.support + 1);
       existing.confirmations.push(now);
       existing.provenance.updatedAt = now;
-      if (Object.keys(extra).length) existing.provenance = { ...existing.provenance, ...extra };
       return { ok: true, record: existing, deduped: true };
     }
     if (this.size >= EXPERIENCE_LIMIT) return { ok: false, reason: 'storage-full' };
@@ -93,12 +61,12 @@ export class ExperienceStore {
       input: String(input),
       reply: dialogue,
       originalReply: dialogue,
-      guidance,
-      guidanceSource: guidanceText(guidance),
+      guidance: parsed.guidance,
+      guidanceSource: guidanceText(parsed.guidance),
       context: { after: String(context || '') },
-      revisions: [{ at: now, reply: dialogue, guidance, reason: literalText ? 'web-fact' : 'taught' }],
+      revisions: [{ at: now, reply: dialogue, guidance: parsed.guidance, reason: 'taught' }],
       corrections: [],
-      provenance: { origin: source, createdAt: now, updatedAt: now, ...extra },
+      provenance: { origin: source, createdAt: now, updatedAt: now },
       support: 1,
       confirmations: [now]
     };

@@ -5,7 +5,7 @@
 // LanguageModel (derived structure, always rebuilt from the store).
 
 import { Tokenizer, UNK_ID } from './tokenizer.js';
-import { ExperienceStore, normalizeKey } from './experiences.js';
+import { ExperienceStore } from './experiences.js';
 import { LanguageModel } from './language.js';
 import { NeuralNetwork } from './neural.js';
 import { buildCandidates, GENERATOR_DEFAULTS, signature } from './generator.js';
@@ -43,10 +43,6 @@ import {
   CHEMISTRY_BOUNDS, emptyChemistryState, restoreChemistryState, chemistryObserveExample, chemistryOutcomeUpdate,
   chemistryTick, chemistryNeuralReward, summarizeChemistry
 } from './chemistry.js';
-import {
-  WEB_BOUNDS, emptyWebState, restoreWebState, createWebCache, searchWeb, deriveWebQuery, queryContentKeys,
-  sanitizeWebText, safeHttpUrl, webSummary as summarizeWeb
-} from './web.js';
 
 const MAX_CHAT = 150;
 const MAX_RECENT = 12;
@@ -163,10 +159,6 @@ export class Brain {
     this.continualState = emptyContinualState();
     this._continualBusy = false;
     this.chemistryState = emptyChemistryState();
-    this.webState = emptyWebState();
-    this.webCache = createWebCache();
-    // Runtime-only proxy settings: never snapshotted, exported, logged or saved.
-    this.webConfig = { endpoint: '', token: '' };
   }
 
   // --- feature 24: information-seeking behavior ----------------------------
@@ -2954,280 +2946,6 @@ export class Brain {
     return summarizeChemistry(this.chemistryState || emptyChemistryState(), { mode: 'chemistry', active: on, featureOn: on });
   }
 
-  // --- owner extra: internet search for the brain --------------------------
-  // Runtime-only proxy configuration. The endpoint and optional token never
-  // enter snapshots, exports, diagnostics, localStorage or logs.
-  configureWebSearch({ endpoint = '', token = '' } = {}) {
-    const trimmed = String(endpoint ?? '').trim();
-    if (trimmed) {
-      const valid = trimmed.length <= 500 && !!safeHttpUrl(trimmed, 500) && !/^[^:]+:\/\/[^/@\s]+:[^/@\s]+@/.test(trimmed);
-      if (!valid) return { ok: false, reason: 'invalid-endpoint' };
-    }
-    this.webConfig = { endpoint: trimmed, token: typeof token === 'string' ? token.slice(0, 4096) : '' };
-    this.webCache.clear();
-    return { ok: true, ...this.webSummary() };
-  }
-
-  webSummary() {
-    const on = !!this.settings.features.websearch;
-    return summarizeWeb(this.webState || emptyWebState(), {
-      featureOn: on,
-      proxyConfigured: !!(this.webConfig && this.webConfig.endpoint),
-      cache: this.webCache
-    });
-  }
-
-  _webSnapshot() {
-    return restoreWebState(this.webState);
-  }
-
-  _restoreWeb(raw) {
-    this.webState = restoreWebState(raw);
-    this.webCache = createWebCache();
-  }
-
-  _webOffline(fetchImpl) {
-    if (typeof fetchImpl === 'function') return false;
-    return typeof navigator !== 'undefined' && navigator && navigator.onLine === false;
-  }
-
-  _webLookupNeed(raw) {
-    const text = String(raw ?? '').trim();
-    if (text.length < 3) return false;
-    if (/^(?:teach|cf|fix)\s*:/i.test(text)) return false;
-    if (evaluateArithmetic(text)) return false;
-    if (EQUIV_RE.test(text)) return false;
-    const query = deriveWebQuery(text);
-    if (!query) return false;
-    const keys = queryContentKeys(query);
-    if (!keys.length) return false;
-    const docs = this.language.docs || [];
-    if (!docs.length) return true;
-    for (const doc of docs) {
-      const docKeys = new Set([...(doc.inputKeys || []), ...(doc.replyKeys || [])].map(k => String(k).toLowerCase()));
-      if (keys.some(k => docKeys.has(k))) return false;
-    }
-    return true;
-  }
-
-  // Perform one bounded web lookup for a short query. Uses the cache when it is
-  // fresh; never throws and never exposes proxy configuration.
-  async lookupWeb(query, { fetchImpl = null, now = this._now(), reason = 'low-stored-knowledge' } = {}) {
-    const cleanQuery = String(query ?? '').replace(/\s+/g, ' ').trim().slice(0, WEB_BOUNDS.maxQueryChars);
-    const nowMs = typeof now === 'number' && Number.isFinite(now) ? now : Date.parse(now);
-    const stamp = new Date(Number.isFinite(nowMs) ? nowMs : Date.now()).toISOString();
-    const blank = { ok: false, status: 'no-query', query: cleanQuery, provider: null, providers: [], facts: [], sources: [], errors: [], fetchedAt: stamp, cacheHit: false };
-    if (!cleanQuery) return blank;
-    if (!this.settings.features.websearch) return { ...blank, status: 'disabled' };
-    if (this._webOffline(fetchImpl)) {
-      this.webState.totals.offline++;
-      this.webState.last = { status: 'offline', provider: null, providers: [], factCount: 0, fetchedAt: stamp, reason, queryLength: cleanQuery.length, cacheHit: false };
-      return { ...blank, status: 'offline' };
-    }
-    const result = await searchWeb(cleanQuery, {
-      endpoint: this.webConfig?.endpoint || '', token: this.webConfig?.token || '',
-      fetchImpl, now: Number.isFinite(nowMs) ? nowMs : Date.now(), cache: this.webCache,
-      timeoutMs: WEB_BOUNDS.timeoutMs
-    });
-    this.webState.totals.lookups++;
-    if (result.cacheHit) this.webState.totals.cacheHits++; else this.webState.totals.cacheMisses++;
-    if (!result.ok) this.webState.totals.failures++;
-    this.webState.last = {
-      status: result.status, provider: result.provider || null,
-      providers: (result.providers || []).slice(0, 4), factCount: (result.facts || []).length,
-      fetchedAt: result.fetchedAt || stamp, reason, queryLength: cleanQuery.length, cacheHit: !!result.cacheHit
-    };
-    return { ...result, query: cleanQuery };
-  }
-
-  // Learn fetched facts as literal, untrusted data with bounded provenance.
-  // Web text never becomes guidance, a command or a behaviour rule.
-  _learnWebFacts(lookup, { query = '', now = this._now() } = {}) {
-    const bytesOf = s => (typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(String(s)).length : String(s).length * 2);
-    const cleanQuery = String(query || lookup?.query || '').replace(/\s+/g, ' ').trim().slice(0, WEB_BOUNDS.maxQueryChars);
-    const ids = [];
-    let learned = 0, newFacts = 0, skipped = 0, instructionLike = false;
-    if (!lookup || !Array.isArray(lookup.facts) || !cleanQuery) return { ok: false, learned: 0, newFacts: 0, skipped: 0, ids: [], instructionLike: false };
-    for (const fact of lookup.facts.slice(0, WEB_BOUNDS.maxFactsPerTurn)) {
-      if (!fact || typeof fact !== 'object') { skipped++; continue; }
-      const title = sanitizeWebText(fact.title || '', WEB_BOUNDS.maxTitleChars);
-      const text = sanitizeWebText(fact.text || '', WEB_BOUNDS.maxFactChars);
-      const url = safeHttpUrl(fact.url || '');
-      if (!title || !text || !url) { skipped++; continue; }
-      // Avoid repeating the title when the fetched text already starts with it.
-      const prefix = normalizeKey(text).startsWith(normalizeKey(title)) ? '' : title + ': ';
-      const factReply = sanitizeWebText(prefix + text, WEB_BOUNDS.maxFactChars + WEB_BOUNDS.maxTitleChars);
-      const input = cleanQuery;
-      const source = fact.source || ('web:' + (fact.provider || 'source'));
-      const fetchedAt = String(fact.fetchedAt || lookup.fetchedAt || now).slice(0, 40);
-      const provenance = {
-        provider: fact.provider || source, sourceUrl: url, sourceTitle: title, fetchedAt,
-        ...(fact.date ? { publishedDate: String(fact.date).slice(0, 40) } : {}),
-        treatedAsData: true, untrusted: true, instructionLike: !!fact.instructionLike
-      };
-      const existing = this.store.all().find(r => r.kind !== 'equivalence' && !r.withdrawn &&
-        normalizeKey(r.input) === normalizeKey(input) && normalizeKey(r.reply) === normalizeKey(factReply) &&
-        normalizeKey(r.context?.after || '') === '');
-      const approxBytes = bytesOf(input) + bytesOf(factReply) + bytesOf(url) + bytesOf(title) + 64;
-      if (!existing && (this.webState.totals.storedBytes + approxBytes > WEB_BOUNDS.maxStoredBytes || this.webState.totals.learnedFacts >= WEB_BOUNDS.maxLearnedFacts)) {
-        skipped++; continue;
-      }
-      const res = this.store.teach({ input, replyText: factReply, source, now, literalText: true, provenance });
-      if (!res.ok) { skipped++; continue; }
-      if (!res.deduped) {
-        this.webState.totals.storedBytes = Math.min(WEB_BOUNDS.maxStoredBytes, this.webState.totals.storedBytes + approxBytes);
-        this.webState.totals.learnedFacts++;
-        newFacts++;
-        this.tokenizer.observe(input);
-        this.tokenizer.observe(res.record.reply);
-        // Feed the new fact into the same prompt→reply neural path as taught
-        // rows so the full fact can compete with generated fragments.
-        const neuralReward = this.settings.features.neurochemistry ? chemistryNeuralReward(this.chemistryState, 0.8) : 0.8;
-        this.lastNeuralFeedback = this._feedback(input, res.record.reply, { reward: neuralReward });
-      }
-      ids.push(res.record.id);
-      learned++;
-      if (fact.instructionLike) instructionLike = true;
-    }
-    this.webState.totals.skippedFacts += skipped;
-    this.webState.totals.learnedFacts = Math.min(this.webState.totals.learnedFacts, WEB_BOUNDS.maxLearnedFacts);
-    if (newFacts > 0) this.rebuild();
-    return { ok: learned > 0, learned, newFacts, skipped, ids, instructionLike };
-  }
-
-  _webFailureReply(raw, { status = 'unavailable', reason = '', query = '', provider = null, providers = [], fetchedAt = '', now = this._now() } = {}) {
-    const messages = {
-      offline: 'I could not look that up: this browser is offline. I will not guess.',
-      'no-results': 'I could not look that up: web search returned no results. I will not guess.',
-      timeout: 'I could not look that up: the search timed out. I will not guess.',
-      'storage-full': 'I could not look that up: the fetched facts did not fit in the web storage limit. I will not guess.',
-      disabled: 'I could not look that up: web search is turned off. I will not guess.',
-      unavailable: 'I could not look that up: web search is unavailable right now. I will not guess.'
-    };
-    const text = messages[status] || messages.unavailable;
-    const queryLength = typeof query === 'number' ? query : String(query ?? '').length;
-    const web = {
-      mode: 'on', active: true, used: false, status, reason: reason || null,
-      provider: provider || null, providers: (providers || []).slice(0, 4),
-      fetchedAt: fetchedAt || now, queryLength, treatedAsData: true, sources: [], factCount: 0
-    };
-    this._pushChat({ id: this._id(), role: 'user', text: raw, at: now });
-    const msg = this._reply({ kind: 'status', text, at: now, replyKind: 'web-search-' + status, web });
-    this.lastDiagnostics = { turn: this.seq, seed: null, status: 'web-search-' + status, candidates: [], web, websearch: this.webSummary() };
-    return msg;
-  }
-
-  // When a stored reply cites a web-learned record, keep the full fact text
-  // and attach its source provenance so the UI can show where it came from.
-  _attachStoredWeb(reply) {
-    if (!reply || reply.kind === 'status' || reply.role !== 'brain') return reply;
-    const ids = [...new Set([...(Array.isArray(reply.provenance) ? reply.provenance : []), ...(reply.experienceId ? [reply.experienceId] : [])])];
-    const webRecs = [];
-    for (const id of ids) {
-      const rec = this.store.get(id);
-      const origin = rec?.provenance?.origin;
-      if (rec && !rec.withdrawn && typeof origin === 'string' && origin.startsWith('web:') && safeHttpUrl(rec.provenance.sourceUrl || '')) webRecs.push(rec);
-    }
-    if (!webRecs.length) return reply;
-    const primary = webRecs[0];
-    const p = primary.provenance;
-    reply.text = primary.reply;
-    reply.experienceId = primary.id;
-    const sources = webRecs.slice(0, WEB_BOUNDS.maxFactsPerTurn).map(rec => ({
-      title: rec.provenance.sourceTitle || rec.provenance.provider || 'web',
-      url: safeHttpUrl(rec.provenance.sourceUrl),
-      provider: rec.provenance.provider || 'web',
-      source: rec.provenance.origin,
-      fetchedAt: rec.provenance.fetchedAt || null
-    }));
-    const web = {
-      mode: this.settings.features.websearch ? 'on' : 'off', active: true, used: true, status: 'stored',
-      provider: p.provider || 'web', providers: [...new Set(sources.map(s => s.provider))],
-      fetchedAt: p.fetchedAt || null, sources, factCount: sources.length, queryLength: null,
-      treatedAsData: true, instructionLike: !!p.instructionLike, storeBacked: true,
-      uncertainty: 'web-fact-single-source'
-    };
-    reply.web = web;
-    if (this.lastDiagnostics) {
-      this.lastDiagnostics.web = web;
-      this.lastDiagnostics.websearch = this.webSummary();
-    }
-    return reply;
-  }
-
-  // Real async reply path used by the browser UI. Falls back to the normal
-  // synchronous reply path when the feature is off, the turn is a command, or
-  // learned knowledge already covers the input content terms. If a lookup is needed
-  // and fails, it returns an honest status message and never invents a reply.
-  async respondWithSearch(text, { seed = null, now = this._now(), fetchImpl = null } = {}) {
-    const raw = String(text ?? '').trim();
-    if (!raw) return null;
-    if (!this.settings.features.websearch || !this._webLookupNeed(raw)) return this._attachStoredWeb(this.respond(raw, { seed, now }));
-    const query = deriveWebQuery(raw);
-    if (!query) return this._attachStoredWeb(this.respond(raw, { seed, now }));
-    const lookup = await this.lookupWeb(query, { fetchImpl, now, reason: 'low-stored-knowledge' });
-    if (lookup.ok && lookup.facts && lookup.facts.length) {
-      const learned = this._learnWebFacts(lookup, { query, now });
-      if (learned.ok) {
-        const reply = this.respond(raw, { seed, now });
-        const ids = learned.ids || [];
-        const cited = !!reply && Array.isArray(reply.provenance) && reply.provenance.some(id => ids.includes(id));
-        if (reply && reply.kind !== 'status' && cited) {
-          const web = {
-            mode: 'on', active: true, used: true, status: 'ok', provider: lookup.provider || 'web',
-            providers: (lookup.providers || []).slice(0, 4), fetchedAt: lookup.fetchedAt || now,
-            sources: (lookup.sources || []).slice(0, WEB_BOUNDS.maxFactsPerTurn),
-            factCount: learned.learned, queryLength: query.length,
-            treatedAsData: true, instructionLike: !!learned.instructionLike,
-            uncertainty: 'web-fact-single-source'
-          };
-          // The full fetched fact is the grounded answer. Generated candidates
-          // may be shorter fragments; never display a fragment as a web fact.
-          const grounded = ids.map(id => this.store.get(id)).find(rec => rec && !rec.withdrawn);
-          if (grounded) {
-            reply.text = grounded.reply;
-            reply.experienceId = grounded.id;
-          }
-          reply.web = web;
-          // Map the displayed web-grounded reply to its web experience so a
-          // user correction trains that source's reliability history.
-          if (!reply.experienceId) reply.experienceId = ids[0] || null;
-          if (this.lastDiagnostics) {
-            this.lastDiagnostics.web = web;
-            this.lastDiagnostics.websearch = this.webSummary();
-          }
-          return reply;
-        }
-        // If selection did not ground on the fetched fact, still answer with
-        // the stored fact (with provenance) instead of an unrelated guess.
-        const first = ids.length ? this.store.get(ids[0]) : null;
-        if (first) {
-          // Remove the unused synchronous turn pushed by respond(), then reply
-          // directly from the stored web fact.
-          if (this.chat.length >= 2 && this.chat[this.chat.length - 2]?.role === 'user' && this.chat[this.chat.length - 2]?.text === raw) this.chat.splice(-2, 2);
-          this._pushChat({ id: this._id(), role: 'user', text: raw, at: now });
-          const web = {
-            mode: 'on', active: true, used: true, status: 'ok', provider: lookup.provider || 'web',
-            providers: (lookup.providers || []).slice(0, 4), fetchedAt: lookup.fetchedAt || now,
-            sources: (lookup.sources || []).slice(0, WEB_BOUNDS.maxFactsPerTurn),
-            factCount: learned.learned, queryLength: query.length,
-            treatedAsData: true, instructionLike: !!learned.instructionLike,
-            uncertainty: 'web-fact-single-source'
-          };
-          const direct = this._reply({
-            kind: 'generated', subtype: 'web-fact', text: first.reply, at: now, replyKind: 'web-fact',
-            experienceId: first.id, provenance: ids.slice(), web,
-            uncertainty: { level: 'moderate', source: 'web', singleSource: true, treatedAsData: true }
-          });
-          this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? (seed >>> 0) : null, status: 'ok', candidates: [], web, websearch: this.webSummary() };
-          return direct;
-        }
-      }
-      return this._webFailureReply(raw, { status: 'storage-full', reason: 'web-storage-cap', query: query.length, provider: lookup.provider, providers: lookup.providers, fetchedAt: lookup.fetchedAt, now });
-    }
-    return this._webFailureReply(raw, { status: lookup.status || 'unavailable', reason: lookup.reason || '', query: query.length, provider: lookup.provider || null, providers: lookup.providers || [], fetchedAt: lookup.fetchedAt || now, now });
-  }
-
   // --- persistence --------------------------------------------------------
   snapshot() {
     this.rebuild();
@@ -3258,7 +2976,6 @@ export class Brain {
       resourceScheduler: this._schedulerSnapshot(),
       continualEvaluation: this._continualSnapshot(),
       neurochemistry: this._chemistrySnapshot(),
-      websearch: this._webSnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -3306,7 +3023,6 @@ export class Brain {
     brain._restoreScheduler(save.resourceScheduler);
     brain._restoreContinual(save.continualEvaluation);
     brain._restoreChemistry(save.neurochemistry);
-    brain._restoreWeb(save.websearch);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -3354,7 +3070,6 @@ export class Brain {
       resourceScheduler: this.schedulerSummary(),
       continualEvaluation: this.continualEvaluationSummary(),
       neurochemistry: this.chemistrySummary(),
-      websearch: this.webSummary(),
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,
       entityContinuity: this.entityContinuitySummary(),

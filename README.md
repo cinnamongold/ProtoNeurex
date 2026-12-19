@@ -1,4 +1,4 @@
-# Protoneuronz Next — Stress-Tested Core + Intelligence Features 01–40 + Chemistry Layer + Web Search
+# Protoneuronz Next — Stress-Tested Core + Intelligence Features 01–40 + Chemistry Layer
 
 A from-scratch, fully client-side learned brain. No external model, no API, no build step.
 See [docs/INVENTORY.md](docs/INVENTORY.md) for the upstream study,
@@ -8,10 +8,7 @@ results and limits, [docs/STRESS_REPORT.md](docs/STRESS_REPORT.md) for the Phase
 curve, break attempts, fixes and remaining weak spots, and [docs/FEATURES.md](docs/FEATURES.md) for
 the delivered intelligence features 01–40 (status table, contract evidence, ablations, limits).
 The owner-extra neuromodulator layer is documented in [docs/CHEMISTRY.md](docs/CHEMISTRY.md), with
-its sources in [docs/CHEMISTRY_RESEARCH.md](docs/CHEMISTRY_RESEARCH.md). The owner-extra internet
-search layer (keyless Wikipedia + Open Library providers, cache, provenance, runtime-only proxy
-option, limits, privacy, endpoint probes and weak points) is documented in
-[docs/SEARCH.md](docs/SEARCH.md). Live site: https://cinnamongold.github.io/ProtoNeurex/.
+its sources in [docs/CHEMISTRY_RESEARCH.md](docs/CHEMISTRY_RESEARCH.md).
 The attached spec is saved at
 [docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt](docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt).
 
@@ -19,7 +16,7 @@ The attached spec is saved at
 
 ```bash
 npm start        # serves the app at http://localhost:3000
-npm test         # runs the Node test suite
+npm test         # runs the Node test suite (397 tests)
 node scripts/stress.mjs             # learning curve + 13 break scenarios
 node scripts/stress.mjs learning    # learning curve only
 node scripts/stress.mjs breaks      # break attempts only
@@ -59,14 +56,6 @@ will not work because the browser blocks ES modules on `file://`.
   `brain.setFeature('neurochemistry', false)`; diagnostics expose `chemistry` and
   `neurochemistry` blocks without text. Details and sources: `docs/CHEMISTRY.md`,
   `docs/CHEMISTRY_RESEARCH.md`.
-- **Web search** (owner extra, default on): when stored knowledge does not cover a question, the
-  browser asks keyless Wikipedia (Action search + REST summary) and falls back to Open Library,
-  learns the sanitized fact with source URL/title/fetch time into the experience store, and shows a
-  `Web` badge with safe source links under the reply. Toggle it in **Settings → Web search** or
-  with `brain.setFeature('websearch', false)`. An optional proxy endpoint/key is memory-only and
-  never saved; no key or secret is in the repo or site. Failed, offline, empty or capped lookups
-  say plainly they could not look it up and do not guess; fetched text is data only (never
-  guidance or commands). Bounds, endpoint probes and privacy: `docs/SEARCH.md`.
 
 ## Files
 
@@ -78,8 +67,7 @@ src/neural.js               spiking network + learned readout + prompt→reply a
 src/guidance.js             # comment parsing, \# escape, line mask for highlighting
 src/differential.js         correction alignment, spans, contexts, rewrite-rule evidence
 src/experiences.js          experience store: taught, corrected, revisions, corrections[], scope, guidance
-src/features.js             feature flags (01–40 plus neurochemistry and websearch), temporal query parsing, normalization, sparse cosine and top-entry helpers
-src/web.js                  owner extra: zero-dependency web search adapter (Wikipedia + Open Library + optional runtime proxy), boundaries, cache, sanitization, provenance data
+src/features.js             feature flags (01–40 plus neurochemistry), temporal query parsing, normalization, sparse cosine and top-entry helpers
 src/strategies.js           feature 35 generic strategy families, circumstance buckets, Beta-smoothed selection factors and bounds
 src/exploration.js          feature 36 adaptive pool/temperature policy, real outcome evidence, bounds and summaries
 src/metacognition.js        feature 37 bounded failure signals, penalty profile, event state and summary
@@ -89,7 +77,7 @@ src/continual.js            feature 40 checkpoint/evaluation task cleaning, stab
 src/chemistry.js            owner extra: bounded neuromodulator levels, RPE updates, reset, encoding gate, decay, neural reward and candidate/temperature factors
 src/language.js             derived n-grams, PPMI concepts, senses, abstractions, relations, bound frames, templates, phrases, roles, agreement, analogies, multi-hop paths, contradictions, beliefs, source reliability, temporal intervals, entity relations, episodic index, consolidations, interference, novelty, inquiry frames, goal/subgoal/constraint/causal hypotheses, outcome transitions, context, guidance, edit rules
 src/generator.js            candidate construction, scoring, feature factors/conflict handling, indexed/linear retrieval, consolidation/interference/replay/novelty/calibration/goal/subgoal/constraint/causal/strategy/chemistry factors, candidate competition, iterative refinement, adaptive exploration, chemistry temperature, bounded repetition, seeded selection
-src/brain.js                orchestrator, commands, counterfactual evaluation, correction, withdrawal, replay schedule, calibration outcomes, inquiry state, entity continuity, working memory, hypotheses, outcome predictions, strategy/exploration outcomes, metacognition/self-supervised/scheduler/chemistry/web-search state, checkpoints/evaluation/rollback, snapshots
+src/brain.js                orchestrator, commands, counterfactual evaluation, correction, withdrawal, replay schedule, calibration outcomes, inquiry state, entity continuity, working memory, hypotheses, outcome predictions, strategy/exploration outcomes, metacognition/self-supervised/scheduler/chemistry state, checkpoints/evaluation/rollback, snapshots
 src/persistence.js          v1→v2→v3→v4 migrations, upstream .pnb adapter, storage guard/rollback
 src/ui.js                   browser UI, guidance editor, dialogs, neuron map, memory, lab
 src/ui-helpers.js           pure UI helpers (seed parser, diagnostics report and redaction)
@@ -97,7 +85,7 @@ scripts/benchmark.mjs       before/after measurement suites A–H (fixture text 
 scripts/ablation-study.mjs  matched-state neural ablation study (on / off / frozen / shuffled)
 scripts/stress.mjs          Phase 3 learning-curve and 13 break-attempt stress harness
 scripts/features-study.mjs  features 01–40 + chemistry on/off ablations, negative controls, provenance, persistence
-tests/*.test.mjs            Node test suite (includes features 01–40, chemistry, web search and stress regressions)
+tests/*.test.mjs            Node test suite (397 tests; includes features 01–40, chemistry and stress regressions)
 docs/                       INVENTORY, ARCHITECTURE, PROGRESS, PHASE2_REPORT, STRESS_REPORT, baseline/after JSON
 reference/upstream/         read-only clone of upstream ProtoNeuronz v0.8.14 (never modified)
 ```
@@ -107,8 +95,7 @@ reference/upstream/         read-only clone of upstream ProtoNeuronz v0.8.14 (ne
 Versioned format `PNZNextBrain` v4 in `localStorage`; migrations from v1, v2, v3 and upstream
 `ProtoNeuronzBrain` schema 1 are idempotent with rollback. v3→v4 rebuilds differential correction
 analyses from revision lineage and adds the unfamiliar-term log and self-generated turn counter.
-A less-developed save cannot overwrite a richer one. Normal use sends nothing off the device; web
-search is the one opt-outable network feature, with runtime-only proxy settings never saved.
+A less-developed save cannot overwrite a richer one. Nothing is sent off the device.
 
 Phases 1–2, the Phase 3 stress hardening and intelligence features 01–40 (subword induction,
 distributional concepts, sense separation, concept abstraction, typed relations, compositional
