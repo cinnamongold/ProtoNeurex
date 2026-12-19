@@ -1,4 +1,4 @@
-# Intelligence Features 01–18 — Status and Contract Evidence
+# Intelligence Features 01–24 — Status and Contract Evidence
 
 The attached spec is saved verbatim at `docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt`
 (commit `c9daaaf`). Features 01–06 were re-checked against its exact wording; mismatches and
@@ -8,11 +8,12 @@ held-out fixtures, negative controls, provenance, persistence round trip, honest
 into the real learning and reply path. Production `src/` contains no fixture strings or answer
 tables (`tests/anti-hardcoding.test.mjs`, 3/3 pass).
 
-Machine-readable numbers: `docs/features.phase6.json` (produced by
-`node scripts/features-study.mjs docs/features.phase6.json`); stress snapshot
-`docs/stress.phase6.json`. Earlier phase files remain for history: `docs/features.phase5.json`,
-`docs/stress.phase5.json`, `docs/features.phase4.json`, `docs/stress.phase4.json`,
-`docs/after.phase4.json`.
+Machine-readable numbers: `docs/features.phase7.json` (produced by
+`node scripts/features-study.mjs docs/features.phase7.json`); stress snapshot
+`docs/stress.phase7.json`. Earlier phase files remain for history: `docs/features.phase6.json`,
+`docs/stress.phase6.json`, `docs/features.phase5.json`, `docs/stress.phase5.json`,
+`docs/features.phase4.json`, `docs/stress.phase4.json`, `docs/after.phase4.json`.
+Features 19–24 follow the same contract and were added in separate commits after Phase 6.
 
 ## Status table
 
@@ -36,6 +37,12 @@ Machine-readable numbers: `docs/features.phase6.json` (produced by
 | 16 | Entity continuity | Delivered, integrated | Bounded recent-turn entity state (last 4 turns, <=12 entities, decay 0.65); distributional `contextRelation` profile; resolved referent requires top candidate >=1.5x second and gap >=0.12; explicit/absent/ambiguous cases stay unboosted; generator factor `1 + entityGain*confidence`; fixAnswer updates turn reply keys without guidance leak | `tests/features-16-entity-continuity.test.mjs` (8) | Cue `luma` after `telo`: telo chosen 10/10 (1.00) on vs 3/10 (0.30) off (vora 5/10 off); entity factor 1.2906; ambiguous `vora telo` stays unresolved with factor 1 | Recency-bounded, no pronoun/semantic coreference; resolution needs learned distributional relations and a heuristic distinctiveness margin; ambiguity distinguished from missing relation |
 | 17 | Working memory | Delivered, integrated | Bounded goals (6, decay 0.65, minWeight 0.2, max age 4 turns), entities (12), unresolved items (6), resolved history (12); older-goal focus keys boosted `1 + 0.8*min(1, overlapWeight)`; recent-context overlap blocks stale activation; unresolved conflicts persist across distractors and resolve on decisive overlaps or correction; snapshot/validation restore | `tests/features-17-working-memory.test.mjs` (8) | Cue `lantern` after distractor: retained-reply chosen 8/8 (1.00) on vs 0/8 off (other reply 8/8 off); amber factor 1.8, decayed weight 0.65; recent-context blocked; unresolved survives distractors and resolves | Decay/capacity/gain heuristics; goals are recent inputs, not semantic plans; conflict records are generic input-overlap ambiguities; bounded so old context is evicted |
 | 18 | Episodic memory indexing | Delivered, integrated | `LanguageModel` maintains postings for `in:`, `reply:`, `ctx:`, `bg:`, `bgctx:`, `concept:`, `src:`, `guide:`, `shape:`, `scope:`, `support:` tags; incremental append on teach, rebuild on corrections/withdrawals, lazy concept refresh only for dirty docs; generator retrieves indexed candidates before relevance scoring (linear scan when off); diagnostics expose mode, candidate/evaluated/skipped counts, reduction and postings | `tests/features-18-episodic-indexing.test.mjs` (8) | Matched choices and scored docs 6/6 on vs off; evaluated docs 2 vs 82 (reduction 0.9756); recall 1.0 for novel wording `tara glorp`, typo `carris`, context query and unseen query; phase6 median retrieval 0.3591 ms linear vs 0.0756 ms indexed (4.75x on 82-doc fixture); incremental teach adds 1 update, withdrawal removes postings | Candidate generation only: relevance scoring unchanged, so wrong/missing learned structure is still wrong; bigrams preserve typos but are not semantic embeddings; concept postings refresh lazily and can lag/scoped to touched docs until query; upfront posting memory grows with corpus (~5.4 postings/doc in fixture); latency varies by corpus and shared keys |
+| 19 | Semantic consolidation | Delivered, integrated | `LanguageModel._buildConsolidations` derives repeated cross-episode input-key→reply-key associations (support >= 2, identity key skipped, bounded 400) with Laplace confidence `(support+1)/(total+2)`, doc ids, purity, exception doc ids and profile; `consolidationCandidate` boosts matching replies by `1 + 0.5*score`, normalized by the weakest candidate factor so a shared boost cannot shift global temperature; summary/diagnostics | `tests/features-19-semantic-consolidation.test.mjs` (8) | Shared-reply fixture: shared reply chosen 10/10 both (ceiling), consolidated factor 1.2167 on vs 1 off; rare exception remains a candidate 10/10 and still wins its own structural query (6/6); three-doc luma→glows support 3, purity 1, confidence 0.8; contradiction fixture support 2 with 1 exception keeps exception doc id; 7 entries, 400 cap | Lexical key associations only, no semantic relation labels; support >= 2 and identity excluded; rare exceptions are not consolidated; bounded 400 entries; choice saturates on small fixture, so evidence is score factor plus exception/negative-control behaviour |
+| 20 | Interference management | Delivered, integrated | `LanguageModel._buildInterference` groups active docs by lexical input+context, selects earliest reply variant as representative prior anchor, computes support ratio, `rawRisk = max(0,(new-old)/(new+old))`, adaptation fade 1 until new support > 3x old then 0.25, `factor = 1 + 0.8*risk*fade` for the anchor reply; summary/diagnostics with doc ids; candidate other reply neutral | `tests/features-20-interference-management.test.mjs` (8) | With `contradictionDetection` off: old amber reply chosen 19/20 (0.95) on vs 0/20 off; new cobalt chosen 20/20 off; unrelated milo 12/12; 6x new evidence fades protection to 0.25, risk 0.1786, adapts to cobalt 12/12; anchor factor 1.2666, newer factor 1; summary round trip | Contradiction feature disabled in ablation to isolate balancing; grouping is lexical exact input key + context; earliest variant is an arbitrary representative anchor; risk/fade constants are heuristics; protects one prior anchor, not all old capabilities |
+| 21 | Spaced internal replay | Delivered, integrated | Brain-owned persisted replay schedule (maxEntries 64, maxPerTurn 2, maxReps 4, baseInterval 4, maxInterval 16, gain 0.25, decay 0.75); entries staggered, due turns processed before reply, priority reasons underrepresented/corrected/conflict/informative, strength decays; generator boosts only candidates whose lexical reply key matches replayed doc reply key by `1 + gain*strength`; summary/diagnostics/batch; store never mutated | `tests/features-21-spaced-replay.test.mjs` (8) | Rival fixture after 3 warm-up turns: replayed north ridge chosen 20/20 on vs 1/20 (0.05) off; rival replay factor 1; replay factor 1.125, reps 1, boost 0.125; schedule intervals grow 4→8, ≤2 replays/turn, ≤4 reps; support unchanged 1; round trip state equal | Schedule, priority weights and interval growth are heuristics over doc ids, not a neural generative rehearsal; only same reply-key candidates benefit; transient boost and bounded 64 entries; no store count changes |
+| 22 | Novelty detection | Delivered, integrated | `_buildNoveltyStats` tracks lexical key doc frequency and unordered key-pair co-occurrence; `noveltyProfile` returns known/rare-known/paraphrase/novel/empty with score, familiarity, unknown/rare keys, unseen pairs and reason; generator discounts blind verbatim reuse only when coverage >= best non-verbatim coverage and not grounded sense/fuzzy-template reuse, novel discount requires >=25% unknown content keys, temporal dates stripped; factors normalized by largest; lowers selection confidence by 0.35*score and raises exploration | `tests/features-22-novelty-detection.test.mjs` (9) | Novel `milo glorp`: stored verbatim replies 0/20 (chosen rate 0) and variety 14 on vs 19/20 stored and variety 3 off; stored candidate novelty factor 0.64 vs off 1; known input matches off selection and factors 1; paraphrase score 0.45 factor 0.9291; summary 7 docs, 16 keys (10 known, 6 rare), 36 pairs; temporal-dated baseline matches plain query and typo-grounded reuse stays neutral | Purely distributional frequency/pair statistics, not semantic novelty or understanding; profile bounded 16 keys; score and 25% share are heuristics; singular unknown in short query can mark novel; discounts/replay interplay resolved by coverage and grounded-reuse exemptions; never bans a candidate |
+| 23 | Calibrated uncertainty | Delivered, integrated | Calibration combines weighted evidence strength `support/(support+2)`, consistency `margin/0.35`, outcome (source reliability, corrections, belief status + persisted correction/confirmation bias ±0.15), construction bonus (≤0.18 for learned fuzzy-template/template/relation/latent-role/temporal origins), novelty penalty `0.35*score` and conflict penalty `0.25*uncertainty`; confidence capped 0.95, threshold 0.35. Low confidence reports `unsure:true` and, when distinct alternatives exist, returns learned alternatives joined by ` / ` (`subtype:'hedged'`, `hedged:true`); conflicts balancing bypass hedge; `uncertainty` status is on every reply; calibration predictions/outcomes persisted | `tests/features-23-calibrated-uncertainty.test.mjs` (9) | One-row novel `zumi glorp`: confidence 0.2015, hedged `glows warm / zumi glows warm` (on) vs raw `glows warm`, confidence null (off); strong fixture confidence 0.8158 unhedged; known one-row 0.4589 moderate unhedged; novelty penalty 0.28; regression typo fixture constructionBonus 0.06, confidence clears threshold, expected wording ≥4/6, weak novel bonus 0; correction outcome bias -0.0375; conflict confidence drops; withdrawal falls and hedges; persistence round trip | Confidence is a heuristic evidence calibration, not a guaranteed error probability; hedge wording is punctuation ` / ` between existing learned candidates (no canned disclaimer words); conflict balancing path suppresses hedging; structural construction bonus can clear threshold for grounded learned structure while `uncertainty` stays honest; tiny fixtures and outcome bias persistence can drift; no semantic correctness guarantee |
+| 24 | Information-seeking behavior | Delivered, integrated | `_buildInquiries` learns inquiry frames only from taught replies containing `?` that embed >=2 distinct learned non-question answer variants from docs sharing an input key; replaces variants with `{option1}`/`{option2}` and topic input keywords with `{input}`; `inquiryCandidate` computes binary entropy, expected info gain `entropy*(1-confidence)`, checks minEntropy 0.35, minInfoGain 0.25, maxAskConfidence 0.58, helpfulness `(resolved+1)/(resolved+ignored+2) >= 0.4`, and stops if ignored>0 with resolved=0; Brain persists outcomes/pending, asks only with competing learned options, resolves next user choice by option-key overlap, returns selected learned reply, else records ignored | `tests/features-24-information-seeking.test.mjs` (8) | Held-out milo ambiguity: asks learned `Did you mean milo walks south or milo runs north?` 8/8 on vs 0/8 off; resolved by `north` -> `milo runs north` with outcome resolved and helpfulness 0.6667; ignored unrelated turn -> helpfulness 0.3333, next milo reason `asking-not-helpful`, no re-ask; learned frame `inquiry_ffb137f1` from lumo example, option docs/replies provenance; round trip restores pending/resolved; malformed inquiry rejected; kavo/lumo clue controls do not ask | Questions appear only when a clarification template was taught with two embedded learned options; new topic wording requires current learned candidates; learned question replies are returned directly; no general question generation or open-ended dialogue; bounded 16 frames/options/question length; resolution is lexical option-key overlap; ignored unrelated turn is treated as not helpful (no explicit decline detection) |
 
 ## Spec verification and alignment notes (01–06)
 
@@ -253,16 +260,140 @@ persists. Limits: candidate generation only, scoring unchanged; bigram fuzzy mat
 semantic; concept postings are approximate/lazy; posting memory is upfront cost; timing depends
 on corpus size and shared keys.
 
+## Per-feature details for 19–24
+
+### 19 Semantic consolidation
+Data contract: `_buildConsolidations` derives repeated cross-episode input-key→reply-key
+associations over lexical keys from active docs, with support >= 2, identity key skipped, bounded
+400 entries; each entry stores inputKey, replyKey, support, totalDocs, purity, Laplace confidence
+`(support+1)/(total+2)`, docIds, exceptionsCount and exceptionDocIds; `consolidationSummary`
+exposes profile/entries and `consolidationCandidate` feeds the generator. Baseline:
+`semanticConsolidation: false` (all factors 1). Fixture: invented holds/luma rows with three
+episodes sharing `luma glows warm`, a rare-exception key and three rest-cool rows. On vs off: shared
+reply chosen 10/10 both (ceiling), consolidated factor 1.2167 vs 1, exception candidate available
+10/10, exception still wins its own structural query 6/6; three-doc association support 3, purity
+1, confidence 0.8; contradiction fixture support 2 with one exception keeps `exp_3` as exception.
+Negative controls: missing evidence neutral (`no-consolidated-links`), one episode gives 0 entries,
+identity keys skipped, unrelated rare reply keeps its own query. Provenance: entry/key counts, doc
+ids, purity, confidence, exception ids; summary round-trips; corrections/withdrawals rebuild state.
+Limits: lexical associations only, no semantic relation labels; small fixture saturates choice so
+score factor and exception/negative controls carry the evidence; bounded 400 entries.
+
+### 20 Interference management
+Data contract: `_buildInterference` groups active docs by lexical input+context, picks the earliest
+reply variant as representative prior anchor, computes support ratio, `rawRisk =
+max(0,(new-old)/(new+old))`, adaptation fade 1 until new support > 3x old support then 0.25, and a
+bounded anchor factor `1 + 0.8*risk*fade`; summary lists groups, prior/new doc ids, support, risk,
+fade and new replies; candidate diagnostics expose reason/factor. Baseline:
+`interferenceManagement: false`. Fixture: invented amber/cobalt conflict with
+`contradictionDetection` off to isolate feature 20. On vs off: amber retained 19/20 (0.95) on vs
+0/20 off; cobalt wins 20/20 off; unrelated milo 12/12; 6x new evidence fades protection to 0.25,
+risk 0.1786 and adapts to cobalt 12/12; newer reply factor 1; anchor factor 1.2666. Negative
+controls: unrelated input neutral (`no-interference`), non-anchor reply factor 1, strong new
+evidence fades protection. Provenance: group/anchor counts, representative doc id, prior/new reply
+keys, support and risk; summary round-trips. Limits: earliest variant is a heuristic anchor;
+lexical grouping; only one prior anchor per group protected, not all old capabilities; conflict
+detection must stay off in the ablation to avoid confounding.
+
+### 21 Spaced internal replay
+Data contract: Brain owns a bounded, persisted replay schedule (maxEntries 64, maxPerTurn 2,
+maxReps 4, baseInterval 4, maxInterval 16, gain 0.25, decay 0.75); entries hold docId, replyKey,
+nextTurn, interval, reps, strength, priority, reasons, lastReason and lastTurn.
+`_replayProfile(batch)` selects due entries staggered per turn with priority reasons
+(underrepresented, corrected, conflict, informative); `replaySummary` exposes schedule/bounds.
+Generator boosts only candidates whose lexical reply key matches a replayed doc reply key and
+whose provenance includes the doc id by `1 + gain*strength`; the experience store and support
+counts are never mutated. Baseline: `spacedReplay: false`. Fixture: invented tavi route north/
+south rival plus neutral milo filler for 3 warm-up turns; on the 4th turn replayed north ridge is
+chosen 20/20 on vs 1/20 (0.05) off; replay factor 1.125, reps 1, boost 0.125, rival factor 1,
+support unchanged 1; schedule intervals grow 4→8, ≤2 replays/turn, ≤4 reps. Negative controls:
+unfilled rival neutral, unrelated doc support unchanged, bounds capped. Provenance: total replays,
+entries, scheduled and processed details, per-turn cap; state round-trips exactly (pending replays
+survive save/load). Limits: scheduling/priority/interval growth are heuristics, not generative
+rehearsal; only same-reply-key candidates benefit; transient and bounded to 64 entries.
+
+### 22 Novelty detection
+Data contract: `_buildNoveltyStats` builds lexical key document frequencies and unordered
+key-pair co-occurrence counts from active docs; `noveltyProfile` (bounded 16 content keys) returns
+status known/rare-known/paraphrase/novel/empty, score, familiarity, key profiles, unknown/rare
+keys, unseen pairs and reason; `noveltySummary` exposes counts. Generator discounts blind verbatim
+reuse only when candidate coverage >= best non-verbatim coverage, exempts contextual sense
+(`sense > 0`) and typo-tolerant `fuzzy-template` reuse, and requires unknown content-key share
+>= 25% for the novel discount; temporal date annotations are stripped before profiling and
+factors are normalized by the largest factor; selection confidence drops by `0.35*score`.
+Baseline: `noveltyDetection: false`. Fixture: invented luma/milo/sora/pico rows; query `milo
+glorp` status novel score 0.8; stored verbatim chosen 0/20 (chosenRate 0, variety 14) on vs 19/20
+(0.95, variety 3) off; stored candidate novelty factor 0.64 vs 1. Negative controls: known input
+selection same and factors 1, paraphrase status score 0.45 with factor 0.9291 and 0 unknown keys,
+empty profile empty, never bans a stored reply, typo-grounded reuse stays neutral and outranks an
+unrelated name, dated baseline matches plain query. Provenance: 7 docs, 16 keys (10 known, 6 rare),
+36 pairs, sample key counts, summary round-trips. Limits: distributional frequency/pair statistics
+only, not semantic novelty; 25%/coverage exemptions are heuristics; a single unknown word in a
+short query marks novel; bounded key list; never establishes understanding.
+
+### 23 Calibrated uncertainty
+Data contract: calibration combines evidence strength `supportSum/(supportSum+2)`, consistency
+`distinctMargin/0.35`, outcome from source reliability/corrections/belief plus persisted feedback
+bias (bounded ±0.15), construction bonus (≤0.18 for learned fuzzy-template/template/relation/
+latent-role/temporal origins), novelty penalty `0.35*score` and conflict penalty
+`0.25*uncertainty`; confidence is capped at 0.95 and threshold is 0.35. Every reply carries
+`confidence` and `uncertainty {level, confidence, unsure, hedged, hedgeSuppressed}`. When unsure
+and at least two distinct candidates exist, the reply is `subtype:'hedged'`, `hedged:true`, text is
+the learned alternatives joined by ` / ` (no canned disclaimer words); conflict balancing bypasses
+hedging; predictions/outcomes persist. Baseline: `calibratedUncertainty: false` (raw candidate,
+confidence/uncertainty null). Fixture: strong repeated kavo signal, one-row known `zumi waits` and
+novel `zumi glorp`. Novel confidence 0.2015 hedged `glows warm / zumi glows warm` on vs raw
+`glows warm`, confidence null off; strong 0.8158 unhedged; known 0.4589 moderate unhedged;
+novelty penalty 0.28; regression typo fixture constructionBonus 0.06, confidence clears threshold,
+expected learned wording ≥4/6, weak novel bonus 0; correction outcome bias -0.0375; conflict
+confidence drops; withdrawal lowers confidence and hedges. Negative controls: all hedge words
+come from learned candidates, strong/known unhedged, capped ≤0.95. Provenance: mode, threshold,
+reason, components, evidenceIds, supportSum; calibration summary survives round trip/toggle-off;
+malformed calibration state rejected. Limits: heuristic calibration, not a guaranteed error
+probability; punctuation-only hedge; conflict path suppresses hedge; structural bonus can clear
+threshold while status remains honest; tiny fixtures and persisted bias can drift.
+
+### 24 Information-seeking behavior
+Data contract: `_buildInquiries` learns inquiry frames only from taught replies containing `?`
+that embed >=2 distinct learned non-question answer variants from docs sharing an input key;
+variants are replaced by `{option1}`, `{option2}`, topic input keys by `{input}`; frames hold id,
+template, example doc/question, option doc ids/replies, input keys, createdFrom and bounds
+(maxFrames 16). `inquiryCandidate` computes binary entropy, expected info gain
+`entropy*(1-confidence)`, helpfulness `(resolved+1)/(resolved+ignored+2)` and checks
+minEntropy 0.35, minInfoGain 0.25, maxAskConfidence 0.58, helpfulness >= 0.4, and stop condition
+ignored>0 with resolved=0. Brain persists inquiry state (outcomes, pending, lastOutcome,
+lastDecision, totals), asks only with competing learned options and a usable frame, and on the
+next user turn resolves pending by option-key overlap (returning the selected learned reply as
+`inquiry-resolution`) or records ignored. Message/diagnostics expose inquiry and outcome with
+redaction. Baseline: `informationSeeking: false`. Fixture: invented lumo clarification frame and
+held-out milo ambiguity. On vs off: milo asks `Did you mean milo walks south or milo runs
+north?` 8/8 on vs 0/8 off; resolving with `north` returns `milo runs north`, outcome resolved,
+helpfulness 0.6667; ignoring with an unrelated turn gives helpfulness 0.3333 and subsequent milo
+reason `asking-not-helpful` with no re-ask; learned frame `inquiry_ffb137f1` from lumo example
+(option docs exp_1/exp_2, option replies lumo bright/lumo dim); round trip restores pending/
+resolved; malformed inquiry rejected; kavo path and learned lumo clue controls do not ask.
+Negative controls: no frame -> no ask, single competing option -> no ask, high confidence -> no
+ask, low entropy -> no ask, one-variant clarification creates no frame, no pending inquiry
+fabrication, offered options are real learned candidates, outcomes/entries bounded. Provenance:
+frame id/template/example/option provenance, message inquiry/outcome, summary counts; state
+round-trips and toggle-off persists. Limits: asks only after a clarification template is taught
+with two embedded learned options; questions are frame fills from current learned candidates, not
+general language generation; learned question replies return directly; resolution is lexical
+option overlap; an unrelated next turn counts as ignored (no explicit decline intent detection).
+
 ## Global contract checks
 
-- **Derived state / persistence**: all 18 features are derived lazily from `ExperienceStore` +
+- **Derived state / persistence**: all 24 features are derived lazily from `ExperienceStore` +
   `Tokenizer` and rebuilt after corrections/confirmations/equivalences. `SAVE_VERSION` remains `4`;
   feature flags live in `settings.features`, are normalized on save/migration, and survive snapshot
-  -> `Brain.fromSave` -> toggle-off reload. Optional persisted conversation state `entityContinuity`
-  and `workingMemory` is validated on save load. Every feature test checks summary/state equality
-  after a round trip; `persistence` blocks in `docs/features.phase6.json` confirm it for all 18.
-  Diagnostics redaction strips all new text-bearing state (belief/dependent ids, source labels,
-  temporal history, entity/WM keys and prompts, index tags) while keeping counts and modes.
+  -> `Brain.fromSave` -> toggle-off reload. Optional persisted conversation state `entityContinuity`,
+  `workingMemory`, `replay`, `calibration` and `inquiry` is validated on save load. Every feature
+  test checks summary/state equality after a round trip; `persistence` blocks in
+  `docs/features.phase7.json` confirm it for all 24 (feature 23 records and restores calibration
+  predictions after a reply). Diagnostics redaction strips all new text-bearing state
+  (belief/dependent ids, source labels, temporal history, entity/WM keys and prompts, index tags,
+  consolidation/interference/replay/novelty ids, calibration alternatives, inquiry templates,
+  option text, question/selected-option/example texts) while keeping counts, hashes/ids and modes.
 - **Real learning and response path**: no feature is an isolated demo. Every one is invoked during
   `teach`/`respond` and changes candidates, scores, selection confidence, retrieval or diagnostics.
   Flags are in `src/features.js` (`FEATURE_KEYS`), all default on, toggleable via
@@ -278,12 +409,15 @@ on corpus size and shared keys.
   evidence but not feature metadata that would change selection confidence; agreement base boost
   reduced and relation push order kept so template guidance choice-change tests and abstraction
   tests stay green.
-- **Stress**: phase6 learning curve `0.6917 -> 0.8083 -> 0.8667 -> 0.9333 -> 1.00` (candidates
+- **Stress**: phase7 learning curve `0.6583 -> 0.825 -> 0.8583 -> 0.9417 -> 1.00` (candidates
   1.00 throughout, final group A/B 1.00/1.00, 0 status turns); break attempts 13/13 pass. Full
-  `docs/stress.phase6.json` matches `tests/stress.test.mjs`.
-- **Tests**: `npm test` passes 207/207 at final check; targeted feature suites 01–18 all pass
-  alone; anti-hardcoding 3/3. Phase 6 fixed feature 04 (back to 16/16) and feature 11 (indirect
-  evidence chosen when it explains input better, 8/8 on vs 0/8 off) with regression tests.
+  `docs/stress.phase7.json` matches `tests/stress.test.mjs`.
+- **Tests**: `npm test` passes 257/257 at final check; targeted feature suites 01–24 all pass
+  alone; anti-hardcoding 3/3. Phase 7 fixed cross-feature regressions with tests: grounded
+  typo-template/sense reuse is exempt from novelty discounting, temporal date annotations are
+  stripped for novelty and baseline query equivalence, calibration records a construction bonus so
+  grounded learned wording does not get replaced by a hedge, and belief-factor score comparisons
+  keep sufficient precision.
 
 ## Honest limitations and what remains weak
 
@@ -303,6 +437,17 @@ on corpus size and shared keys.
   timestamp metadata only, recency-bounded entity/WM windows and approximate posting indexes;
   none performs logical inference or semantic parsing. Feature 18 timing is one small fixture, not
   a general performance guarantee; posting memory is an upfront cost.
+- Features 19–24 use bounded heuristics: consolidation is lexical co-occurrence over repeated
+  episodes; interference protects the earliest variant anchor and fades after a 3x support ratio;
+  replay is a scheduled transient boost, not generative rehearsal; novelty is distributional
+  counts (function words count as content keys and single unknowns in short prompts look novel)
+  and relies on grounded-reuse exemptions; calibration confidence is heuristic, hedges use a
+  literal ` / ` join, conflicts bypass hedging, and construction bonuses can keep grounded replies
+  unhedged while `uncertainty` reports the confidence honestly; information seeking needs a taught
+  clarification frame with two embedded learned options, limits resolution to lexical option
+  overlap, treats an unrelated next turn as ignored, and does not generate arbitrary questions.
+  Small invented fixtures saturate some choice rates (e.g. consolidation 10/10 on both sides), so
+  score factors, controls and negative cases are reported alongside choice counts.
 - Feature performance cost grew with the added derived structures; no full latency/memory matrix
   across all 40 planned features exists yet. The browser UI was not changed or re-inspected in this
   phase; diagnostics fields are available to UI/helpers (and redacted by default).

@@ -6,15 +6,18 @@ features 07–12 (hierarchical phrase discovery, latent grammatical roles, agree
 induction, analogical mapping, multi-hop evidence aggregation, contradiction detection) and a
 exact-wording alignment pass over 01–06. Phase 6 delivered features 13–18 (belief revision, source
 reliability learning, temporal knowledge, entity continuity, working memory, episodic memory
-indexing) and restored feature 04 to 16/16 plus feature 11 indirect selection. See
-`docs/FEATURES.md` for the 01–18 status table, per-feature contracts, ablations, negative controls,
-alignment notes and limits. See `docs/PHASE2_REPORT.md` for Phase 2 and `docs/STRESS_REPORT.md`
-for Phase 3.
+indexing) and restored feature 04 to 16/16 plus feature 11 indirect selection. Phase 7 delivered
+features 19–24 (semantic consolidation, interference management, spaced internal replay, novelty
+detection, calibrated uncertainty, information-seeking behavior) with cross-feature regression
+fixes. See `docs/FEATURES.md` for the 01–24 status table, per-feature contracts, ablations,
+negative controls, alignment notes and limits. See `docs/PHASE2_REPORT.md` for Phase 2 and
+`docs/STRESS_REPORT.md` for Phase 3.
 
 The attached spec is saved verbatim at
 `docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt` (commit `c9daaaf`). Features
-01–06 were re-read against its exact wording and mismatches fixed; features 07–18 were built from
-the spec one by one. Full 01–18 numbers are in `docs/features.phase6.json`; stress snapshot is
+01–06 were re-read against its exact wording and mismatches fixed; features 07–24 were built from
+the spec one by one. Full 01–24 numbers are in `docs/features.phase7.json`; stress snapshot is
+`docs/stress.phase7.json`. Earlier snapshots remain in `docs/features.phase6.json` and
 `docs/stress.phase6.json`.
 
 ## GitHub
@@ -64,12 +67,21 @@ git push -u origin HEAD
 - [x] Feature 17 working memory (`0e2b70c`): bounded goals/entities/unresolved/resolved state, older-goal focus boost, recent-context block, unresolved persistence and correction resolution; snapshot/validation restore; `tests/features-17-working-memory.test.mjs` (8); retained goal 8/8 on vs 0/8 off; bounded and decays.
 - [x] Feature 18 episodic memory indexing (`ccfd8cf`): incremental postings for keys, bigrams, contexts, concepts, guidance, shape, scope and provenance; lazy concept refresh; indexed vs linear retrieval in generator with matched choices; redaction of all new diagnostics/state for `.pnz` reports; `tests/features-18-episodic-indexing.test.mjs` (8); evaluated docs 2 vs 82 (reduction 0.9756), recall 1.0 across novel/typo/context/unseen, phase6 timing 0.3591 ms vs 0.0756 ms (4.75x).
 - [x] Phase 6 study and docs: `scripts/features-study.mjs` extended to 01–18; `docs/features.phase6.json`; `docs/stress.phase6.json` curve 0.6917→0.8083→0.8667→0.9333→1.00 with 13/13 breaks; `docs/FEATURES.md`, README and ARCHITECTURE updated. Final `npm test`: 207/207 pass; anti-hardcoding 3/3.
+- [x] Feature 19 semantic consolidation (`30cc038`): repeated cross-episode input→reply key associations with Laplace confidence, purity, exception doc ids and bounded 400 entries; generator boost normalized by weakest candidate factor; `tests/features-19-semantic-consolidation.test.mjs` (8); shared-reply factor 1.2167 vs 1, exception candidate available 10/10 and still wins its own query 6/6.
+- [x] Feature 20 interference management (`2de1afd`): lexical input+context groups, representative prior anchor = earliest reply variant, risk `(new-old)/(new+old)`, protection factor `1+0.8*risk*fade`; `tests/features-20-interference-management.test.mjs` (8); contradictionDetection-off ablation old amber 19/20 on vs 0/20 off, 6x new evidence fades protection and adapts to cobalt 12/12.
+- [x] Feature 21 spaced internal replay (`171834b`): Brain-owned persisted bounded replay schedule (64 entries, 2/turn, 4 reps, intervals 4→16, gain 0.25, decay 0.75), due-turn priority/strength boosts, reply-key matched candidate factor, store untouched; `tests/features-21-spaced-replay.test.mjs` (8); replayed north ridge 20/20 on vs 1/20 off, support unchanged.
+- [x] Feature 22 novelty detection (`d54d85e`): key document frequencies and unordered pair co-occurrence, known/rare-known/paraphrase/novel/empty profiles, coverage-conditioned verbatim reuse discount, normalized factors, confidence/exploration effect, summary/diagnostics; `tests/features-22-novelty-detection.test.mjs` (8; later +1 regression); `milo glorp` stored replies 0/20 variety 14 on vs 19/20 variety 3 off; known neutral.
+- [x] Feature 23 calibrated uncertainty (`1cd23f6`): evidence strength, distinct-candidate consistency, outcome/reliability/correction/belief history plus persisted feedback bias, novelty/conflict penalties, confidence cap 0.95 threshold 0.35, learned-alternative ` / ` hedges with conflict bypass, persisted predictions/outcomes; `tests/features-23-calibrated-uncertainty.test.mjs` (8; later +1 regression); strong 0.8158 unhedged, novel 0.2015 hedged, withdrawal lowers confidence and hedges.
+- [x] Feature 24 information-seeking (`103b515`): inquiry frames learned only from taught clarification questions embedding ≥2 learned answer variants, entropy/expected-info-gain/confidence/helpfulness gates, persisted asked/resolved/ignored outcomes and pending question, resolution via option-key overlap, redacted diagnostics; `tests/features-24-information-seeking.test.mjs` (8); held-out milo asks 8/8 on vs 0/8 off; resolution returns chosen learned reply, ignored lowers helpfulness to 0.3333 and stops asking.
+- [x] Phase 7 cross-feature regressions and docs (`9e04601` plus docs commit): fixed novelty grounding/date annotation handling, calibration construction bonus and belief-score precision with explicit regression tests (features 22 and 23 now 9 tests each); study script extended to 01–24 and `docs/features.phase7.json` written; `docs/stress.phase7.json` curve 0.6583→0.825→0.8583→0.9417→1.00 with 13/13 breaks; `docs/FEATURES.md`, README and ARCHITECTURE updated.
 
 ## Next
 
-Features 01–18 are delivered and documented at a clean local commit; features 19–40 from the
+Features 01–24 are delivered and documented at a clean local commit; features 25–40 from the
 spec remain planned. Phase 4 surfaces/packaging remain planned. Weak spots are tracked in
-`docs/FEATURES.md` (bounded heuristics, small invented fixtures, soft belief/source/temporal
-penalties, lazy concept postings, one-fixture index timing). Optional push of local commits to
-`cinnamongold/ProtoNeurex` needs credentials in this environment; token check this phase:
-`GITHUB_TOKEN` / `GH_TOKEN` are unset. The remote `ProtoNeuronz` was not touched.
+`docs/FEATURES.md` (bounded heuristics for consolidation/interference/replay/novelty/calibration/
+inquiry, small invented fixtures, soft belief/source/temporal penalties, lazy concept postings,
+one-fixture index timing, learned-clarification-frame limits). Optional push of local commits to
+`cinnamongold/ProtoNeurex` needs credentials in this environment; token check at phase start on
+2026-12-19: `GITHUB_TOKEN` / `GH_TOKEN` are unset (`TOKEN_MISSING`), so no push was made and the
+remote `ProtoNeuronz` was not touched.

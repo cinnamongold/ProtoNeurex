@@ -1,5 +1,5 @@
-// Phase 5 feature study: on/off ablations, negative controls, provenance and
-// persistence checks for features 01-12, plus the stress summaries.
+// Phase 7 feature study: on/off ablations, negative controls, provenance and
+// persistence checks for features 01-24, plus the stress summaries.
 // Fixture text lives here only; production code in src/ contains none of it.
 // Usage: node scripts/features-study.mjs [out.json]
 
@@ -1271,8 +1271,331 @@ function study18() {
   };
 }
 
+// 19: semantic consolidation ------------------------------------------------
+function study19() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const rows = [
+    ['kavo holds luma', 'luma glows warm'], ['milo holds luma', 'luma glows warm'],
+    ['sora holds luma', 'luma glows warm'], ['dax holds zen', 'zen rests cool'],
+    ['mira holds bren', 'bren rests cool'], ['pico holds tavi', 'tavi rests cool']
+  ];
+  const b = trained(rows, 19);
+  const off = Brain.fromSave(clone(b.snapshot()));
+  off.setFeature('semanticConsolidation', false);
+  const measure = brain => {
+    let shared = 0, exceptionCandidates = 0, factor = null;
+    for (let seed = 1; seed <= 10; seed++) {
+      const r = runTurn(brain, 'nora holds luma', seed);
+      if (r.text === 'luma glows warm') shared++;
+      const c = r.cands.find(x => x.text === 'luma glows warm');
+      if (r.cands.some(x => x.text === 'luma rests cool')) exceptionCandidates++;
+      factor = c?.consolidationFactor ?? null;
+    }
+    return { chosen: shared, total: 10, chosenRate: +(shared / 10).toFixed(4), exceptionCandidates, factor };
+  };
+  const summary = b.language.consolidationSummary(b.language.keyList('nora holds luma'));
+  const entry = b.language.consolidationSummary().entries.find(e => e.inputKey === 'luma' && e.replyKey === 'glows');
+  const before = b.language.consolidationSummary();
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  const after = restored.language.consolidationSummary();
+  const contradictory = new Brain({ seed: 23 });
+  contradictory.teach({ input: 'kora takes luma', replyText: 'luma glows warm', now: T0 });
+  contradictory.teach({ input: 'milo takes luma', replyText: 'luma glows warm', now: T0 });
+  contradictory.teach({ input: 'sora takes luma', replyText: 'luma rests cool', now: T0 });
+  const glows = contradictory.language.consolidationSummary().entries.find(e => e.inputKey === 'luma' && e.replyKey === 'glows');
+  return {
+    status: 'integrated',
+    fixture: 'invented holds/luma rows, shared reply across three episodes plus rare-exception keys',
+    baseline: 'no cross-episode association consolidation; every candidate factor neutral',
+    ablation: { on: measure(b), off: measure(off) },
+    negativeControl: {
+      missingEvidence: b.language.consolidationCandidate(['unseen', 'qorp'], 'totally unrelated reply').reason,
+      oneEpisodeEntries: (() => { const x = new Brain({ seed: 29 }); x.teach({ input: 'zumi waits', replyText: 'zumi stands', now: T0 }); return x.language.consolidationSummary().entryCount; })(),
+      rareExceptionWinsOwnQuery: runTurn(b, 'nora holds zen', 1).text,
+      contradictionVisible: { support: glows.support, exceptions: glows.exceptionsCount, exceptionDocIds: glows.exceptionDocIds }
+    },
+    provenance: {
+      mode: summary.mode, entryCount: summary.entryCount, keyCount: summary.keyCount,
+      lumaGlows: { support: entry.support, totalDocs: entry.totalDocs, purity: entry.purity, confidence: entry.confidence, docIds: entry.docIds },
+      limits: { identitySkipped: !summary.entries.some(e => e.inputKey === 'luma' && e.replyKey === 'luma'), maxEntries: 400 }
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), entryCount: after.entryCount }
+  };
+}
+
+// 20: interference management -----------------------------------------------
+function study20() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = (confirmations = 2) => {
+    const b = new Brain({ seed: 23 });
+    b.teach({ input: 'kavo signal', replyText: 'amber light', now: T0 });
+    b.teach({ input: 'milo path', replyText: 'silver chime', now: T0 });
+    for (let i = 0; i < confirmations; i++) b.teach({ input: 'kavo signal', replyText: 'cobalt bell', now: T0 });
+    b.setFeature('contradictionDetection', false);
+    return b;
+  };
+  const b = build(2);
+  const off = Brain.fromSave(clone(b.snapshot()));
+  off.setFeature('interferenceManagement', false);
+  const counts = (brain, prompt, seeds = 20) => {
+    const out = {};
+    for (let seed = 1; seed <= seeds; seed++) out[runTurn(brain, prompt, seed).text] = (out[runTurn(brain, prompt, seed).text] || 0) + 1;
+    return out;
+  };
+  const countOnce = (brain, prompt, seeds = 20) => {
+    const out = {};
+    for (let seed = 1; seed <= seeds; seed++) { const t = runTurn(brain, prompt, seed).text; out[t] = (out[t] || 0) + 1; }
+    return out;
+  };
+  const onCounts = countOnce(b, 'kavo signal');
+  const offCounts = countOnce(off, 'kavo signal');
+  const g = b.language.interferenceSummary().groups[0];
+  const strong = build(6);
+  const strongGroup = strong.language.interferenceSummary().groups[0];
+  const before = b.language.interferenceSummary();
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  const after = restored.language.interferenceSummary();
+  return {
+    status: 'integrated',
+    fixture: 'invented amber/cobalt conflicting replies after sequential training, contradictionDetection off',
+    baseline: 'new evidence overwrites older representative support without balancing',
+    ablation: {
+      on: { chosenRate: +((onCounts['amber light'] || 0) / 20).toFixed(4), counts: onCounts, risk: g.risk, factor: +((1 + 0.8 * g.risk)).toFixed(4) },
+      off: { chosenRate: +((offCounts['amber light'] || 0) / 20).toFixed(4), counts: offCounts }
+    },
+    negativeControl: {
+      unrelatedInputCounts: countOnce(b, 'milo path', 12),
+      newerReplyFactor: b.language.interferenceCandidate(b.language.keyList('kavo signal'), 'cobalt bell', { gain: 0.8 }).factor,
+      strongNewEvidence: { supportRatio: strongGroup.supportRatio, adaptationFade: strongGroup.adaptationFade, risk: strongGroup.risk, counts: countOnce(strong, 'kavo signal', 12) }
+    },
+    provenance: {
+      mode: 'managed', groupCount: before.groupCount, representativeDocId: g.representativeDocId,
+      priorReplyKey: g.priorReplyKey, priorSupport: g.priorSupport, newSupport: g.newSupport, rawRisk: g.rawRisk, risk: g.risk, adaptationFade: g.adaptationFade
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), risk: after.groups[0]?.risk }
+  };
+}
+
+// 21: spaced internal replay ------------------------------------------------
+function study21() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = () => {
+    const b = new Brain({ seed: 27 });
+    b.teach({ input: 'tavi route', replyText: 'tavi north ridge', now: T0 });
+    b.teach({ input: 'milo path', replyText: 'silver chime', now: T0 });
+    b.teach({ input: 'tavi route', replyText: 'tavi south', now: T0 });
+    b.teach({ input: 'sora waits', replyText: 'sora rests cool', now: T0 });
+    b.teach({ input: 'pico calls', replyText: 'pico answers warm', now: T0 });
+    return b;
+  };
+  const on = build();
+  const off = Brain.fromSave(clone(on.snapshot()));
+  off.setFeature('spacedReplay', false);
+  for (let t = 1; t <= 3; t++) { on.respond('milo path', { seed: t, now: T0 }); off.respond('milo path', { seed: t, now: T0 }); }
+  const onSnap = clone(on.snapshot());
+  const offSnap = clone(off.snapshot());
+  const counts = (snap) => {
+    const out = {};
+    for (let seed = 1; seed <= 20; seed++) {
+      const x = Brain.fromSave(clone(snap)); x.chat = []; x.recentOutputs = [];
+      const t = x.respond('tavi route', { seed }).text; out[t] = (out[t] || 0) + 1;
+    }
+    return out;
+  };
+  const onCounts = counts(onSnap), offCounts = counts(offSnap);
+  const s = on.replaySummary();
+  const mid = s.entries.find(e => e.docId === 'exp_1');
+  const probe = Brain.fromSave(clone(onSnap)); probe.chat = []; probe.recentOutputs = [];
+  probe.respond('tavi route', { seed: 1 });
+  const processed = probe.lastDiagnostics.replay.batch.processed[0] || null;
+  const before = on.replaySummary();
+  const restored = Brain.fromSave(clone(on.snapshot()));
+  const after = restored.replaySummary();
+  return {
+    status: 'integrated',
+    fixture: 'invented tavi route north/south rival plus neutral milo filler for warm-up turns',
+    baseline: 'no internal replay schedule; both rivals keep static support',
+    ablation: {
+      on: { chosenRate: +((onCounts['tavi north ridge'] || 0) / 20).toFixed(4), counts: onCounts },
+      off: { chosenRate: +((offCounts['tavi north ridge'] || 0) / 20).toFixed(4), counts: offCounts }
+    },
+    negativeControl: {
+      unfilledRivalFactor: (() => { const x = Brain.fromSave(clone(onSnap)); x.chat = []; x.recentOutputs = []; x.respond('tavi route', { seed: 1 }); return x.lastDiagnostics.candidates.find(c => c.text === 'tavi south')?.replayFactor; })(),
+      unrelatedSupportUnchanged: on.store.all().find(r => r.id === 'exp_1').support,
+      boundedReps: s.bounds
+    },
+    provenance: {
+      mode: s.mode, totalReplays: s.totalReplays, entries: s.entries.length,
+      scheduled: mid ? { docId: mid.docId, nextTurn: mid.nextTurn, interval: mid.interval, reps: mid.reps, strength: mid.strength, priority: mid.priority, reasons: mid.reasons, lastReason: mid.lastReason } : null,
+      processed: processed ? { docId: processed.docId, reps: processed.reps, boost: processed.boost, interval: processed.interval, nextTurn: processed.nextTurn } : null,
+      perTurnMax: 2
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), totalReplays: after.totalReplays }
+  };
+}
+
+// 22: distributional novelty detection -------------------------------------
+function study22() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = () => {
+    const b = new Brain({ seed: 77 });
+    for (const [input, replyText] of [
+      ['luma north', 'luma glows warm'], ['luma south', 'luma rests cool'], ['milo east', 'milo runs bright'],
+      ['milo west', 'milo rests cool'], ['sora north', 'sora glows warm'], ['sora east', 'sora glows bright'], ['pico path', 'pico rests calm']
+    ]) b.teach({ input, replyText, now: T0 });
+    return b;
+  };
+  const b = build();
+  const off = Brain.fromSave(clone(b.snapshot()));
+  off.setFeature('noveltyDetection', false);
+  const stored = new Set(b.store.snapshot().records.map(r => r.reply.trim().toLowerCase()));
+  let onStored = 0, offStored = 0;
+  const onOut = new Set(), offOut = new Set();
+  for (let seed = 1; seed <= 20; seed++) {
+    const a = runTurn(b, 'milo glorp', seed), c = runTurn(off, 'milo glorp', seed);
+    onOut.add(a.text); offOut.add(c.text);
+    if (stored.has(a.text.trim().toLowerCase())) onStored++;
+    if (stored.has(c.text.trim().toLowerCase())) offStored++;
+  }
+  const known = b.language.noveltyProfile('luma north');
+  const para = b.language.noveltyProfile('milo north');
+  const novel = b.language.noveltyProfile('milo glorp');
+  const summary = b.language.noveltySummary();
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  const onRun = runTurn(b, 'milo glorp', 1);
+  const storedCand = onRun.cands.find(c => c.text === 'milo rests cool');
+  return {
+    status: 'integrated',
+    fixture: 'invented luma/milo/sora/pico rows, novel query milo glorp',
+    baseline: 'verbatim lexical reuse without distributional novelty awareness',
+    ablation: {
+      on: { chosenRate: +(onStored / 20).toFixed(4), storedReplies: onStored, outputVariety: onOut.size, status: novel.status, score: novel.score, noveltyFactor: storedCand?.noveltyFactor },
+      off: { chosenRate: +(offStored / 20).toFixed(4), storedReplies: offStored, outputVariety: offOut.size }
+    },
+    negativeControl: {
+      knownProfile: { status: known.status, score: known.score, chosenMatchesOff: runTurn(b, 'luma north', 2).text === runTurn(off, 'luma north', 2).text },
+      paraphrase: { status: para.status, score: para.score, unknownCount: para.unknownCount },
+      empty: b.language.noveltyProfile('').status,
+      neverBansReply: onRun.cands.some(c => c.text === 'milo rests cool')
+    },
+    provenance: { mode: summary.mode, totalDocs: summary.totalDocs, keyCount: summary.keyCount, knownKeyCount: summary.knownKeyCount, rareKeyCount: summary.rareKeyCount, pairCount: summary.pairCount, sampleKeys: novel.keys },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.language.noveltySummary()) },
+    limits: { boundedKeys: 16, nonSemantic: 'distributional counts only; known words in new pairings are paraphrase, not understanding' }
+  };
+}
+
+// 23: calibrated uncertainty -----------------------------------------------
+function study23() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const strong = new Brain({ seed: 11 });
+  for (let i = 0; i < 4; i++) strong.teach({ input: 'kavo signal', replyText: 'amber light', now: T0 });
+  strong.teach({ input: 'kavo path', replyText: 'silver chime', now: T0 });
+  strong.teach({ input: 'milo signal', replyText: 'cobalt bell', now: T0 });
+  const one = new Brain({ seed: 12 });
+  one.teach({ input: 'zumi waits', replyText: 'zumi glows warm', now: T0 });
+  const off = Brain.fromSave(clone(one.snapshot()));
+  off.setFeature('calibratedUncertainty', false);
+  const r = (brain, prompt, seed = 1) => {
+    const x = Brain.fromSave(clone(brain.snapshot())); x.chat = []; x.recentOutputs = [];
+    const message = x.respond(prompt, { seed, now: T0 });
+    return { message, cal: x.lastDiagnostics.calibration, diag: x.lastDiagnostics };
+  };
+  const strongRun = r(strong, 'kavo signal');
+  const knownRun = r(one, 'zumi waits');
+  const novelRun = r(one, 'zumi glorp');
+  const novelOff = r(off, 'zumi glorp');
+  one.respond('zumi waits', { seed: 1, now: T0 });
+  const before = one.calibrationSummary();
+  const restored = Brain.fromSave(clone(one.snapshot()));
+  const after = restored.calibrationSummary();
+  const weakWords = new Set(novelRun.message.alternatives.flatMap(t => t.toLowerCase().split(/\s+/)));
+  const hedgeWords = novelRun.message.text.toLowerCase().split(/\s+/);
+  return {
+    status: 'integrated',
+    fixture: 'invented kavo/zumi rows: repeated strong support, one-row known and one novel probe',
+    baseline: 'single raw candidate with no calibrated confidence or honest hedge',
+    ablation: {
+      on: { chosenRate: novelRun.message.hedged ? 1 : 0, hedged: novelRun.message.hedged, confidence: novelRun.cal.confidence, text: novelRun.message.text, alternatives: novelRun.message.alternatives },
+      off: { chosenRate: novelOff.message.hedged ? 1 : 0, hedged: novelOff.message.hedged, confidence: novelOff.message.confidence, text: novelOff.message.text }
+    },
+    negativeControl: {
+      strongConfidence: strongRun.cal.confidence, strongHedged: strongRun.message.hedged,
+      knownConfidence: knownRun.cal.confidence, knownHedged: knownRun.message.hedged,
+      novelConfidence: novelRun.cal.confidence, novelNoveltyPenalty: novelRun.cal.components.noveltyPenalty,
+      everyHedgeWordLearned: hedgeWords.every(w => w === '/' || weakWords.has(w)),
+      confidenceCapped: strongRun.cal.confidence <= 0.95
+    },
+    provenance: {
+      mode: novelRun.cal.mode, threshold: novelRun.cal.threshold, reason: novelRun.message.hedged ? novelRun.cal.reason : 'not-triggered',
+      components: novelRun.cal.components, evidenceIds: novelRun.cal.evidenceIds, supportSum: novelRun.cal.supportSum,
+      strongSupportSum: strongRun.cal.supportSum
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), predictions: after.predictions },
+    limits: { threshold: 0.35, note: 'confidence is heuristic evidence calibration, not a guaranteed error probability' }
+  };
+}
+
+// 24: information-seeking behavior -----------------------------------------
+function study24() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = () => {
+    const b = new Brain({ seed: 24 });
+    b.teach({ input: 'lumo dawn', replyText: 'lumo bright', now: T0 });
+    b.teach({ input: 'lumo dusk', replyText: 'lumo dim', now: T0 });
+    b.teach({ input: 'lumo clue', replyText: 'Did you mean lumo bright or lumo dim?', now: T0 });
+    b.teach({ input: 'milo dawn', replyText: 'milo runs north', now: T0 });
+    b.teach({ input: 'milo dusk', replyText: 'milo walks south', now: T0 });
+    b.teach({ input: 'kavo path', replyText: 'kavo rests calm', now: T0 });
+    return b;
+  };
+  const b = build();
+  const off = Brain.fromSave(clone(b.snapshot()));
+  off.setFeature('informationSeeking', false);
+  const fresh = (brain) => {
+    const x = Brain.fromSave(clone(brain.snapshot())); x.chat = []; x.recentOutputs = []; return x;
+  };
+  let onQ = 0, offQ = 0;
+  for (let seed = 1; seed <= 8; seed++) {
+    if (fresh(b).respond('milo', { seed, now: T0 }).subtype === 'inquiry') onQ++;
+    if (fresh(off).respond('milo', { seed, now: T0 }).subtype === 'inquiry') offQ++;
+  }
+  const resolvedRun = fresh(b);
+  const q = resolvedRun.respond('milo', { seed: 1, now: T0 });
+  const a = resolvedRun.respond('north', { seed: 1, now: T0 });
+  const ignoredRun = fresh(b);
+  ignoredRun.respond('milo', { seed: 1, now: T0 });
+  ignoredRun.respond('completely unrelated topic', { seed: 1, now: T0 });
+  const afterIgnore = ignoredRun.inquirySummary();
+  const stop = ignoredRun.respond('milo', { seed: 1, now: T0 });
+  const frame = b.language.inquirySummary().frames[0];
+  const before = resolvedRun.inquirySummary();
+  const restored = Brain.fromSave(clone(resolvedRun.snapshot()));
+  const after = restored.inquirySummary();
+  return {
+    status: 'integrated',
+    fixture: 'invented lumo clarification frame, held-out milo ambiguity, kavo unambiguous control',
+    baseline: 'direct reply only, no learned clarification question or outcome tracking',
+    ablation: {
+      on: { chosenRate: +(onQ / 8).toFixed(4), asked: onQ, total: 8 },
+      off: { chosenRate: +(offQ / 8).toFixed(4), asked: offQ, total: 8 }
+    },
+    negativeControl: {
+      unambiguous: fresh(b).respond('kavo path', { seed: 2, now: T0 }).subtype,
+      learnedQuestionReturned: fresh(b).respond('lumo clue', { seed: 2, now: T0 }).text,
+      ignoredOutcome: afterIgnore.totals, ignoredHelpfulness: afterIgnore.helpfulness, stopReason: stop.inquiry ? null : ignoredRun.lastDiagnostics.inquiry.reason
+    },
+    provenance: {
+      mode: b.language.inquirySummary().mode, frameId: frame.id, template: frame.template,
+      exampleDocId: frame.exampleDocId, optionDocIds: frame.optionDocIds, optionReplies: frame.optionReplies,
+      asked: q.text, inquiry: q.inquiry, outcome: a.inquiryOutcome, totals: resolvedRun.inquirySummary().totals
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), pending: after.pending, totals: after.totals },
+    limits: { maxFrames: 16, minInfoGain: 0.25, note: 'asks only after a clarification frame is taught with two embedded learned options; learned questions are not general language generation' }
+  };
+}
+
 const result = {
-  study: 'phase6-features-01-18',
+  study: 'phase7-features-01-24',
   generatedAt: new Date().toISOString(),
   features: {
     '01-subword-induction': study01(),
@@ -1292,7 +1615,13 @@ const result = {
     '15-temporal-knowledge': study15(),
     '16-entity-continuity': study16(),
     '17-working-memory': study17(),
-    '18-episodic-memory-indexing': study18()
+    '18-episodic-memory-indexing': study18(),
+    '19-semantic-consolidation': study19(),
+    '20-interference-management': study20(),
+    '21-spaced-internal-replay': study21(),
+    '22-novelty-detection': study22(),
+    '23-calibrated-uncertainty': study23(),
+    '24-information-seeking': study24()
   }
 };
 
@@ -1307,7 +1636,7 @@ result.stress = {
   breakAttempts: { passed: breaks.passed, scenarios: breaks.scenarios, failed: breaks.failed }
 };
 
-const outPath = process.argv[2] || 'docs/features.phase6.json';
+const outPath = process.argv[2] || 'docs/features.phase7.json';
 writeFileSync(outPath, JSON.stringify(result, null, 2) + '\n');
 console.log('wrote', outPath);
 for (const [name, f] of Object.entries(result.features)) {
