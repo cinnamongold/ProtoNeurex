@@ -8,7 +8,13 @@ export const FEATURE_KEYS = Object.freeze([
   'senseSeparation',
   'conceptAbstraction',
   'typedRelations',
-  'compositionalBinding'
+  'compositionalBinding',
+  'phraseDiscovery',
+  'latentRoles',
+  'agreementInduction',
+  'analogyMapping',
+  'multiHopAggregation',
+  'contradictionDetection'
 ]);
 
 export const FEATURE_DEFAULTS = Object.freeze({
@@ -17,7 +23,13 @@ export const FEATURE_DEFAULTS = Object.freeze({
   senseSeparation: true,
   conceptAbstraction: true,
   typedRelations: true,
-  compositionalBinding: true
+  compositionalBinding: true,
+  phraseDiscovery: true,
+  latentRoles: true,
+  agreementInduction: true,
+  analogyMapping: true,
+  multiHopAggregation: true,
+  contradictionDetection: true
 });
 
 export function normalizeFeatureFlags(raw) {

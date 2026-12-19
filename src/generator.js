@@ -17,6 +17,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   relationGain: 0.8,
   bindingGain: 1.0,
   senseGain: 2.0,
+  phraseGain: 1.0,
   selectionTemperature: 0.48
 });
 
@@ -199,7 +200,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       contentIds: clipTokens(tokenizer.segment(clean, { learn: false }).filter(t => t.id !== UNK_ID && t.text.trim()).map(t => t.id)),
       appliedCorrections: extra.applied || [], correctionRuleIds: extra.correctionRuleIds || [],
       approximations: extra.approximations || [], paths: extra.paths || [], baseRelevance: extra.baseRelevance ?? 0,
-      abstractionFit: extra.abstractionFit ?? 0, bindings: extra.bindings || [], relation: extra.relation || null
+      abstractionFit: extra.abstractionFit ?? 0, bindings: extra.bindings || [], relation: extra.relation || null,
+      phrase: extra.phrase || null
     };
     seenText.set(sig, entry);
     candidates.push(entry);
@@ -244,6 +246,23 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       const base = (0.92 + 0.1 * Math.log1p(frame.support) + structural + 0.45 * topRel + 0.08 * novelSlots) * approxFactor * classFactor * bindingFactor;
       push(text, 'analogy', base, [frame.experienceId], {
         origin: approx.length ? 'fuzzy-frame' : 'frame', approximations: approx.slice(), baseRelevance: topRel, abstractionFit: classFit, bindings
+      });
+    }
+  }
+
+  // 2b2. Hierarchical phrase frames: learned phrase units are placed into a
+  // generalized sentence pattern and expanded with learned followers.
+  if (typeof language.matchPhraseFrames === 'function') {
+    for (const m of language.matchPhraseFrames(inputKeys)) {
+      const topRel = focus[0]?.score || 0;
+      const base = (1.1 + 0.15 * Math.log1p(m.frame.support) + 0.12 * m.phraseCount + 0.45 * topRel) * (1 + 0.35 * cfg.phraseGain);
+      push(m.text, 'composed', base, m.frame.docIds, {
+        origin: 'phrase-frame', baseRelevance: topRel,
+        phrase: {
+          frameId: m.frame.id, support: m.frame.support, docIds: m.frame.docIds.slice(0, 6),
+          phrases: m.slots.map(s => ({ phraseId: s.id, text: s.text })),
+          followers: m.followers, pattern: m.frame.pattern.map(e => e.type === 'literal' ? e.key : e.type === 'phrase' ? '<PHRASE>' : '<FREE>')
+        }
       });
     }
   }
@@ -496,6 +515,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       * correctionFactor
       * (1 + 0.22 * c.context)
       * (1 + cfg.senseGain * c.sense)
+      * (1 + cfg.phraseGain * (c.phrase ? 1.8 : 0))
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
   }
@@ -520,7 +540,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     : 0;
   const relationStrength = pool[0].relation ? 1 : 0;
   const bindingStrength = (language.features?.compositionalBinding && (pool[0].bindings || []).length) ? 1 : 0;
-  const confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength));
+  const phraseStrength = pool[0].phrase ? Math.min(1, (pool[0].phrase.followers || []).reduce((n, f) => n + (f.support || 0), 0) / 8) : 0;
+  const confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength));
   const temp = Math.max(0.07, cfg.selectionTemperature * Math.exp(-3 * confidence));
   if (pool.length > 1) {
     const weights = pool.map((c, i) => Math.exp((c.final - top) / temp) / (1 + i * 0.08));
@@ -548,6 +569,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     abstractions: typeof language.abstractionSummary === 'function' ? language.abstractionSummary(inputKeys) : null,
     relations: typeof language.relationSummary === 'function' ? language.relationSummary(inputKeys) : null,
     bindings: typeof language.bindingSummary === 'function' ? language.bindingSummary(inputKeys) : null,
+    phrases: typeof language.phraseSummary === 'function' ? language.phraseSummary(inputKeys) : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),

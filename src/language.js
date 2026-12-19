@@ -25,6 +25,11 @@ export class LanguageModel {
     this._sensesDirty = true;
     this._abstractionsDirty = true;
     this._relationsDirty = true;
+    this._phrasesDirty = true;
+    this._rolesDirty = true;
+    this._agreementDirty = true;
+    this._analogiesDirty = true;
+    this._contradictionsDirty = true;
   }
 
   reset() {
@@ -50,6 +55,19 @@ export class LanguageModel {
     this._sensesDirty = true;
     this._abstractionsDirty = true;
     this._relationsDirty = true;
+    this._phrasesDirty = true;
+    this._rolesDirty = true;
+    this._agreementDirty = true;
+    this._analogiesDirty = true;
+    this._contradictionsDirty = true;
+    this.phrases = [];
+    this.phraseFrames = [];
+    this.phraseFollowers = new Map();
+    this.roleFrames = [];
+    this.agreementFrames = [];
+    this.analogies = [];
+    this.contradictions = [];
+    this._contradictionByInput = new Map();
     this.senses = new Map();
     this.senseReply = new Map();
     this._senseOfDoc = new Map();
@@ -576,6 +594,364 @@ export class LanguageModel {
         docIds: m.relation.docIds.slice(0, 6),
         inputPattern: m.relation.inputPattern,
         replyPattern: m.relation.replyPattern
+      }))
+    };
+  }
+
+  // --- feature 07: hierarchical phrase discovery -------------------------
+  // Repeated contiguous n-grams become phrase units. Longer units link to
+  // their maximal sub-phrases (levels), followers are learned from the token
+  // after a phrase in replies, and phrase frames generalize sentences with
+  // the same gap shape and adjacent anchor tokens across experiences.
+  _phraseMinSupport() {
+    return Math.max(2, Math.min(4, Math.ceil(this.docs.length * 0.4)));
+  }
+
+  _containsPhrase(big, small) {
+    if (small.length > big.length) return false;
+    for (let i = 0; i + small.length <= big.length; i++) {
+      let ok = true;
+      for (let j = 0; j < small.length; j++) if (big[i + j] !== small[j]) { ok = false; break; }
+      if (ok) return true;
+    }
+    return false;
+  }
+
+  _segmentPhrasesWith(text, phrases) {
+    const str = String(text ?? '');
+    const toks = this.tokensWithOffsets(str).filter(t => this._isLexicalKey(t.key));
+    const sorted = phrases.slice().sort((a, b) => b.keys.length - a.keys.length || a.id.localeCompare(b.id));
+    const lexical = [];
+    let i = 0;
+    while (i < toks.length) {
+      let match = null;
+      for (const p of sorted) {
+        if (i + p.keys.length > toks.length) continue;
+        let ok = true;
+        for (let j = 0; j < p.keys.length; j++) if (toks[i + j].key !== p.keys[j]) { ok = false; break; }
+        if (ok) { match = p; break; }
+      }
+      if (match) {
+        const start = toks[i].start;
+        const end = toks[i + match.keys.length - 1].end;
+        lexical.push({ type: 'phrase', phraseId: match.id, keys: match.keys.slice(), text: str.slice(start, end), start, end });
+        i += match.keys.length;
+      } else {
+        const t = toks[i];
+        lexical.push({ type: 'literal', key: t.key, keys: [t.key], text: t.text, start: t.start, end: t.end });
+        i++;
+      }
+    }
+    const full = [];
+    let cursor = 0;
+    for (const u of lexical) {
+      if (u.start > cursor) full.push({ type: 'gap', text: str.slice(cursor, u.start), start: cursor, end: u.start });
+      full.push({ type: 'lexical', ...u });
+      cursor = u.end;
+    }
+    if (cursor < str.length) full.push({ type: 'gap', text: str.slice(cursor), start: cursor, end: str.length });
+    const reconstructed = full.map(u => u.text).join('');
+    return { full, lexical, reconstructed, reversible: reconstructed === str };
+  }
+
+  segmentPhrases(text) {
+    if (!this.features.phraseDiscovery) return { full: [], lexical: [], reconstructed: String(text ?? ''), reversible: false, mode: 'off' };
+    this.ensurePhrases();
+    return this._segmentPhrasesWith(text, this.phrases);
+  }
+
+  ensurePhrases() {
+    if (!this._phrasesDirty) return this.phrases;
+    this._phrasesDirty = false;
+    this.phrases = [];
+    this.phraseFrames = [];
+    this.phraseFollowers = new Map();
+    if (!this.features.phraseDiscovery) return this.phrases;
+    const docs = this.docs.slice(0, 400);
+    if (!docs.length) return this.phrases;
+    const lexOf = keys => (keys || []).filter(k => this._isLexicalKey(k));
+    const ngram = new Map();
+    const replySupport = new Map();
+    const addNgrams = (lex, docId, map) => {
+      const seen = new Set();
+      for (let len = 2; len <= 3; len++) {
+        for (let i = 0; i + len <= lex.length; i++) {
+          const keys = lex.slice(i, i + len);
+          const key = keys.join('\u0001');
+          if (seen.has(key)) continue;
+          seen.add(key);
+          let c = map.get(key);
+          if (!c) { c = { keys, docs: new Set() }; map.set(key, c); }
+          c.docs.add(docId);
+        }
+      }
+    };
+    for (const doc of docs) {
+      addNgrams(lexOf(doc.inputKeys), doc.id, ngram);
+      addNgrams(lexOf(doc.replyKeys), doc.id, replySupport);
+    }
+    const minSup = this._phraseMinSupport();
+    const supportOf = keys => {
+      const a = ngram.get(keys.join('\u0001'))?.docs || new Set();
+      const b = replySupport.get(keys.join('\u0001'))?.docs || new Set();
+      let n = 0;
+      for (const d of a) if (b.has(d)) continue; else n++;
+      return n + b.size;
+    };
+    // A phrase unit must recur on both sides of the exchange: repeated in
+    // inputs and repeated in replies. This filters accidental bigrams that
+    // only span a neighboring connector and part of a phrase.
+    const candidates = [...ngram.values()].filter(c => {
+      const key = c.keys.join('\u0001');
+      const out = replySupport.get(key)?.docs;
+      if (c.docs.size < minSup || !out || out.size < minSup) return false;
+      c.replyDocs = out;
+      return true;
+    });
+    // A longer fragment whose proper sub-phrase has strictly higher support is
+    // probably a phrase plus a neighboring connector; keep the closed phrase.
+    const closed = candidates.filter(c => {
+      for (let len = 2; len < c.keys.length; len++) {
+        for (let i = 0; i + len <= c.keys.length; i++) {
+          if (supportOf(c.keys.slice(i, i + len)) > c.docs.size) return false;
+        }
+      }
+      return true;
+    }).sort((a, b) => b.docs.size - a.docs.size || b.keys.length - a.keys.length || a.keys.join(' ').localeCompare(b.keys.join(' ')))
+      .slice(0, 80);
+    const phrases = closed.map((c, i) => ({
+      id: 'ph_' + (i + 1), keys: c.keys.slice(), text: c.keys.join(' '),
+      support: c.docs.size, docIds: [...c.docs].slice(0, 12), level: 0, parent: null, children: [], docs: c.docs
+    }));
+    for (const p of phrases) {
+      const subs = phrases.filter(q => q !== p && q.keys.length < p.keys.length && this._containsPhrase(p.keys, q.keys));
+      const maxSubs = subs.filter(q => !subs.some(r => r.keys.length > q.keys.length && this._containsPhrase(r.keys, q.keys)));
+      p.children = maxSubs.map(q => q.id);
+    }
+    for (const p of phrases) {
+      let parent = null;
+      for (const q of phrases) {
+        if (q === p || q.keys.length <= p.keys.length || !this._containsPhrase(q.keys, p.keys)) continue;
+        if (!parent || q.keys.length < parent.keys.length) parent = q;
+      }
+      p.parent = parent ? parent.id : null;
+    }
+    const byId = new Map(phrases.map(p => [p.id, p]));
+    const levelOf = (p, seen = new Set()) => {
+      if (!p.parent || seen.has(p.id)) return 0;
+      seen.add(p.id);
+      const par = byId.get(p.parent);
+      return par ? 1 + levelOf(par, seen) : 0;
+    };
+    for (const p of phrases) p.level = levelOf(p);
+    this.phrases = phrases;
+
+    // Learned phrase followers from replies: the content token that follows
+    // a phrase occurrence in a stored reply.
+    const followRaw = new Map();
+    for (const doc of docs) {
+      const units = this._segmentPhrasesWith(doc.rec.reply, this.phrases).lexical;
+      for (let i = 0; i < units.length; i++) {
+        const u = units[i];
+        if (u.type !== 'phrase') continue;
+        let f = followRaw.get(u.phraseId);
+        if (!f) { f = { counts: new Map(), docs: new Map(), phraseDocs: new Set() }; followRaw.set(u.phraseId, f); }
+        f.phraseDocs.add(doc.id);
+        const next = units[i + 1];
+        if (!next || next.type !== 'literal') continue;
+        if (!f.counts.has(next.key)) f.counts.set(next.key, { count: 0, docs: new Set() });
+        const c = f.counts.get(next.key);
+        c.count++;
+        c.docs.add(doc.id);
+      }
+    }
+    for (const [phraseId, f] of followRaw) {
+      const ranked = [...f.counts.entries()].sort((a, b) => b[1].docs.size - a[1].docs.size || b[1].count - a[1].count || a[0].localeCompare(b[0]));
+      if (!ranked.length) continue;
+      const [key, c] = ranked[0];
+      if (c.docs.size < 2) continue;
+      const totalDocs = f.phraseDocs.size || c.docs.size;
+      if (c.docs.size / totalDocs < 0.5) continue;
+      this.phraseFollowers.set(phraseId, {
+        phraseId, key, support: c.docs.size, count: c.count, totalDocs,
+        share: +(c.docs.size / totalDocs).toFixed(3), docIds: [...c.docs].slice(0, 12)
+      });
+    }
+
+    // Phrase frames: group inputs by phrase count, gap lengths and the anchor
+    // tokens adjacent to phrases. Positions shared by every doc in a group are
+    // literals; varying positions are free slots. Reply layouts are aligned by
+    // input phrase slot so phrase followers and connectors generalize.
+    const groups = new Map();
+    for (const doc of docs) {
+      const parsed = this._segmentPhrasesWith(doc.rec.input, this.phrases).lexical;
+      const pUnits = parsed.filter(u => u.type === 'phrase');
+      if (!pUnits.length) continue;
+      const gaps = [];
+      let cur = [];
+      for (const u of parsed) {
+        if (u.type === 'phrase') { gaps.push(cur); cur = []; } else cur.push(u.key);
+      }
+      gaps.push(cur);
+      const pc = pUnits.length;
+      const anchors = gaps.map((g, gi) => {
+        const parts = [];
+        if (g.length && gi > 0) parts.push('f:' + g[0]);
+        if (g.length && gi < pc) parts.push('l:' + g[g.length - 1]);
+        return parts.join('/');
+      }).join('\u0002');
+      const gkey = pc + '|' + gaps.map(g => g.length).join(',') + '|' + anchors;
+      let g = groups.get(gkey);
+      if (!g) { g = { pc, gaps, phraseUnits: [], records: [], docIds: new Set() }; groups.set(gkey, g); }
+      if (g.records.length >= 40) continue;
+      g.records.push({ doc, gaps, pUnits });
+      g.docIds.add(doc.id);
+    }
+    const built = [];
+    for (const g of groups.values()) {
+      if (g.records.length < 2) continue;
+      const pc = g.pc;
+      const gapLens = g.gaps.map(x => x.length);
+      const pattern = [];
+      for (let gi = 0; gi <= pc; gi++) {
+        for (let pos = 0; pos < gapLens[gi]; pos++) {
+          const vals = g.records.map(r => r.gaps[gi][pos]);
+          const first = vals[0];
+          if (vals.every(v => v === first)) pattern.push({ type: 'literal', key: first });
+          else pattern.push({ type: 'free' });
+        }
+        if (gi < pc) pattern.push({ type: 'phrase' });
+      }
+      if (!pattern.some(e => e.type === 'literal') || !pattern.some(e => e.type === 'phrase')) continue;
+      let abstract = null;
+      let template = null;
+      let replyOk = true;
+      for (const r of g.records) {
+        const runits = this._segmentPhrasesWith(r.doc.rec.reply, this.phrases).lexical;
+        const slotIds = r.pUnits.map(u => u.phraseId);
+        const used = new Set();
+        const abs = [];
+        const tmpl = [];
+        for (let i = 0; i < runits.length; i++) {
+          const u = runits[i];
+          if (u.type === 'phrase') {
+            let slot = -1;
+            for (let s = 0; s < slotIds.length; s++) if (!used.has(s) && slotIds[s] === u.phraseId) { slot = s; break; }
+            if (slot < 0) { replyOk = false; break; }
+            used.add(slot);
+            const follower = this.phraseFollowers.get(u.phraseId);
+            const next = runits[i + 1];
+            if (follower && next && next.type === 'literal' && next.key === follower.key) {
+              abs.push('p' + slot, 'f' + slot);
+              tmpl.push({ phrase: slot }, { follower: slot });
+              i++;
+            } else {
+              abs.push('p' + slot);
+              tmpl.push({ phrase: slot });
+            }
+          } else {
+            abs.push('l:' + u.key);
+            tmpl.push({ literal: u.key, text: u.text });
+          }
+        }
+        if (!replyOk || used.size !== pc) { replyOk = false; break; }
+        const sig = abs.join('|');
+        if (abstract === null) { abstract = sig; template = tmpl; }
+        else if (abstract !== sig) { replyOk = false; break; }
+      }
+      if (!replyOk || !template) continue;
+      if (!template.some(t => t.phrase !== undefined) || !template.some(t => t.follower !== undefined)) continue;
+      built.push({
+        pattern, phraseCount: pc, replyTemplate: template,
+        support: g.records.length, docIds: [...g.docIds].slice(0, 12),
+        patternText: pattern.map(e => e.type === 'literal' ? e.key : e.type === 'phrase' ? '<PHRASE>' : '<FREE>').join(' '),
+        replyText: template.map(t => t.phrase !== undefined ? '<P>' : t.follower !== undefined ? '<F>' : t.text).join(' ')
+      });
+    }
+    built.sort((a, b) => b.support - a.support || a.patternText.localeCompare(b.patternText));
+    built.slice(0, 24).forEach((f, i) => { f.id = 'pf_' + (i + 1); });
+    this.phraseFrames = built.slice(0, 24);
+    return this.phrases;
+  }
+
+  matchPhraseFrames(inputOrKeys) {
+    if (!this.features.phraseDiscovery) return [];
+    this.ensurePhrases();
+    const text = Array.isArray(inputOrKeys) ? inputOrKeys.join('') : String(inputOrKeys ?? '');
+    const parsed = this._segmentPhrasesWith(text, this.phrases).lexical;
+    const matches = [];
+    for (const frame of this.phraseFrames) {
+      if (parsed.length !== frame.pattern.length) continue;
+      let ok = true;
+      const slotPhrases = [];
+      for (let i = 0; i < frame.pattern.length; i++) {
+        const elem = frame.pattern[i], u = parsed[i];
+        if (elem.type === 'phrase') {
+          if (u.type !== 'phrase') { ok = false; break; }
+          slotPhrases.push({ id: u.phraseId, text: u.text, keys: u.keys.slice() });
+        } else if (elem.type === 'literal') {
+          if (u.type !== 'literal' || u.key !== elem.key) { ok = false; break; }
+        } else {
+          if (u.type !== 'literal' || !u.key) { ok = false; break; }
+        }
+      }
+      if (!ok || slotPhrases.length !== frame.phraseCount) continue;
+      const tokens = [];
+      const followers = [];
+      let missing = false;
+      for (const t of frame.replyTemplate) {
+        if (t.phrase !== undefined) {
+          tokens.push(slotPhrases[t.phrase].text);
+        } else if (t.follower !== undefined) {
+          const p = slotPhrases[t.follower];
+          const f = this.phraseFollowers.get(p.id);
+          if (!f) { missing = true; break; }
+          tokens.push(f.key);
+          followers.push({ slot: t.follower, phraseId: p.id, key: f.key, support: f.support, docIds: f.docIds.slice(0, 4) });
+        } else {
+          tokens.push(t.text || t.key);
+        }
+      }
+      if (missing) continue;
+      matches.push({
+        frame, text: tokens.join(' ').replace(/\s+([,.!?;:])/g, '$1').trim(),
+        slots: slotPhrases, followers, phraseCount: slotPhrases.length
+      });
+    }
+    matches.sort((a, b) => b.frame.support - a.frame.support || a.frame.id.localeCompare(b.frame.id));
+    return matches;
+  }
+
+  phraseSummary(keys = []) {
+    if (!this.features.phraseDiscovery) {
+      return { mode: 'off', phraseCount: 0, frameCount: 0, followerCount: 0, phrases: [], frames: [], followers: [], segmentation: null, active: [] };
+    }
+    this.ensurePhrases();
+    const text = Array.isArray(keys) ? keys.join('') : String(keys ?? '');
+    const seg = this._segmentPhrasesWith(text, this.phrases);
+    const matches = this.matchPhraseFrames(keys);
+    return {
+      mode: 'phrases',
+      phraseCount: this.phrases.length,
+      frameCount: this.phraseFrames.length,
+      followerCount: this.phraseFollowers.size,
+      phrases: this.phrases.slice(0, 16).map(p => ({
+        id: p.id, keys: p.keys.slice(), text: p.text, support: p.support, docIds: p.docIds.slice(),
+        level: p.level, parent: p.parent, children: p.children.slice()
+      })),
+      frames: this.phraseFrames.slice(0, 8).map(f => ({
+        id: f.id, pattern: f.pattern.map(e => e.type === 'literal' ? e.key : e.type === 'phrase' ? '<PHRASE>' : '<FREE>'),
+        phraseCount: f.phraseCount, support: f.support, docIds: f.docIds.slice(), replyTemplate: f.replyTemplate.map(t => t.phrase !== undefined ? { phrase: t.phrase } : t.follower !== undefined ? { follower: t.follower } : { literal: t.key })
+      })),
+      followers: [...this.phraseFollowers.values()].slice(0, 16).map(f => ({ phraseId: f.phraseId, key: f.key, support: f.support, share: f.share, docIds: f.docIds.slice() })),
+      segmentation: {
+        units: seg.full.map(u => ({ type: u.type, text: u.text, start: u.start, end: u.end, phraseId: u.phraseId || null, key: u.key || null })),
+        lexical: seg.lexical.map(u => ({ type: u.type, text: u.text, phraseId: u.phraseId || null, key: u.key || null })),
+        reconstructed: seg.reconstructed, reversible: seg.reversible
+      },
+      active: matches.map(m => ({
+        frameId: m.frame.id, text: m.text, support: m.frame.support, docIds: m.frame.docIds.slice(),
+        phrases: m.slots.map(s => ({ phraseId: s.id, text: s.text })), followers: m.followers
       }))
     };
   }
@@ -1127,6 +1503,11 @@ export class LanguageModel {
     this._sensesDirty = true;
     this._abstractionsDirty = true;
     this._relationsDirty = true;
+    this._phrasesDirty = true;
+    this._rolesDirty = true;
+    this._agreementDirty = true;
+    this._analogiesDirty = true;
+    this._contradictionsDirty = true;
     // Structural templates: input token appearing exactly once in the reply
     // becomes a replaceable slot. No grammar or word list is involved.
     const contextContent = [...new Set(ctxToks.map(t => t.key).filter(k => k.trim()))];
