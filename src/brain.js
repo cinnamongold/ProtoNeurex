@@ -1265,7 +1265,8 @@ export class Brain {
     return this._reply({
       kind: 'generated', subtype: replySubtype, text: displayedText, at: now, replyKind: replySubtype,
       experienceId, provenance, seed: useSeed,
-      hedged: hedgedReply, alternatives: hedgedReply ? calibration.alternatives.slice() : undefined,
+      hedged: hedgedReply,
+      ...(hedgedReply ? { alternatives: calibration.alternatives.slice() } : {}),
       inquiry: inquiryAsked ? { frameId: inquiry.frameId, optionCount: inquiry.optionCount, expectedInfoGain: inquiry.expectedInfoGain, entropy: inquiry.entropy, helpfulness: inquiry.helpfulness } : null,
       inquiryOutcome: resolvedInquiry ? { frameId: resolvedInquiry.frameId, outcome: resolvedInquiry.outcome, selectedOption: resolvedInquiry.selectedOption || null } : null,
       confidence: calibration?.active ? calibration.confidence : null,
