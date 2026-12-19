@@ -280,6 +280,19 @@ export function validateSave(save) {
       return { ok: false, error: 'Calibration state is invalid' };
     }
   }
+  if (save.inquiry !== undefined) {
+    const iq = save.inquiry;
+    const nonNegInt = v => Number.isInteger(v) && v >= 0;
+    if (!iq || typeof iq !== 'object' || !iq.outcomes || typeof iq.outcomes !== 'object' || Array.isArray(iq.outcomes) ||
+      Object.keys(iq.outcomes).length > 32 ||
+      Object.values(iq.outcomes).some(o => !o || typeof o !== 'object' || !nonNegInt(o.asked) || !nonNegInt(o.resolved) || !nonNegInt(o.ignored)) ||
+      !nonNegInt(iq.totalAsked) || !nonNegInt(iq.totalResolved) || !nonNegInt(iq.totalIgnored) ||
+      (iq.pending !== null && iq.pending !== undefined && (!iq.pending || typeof iq.pending !== 'object' || typeof iq.pending.frameId !== 'string' || !Array.isArray(iq.pending.meaningfulKeys) ||
+        (iq.pending.options !== undefined && (!Array.isArray(iq.pending.options) || iq.pending.options.length > 5 || iq.pending.options.some(o => !o || typeof o !== 'object' || typeof o.text !== 'string' || !Array.isArray(o.keys)))))) ||
+      (iq.lastOutcome !== null && iq.lastOutcome !== undefined && (!iq.lastOutcome || typeof iq.lastOutcome !== 'object' || typeof iq.lastOutcome.frameId !== 'string'))) {
+      return { ok: false, error: 'Inquiry state is invalid' };
+    }
+  }
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];
   if (!modes.includes(save.settings.neuralMode)) save.settings.neuralMode = 'on';

@@ -122,6 +122,186 @@ export class Brain {
     this.lastWmProfile = null;
     this.replay = this._emptyReplay();
     this.calibrationState = this._emptyCalibrationState();
+    this.inquiryState = this._emptyInquiryState();
+  }
+
+  // --- feature 24: information-seeking behavior ----------------------------
+  // Learn inquiry frames from taught clarification questions; ask only when
+  // a learned frame, competing learned candidates and expected information
+  // gain justify it, and track asked/resolved/ignored outcomes to stop asking
+  // when asking does not help.
+  _emptyInquiryState() {
+    return { outcomes: {}, pending: null, lastOutcome: null, totalAsked: 0, totalResolved: 0, totalIgnored: 0, lastDecision: null };
+  }
+
+  _inquiryOutcomeFor(frameId) {
+    const o = this.inquiryState.outcomes[frameId];
+    return o ? { asked: o.asked, resolved: o.resolved, ignored: o.ignored } : { asked: 0, resolved: 0, ignored: 0 };
+  }
+
+  _inquiryHelpfulness(frameId) {
+    const o = this._inquiryOutcomeFor(frameId);
+    return +(((o.resolved + 1) / (o.resolved + o.ignored + 2))).toFixed(4);
+  }
+
+  _inquiryDecision(raw, result) {
+    if (!this.settings.features.informationSeeking) {
+      return { mode: 'off', active: false, asked: false, reason: 'feature-off', frameCount: 0, framesAvailable: 0, question: null, frameId: null, optionTexts: [], optionFinals: [], optionCount: 0, entropy: 0, expectedInfoGain: 0, helpfulness: 0 };
+    }
+    if (result.status !== 'ok' || !result.chosen) {
+      const frames = this.language.inquiryFrames || [];
+      return { mode: 'inquiry', active: true, asked: false, reason: 'no-learned-language', frameCount: frames.length, framesAvailable: frames.length, question: null, frameId: null, optionTexts: [], optionFinals: [], optionCount: 0, entropy: 0, expectedInfoGain: 0, helpfulness: 0 };
+    }
+    const frames = this.language.inquiryFrames || [];
+    if (this.inquiryState.pending) {
+      return { mode: 'inquiry', active: true, asked: false, reason: 'pending-inquiry', frameCount: frames.length, framesAvailable: frames.length, question: null, frameId: null, optionTexts: [], optionFinals: [], optionCount: 0, entropy: 0, expectedInfoGain: 0, helpfulness: 0 };
+    }
+    if (String(result.chosen.text || '').includes('?')) {
+      return { mode: 'inquiry', active: true, asked: false, reason: 'question-already-learned', frameCount: frames.length, framesAvailable: frames.length, question: null, frameId: null, optionTexts: [], optionFinals: [], optionCount: 0, entropy: 0, expectedInfoGain: 0, helpfulness: 0 };
+    }
+    const options = (result.candidates || []).map(c => ({ text: c.text, final: c.final, experienceIds: (c.experienceIds || []).slice(0, 6) }));
+    const confidence = result.calibration?.active ? result.calibration.confidence : (result.selection?.confidence ?? 0);
+    const proposal = this.language.inquiryCandidate(raw, options, { outcomes: this.inquiryState.outcomes, confidence });
+    if (proposal.asked) {
+      proposal.optionExperienceIds = proposal.optionTexts.map(t => (options.find(o => o.text === t)?.experienceIds) || []);
+    }
+    return proposal;
+  }
+
+  _recordInquiryAsked(proposal, { inputKey = '', turn = this.seq, at = this._now() } = {}) {
+    if (!this.settings.features.informationSeeking || !proposal?.asked) return null;
+    const s = this.inquiryState;
+    if (!s.outcomes[proposal.frameId]) s.outcomes[proposal.frameId] = { asked: 0, resolved: 0, ignored: 0, lastAskedTurn: null, lastOutcomeTurn: null };
+    const o = s.outcomes[proposal.frameId];
+    o.asked++;
+    o.lastAskedTurn = turn;
+    s.totalAsked++;
+    const keySets = proposal.optionTexts.map(text => new Set(this.language.contentKeys(this.language.keyList(text)).filter(k => this.language._isLexicalKey(k))));
+    const common = new Set([...(keySets[0] || [])].filter(k => keySets.every(set => set.has(k))));
+    const inputKeys = new Set(this.language.contentKeys(this.language.keyList(inputKey)).filter(k => this.language._isLexicalKey(k)));
+    const meaningful = new Set();
+    for (const set of keySets) for (const k of set) if (!common.has(k) && !inputKeys.has(k)) meaningful.add(k);
+    if (!meaningful.size) for (const set of keySets) for (const k of set) if (!inputKeys.has(k)) meaningful.add(k);
+    const optionEntries = proposal.optionTexts.map((text, i) => {
+      const keys = [...new Set([...(keySets[i] || [])].filter(k => !common.has(k) && !inputKeys.has(k)))].slice(0, 12);
+      return { text: String(text).slice(0, 160), keys: keys.length ? keys : [...(keySets[i] || [])].slice(0, 12) };
+    });
+    s.pending = {
+      frameId: proposal.frameId, turn, inputKey: String(inputKey || '').slice(0, 160),
+      meaningfulKeys: [...meaningful].slice(0, 24), options: optionEntries, askedAt: at
+    };
+    s.lastDecision = {
+      mode: proposal.mode, active: true, asked: true, frameId: proposal.frameId, reason: proposal.reason,
+      entropy: proposal.entropy, expectedInfoGain: proposal.expectedInfoGain, helpfulness: proposal.helpfulness,
+      optionCount: proposal.optionCount, questionLength: String(proposal.question || '').length
+    };
+    const ids = Object.keys(s.outcomes);
+    while (ids.length > 32) { const old = ids.shift(); delete s.outcomes[old]; }
+    return s.pending;
+  }
+
+  _resolveInquiryFromUser(raw, { turn = this.seq, at = this._now() } = {}) {
+    const s = this.inquiryState;
+    const pending = s.pending;
+    if (!pending) return null;
+    const keys = new Set(this.language.contentKeys(this.language.keyList(String(raw ?? ''))).filter(k => this.language._isLexicalKey(k)));
+    const overlap = (pending.meaningfulKeys || []).filter(k => keys.has(k));
+    let selectedOption = null;
+    let selectedOverlap = 0;
+    for (const opt of pending.options || []) {
+      const n = (opt.keys || []).filter(k => keys.has(k)).length;
+      if (n > selectedOverlap) { selectedOverlap = n; selectedOption = opt.text; }
+    }
+    const outcome = (overlap.length || selectedOption) ? 'resolved' : 'ignored';
+    const o = s.outcomes[pending.frameId] || (s.outcomes[pending.frameId] = { asked: 0, resolved: 0, ignored: 0, lastAskedTurn: null, lastOutcomeTurn: null });
+    o[outcome]++;
+    o.lastOutcomeTurn = turn;
+    if (outcome === 'resolved') s.totalResolved++; else s.totalIgnored++;
+    s.lastOutcome = { frameId: pending.frameId, outcome, turn, at, matchedKeyCount: overlap.length || selectedOverlap, resolution: outcome === 'resolved' ? 'user-choice' : 'no-option-overlap' };
+    s.pending = null;
+    return { ...s.lastOutcome, selectedOption };
+  }
+
+  _inquirySnapshot() {
+    const s = this.inquiryState;
+    const outcomes = {};
+    for (const [id, o] of Object.entries(s.outcomes)) outcomes[id] = { asked: o.asked, resolved: o.resolved, ignored: o.ignored, lastAskedTurn: o.lastAskedTurn, lastOutcomeTurn: o.lastOutcomeTurn };
+    return {
+      outcomes, pending: s.pending ? { ...s.pending, meaningfulKeys: s.pending.meaningfulKeys.slice(), options: (s.pending.options || []).map(o => ({ text: o.text, keys: (o.keys || []).slice() })) } : null,
+      lastOutcome: s.lastOutcome ? { ...s.lastOutcome } : null,
+      lastDecision: s.lastDecision ? { ...s.lastDecision } : null,
+      totalAsked: s.totalAsked, totalResolved: s.totalResolved, totalIgnored: s.totalIgnored
+    };
+  }
+
+  _restoreInquiry(raw) {
+    const clean = this._emptyInquiryState();
+    if (!raw || typeof raw !== 'object') { this.inquiryState = clean; return; }
+    const nonNegInt = v => Number.isInteger(v) && v >= 0 ? v : 0;
+    clean.totalAsked = nonNegInt(raw.totalAsked);
+    clean.totalResolved = nonNegInt(raw.totalResolved);
+    clean.totalIgnored = nonNegInt(raw.totalIgnored);
+    const ids = new Set(Object.keys(raw.outcomes || {}).slice(0, 32));
+    for (const id of ids) {
+      const o = raw.outcomes[id];
+      if (!o || typeof o !== 'object') continue;
+      clean.outcomes[id] = {
+        asked: nonNegInt(o.asked), resolved: nonNegInt(o.resolved), ignored: nonNegInt(o.ignored),
+        lastAskedTurn: Number.isFinite(o.lastAskedTurn) ? o.lastAskedTurn : null,
+        lastOutcomeTurn: Number.isFinite(o.lastOutcomeTurn) ? o.lastOutcomeTurn : null
+      };
+    }
+    if (raw.pending && typeof raw.pending === 'object' && typeof raw.pending.frameId === 'string') {
+      clean.pending = {
+        frameId: raw.pending.frameId.slice(0, 80), turn: Number.isFinite(raw.pending.turn) ? raw.pending.turn : 0,
+        inputKey: typeof raw.pending.inputKey === 'string' ? raw.pending.inputKey.slice(0, 160) : '',
+        meaningfulKeys: Array.isArray(raw.pending.meaningfulKeys) ? raw.pending.meaningfulKeys.filter(k => typeof k === 'string').slice(0, 24) : [],
+        options: Array.isArray(raw.pending.options) ? raw.pending.options.filter(o => o && typeof o === 'object' && typeof o.text === 'string').slice(0, 5).map(o => ({ text: o.text.slice(0, 160), keys: Array.isArray(o.keys) ? o.keys.filter(k => typeof k === 'string').slice(0, 12) : [] })) : [],
+        askedAt: typeof raw.pending.askedAt === 'string' ? raw.pending.askedAt.slice(0, 80) : ''
+      };
+    }
+    if (raw.lastOutcome && typeof raw.lastOutcome === 'object' && typeof raw.lastOutcome.frameId === 'string') {
+      clean.lastOutcome = {
+        frameId: raw.lastOutcome.frameId.slice(0, 80), outcome: raw.lastOutcome.outcome === 'resolved' ? 'resolved' : 'ignored',
+        turn: Number.isFinite(raw.lastOutcome.turn) ? raw.lastOutcome.turn : 0,
+        at: typeof raw.lastOutcome.at === 'string' ? raw.lastOutcome.at.slice(0, 80) : '',
+        matchedKeyCount: Number.isFinite(raw.lastOutcome.matchedKeyCount) ? raw.lastOutcome.matchedKeyCount : 0,
+        resolution: typeof raw.lastOutcome.resolution === 'string' ? raw.lastOutcome.resolution : 'unknown'
+      };
+    }
+    if (raw.lastDecision && typeof raw.lastDecision === 'object' && typeof raw.lastDecision.frameId === 'string') {
+      clean.lastDecision = {
+        mode: raw.lastDecision.mode === 'off' ? 'off' : 'inquiry', active: !!raw.lastDecision.active, asked: !!raw.lastDecision.asked,
+        frameId: raw.lastDecision.frameId.slice(0, 80), reason: typeof raw.lastDecision.reason === 'string' ? raw.lastDecision.reason : '',
+        entropy: Number.isFinite(raw.lastDecision.entropy) ? raw.lastDecision.entropy : 0,
+        expectedInfoGain: Number.isFinite(raw.lastDecision.expectedInfoGain) ? raw.lastDecision.expectedInfoGain : 0,
+        helpfulness: Number.isFinite(raw.lastDecision.helpfulness) ? raw.lastDecision.helpfulness : 0,
+        optionCount: Number.isFinite(raw.lastDecision.optionCount) ? raw.lastDecision.optionCount : 0,
+        questionLength: Number.isFinite(raw.lastDecision.questionLength) ? raw.lastDecision.questionLength : 0
+      };
+    }
+    this.inquiryState = clean;
+  }
+
+  inquirySummary() {
+    const ls = this.language.inquirySummary ? this.language.inquirySummary() : { mode: 'off', frameCount: 0, frames: [], bounds: {} };
+    const s = this.inquiryState;
+    if (!this.settings.features.informationSeeking) {
+      return {
+        mode: 'off', active: false, frameCount: 0, frames: [], bounds: ls.bounds,
+        outcomes: [], totals: { asked: s.totalAsked, resolved: s.totalResolved, ignored: s.totalIgnored },
+        helpfulness: [], pending: s.pending ? { frameId: s.pending.frameId, turn: s.pending.turn, askedAt: s.pending.askedAt } : null,
+        lastOutcome: s.lastOutcome, lastDecision: null
+      };
+    }
+    return {
+      mode: 'inquiry', active: true, frameCount: ls.frameCount, frames: ls.frames, bounds: ls.bounds,
+      outcomes: Object.entries(s.outcomes).map(([frameId, o]) => ({ frameId, asked: o.asked, resolved: o.resolved, ignored: o.ignored, helpfulness: this._inquiryHelpfulness(frameId) })),
+      totals: { asked: s.totalAsked, resolved: s.totalResolved, ignored: s.totalIgnored },
+      helpfulness: ls.frames.map(f => ({ frameId: f.id, helpfulness: this._inquiryHelpfulness(f.id) })),
+      pending: s.pending ? { frameId: s.pending.frameId, turn: s.pending.turn, askedAt: s.pending.askedAt, meaningfulKeyCount: (s.pending.meaningfulKeys || []).length } : null,
+      lastOutcome: s.lastOutcome, lastDecision: s.lastDecision
+    };
   }
 
   // --- feature 23: calibrated uncertainty outcome tracking -----------------
@@ -907,6 +1087,8 @@ export class Brain {
   respond(text, { seed = null, now = this._now() } = {}) {
     const raw = String(text ?? '').trim();
     if (!raw) return null;
+    // A user reply after a learned question resolves or ignores that inquiry.
+    const resolvedInquiry = this._resolveInquiryFromUser(raw, { turn: this.seq, at: now });
     // Preceding user turns (up to two) are contextual evidence for this turn.
     const priorUsers = [];
     for (let i = this.chat.length - 1; i >= 0 && priorUsers.length < 2; i--) {
@@ -962,11 +1144,19 @@ export class Brain {
       options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, calibrationOutcome: this._calibrationOutcome() }
     });
     const calibration = result.calibration || null;
-    const hedgedReply = !!(calibration?.hedged && result.hedgeText);
-    const displayedText = result.status === 'ok' && result.chosen ? (hedgedReply ? result.hedgeText : result.chosen.text) : '';
+    const inquiry = resolvedInquiry
+      ? { mode: this.settings.features.informationSeeking ? 'inquiry' : 'off', active: this.settings.features.informationSeeking, asked: false, reason: 'inquiry-outcome-recorded', frameCount: (this.language.inquiryFrames || []).length, framesAvailable: (this.language.inquiryFrames || []).length, question: null, frameId: null, optionTexts: [], optionFinals: [], optionCount: 0, entropy: 0, expectedInfoGain: 0, helpfulness: 0 }
+      : this._inquiryDecision(raw, result);
+    const inquiryAsked = !!(inquiry && inquiry.asked);
+    if (inquiryAsked) this._recordInquiryAsked(inquiry, { inputKey: this._calibrationKey(raw), turn: this.seq, at: now });
+    const inquiryAnswered = !!(resolvedInquiry?.outcome === 'resolved' && resolvedInquiry.selectedOption);
+    const hedgedReply = !inquiryAsked && !inquiryAnswered && !!(calibration?.hedged && result.hedgeText);
+    const displayedText = result.status === 'ok' && result.chosen
+      ? (inquiryAsked ? inquiry.question : (inquiryAnswered ? resolvedInquiry.selectedOption : (hedgedReply ? result.hedgeText : result.chosen.text)))
+      : '';
     this._recordEntityTurn(raw, displayedText, now);
     this._recordWorkingMemory(raw, result, now, priorUser);
-    if (result.status === 'ok' && result.chosen) {
+    if (result.status === 'ok' && result.chosen && !inquiryAsked) {
       this._recordCalibrationPrediction({
         confidence: calibration?.confidence ?? 0, inputKey: this._calibrationKey(raw),
         replySig: signature(displayedText), hedged: hedgedReply, unsure: !!calibration?.unsure,
@@ -1027,6 +1217,9 @@ export class Brain {
       calibration,
       hedge: result.hedge || null,
       calibrationState: this.calibrationSummary(),
+      inquiry,
+      inquiryOutcome: resolvedInquiry || null,
+      inquiryState: this.inquirySummary(),
       sources: result.sources || null,
       temporal: result.temporal || null,
       entities: result.entities || entityProfile || null,
@@ -1044,6 +1237,7 @@ export class Brain {
       neural: result.neural || { mode: this.settings.neuralMode }
     };
     this.lastDiagnostics.calibrationState = this.calibrationSummary();
+    this.lastDiagnostics.inquiryState = this.inquirySummary();
     if (result.status !== 'ok' || !result.chosen) {
       return this._reply({ kind: 'status', text: result.statusText, at: now, replyKind: result.status || 'insufficient-language' });
     }
@@ -1051,7 +1245,7 @@ export class Brain {
     // Map displayed reply to an experience for correction lineage. A hedged
     // reply lists learned alternatives, so it does not map to one experience.
     let experienceId = null;
-    if (!hedgedReply) {
+    if (!hedgedReply && !inquiryAsked && !inquiryAnswered) {
       if (chosen.experienceIds.length === 1 && (chosen.kind === 'reuse' || chosen.kind === 'analogy')) {
         experienceId = chosen.experienceIds[0];
       } else if (chosen.verbatim) {
@@ -1063,12 +1257,17 @@ export class Brain {
     // A generated reply is a hypothesis, not evidence: it is recorded in a
     // transient list and never added to the store, support counts or learning.
     this.selfGeneratedTurns = (this.selfGeneratedTurns || 0) + 1;
-    this.hypotheses.push({ text: displayedText, kind: hedgedReply ? 'hedged' : chosen.kind, seed: useSeed, at: now });
+    const replySubtype = inquiryAsked ? 'inquiry' : (inquiryAnswered ? 'inquiry-resolution' : (hedgedReply ? 'hedged' : chosen.kind));
+    this.hypotheses.push({ text: displayedText, kind: replySubtype, seed: useSeed, at: now });
     while (this.hypotheses.length > 24) this.hypotheses.shift();
+    const answeredCand = inquiryAnswered ? (result.candidates || []).find(c => c.text === resolvedInquiry.selectedOption) : null;
+    const provenance = inquiryAsked ? [...new Set((inquiry.optionExperienceIds || []).flat())] : (answeredCand ? answeredCand.experienceIds : chosen.experienceIds);
     return this._reply({
-      kind: 'generated', subtype: hedgedReply ? 'hedged' : chosen.kind, text: displayedText, at: now, replyKind: hedgedReply ? 'hedged' : chosen.kind,
-      experienceId, provenance: chosen.experienceIds, seed: useSeed,
+      kind: 'generated', subtype: replySubtype, text: displayedText, at: now, replyKind: replySubtype,
+      experienceId, provenance, seed: useSeed,
       hedged: hedgedReply, alternatives: hedgedReply ? calibration.alternatives.slice() : undefined,
+      inquiry: inquiryAsked ? { frameId: inquiry.frameId, optionCount: inquiry.optionCount, expectedInfoGain: inquiry.expectedInfoGain, entropy: inquiry.entropy, helpfulness: inquiry.helpfulness } : null,
+      inquiryOutcome: resolvedInquiry ? { frameId: resolvedInquiry.frameId, outcome: resolvedInquiry.outcome, selectedOption: resolvedInquiry.selectedOption || null } : null,
       confidence: calibration?.active ? calibration.confidence : null,
       uncertainty: calibration?.active ? { level: calibration.uncertaintyLevel, confidence: calibration.confidence, unsure: calibration.unsure, hedged: hedgedReply, hedgeSuppressed: calibration.hedgeSuppressed } : null,
       neural: { mode: this.settings.neuralMode, alignment: +chosen.neuralAlignment.toFixed(4) },
@@ -1182,6 +1381,7 @@ export class Brain {
       workingMemory: this._workingMemorySnapshot(),
       replay: this._replaySnapshot(),
       calibration: this._calibrationSnapshot(),
+      inquiry: this._inquirySnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -1219,6 +1419,7 @@ export class Brain {
     brain._restoreWorkingMemory(save.workingMemory);
     brain._restoreReplay(save.replay);
     brain._restoreCalibration(save.calibration);
+    brain._restoreInquiry(save.inquiry);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -1250,6 +1451,7 @@ export class Brain {
       replay: this.replaySummary(),
       novelty: this.language.noveltySummary ? this.language.noveltySummary() : null,
       calibration: this.calibrationSummary(),
+      inquiry: this.inquirySummary(),
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,
       entityContinuity: this.entityContinuitySummary(),

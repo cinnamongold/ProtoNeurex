@@ -2231,6 +2231,7 @@ export class LanguageModel {
     this._buildConsolidations();
     this._buildInterference();
     this._buildNoveltyStats();
+    this._buildInquiries();
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
     this.totals.guidanceRecords = this.docs.filter(d => d.guidanceKeys.length).length;
@@ -3170,6 +3171,184 @@ export class LanguageModel {
     return {
       mode: 'distributional', totalDocs: this.docs.length, keyCount: keyCounts.size,
       knownKeyCount, rareKeyCount, pairCount: pairCounts.size, profile: this.lastNoveltyProfile || null
+    };
+  }
+
+  // Feature 24: information-seeking behavior. Learn inquiry frames from
+  // taught clarification questions whose reply embeds at least two learned
+  // answer variants from the same input group. No question strings are
+  // authored here: frames come only from learned question examples and are
+  // filled with the current input and competing learned candidate replies.
+  _inquiryFrameId(template) {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < template.length; i++) {
+      h ^= template.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return 'inquiry_' + h.toString(16).padStart(8, '0');
+  }
+
+  _buildInquiries() {
+    this.inquiryFrames = [];
+    if (!this.features.informationSeeking) return;
+    const byInputKey = new Map();
+    for (const doc of this.docs) {
+      for (const k of new Set((doc.inputKeys || []).filter(k => this._isLexicalKey(k)))) {
+        if (!byInputKey.has(k)) byInputKey.set(k, []);
+        byInputKey.get(k).push(doc);
+      }
+    }
+    const frames = [];
+    const seen = new Set();
+    for (const q of this.docs) {
+      const question = String(q.rec?.reply || '');
+      if (!question.includes('?')) continue;
+      const qKeys = [...new Set((q.inputKeys || []).filter(k => this._isLexicalKey(k)))];
+      if (!qKeys.length) continue;
+      // Answer variants are learned non-question replies from the same
+      // normalized input group (sharing at least one input key with q).
+      const variantDocs = new Map();
+      for (const key of qKeys) {
+        for (const d of byInputKey.get(key) || []) {
+          if (d.id === q.id) continue;
+          const reply = String(d.rec?.reply || '').trim();
+          if (!reply || reply.includes('?')) continue;
+          if (!variantDocs.has(reply)) variantDocs.set(reply, d);
+        }
+      }
+      if (variantDocs.size < 2) continue;
+      const lower = question.toLowerCase();
+      const used = [];
+      const matches = [];
+      for (const variant of [...variantDocs.keys()].sort((a, b) => b.length - a.length || a.localeCompare(b))) {
+        const vlow = variant.toLowerCase();
+        if (vlow.length < 2) continue;
+        let start = 0;
+        while (start <= lower.length - vlow.length) {
+          const idx = lower.indexOf(vlow, start);
+          if (idx < 0) break;
+          const end = idx + vlow.length;
+          if (!used.some(([s, e]) => idx < e && end > s)) {
+            matches.push({ idx, end, variant, doc: variantDocs.get(variant) });
+            used.push([idx, end]);
+            break;
+          }
+          start = idx + 1;
+        }
+      }
+      if (matches.length < 2 || matches.length > 5) continue;
+      matches.sort((a, b) => a.idx - b.idx);
+      let template = '';
+      let pos = 0;
+      matches.forEach((m, i) => {
+        template += question.slice(pos, m.idx) + '{option' + (i + 1) + '}';
+        pos = m.end;
+      });
+      template += question.slice(pos);
+      const topicKeys = qKeys.filter(k => {
+        const re = new RegExp('(?<![\\p{L}\\p{N}])' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}])', 'u');
+        return re.test(template);
+      });
+      for (const k of topicKeys) {
+        const re = new RegExp('(?<![\\p{L}\\p{N}])' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}])', 'gu');
+        template = template.replace(re, '{input}');
+      }
+      template = template.replace(/\s+/g, ' ').trim();
+      if (seen.has(template)) continue;
+      seen.add(template);
+      frames.push({
+        id: this._inquiryFrameId(template), template, optionCount: matches.length,
+        exampleDocId: q.id, exampleQuestion: question,
+        optionDocIds: matches.map(m => m.doc.id), optionReplies: matches.map(m => m.variant),
+        inputKeys: topicKeys, createdFrom: 'taught-clarification'
+      });
+      if (frames.length >= 16) break;
+    }
+    this.inquiryFrames = frames.slice(0, 16);
+  }
+
+  _fillInquiryFrame(frame, inputText, options) {
+    let out = frame.template;
+    for (let i = 1; i <= frame.optionCount; i++) {
+      out = out.replaceAll('{option' + i + '}', options[i - 1].text);
+    }
+    out = out.replaceAll('{input}', String(inputText ?? '').trim());
+    if (/\{option\d+\}|\{input\}/.test(out)) return null;
+    return out.replace(/\s+/g, ' ').trim();
+  }
+
+  inquirySummary() {
+    if (!this.features.informationSeeking) {
+      return { mode: 'off', frameCount: 0, frames: [], bounds: { maxFrames: 16, minHelpfulness: 0.4, minInfoGain: 0.25, minEntropy: 0.35, maxAskConfidence: 0.58 } };
+    }
+    return {
+      mode: 'inquiry', frameCount: this.inquiryFrames.length,
+      frames: this.inquiryFrames.map(f => ({
+        id: f.id, template: f.template, optionCount: f.optionCount,
+        exampleDocId: f.exampleDocId, exampleQuestion: f.exampleQuestion,
+        optionDocIds: f.optionDocIds.slice(), optionReplies: f.optionReplies.slice(),
+        inputKeys: f.inputKeys.slice(), createdFrom: f.createdFrom
+      })),
+      bounds: { maxFrames: 16, minHelpfulness: 0.4, minInfoGain: 0.25, minEntropy: 0.35, maxAskConfidence: 0.58 }
+    };
+  }
+
+  inquiryCandidate(inputText, candidateOptions = [], { outcomes = {}, confidence = 0, minHelpfulness = 0.4, minInfoGain = 0.25, minEntropy = 0.35, maxAskConfidence = 0.58 } = {}) {
+    const base = {
+      mode: 'inquiry', active: true, asked: false, featureOn: true, reason: null,
+      frameCount: this.inquiryFrames.length, framesAvailable: this.inquiryFrames.length,
+      question: null, frameId: null, template: null, optionTexts: [], optionFinals: [],
+      optionCount: 0, entropy: 0, expectedInfoGain: 0, helpfulness: 0
+    };
+    if (!this.features.informationSeeking) return { ...base, mode: 'off', active: false, reason: 'feature-off' };
+    if (!this.inquiryFrames.length) return { ...base, reason: 'no-learned-inquiry-frame' };
+    const options = [];
+    const seen = new Set();
+    const norm = t => ' ' + String(t).toLowerCase().replace(/\s+/g, ' ').trim() + ' ';
+    for (const c of candidateOptions || []) {
+      const text = String(c.text ?? '').trim();
+      const sig = text.toLowerCase().replace(/\s+/g, ' ');
+      if (!text || seen.has(sig) || text.includes('?')) continue;
+      // A shorter fragment or superstring of an already-kept candidate is not
+      // an independent answer alternative.
+      const n = norm(text);
+      if (options.some(o => { const no = norm(o.text); return no.includes(n) || n.includes(no); })) continue;
+      seen.add(sig);
+      options.push({ text, final: Number.isFinite(c.final) ? c.final : 0 });
+      if (options.length >= 5) break;
+    }
+    if (options.length < 2) return { ...base, reason: 'no-competing-options' };
+    const f1 = Math.max(0, options[0].final), f2 = Math.max(0, options[1].final);
+    const p = (f1 + f2) > 0 ? Math.max(0.001, Math.min(0.999, f1 / (f1 + f2))) : 0.5;
+    const entropy = +(-(p * Math.log2(p) + (1 - p) * Math.log2(1 - p))).toFixed(4);
+    const conf = Math.max(0, Math.min(1, Number(confidence) || 0));
+    const expectedInfoGain = +(entropy * (1 - conf)).toFixed(4);
+    if (conf > maxAskConfidence) return { ...base, reason: 'confidence-too-high', entropy, expectedInfoGain, optionTexts: options.map(o => o.text), optionFinals: options.map(o => o.final) };
+    if (entropy < minEntropy) return { ...base, reason: 'low-entropy', entropy, expectedInfoGain, optionTexts: options.map(o => o.text), optionFinals: options.map(o => o.final) };
+    if (expectedInfoGain < minInfoGain) return { ...base, reason: 'low-expected-info-gain', entropy, expectedInfoGain, optionTexts: options.map(o => o.text), optionFinals: options.map(o => o.final) };
+    let best = null, skippedNotHelpful = false, skippedOptionCount = 0;
+    for (const frame of this.inquiryFrames) {
+      if (frame.optionCount > options.length) { skippedOptionCount++; continue; }
+      const out = outcomes[frame.id] || { asked: 0, resolved: 0, ignored: 0 };
+      const resolved = Math.max(0, Number(out.resolved) || 0);
+      const ignored = Math.max(0, Number(out.ignored) || 0);
+      const helpfulness = +(((resolved + 1) / (resolved + ignored + 2))).toFixed(4);
+      if (helpfulness < minHelpfulness || (ignored > 0 && resolved === 0)) { skippedNotHelpful = true; continue; }
+      const question = this._fillInquiryFrame(frame, inputText, options);
+      if (!question || question.length > 240) continue;
+      const cand = { frame, question, helpfulness };
+      if (!best || cand.helpfulness > best.helpfulness || (cand.helpfulness === best.helpfulness && frame.optionCount > best.frame.optionCount)) best = cand;
+    }
+    if (!best) {
+      return { ...base, reason: skippedNotHelpful ? 'asking-not-helpful' : (skippedOptionCount ? 'no-frame-matches-options' : 'no-usable-frame'), entropy, expectedInfoGain, optionTexts: options.map(o => o.text), optionFinals: options.map(o => o.final), helpfulness: skippedNotHelpful ? 0 : base.helpfulness };
+    }
+    return {
+      ...base, asked: true, reason: 'learned-question-expected-info-gain',
+      frameId: best.frame.id, template: best.frame.template, question: best.question,
+      optionTexts: options.slice(0, best.frame.optionCount).map(o => o.text),
+      optionFinals: options.slice(0, best.frame.optionCount).map(o => o.final),
+      optionCount: best.frame.optionCount, entropy, expectedInfoGain, helpfulness: best.helpfulness,
+      maxAskConfidence
     };
   }
 

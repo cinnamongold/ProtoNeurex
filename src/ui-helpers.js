@@ -209,6 +209,35 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       };
     }
     if (copy.hedge) copy.hedge = { style: copy.hedge.style, alternativeCount: copy.hedge.alternativeCount };
+    if (copy.inquiry) {
+      const iq = copy.inquiry;
+      copy.inquiry = {
+        mode: iq.mode, active: !!iq.active, asked: !!iq.asked, featureOn: !!iq.featureOn, reason: iq.reason,
+        frameCount: iq.frameCount, framesAvailable: iq.framesAvailable, frameId: iq.frameId || null,
+        optionCount: iq.optionCount, entropy: iq.entropy, expectedInfoGain: iq.expectedInfoGain, helpfulness: iq.helpfulness,
+        optionFinalCount: (iq.optionFinals || []).length, questionLength: String(iq.question || '').length,
+        maxAskConfidence: iq.maxAskConfidence
+      };
+    }
+    if (copy.inquiryOutcome) {
+      const io = copy.inquiryOutcome;
+      copy.inquiryOutcome = {
+        frameId: io.frameId || null, outcome: io.outcome, turn: io.turn, at: io.at,
+        matchedKeyCount: io.matchedKeyCount, resolution: io.resolution,
+        selectedOptionLength: io.selectedOption ? String(io.selectedOption).length : 0
+      };
+    }
+    if (copy.inquiryState) {
+      const iq = copy.inquiryState;
+      copy.inquiryState = {
+        mode: iq.mode, active: !!iq.active, frameCount: iq.frameCount,
+        frames: (iq.frames || []).map(f => ({ id: f.id, optionCount: f.optionCount, exampleDocId: f.exampleDocId, exampleQuestionLength: String(f.exampleQuestion || '').length, optionDocCount: (f.optionDocIds || []).length, optionReplyCount: (f.optionReplies || []).length, inputKeyCount: (f.inputKeys || []).length, createdFrom: f.createdFrom })),
+        bounds: iq.bounds, outcomes: iq.outcomes, totals: iq.totals, helpfulness: iq.helpfulness,
+        pending: iq.pending ? { frameId: iq.pending.frameId, turn: iq.pending.turn, askedAt: iq.pending.askedAt, meaningfulKeyCount: iq.pending.meaningfulKeyCount || 0 } : null,
+        lastOutcome: iq.lastOutcome ? { frameId: iq.lastOutcome.frameId, outcome: iq.lastOutcome.outcome, turn: iq.lastOutcome.turn, at: iq.lastOutcome.at, matchedKeyCount: iq.lastOutcome.matchedKeyCount, resolution: iq.lastOutcome.resolution } : null,
+        lastDecision: iq.lastDecision || null
+      };
+    }
     if (copy.novelty) {
       const n = copy.novelty;
       copy.novelty = {
@@ -311,6 +340,17 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     const s = JSON.parse(JSON.stringify(stats));
     if (s.calibration) {
       s.calibration = { ...s.calibration, active: !!s.calibration.active };
+    }
+    if (s.inquiry) {
+      const iq = s.inquiry;
+      s.inquiry = {
+        mode: iq.mode, active: !!iq.active, frameCount: iq.frameCount,
+        frames: (iq.frames || []).map(f => ({ id: f.id, optionCount: f.optionCount, exampleDocId: f.exampleDocId, exampleQuestionLength: String(f.exampleQuestion || '').length, optionDocCount: (f.optionDocIds || []).length, optionReplyCount: (f.optionReplies || []).length, inputKeyCount: (f.inputKeys || []).length, createdFrom: f.createdFrom })),
+        bounds: iq.bounds, outcomes: iq.outcomes, totals: iq.totals, helpfulness: iq.helpfulness,
+        pending: iq.pending ? { frameId: iq.pending.frameId, turn: iq.pending.turn, askedAt: iq.pending.askedAt, meaningfulKeyCount: iq.pending.meaningfulKeyCount || 0 } : null,
+        lastOutcome: iq.lastOutcome ? { frameId: iq.lastOutcome.frameId, outcome: iq.lastOutcome.outcome, turn: iq.lastOutcome.turn, at: iq.lastOutcome.at, matchedKeyCount: iq.lastOutcome.matchedKeyCount, resolution: iq.lastOutcome.resolution } : null,
+        lastDecision: iq.lastDecision || null
+      };
     }
     if (s.novelty) {
       const n = s.novelty;
