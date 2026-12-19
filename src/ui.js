@@ -471,7 +471,6 @@ $('guidanceGain').addEventListener('input', () => { brain.setSetting('guidanceGa
 $('saveNow').addEventListener('click', () => {
   const res = storage.save(brain.snapshot(), { force: true });
   $('backupStatus').textContent = res.ok ? 'Saved locally (' + (res.current || 0) + ' development points).' : 'Save failed: ' + (res.error || res.reason);
-  notify($('backupStatus').textContent);
   updateStatus();
 });
 
@@ -490,7 +489,6 @@ $('exportBackup').addEventListener('click', () => {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   download('protoneuronz-next-' + stamp + '.pnb', brain.toBackupJSON(), 'application/json');
   $('backupStatus').textContent = 'Backup exported (.pnb).';
-  notify('Backup exported (.pnb)');
 });
 $('importBackup').addEventListener('click', () => $('backupFile').click());
 $('backupFile').addEventListener('change', async ev => {

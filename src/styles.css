@@ -79,6 +79,8 @@ input[type=text],input[type=search],#seedText,.g-input{width:100%;background:#11
 .check input{accent-color:var(--accent);width:17px;height:17px;flex:none}
 .prior{background:#22222a;border-radius:12px;padding:8px 11px;font-size:13px;color:#cfcedb;margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .prior:empty{display:none}
+#backupStatus{margin:4px 4px 8px;color:var(--accent2)}
+#backupStatus:empty{display:none}
 #memoryFilter{margin:4px 0 8px}
 #memoryList h3{color:var(--accent);margin:16px 2px 6px;font-size:13px}
 .mem-row{padding:9px 2px;border-bottom:1px solid #ffffff10;font-size:13px;overflow-wrap:anywhere;white-space:pre-wrap}
