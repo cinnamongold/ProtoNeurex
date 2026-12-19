@@ -19,9 +19,11 @@ replay, novelty detection, calibrated uncertainty, information-seeking behavior)
 features 25–30 (goal inference from evidence, subgoal decomposition, constraint propagation,
 counterfactual reasoning, causal hypothesis learning, bounded outcome prediction); Phase 9 delivered
 features 31–36 (internal candidate competition, iterative response refinement, error attribution,
-credit assignment across turns, learned strategy selection, adaptive exploration). See
-[docs/FEATURES.md](FEATURES.md) for contracts, ablations, controls and limits. Features 37–40 and
-Phase 4 surfaces/packaging remain planned work; nothing here pretends they are finished.
+credit assignment across turns, learned strategy selection, adaptive exploration); Phase 10
+delivered features 37–40 (metacognitive failure detection, incremental self-supervised learning,
+resource-aware inference scheduling, continual evaluation and rollback). See
+[docs/FEATURES.md](FEATURES.md) for contracts, ablations, controls and limits. Phase 4
+surfaces/packaging remains planned work; nothing here pretends it is finished.
 
 ## 1. Authoritative owners of learned state
 
@@ -30,12 +32,15 @@ Phase 4 surfaces/packaging remain planned work; nothing here pretends they are f
 | Vocabulary, stable token ids, characters, words, subword merges, pair counts, word counts/observation counter | `Tokenizer` | `src/tokenizer.js` | IDs are append-only. `decode(encode(text)) === text` for any text whose characters are learnable. New words are added as word tokens; feature 01 induces subword merges automatically during `observe()` from observed character-pair frequencies (bounded word counts/merges, merge provenance `{id,a,b,text,count,trigger,at,frequency,compressionGain,contexts,contextDiversity,wordTypes,prefixTypes,suffixTypes,interiorTypes,score,interpretation}`; a stem-prefix interpretation guard rejects suffix-only/suffix-dominant fragments and persists `rejectedMerges` with `subwordReport()`) and can be toggled with `setAutoSubwords`. Versioned serialization (`version: 3`) with idempotent v1/v2 migration that keeps old IDs. |
 | Experiences: taught examples, corrections, original replies, revision lineage, differential correction analyses, contextual scope, guidance records, confirmations/support, provenance, withdrawal audit | `ExperienceStore` | `src/experiences.js` | Single source of truth for user knowledge. Guidance is parsed out before storage. Corrections never delete the original reply; `support` counts confirmations, not edits; each real text change stores an analysis (spans with left/right context) in `corrections[]`, bounded to 32 entries per record. Withdrawn records stay for audit (`withdrawn`, `withdrawnAt`, `withdrawnReason`) and stop teaching/winning. Equivalences are stored as records with `kind: 'equivalence'`. |
 | Synaptic weights, neuron state, eligibility traces, dopamine, learned readout weights | `NeuralNetwork` (SNN + readout) | `src/neural.js` | LIF spiking cells (160–768, 12 synapses each), reward-modulated eligibility plasticity, and a learned sparse linear readout `tokenId → weights over neurons`. `learnSequence` runs a prompt-context→reply-token association phase (`learnPromptReply`) before next-token sequence learning, using deterministic negative tokens. Code cells depend only on the stable token id. |
-| Settings, chat transcript, recent-output signatures (repetition context), sequence counter, bounded entity-continuity and working-memory conversation state, spaced replay schedule, calibration predictions/outcomes, inquiry outcomes/pending question, attribution/credit/strategy/exploration outcome state | `Brain` | `src/brain.js` | Chat is UI history, not evidence. Recent output signatures are a bounded window used only for the repetition penalty. Entity turns (last 4, <=12 entities), working memory (<=6 goals, 12 entities, 6 unresolved, 12 resolved), replay schedule (<=64 entries, 2 replays/turn, 4 reps), calibration predictions and inquiry state (outcomes, pending, totals) are validated and persisted as optional snapshot fields; guidance never enters dialogue state. Features 25–30 add no persisted Brain-owned state: counterfactual evaluation is a temporary snapshot clone (`persisted:false`) and outcome predictions are rebuilt from derived transitions. Features 33–36 persist bounded outcome/evidence state (attribution 24 events/64 keys/16 origins; credit 16 events/64 keys/8 decisions; strategy 24 events/32 contexts/12 families; exploration 24 events, recent window 12) with snapshot validation, round trip and redacted diagnostics; no raw dialogue text is stored in these summaries. |
+| Settings, chat transcript, recent-output signatures (repetition context), sequence counter, bounded entity-continuity and working-memory conversation state, spaced replay schedule, calibration predictions/outcomes, inquiry outcomes/pending question, attribution/credit/strategy/exploration outcome state | `Brain` | `src/brain.js` | Chat is UI history, not evidence. Recent output signatures are a bounded window used only for the repetition penalty. Entity turns (last 4, <=12 entities), working memory (<=6 goals, 12 entities, 6 unresolved, 12 resolved), replay schedule (<=64 entries, 2 replays/turn, 4 reps), calibration predictions and inquiry state (outcomes, pending, totals) are validated and persisted as optional snapshot fields; guidance never enters dialogue state. Features 25–30 add no persisted Brain-owned state: counterfactual evaluation is a temporary snapshot clone (`persisted:false`) and outcome predictions are rebuilt from derived transitions. Features 33–36 persist bounded outcome/evidence   state (attribution 24 events/64 keys/16 origins; credit 16 events/64 keys/8 decisions; strategy 24 events/32 contexts/12 families; exploration 24 events, recent window 12) with snapshot validation, round trip and redacted diagnostics; no raw dialogue text is stored in these summaries. Features 37, 38 and 39 add bounded Brain-owned state: metacognition (24 keyless events, no dialogue text), self-supervised adjacent-key relations (<=128 relations/32 observations, generated replies refused), and resource scheduler (<=24 events, budget level/max units and stage utility/counters). Feature 40 owns <=3 checkpoints, <=16 evaluations, <=6 held-out tasks and auto interval 16; checkpoint payload excludes continual state itself and rollback restores the payload while preserving continual history. |
 | Derived language: n-gram counts, transition table, input↔reply associations, co-occurrence concept vectors (raw counts + lazy PPMI), context-clustered senses, abstract key classes with member links/exceptions, typed relations, positional substitution templates and bound multi-slot frames, phrase hierarchy/frames/followers, latent role frames, agreement frames with cue tables, analogical schemas/frames, provenance-aware multi-hop paths, scoped contradiction groups, belief claims and revision events, source reliability histories, temporal validity intervals, distributional context relations, episodic postings, consolidations, interference anchors, novelty key/pair statistics, inquiry frames, goal hypotheses, subgoal frames, constraint rules/implications, causal hypotheses, outcome state transitions, context associations, guidance evidence profiles, learned rewrite rules, canonical equivalence keys | `LanguageModel` | `src/language.js` | **Derived, never persisted.** Rebuilt from `ExperienceStore` + `Tokenizer` after corrections, deduped confirmations and equivalences. Feature state is lazily derived with dirty flags (`ensureConcepts`, `ensureSenses`, `ensureAbstractions`, `ensureRelations`, `ensurePhrases`, `ensureLatentRoles`, `ensureAgreement`, `ensureAnalogies`, `ensureContradictions`, `ensureEpisodicConceptIndex`; consolidation/interference/novelty/inquiry/goal/subgoal/constraint/causal/outcome stats rebuild through `_refreshStructure`) and toggled by `settings.features` via `src/features.js`; summaries expose provenance and diagnostics. Episodic postings update incrementally on append and rebuild on corrections/withdrawals. `goalCandidate`, `subgoalCandidate`, `constraintCandidate`,
    `causalCandidate`, `outcomeProfile`, strategy and exploration policies feed the generator/Brain
    real reply path (outcome predictions attach without reweighting; features 31–32 re-rank/refine
    candidate pools; features 33–34 attribution/credit factors; 35 strategy factors; 36 adaptive
-   pool/temperature before seeded selection). `reset()` + full `rebuild()` remains the reference path. |
+   pool/temperature before seeded selection; 37 metacognitive profile penalty before temperature;
+   38 self-supervised reply-key factor; 39 scheduler caps on retrieval docs, pool size, refinement
+   rounds and consolidation before execution). Features 40 checkpoint/evaluation/rollback live in
+   `Brain` over the same snapshot payload; `reset()` + full `rebuild()` remains the reference path. |
 
 Transient state: neuron activity vector during one generation, candidate list, diagnostics for the
 last turn. None of it is treated as durable evidence.
@@ -260,11 +265,13 @@ experiences/time (15 temporal knowledge, 16 entity continuity, 17 working memory
 composition, 27 constraint propagation, 28 counterfactual evaluation — **delivered**),
 causal/outcome (29 causal hypothesis learning, 30 bounded outcome prediction — **delivered**),
 candidate/refinement/attribution/credit (31–34 **delivered**), strategy/exploration (35–36
-**delivered**), metacognition (37–39), and evaluation/rollback (40, extends Phase 1 persistence).
-Each feature must add: explicit data contract, integration into the real path, ablation or
-controlled comparison, invented-content held-out test, persistence round trip, bounds and failure
-reporting. Features 01–36 evidence is in `docs/FEATURES.md`, `docs/features.phase9.json` and
-`docs/stress.phase9.json`.
+**delivered**), metacognition (37–39 — 37 metacognitive failure detection, 38 incremental
+self-supervised learning, 39 resource-aware inference scheduling — **delivered**), and
+evaluation/rollback (40 continual evaluation and rollback, extends Phase 1 persistence —
+**delivered**). Each feature adds: explicit data contract, integration into the real path, ablation
+or controlled comparison, invented-content held-out test, persistence round trip, bounds and
+failure reporting. Features 01–40 evidence is in `docs/FEATURES.md`, `docs/features.phase10.json`
+and `docs/stress.phase10.json`.
 
 ### Phase 4 — Surfaces, performance and evidence
 PWA/offline packaging, optional compact single-file build, mobile device verification, latency and
@@ -304,7 +311,12 @@ memory measurements across brain sizes, complete 40-feature metric matrix and au
   heuristic pairwise competition, structural refinement passes, lexical span/trace attribution,
   selective overlap/continuity/recency credit, generic-family strategy selection with Beta
   smoothing and adaptive exploration pool/temperature budgets; none makes semantic or real-world
+  causal claims. Features 37–40 add simple diagnostic metacognitive flags with a small soft
+  penalty, adjacent-key self-supervised counts only from labeled/guidance/real-user evidence,
+  bounded inference scheduling where only retrieval timing is measured in ms and constrained
+  budgets may skip refinement/consolidation, and small held-out continual evaluation probes with
+  snapshot-only rollback and heuristic tolerance/interval. None makes semantic or real-world
   causal claims. Details and ablation numbers are in `docs/FEATURES.md`; stress snapshot is
-  `docs/stress.phase9.json` (curve 0.6417→0.875→0.9583→1.00→1.00, 13/13 breaks).
+  `docs/stress.phase10.json` (curve 0.6417→0.8833→0.9583→1.00→1.00, 13/13 breaks).
 - Full Phase 2 limits and unproven claims are listed in `docs/PHASE2_REPORT.md`; Phase 3 stress
   coverage, fixes and remaining weak spots are listed in `docs/STRESS_REPORT.md`.

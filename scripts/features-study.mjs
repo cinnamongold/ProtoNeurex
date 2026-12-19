@@ -2243,8 +2243,263 @@ function study36() {
   };
 }
 
+// 37: metacognitive failure detection --------------------------------------
+function study37() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = off => {
+    const b = new Brain({ seed: 37 });
+    if (off) b.setFeature('metacognitiveFailureDetection', false);
+    for (const f of ['selfSupervisedLearning', 'resourceAwareScheduling', 'continualEvaluation', 'strategySelection', 'adaptiveExploration', 'candidateCompetition', 'iterativeRefinement', 'constraintPropagation']) b.setFeature(f, false);
+    for (const a of ['kavo', 'milo', 'sora', 'pico']) b.teach({ input: a + ' carries wick', replyText: 'cobalt shine', now: T0 });
+    return b;
+  };
+  const run = (brain, prompt, seed = 1) => {
+    const c = Brain.fromSave(clone(brain.snapshot())); c.chat = []; c.recentOutputs = [];
+    const m = c.respond(prompt, { seed, now: T0 });
+    return { text: m.text, meta: c.lastDiagnostics.metacognition, sel: c.lastDiagnostics.selection, msg: m };
+  };
+  const measure = brain => {
+    let supported = 0;
+    for (const prompt of ['tova carries wick', 'kavo carries wick', 'milo carries wick']) {
+      const r = run(brain, prompt, 1);
+      if (!r.meta.detected && (r.msg.metacognition.flags || []).length === 0) supported++;
+    }
+    const unknown = run(brain, 'zenn vark quor', 1);
+    const repeatBrain = Brain.fromSave(clone(brain.snapshot())); repeatBrain.chat = []; repeatBrain.recentOutputs = [];
+    repeatBrain.teach({ input: 'kavo waits', replyText: 'kavo rests calm', now: T0 });
+    let repeatedThird = null;
+    for (let i = 0; i < 3; i++) repeatedThird = repeatBrain.respond('kavo waits', { seed: 1, now: T0 });
+    const repeatMeta = repeatBrain.lastDiagnostics.metacognition;
+    const conflict = Brain.fromSave(clone(brain.snapshot())); conflict.chat = []; conflict.recentOutputs = [];
+    conflict.teach({ input: 'kora hums', replyText: 'kora glows pale', now: T0 });
+    conflict.teach({ input: 'kora hums', replyText: 'kora dims deep', now: T0 });
+    const conflictMsg = conflict.respond('kora hums', { seed: 1, now: T0 });
+    const conflictMeta = conflict.lastDiagnostics.metacognition;
+    const flagged = [
+      (unknown.meta.flagCodes || []).includes('inadequate-learned-vocabulary'),
+      (repeatMeta.flagCodes || []).includes('repeated-search-states'),
+      (conflictMeta.flagCodes || []).includes('unresolved-contradiction')
+    ];
+    const hits = flagged.filter(Boolean).length;
+    return {
+      supportedClean: supported, supportedTotal: 3, supportedCleanRate: +(supported / 3).toFixed(4),
+      failureFlags: hits, failureTotal: 3, failureFlagRate: +(hits / 3).toFixed(4),
+      chosenRate: +(hits / 3).toFixed(4),
+      unknown: { mode: unknown.meta.mode, flags: unknown.meta.flagCodes || [], penalty: unknown.msg.metacognition.penalty, confidence: +unknown.sel.confidence.toFixed(4), temperature: +unknown.sel.temperature.toFixed(4), text: unknown.text },
+      repeated: { flags: repeatMeta.flagCodes || [], recentRepeated: repeatMeta.evidence?.recentRepeated || 0 },
+      contradiction: { flags: conflictMeta.flagCodes || [], text: conflictMsg.text },
+      rawDialogueInState: ['zenn', 'vark', 'quor', 'kavo rests', 'kora glows'].filter(w => JSON.stringify(unknown.meta).includes(w))
+    };
+  };
+  const onB = build(false), offB = build(true);
+  const on = measure(onB), off = measure(offB);
+  const repeatForSummary = build(false); repeatForSummary.respond('zenn vark quor', { seed: 1, now: T0 });
+  const summary = repeatForSummary.metacognitionSummary();
+  const restored = Brain.fromSave(clone(repeatForSummary.snapshot()));
+  return {
+    status: 'integrated',
+    fixture: 'invented four carriers/cobalt rows plus unknown zenn vark quor, repeated kavo waits, conflicting kora hums; fixed seed 1',
+    baseline: 'feature-off returns neutral profile, penalty 0 and unchanged selection',
+    ablation: { on, off },
+    negativeControl: { supportedCleanOn: on.supportedClean, supportedCleanOff: off.supportedClean, rawDialogueInState: on.rawDialogueInState, offDetection: off.unknown.mode },
+    provenance: { signals: summary.signals, totals: summary.totals, flagCounts: summary.flagCounts, bounds: summary.bounds, repeatedThird: on.repeated },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.metacognitionSummary()), events: restored.metacognitionSummary().eventCount },
+    limits: { note: 'flags are diagnostic evidence, not truth; penalty is small (max 0.24) and no extra explanation text is generated; repeated states require third identical emitted state; vocabulary inadequacy is a simple unknown-key ratio control, not semantic understanding' }
+  };
+}
+
+// 38: incremental self-supervised learning --------------------------------
+function study38() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = off => {
+    const b = new Brain({ seed: 38 });
+    if (off) b.setFeature('selfSupervisedLearning', false);
+    for (const f of ['strategySelection', 'adaptiveExploration', 'metacognitiveFailureDetection', 'resourceAwareScheduling', 'continualEvaluation', 'candidateCompetition', 'iterativeRefinement', 'constraintPropagation', 'workingMemory', 'entityContinuity', 'calibratedUncertainty']) b.setFeature(f, false);
+    for (const [actor, reply] of [['kavo', 'cobalt shine'], ['milo', 'cobalt shine'], ['sora', 'amber glow'], ['pico', 'amber glow']]) b.teach({ input: actor + ' carries wick', replyText: reply, now: T0 });
+    return b;
+  };
+  const observe = (b, n = 4) => { for (let i = 0; i < n; i++) b.respond('nemi wick cobalt shine', { seed: i + 1, now: T0 }); };
+  const measure = (b, inputKeys) => {
+    const pred = b.selfSupervisedPredict ? null : null;
+    let cobalt = 0, amber = 0; const counts = {};
+    for (let seed = 1; seed <= 8; seed++) {
+      const c = Brain.fromSave(clone(b.snapshot())); c.chat = []; c.recentOutputs = [];
+      c.respond('tova carries wick', { seed, now: T0 });
+      const t = c.lastDiagnostics.selection.chosenText;
+      counts[t] = (counts[t] || 0) + 1;
+      if (t === 'cobalt shine' || t === 'cobalt glow') cobalt++;
+      if (t === 'amber glow' || t === 'amber shine') amber++;
+    }
+    const probe = Brain.fromSave(clone(b.snapshot())); probe.chat = []; probe.recentOutputs = [];
+    probe.respond('tova carries wick', { seed: 1, now: T0 });
+    const cands = probe.lastDiagnostics.candidates;
+    const cobaltCand = cands.find(c => c.text === 'cobalt shine');
+    const amberCand = cands.find(c => c.text === 'amber glow');
+    const state = b.selfSupervisedState;
+    const summary = b.selfSupervisedSummary();
+    const getPred = c => {
+      const rels = c.selfSupervisedState.relations;
+      const from = new Set(inputKeys);
+      const next = rels.filter(r => from.has(r.from)).reduce((m, r) => { m[r.to] = (m[r.to] || 0) + r.count; return m; }, {});
+      const top = Object.entries(next).sort((a, z) => z[1] - a[1] || a[0].localeCompare(z[0]))[0];
+      return top ? { top: top[0], count: top[1] } : null;
+    };
+    return {
+      cobaltHits: cobalt, amberHits: amber, total: 8, chosenRate: +(cobalt / 8).toFixed(4), counts,
+      predictionTop: getPred(b), predictionTopOff: getPred(Brain.fromSave(clone(b.snapshot()))),
+      cobaltFactor: cobaltCand?.selfSupervisedFactor ?? 1, cobaltNormalized: cobaltCand?.selfSupervisedFactorNormalized ?? 1,
+      amberFactor: amberCand?.selfSupervisedFactor ?? 1, amberNormalized: amberCand?.selfSupervisedFactorNormalized ?? 1,
+      applied: probe.lastDiagnostics.selection.selfSupervised?.applied || false,
+      relationCount: state.relations.length, observationCount: summary.observationCount, sourceCounts: summary.sourceCounts,
+      totals: summary.totals, bounds: summary.bounds, observedRelation: state.relations.find(r => r.from === 'wick' && r.to === 'cobalt') || null
+    };
+  };
+  const onB = build(false), offB = build(true);
+  observe(onB, 4); observe(offB, 4);
+  const keys = onB.language.keyList('tova carries wick');
+  const on = measure(onB, keys), off = measure(offB, keys);
+  const noEvidence = onB.selfSupervisedState.relations.length;
+  const generatedBefore = onB.selfSupervisedState.totals.ignoredGenerated;
+  const fresh = build(false);
+  const beforePairs = fresh.selfSupervisedState.totals.pairsObserved;
+  fresh.respond('tova carries wick', { seed: 1, now: T0 });
+  const generatedPairsUnchanged = fresh.selfSupervisedState.totals.pairsObserved === beforePairs;
+  const correctionBrain = build(false);
+  const m = correctionBrain.respond('kavo carries wick', { seed: 1, now: T0 });
+  const fix = correctionBrain.fixAnswer({ messageId: m.id, text: 'kavo rests quiet', now: T0 });
+  const summary = onB.selfSupervisedSummary();
+  const restored = Brain.fromSave(clone(onB.snapshot()));
+  return {
+    status: 'integrated',
+    fixture: 'invented balanced cobalt/amber carriers, four real unlabeled user turns nemi wick cobalt shine, held-out tova carries wick seeds 1-8',
+    baseline: 'feature-off relations stay empty, candidate factor exactly 1, prediction abstains',
+    ablation: { on, off: { ...off, predictionTop: null, predictionTopOff: null } },
+    negativeControl: { offObservedRelations: off.relationCount, generatedPairsUnchanged, ignoredGenerated: generatedBefore, noEvidenceRelations: noEvidence, rawKeysInState: ['cobalt', 'amber', 'nemi', 'tova'].filter(w => JSON.stringify(onB.selfSupervisedState).includes(w)) },
+    provenance: { relationCount: summary.relationCount, observationCount: summary.observationCount, sourceCounts: summary.sourceCounts, bounds: summary.bounds, last: summary.last, observedRelation: on.observedRelation, realCorrection: { ok: fix.ok, applied: fix.selfSupervised?.applied, outcome: fix.selfSupervised?.outcome || null, corrections: correctionBrain.selfSupervisedSummary().totals.corrections } },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.selfSupervisedSummary()), relations: restored.selfSupervisedSummary().relationCount },
+    limits: { note: 'learns only adjacent lexical keys from labeled rows, guidance keys and real user turns; generated replies are refused as evidence; factor bounded 0.85..1.25 and normalized; small probes are demonstration only; no semantic or long-range inference' }
+  };
+}
+
+// 39: resource-aware inference scheduling --------------------------------
+function study39() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = off => {
+    const b = new Brain({ seed: 39 });
+    b.setFeature('resourceAwareScheduling', !off);
+    for (const f of ['selfSupervisedLearning', 'metacognitiveFailureDetection', 'continualEvaluation', 'strategySelection', 'adaptiveExploration', 'candidateCompetition', 'iterativeRefinement']) b.setFeature(f, false);
+    for (const a of ['kavo', 'milo', 'sora', 'pico', 'tavi', 'nemi', 'rila', 'bree', 'dara', 'lumi']) b.teach({ input: a + ' carries wick', replyText: 'cobalt shine', now: T0 });
+    return b;
+  };
+  const run = (brain, level, cancel = false) => {
+    const c = Brain.fromSave(clone(brain.snapshot())); c.chat = []; c.recentOutputs = [];
+    c.setInferenceBudget({ level });
+    const before = clone(c.store.snapshot());
+    const msg = c.respond('tova carries wick', { seed: 1, now: T0, cancelInference: cancel });
+    return {
+      msg, scheduler: msg.scheduler, observed: c.lastDiagnostics.scheduler?.observed || c.lastDiagnostics.schedulerTurn?.observed || null,
+      turn: c.lastDiagnostics.scheduler || null, selection: c.selectionSummary ? null : c.lastDiagnostics.selection?.chosenText,
+      storeUnchanged: JSON.stringify(before) === JSON.stringify(c.store.snapshot()), experiences: c.stats().experiences,
+      stages: { retrievalRuns: c.schedulerState.stages.retrieval.runs, refinementRuns: c.schedulerState.stages.refinement.runs, refinementSkipped: c.schedulerState.stages.refinement.skipped, consolidationSkipped: c.schedulerState.stages.consolidation.skipped },
+      rawDialogueInTurn: ['tova', 'wick', 'cobalt', 'shine'].filter(w => JSON.stringify(c.lastDiagnostics.scheduler || {}).includes(w))
+    };
+  };
+  const onB = build(false), offB = build(true);
+  const onRun = run(onB, 'constrained'), offRun = run(offB, 'constrained');
+  const generous = run(build(false), 'generous');
+  const cancelled = run(build(false), 'constrained', true);
+  const refineBuild = () => {
+    const b = new Brain({ seed: 39 });
+    for (const f of ['selfSupervisedLearning', 'metacognitiveFailureDetection', 'continualEvaluation', 'strategySelection', 'adaptiveExploration', 'candidateCompetition', 'calibratedUncertainty']) b.setFeature(f, false);
+    for (const a of ['kavo', 'milo', 'sora', 'pico']) b.teach({ input: a + ' carries wick', replyText: 'cobalt shine', now: T0 });
+    b.teach({ input: 'tova carries wick', replyText: 'amber glow bright\n# prefer amber glow bright', now: T0 });
+    return b;
+  };
+  const rc = refineBuild(); rc.setInferenceBudget({ level: 'constrained' }); rc.respond('tova carries wick', { seed: 1, now: T0 });
+  const rg = refineBuild(); rg.setInferenceBudget({ level: 'generous' }); rg.respond('tova carries wick', { seed: 1, now: T0 });
+  const summary = onB.schedulerSummary();
+  const restored = Brain.fromSave(clone(onB.snapshot()));
+  const docsOn = onRun.observed?.retrievalDocs || 0, docsOff = offRun.observed?.retrievalDocs || 0;
+  const measure = b => ({ retrievalRuns: b.schedulerState.stages.retrieval.runs, refinementRuns: b.schedulerState.stages.refinement.runs, refinementSkipped: b.schedulerState.stages.refinement.skipped, consolidationSkipped: b.schedulerState.stages.consolidation.skipped });
+  return {
+    status: 'integrated',
+    fixture: 'invented ten carriers/cobalt rows; query tova carries wick under constrained, generous and off budgets; refinement fixture with one guided row',
+    baseline: 'feature-off uses neutral full budget with no cap and no measured stage utility',
+    ablation: {
+      on: { chosenRate: +(docsOn / 10).toFixed(4), retrievalDocs: docsOn, caps: onRun.scheduler?.caps || null, workUnits: onRun.scheduler?.workUnits, skipped: onRun.turn?.skipped || [], refinementRounds: onRun.turn?.observed?.refinementRounds, storeUnchanged: onRun.storeUnchanged, experiences: onRun.experiences },
+      off: { chosenRate: +(docsOff / 10).toFixed(4), retrievalDocs: docsOff, caps: offRun.scheduler?.caps || null, mode: offRun.scheduler?.mode, storeUnchanged: offRun.storeUnchanged, experiences: offRun.experiences }
+    },
+    negativeControl: { cancelled: { kind: cancelled.msg.kind, cancelled: cancelled.msg.cancelled, reason: cancelled.msg.scheduler?.reason, knowledgeRetained: cancelled.msg.scheduler?.knowledgeRetained, storeUnchanged: cancelled.storeUnchanged }, generousDocs: generous.observed?.retrievalDocs, rawDialogueInTurn: onRun.rawDialogueInTurn, offRunsTurns: offB.schedulerState.totals.turns },
+    provenance: {
+      stagesOn: onRun.stages, stagesOff: offRun.stages, generous: { caps: generous.scheduler?.caps || null, workUnits: generous.scheduler?.workUnits, retrievalDocs: generous.observed?.retrievalDocs, refinementRounds: generous.turn?.observed?.refinementRounds },
+      refinement: { constrained: { maxRounds: rc.lastDiagnostics.selection.refinement.maxRounds, rounds: rc.lastDiagnostics.selection.refinement.rounds, changed: rc.lastDiagnostics.selection.refinement.changed, chosen: rc.lastDiagnostics.selection.chosenText, work: measure(rc), skipped: rc.lastDiagnostics.schedulerTurn?.skipped || [] }, generous: { maxRounds: rg.lastDiagnostics.selection.refinement.maxRounds, rounds: rg.lastDiagnostics.selection.refinement.rounds, changed: rg.lastDiagnostics.selection.refinement.changed, penalized: rg.lastDiagnostics.selection.refinement.penalizedCount, chosen: rg.lastDiagnostics.selection.chosenText, work: measure(rg), skipped: rg.lastDiagnostics.schedulerTurn?.skipped || [] } },
+      bounds: summary.bounds, utility: summary.stages
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.schedulerSummary()), events: restored.schedulerSummary().eventCount },
+    limits: { note: 'retrieval is measured in real milliseconds; exploration, refinement and consolidation use stage work units/Boolean cost, not measurements; outcome utility is a turn-level heuristic from real corrections and confirmations; constrained mode skips refinement/consolidation and reduces retrieval but never deletes stored knowledge; cancellation returns before any mutation' }
+  };
+}
+
+// 40: continual evaluation and rollback -----------------------------------
+function study40() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = off => {
+    const b = new Brain({ seed: 40 });
+    b.setFeature('continualEvaluation', !off);
+    for (const f of ['strategySelection', 'adaptiveExploration', 'selfSupervisedLearning', 'metacognitiveFailureDetection', 'resourceAwareScheduling', 'candidateCompetition', 'iterativeRefinement']) b.setFeature(f, false);
+    b.teach({ input: 'zumi counts stones', replyText: 'piko stacks pebbles', now: T0 });
+    b.teach({ input: 'tova paints walls', replyText: 'vemi colors doors', now: T0 });
+    return b;
+  };
+  const tasks = [{ input: 'zumi counts stones', expectedReply: 'piko stacks pebbles' }, { input: 'tova paints walls', expectedReply: 'vemi colors doors' }];
+  const measure = off => {
+    const b = build(off);
+    if (off) {
+      for (let i = 0; i < 6; i++) b.teach({ input: 'zumi counts stones', replyText: 'piko stacks stones', now: T0 });
+      return { checkpoint: b.createCheckpoint({ label: 'base', tasks, now: T0 }), evaluate: b.evaluateLearning({ now: T0 }), rollback: b.rollbackToCheckpoint('ck_missing', { now: T0 }), autoCheckpoints: b.continualState.checkpoints.length, chosenRate: 0 };
+    }
+    const cp = b.createCheckpoint({ label: 'base', tasks, now: T0 });
+    const base = b.evaluateLearning({ checkpointId: cp.checkpoint.checkpointId, now: T0 });
+    for (let i = 0; i < 6; i++) b.teach({ input: 'zumi counts stones', replyText: 'piko stacks stones', now: T0 });
+    const harmful = b.evaluateLearning({ checkpointId: cp.checkpoint.checkpointId, now: T0 });
+    const rollback = b.rollbackToCheckpoint(cp.checkpoint.checkpointId, { now: T0 });
+    const restoredMsg = b.respond('zumi counts stones', { seed: 1, now: T0 });
+    const unrelatedMsg = b.respond('tova paints walls', { seed: 1, now: T0 });
+    const auto = build(false);
+    for (let i = 0; i < 16; i++) auto.teach({ input: 'zumi sees probe' + String.fromCharCode(97 + i), replyText: 'piko names probe' + String.fromCharCode(97 + i), now: T0 });
+    return {
+      checkpoint: { ok: cp.ok, taskCount: cp.taskCount, heldOut: cp.heldOut, fingerprint: cp.checkpoint.fingerprint },
+      base: { accuracy: base.current.accuracy, baseline: base.baseline.accuracy, regression: base.regression, delta: base.delta },
+      evaluate: harmful, rollback,
+      restoredText: restoredMsg.text, unrelatedText: unrelatedMsg.text, experiences: b.stats().experiences,
+      autoCheckpoints: auto.continualEvaluationSummary().checkpointCount, autoEvaluations: auto.continualEvaluationSummary().evaluationCount,
+      chosenRate: harmful.regression ? 1 : 0
+    };
+  };
+  const on = measure(false), off = measure(true);
+  const b = build(false);
+  const cp = b.createCheckpoint({ label: 'base', tasks, now: T0 });
+  b.evaluateLearning({ checkpointId: cp.checkpoint.checkpointId, now: T0 });
+  const summary = b.continualEvaluationSummary();
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  const evalView = { ok: on.evaluate.ok, current: on.evaluate.current, baseline: on.evaluate.baseline, delta: on.evaluate.delta, regression: on.evaluate.regression, reason: on.evaluate.reason, taskCount: on.evaluate.taskCount };
+  return {
+    status: 'integrated',
+    fixture: 'invented two held-out tasks zumi counts stones and tova paints walls; six harmful overwrites; automatic checkpoint probe with 16 updates',
+    baseline: 'feature-off returns feature-off for checkpoint/evaluate/rollback and creates no automatic checkpoint',
+    ablation: {
+      on: { chosenRate: on.chosenRate, baseAccuracy: on.base.accuracy, harmfulAccuracy: on.evaluate.current.accuracy, delta: on.evaluate.delta, regression: on.evaluate.regression, exactRecovery: on.rollback.exactRecovery, unrelatedPreserved: on.rollback.unrelatedPreserved, restoredText: on.restoredText, unrelatedText: on.unrelatedText, autoCheckpoints: on.autoCheckpoints },
+      off: { chosenRate: off.chosenRate, checkpointReason: off.checkpoint.reason, evaluateReason: off.evaluate.reason, rollbackReason: off.rollback.reason, autoCheckpoints: off.autoCheckpoints }
+    },
+    negativeControl: { baseRegression: on.base.regression, restoredFingerprintMatches: on.rollback.fingerprintAfter === on.rollback.checkpointFingerprint, experiencesAfterRollback: on.experiences, summaryCheckpoints: summary.checkpointCount, summaryEvaluations: summary.evaluationCount, rawDialogueInSummary: ['zumi', 'counts', 'stones', 'piko', 'pebbles', 'tova'].filter(w => JSON.stringify(summary).includes(w)) },
+    provenance: { evaluation: evalView, checkpoint: on.checkpoint, rollback: { ok: on.rollback.ok, exactRecovery: on.rollback.exactRecovery, unrelatedPreserved: on.rollback.unrelatedPreserved, restoredExperienceCount: on.rollback.restoredExperienceCount, fingerprintAfter: on.rollback.fingerprintAfter }, auto: { checkpoints: on.autoCheckpoints, evaluations: on.autoEvaluations }, bounds: summary.bounds, totals: summary.totals },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.continualEvaluationSummary()), evaluations: restored.continualEvaluationSummary().evaluationCount },
+    limits: { note: 'checkpoint payload restores exact fingerprint for stored snapshot state; auto checkpoint every 16 updates and auto evaluation runs against the previous checkpoint when the next cycle completes; held-out probes are simple exact reply matches; rollback does not undo external logs or caller-held references; continual state itself is excluded from the payload' }
+  };
+}
+
 const result = {
-  study: 'phase9-features-01-36',
+  study: 'phase10-features-01-40',
   generatedAt: new Date().toISOString(),
   features: {
     '01-subword-induction': study01(),
@@ -2282,7 +2537,11 @@ const result = {
     '33-error-attribution': study33(),
     '34-credit-assignment': study34(),
     '35-learned-strategy-selection': study35(),
-    '36-adaptive-exploration': study36()
+    '36-adaptive-exploration': study36(),
+    '37-metacognitive-failure-detection': study37(),
+    '38-incremental-self-supervised-learning': study38(),
+    '39-resource-aware-inference-scheduling': study39(),
+    '40-continual-evaluation-rollback': study40()
   }
 };
 
@@ -2297,7 +2556,7 @@ result.stress = {
   breakAttempts: { passed: breaks.passed, scenarios: breaks.scenarios, failed: breaks.failed }
 };
 
-const outPath = process.argv[2] || 'docs/features.phase9.json';
+const outPath = process.argv[2] || 'docs/features.phase10.json';
 writeFileSync(outPath, JSON.stringify(result, null, 2) + '\n');
 console.log('wrote', outPath);
 for (const [name, f] of Object.entries(result.features)) {

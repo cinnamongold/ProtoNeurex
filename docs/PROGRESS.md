@@ -14,28 +14,31 @@ constraint propagation, counterfactual reasoning, causal hypothesis learning, bo
 prediction) with guidance/temporal-baseline regressions fixed. Phase 9 delivered features 31–36
 (internal candidate competition, iterative response refinement, error attribution, credit
 assignment across turns, learned strategy selection, adaptive exploration) with real-path wiring,
+ablations, controls, persistence and redaction. Phase 10 delivered features 37–40 (metacognitive
+failure detection, incremental self-supervised learning, resource-aware inference scheduling,
+continual evaluation and rollback) with real-path wiring, checkpoints/rollback, cancellation,
 ablations, controls, persistence and redaction. See `docs/FEATURES.md` for the
-01–36 status table, per-feature contracts, ablations, negative controls, alignment notes and limits.
+01–40 status table, per-feature contracts, ablations, negative controls, alignment notes and limits.
 See `docs/PHASE2_REPORT.md` for Phase 2 and `docs/STRESS_REPORT.md` for Phase 3.
 
 The attached spec is saved verbatim at
 `docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt` (commit `c9daaaf`). Features
 01–06 were re-read against its exact wording and mismatches fixed; features 07–30 were built from
-the spec one by one. Full 01–30 numbers are in `docs/features.phase8.json`; stress snapshot is
-`docs/stress.phase8.json`. Earlier snapshots remain in `docs/features.phase7.json`,
-`docs/stress.phase7.json`, `docs/features.phase6.json` and `docs/stress.phase6.json`.
+the spec one by one. Full 01–40 numbers are in `docs/features.phase10.json`; stress snapshot is
+`docs/stress.phase10.json`. Earlier snapshots remain in `docs/features.phase9.json`,
+`docs/stress.phase9.json`, `docs/features.phase8.json`, `docs/stress.phase8.json`,
+`docs/features.phase7.json`, `docs/stress.phase7.json`, `docs/features.phase6.json` and
+`docs/stress.phase6.json`.
 
 ## GitHub
 
-Checked once at the start of this phase on 2026-12-19: `GITHUB_TOKEN` / `GH_TOKEN` are unset and
-there is no `gh` CLI or credential helper, so the repository `cinnamongold/ProtoNeurex` could not
-be created or pushed. The remote `cinnamongold/ProtoNeuronz` was not touched. Commits are local so
-work is not lost. To push later:
-
-```bash
-git remote add origin https://github.com/cinnamongold/ProtoNeurex.git
-git push -u origin HEAD
-```
+Checked once on 2026-12-19: `GITHUB_TOKEN` was present (read-only verification via GitHub API
+showed auth user `cinnamongold`, id 144080127; no `gh` CLI). The PRIVATE repository
+`https://github.com/cinnamongold/ProtoNeurex` was created under the authenticated account,
+`origin` was set to it, and branch `freebuff/ae209b63ba3ba8ecbb39ef78` plus tags were pushed with
+the remote head and tree verified. Upstream `cinnamongold/protoneuronz` was not touched. Token
+values stay out of files, logs and replies. Phase 10 commits were pushed to the same private
+repository and the remote head was verified against local HEAD.
 
 ## Milestones
 
@@ -93,16 +96,21 @@ git push -u origin HEAD
 - [x] Feature 35 learned strategy selection (`8dbe803`): `src/strategies.js` generic origin families + computation-trace circumstance buckets, real correction failures and matching teach confirmations, Beta bucket/global smoothing with bounded 0.70–1.30 factor, merged candidate best route, bounded 32 contexts/12 families/24 events, redaction; `tests/features-35-learned-strategy-selection.test.mjs` (8); held-out task family fixed seeds target 11/12 (0.9167) on vs 7/12 (0.5833) off, guided factor 0.7, confirmation boost 1.1667.
 - [x] Feature 36 adaptive exploration (`1978c43`): `src/exploration.js` bounded pool 3–8 and temperature multiplier 0.55–1.75 from novelty, confidence and Beta-smoothed recent real outcomes (window 12, 24 events), persisted provenance and redaction, deterministic fixed seeds; `tests/features-36-adaptive-exploration.test.mjs` (8); familiar pool 6/multiplier 0.9298 vs novel pool 8/multiplier 1.4333 (off pool 6/multiplier 1), failure/success pressures ±0.1111; legacy exact-baseline fixtures isolate feature 36 off.
 - [x] Phase 9 study and docs: `scripts/features-study.mjs` extended to 01–36 and `docs/features.phase9.json` written; `docs/stress.phase9.json` curve 0.6417→0.875→0.9583→1.00→1.00 with 13/13 breaks; `docs/FEATURES.md`, README and ARCHITECTURE updated; final `npm test` 357/357 pass, anti-hardcoding 3/3.
+- [x] Part A private repository publish: checked `GITHUB_TOKEN` once (auth user `cinnamongold`), created PRIVATE `https://github.com/cinnamongold/ProtoNeurex`, set `origin`, pushed branch and tags, verified remote head and tree via API; upstream `cinnamongold/protoneuronz` untouched.
+- [x] Feature 37 metacognitive failure detection: `src/metacognition.js` bounded profile/state/summary for unsupported inference, unresolved contradiction, repeated search states and inadequate vocabulary; penalty max 0.24 lowers confidence before temperature; unknown input and repeated/conflict real paths wired; snapshot validation/redaction; `tests/features-37-metacognitive-failure-detection.test.mjs` (8); three real failure probes flag rate 1.00 on vs 0 off, supported clean 3/3 both.
+- [x] Feature 38 incremental self-supervised learning: `src/selfsupervised.js` adjacent-key predictive relations from labeled rows, guidance keys and real user turns; generated replies refused; bounded 128 relations/32 observations, candidate factor 0.85–1.25 normalized; `tests/features-38-self-supervised-learning.test.mjs` (8); held-out cobalt family 7/8 (0.875) on vs 4/8 (0.50) off, prediction top `cobalt` on vs abstain off, generated pair counts unchanged.
+- [x] Feature 39 resource-aware inference scheduling: `src/scheduler.js` pure bounded plan (constrained 4/balanced 8/generous 12 units, clamp 4–24) caps docs/pool/refinement/consolidation from budget and measured real correction/confirmation utility; default generous preserves old behaviour; cancellation via `cancelInference:true` before mutation; bounded 24-event state/redaction; `tests/features-39-resource-aware-scheduling.test.mjs` (8); constrained retrieves 4/10 docs vs off 10/10, refinement rounds 0 vs generous 2, store unchanged, cancelled snapshot unchanged.
+- [x] Feature 40 continual evaluation and rollback: `src/continual.js` plus Brain checkpoints/evaluate/rollback with payload excluding continual state, deterministic held-out probes, tolerance 0.15 reliable-baseline guard, auto checkpoint every 16 updates and auto evaluation at next cycle, rollback exact fingerprint and preserved continual history, bounded 3 checkpoints/16 evaluations/6 tasks, validation/redaction; `tests/features-40-continual-evaluation-rollback.test.mjs` (8); baseline 1.0/harmful 0.5 delta -0.50 regression true (rate 1.00 vs 0 off), rollback exact/unrelated preserved, auto cycle detects poisoned probe.
+- [x] Phase 10 study and docs: `scripts/features-study.mjs` extended to 01–40 and `docs/features.phase10.json` written; `docs/stress.phase10.json` curve 0.6417→0.8833→0.9583→1.00→1.00 with 13/13 breaks; `docs/FEATURES.md`, README and ARCHITECTURE updated; final `npm test` 389/389 pass, anti-hardcoding 3/3; legacy exact-baseline fixtures isolate new features off where needed.
 
 ## Next
 
-Features 01–36 are delivered and documented at a clean local commit; features 37–40 from the
-spec remain planned. Phase 4 surfaces/packaging remain planned. Weak spots are tracked in
-`docs/FEATURES.md` (bounded heuristics for consolidation/interference/replay/novelty/calibration/
-inquiry, goal/subgoal/constraint/causal/outcome reasoning and competition/refinement/attribution/
-credit/strategy/exploration, small invented fixtures, soft belief/source/temporal penalties, lazy
-concept postings, one-fixture index timing, learned-clarification-frame limits, explicit-only
-counterfactuals, and no real-world outcome or causal claims). Optional push of local commits to
-`cinnamongold/ProtoNeurex` needs credentials in this
-environment; token check at phase start on 2026-12-19: `GITHUB_TOKEN` / `GH_TOKEN` are unset
-(`TOKEN_MISSING`), so no push was made and the remote `ProtoNeuronz` was not touched.
+Features 01–40 are delivered, documented, committed locally and pushed to the private repository
+`cinnamongold/ProtoNeurex` (remote head verified). Phase 4 surfaces/packaging remain planned. Weak
+spots are tracked in `docs/FEATURES.md` (bounded heuristics for consolidation/interference/replay/
+novelty/calibration/inquiry, goal/subgoal/constraint/causal/outcome reasoning, competition/
+refinement/attribution/credit/strategy/exploration, metacognitive flags/self-supervised adjacent
+keys/scheduler stage-cost heuristics/continual probe sets, small invented fixtures, soft belief/
+source/temporal penalties, lazy concept postings, one-fixture index timing, learned-clarification-
+frame limits, explicit-only counterfactuals, snapshot-only rollback, and no real-world outcome or
+causal claims).

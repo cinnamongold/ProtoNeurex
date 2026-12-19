@@ -1,0 +1,291 @@
+{
+  "learningCurve": {
+    "checkpoints": [
+      10,
+      50,
+      100,
+      200,
+      500
+    ],
+    "heldOutCount": 24,
+    "evalSeeds": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "curve": [
+      {
+        "taught": 10,
+        "teachMs": 118.1,
+        "turns": 120,
+        "statusTurns": 0,
+        "expectedChosenRate": 0.6417,
+        "expectedCandidateRate": 0.9167,
+        "expectedTopRankRate": 0.7083,
+        "mrr": 0.8026,
+        "groupAChosenRate": 0.6333,
+        "groupBChosenRate": 0.65,
+        "sampleFailures": [
+          {
+            "input": "tavi meets vemi",
+            "expected": "vemi greets tavi by the gate.",
+            "got": "vemi hands tavi a bright lantern.",
+            "kind": "generated"
+          },
+          {
+            "input": "tavi meets vemi",
+            "expected": "vemi greets tavi by the gate.",
+            "got": "vemi hands tavi a bright lantern.",
+            "kind": "generated"
+          },
+          {
+            "input": "tavi meets vemi",
+            "expected": "vemi greets tavi by the gate.",
+            "got": "vemi hands tavi a bright lantern.",
+            "kind": "generated"
+          },
+          {
+            "input": "sora meets fenn",
+            "expected": "fenn greets sora by the gate.",
+            "got": "fenn hands sora a bright lantern.",
+            "kind": "generated"
+          },
+          {
+            "input": "sora meets fenn",
+            "expected": "fenn greets sora by the gate.",
+            "got": "fenn hands sora a bright lantern.",
+            "kind": "generated"
+          }
+        ]
+      },
+      {
+        "taught": 50,
+        "teachMs": 1977.8,
+        "turns": 120,
+        "statusTurns": 0,
+        "expectedChosenRate": 0.8833,
+        "expectedCandidateRate": 1,
+        "expectedTopRankRate": 0.875,
+        "mrr": 0.9375,
+        "groupAChosenRate": 0.8667,
+        "groupBChosenRate": 0.9,
+        "sampleFailures": [
+          {
+            "input": "ren meets dune",
+            "expected": "dune greets ren by the gate.",
+            "got": "dune hands ren a bright lantern.",
+            "kind": "generated"
+          },
+          {
+            "input": "fira meets niru",
+            "expected": "niru greets fira by the gate.",
+            "got": "niru hands fira a bright lantern.",
+            "kind": "generated"
+          },
+          {
+            "input": "fira meets niru",
+            "expected": "niru greets fira by the gate.",
+            "got": "niru hands fira a bright lantern.",
+            "kind": "generated"
+          },
+          {
+            "input": "daro meets hono",
+            "expected": "hono greets daro by the gate.",
+            "got": "hono hands daro a bright lantern.",
+            "kind": "generated"
+          },
+          {
+            "input": "daro meets hono",
+            "expected": "hono greets daro by the gate.",
+            "got": "hono hands daro a bright lantern.",
+            "kind": "generated"
+          }
+        ]
+      },
+      {
+        "taught": 100,
+        "teachMs": 4720,
+        "turns": 120,
+        "statusTurns": 0,
+        "expectedChosenRate": 0.9583,
+        "expectedCandidateRate": 1,
+        "expectedTopRankRate": 0.9583,
+        "mrr": 0.9792,
+        "groupAChosenRate": 0.9167,
+        "groupBChosenRate": 1,
+        "sampleFailures": [
+          {
+            "input": "sora meets fenn",
+            "expected": "fenn greets sora by the gate.",
+            "got": "fenn hands sora a bright lantern.",
+            "kind": "generated"
+          },
+          {
+            "input": "sora meets fenn",
+            "expected": "fenn greets sora by the gate.",
+            "got": "fenn hands sora a bright lantern.",
+            "kind": "generated"
+          },
+          {
+            "input": "sora meets fenn",
+            "expected": "fenn greets sora by the gate.",
+            "got": "fenn hands sora a bright lantern.",
+            "kind": "generated"
+          },
+          {
+            "input": "sora meets fenn",
+            "expected": "fenn greets sora by the gate.",
+            "got": "fenn hands sora a bright lantern.",
+            "kind": "generated"
+          },
+          {
+            "input": "sora meets fenn",
+            "expected": "fenn greets sora by the gate.",
+            "got": "fenn hands sora a bright lantern.",
+            "kind": "generated"
+          }
+        ]
+      },
+      {
+        "taught": 200,
+        "teachMs": 12712.2,
+        "turns": 120,
+        "statusTurns": 0,
+        "expectedChosenRate": 1,
+        "expectedCandidateRate": 1,
+        "expectedTopRankRate": 1,
+        "mrr": 1,
+        "groupAChosenRate": 1,
+        "groupBChosenRate": 1,
+        "sampleFailures": []
+      },
+      {
+        "taught": 500,
+        "teachMs": 79218.4,
+        "turns": 120,
+        "statusTurns": 0,
+        "expectedChosenRate": 1,
+        "expectedCandidateRate": 1,
+        "expectedTopRankRate": 1,
+        "mrr": 1,
+        "groupAChosenRate": 1,
+        "groupBChosenRate": 1,
+        "sampleFailures": []
+      }
+    ]
+  },
+  "breaks": {
+    "scenarios": 13,
+    "passed": 13,
+    "failed": 0,
+    "failures": [],
+    "results": [
+      {
+        "name": "contradictory teachings keep both answers and flag ambiguity",
+        "passed": true,
+        "thrown": null,
+        "ms": 94.8,
+        "failedChecks": [],
+        "checkCount": 5
+      },
+      {
+        "name": "misleading guidance and injection phrases stay separate from dialogue",
+        "passed": true,
+        "thrown": null,
+        "ms": 200,
+        "failedChecks": [],
+        "checkCount": 8
+      },
+      {
+        "name": "guidance-only input and empty input never create dialogue",
+        "passed": true,
+        "thrown": null,
+        "ms": 0.5,
+        "failedChecks": [],
+        "checkCount": 9
+      },
+      {
+        "name": "gibberish, emoji and non-Latin text work without crashing",
+        "passed": true,
+        "thrown": null,
+        "ms": 40.5,
+        "failedChecks": [],
+        "checkCount": 21
+      },
+      {
+        "name": "very long messages complete and stay usable",
+        "passed": true,
+        "thrown": null,
+        "ms": 1406.4,
+        "failedChecks": [],
+        "checkCount": 5
+      },
+      {
+        "name": "runaway repetition stays bounded and never empties answers",
+        "passed": true,
+        "thrown": null,
+        "ms": 166.6,
+        "failedChecks": [],
+        "checkCount": 4
+      },
+      {
+        "name": "hundreds of rapid corrections and one huge edit stay bounded",
+        "passed": true,
+        "thrown": null,
+        "ms": 434.2,
+        "failedChecks": [],
+        "checkCount": 10
+      },
+      {
+        "name": "deleting or corrupting an experience mid-stream does not crash",
+        "passed": true,
+        "thrown": null,
+        "ms": 33.3,
+        "failedChecks": [],
+        "checkCount": 4
+      },
+      {
+        "name": "whitespace tricks and odd characters stay stable",
+        "passed": true,
+        "thrown": null,
+        "ms": 28.6,
+        "failedChecks": [],
+        "checkCount": 8
+      },
+      {
+        "name": "prompt injection in taught text is treated as data only",
+        "passed": true,
+        "thrown": null,
+        "ms": 24.4,
+        "failedChecks": [],
+        "checkCount": 4
+      },
+      {
+        "name": "corrupted or old backups never replace the richer save",
+        "passed": true,
+        "thrown": null,
+        "ms": 69.8,
+        "failedChecks": [],
+        "checkCount": 10
+      },
+      {
+        "name": "saving while storage is full rolls back and keeps the rich save",
+        "passed": true,
+        "thrown": null,
+        "ms": 38.3,
+        "failedChecks": [],
+        "checkCount": 6
+      },
+      {
+        "name": "app stays usable after the whole stress run",
+        "passed": true,
+        "thrown": null,
+        "ms": 13.5,
+        "failedChecks": [],
+        "checkCount": 2
+      }
+    ]
+  }
+}

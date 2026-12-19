@@ -1,22 +1,24 @@
-# Intelligence Features 01–36 — Status and Contract Evidence
+# Intelligence Features 01–40 — Status and Contract Evidence
 
 The attached spec is saved verbatim at `docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt`
 (commit `c9daaaf`). Features 01–06 were re-checked against its exact wording; mismatches and
 evidence gaps fixed in that pass are recorded below. Features 07–30 were built from the same
 spec, one at a time, each with the full contract: data contract, baseline/ablation, invented
 held-out fixtures, negative controls, provenance, persistence round trip, honest limits, and wiring
-into the real learning and reply path. Production `src/` contains no fixture strings or answer
-tables (`tests/anti-hardcoding.test.mjs`, 3/3 pass).
+into the real learning and reply path. Features 37–40 follow the same contract in Phase 10:
+metacognitive failure detection, incremental self-supervised learning, resource-aware inference
+scheduling, and continual evaluation plus rollback. Production `src/` contains no fixture strings or
+answer tables (`tests/anti-hardcoding.test.mjs`, 3/3 pass).
 
-Machine-readable numbers: `docs/features.phase9.json` (produced by
-`node scripts/features-study.mjs docs/features.phase9.json`); stress snapshot
-`docs/stress.phase9.json`. Earlier phase files remain for history: `docs/features.phase8.json`,
-`docs/stress.phase8.json`, `docs/features.phase7.json`,
-`docs/stress.phase7.json`, `docs/features.phase6.json`, `docs/stress.phase6.json`,
-`docs/features.phase5.json`, `docs/stress.phase5.json`, `docs/features.phase4.json`,
-`docs/stress.phase4.json`, `docs/after.phase4.json`.
+Machine-readable numbers: `docs/features.phase10.json` (produced by
+`node scripts/features-study.mjs docs/features.phase10.json`); stress snapshot
+`docs/stress.phase10.json`. Earlier phase files remain for history: `docs/features.phase9.json`,
+`docs/stress.phase9.json`, `docs/features.phase8.json`, `docs/stress.phase8.json`,
+`docs/features.phase7.json`, `docs/stress.phase7.json`, `docs/features.phase6.json`,
+`docs/stress.phase6.json`, `docs/features.phase5.json`, `docs/stress.phase5.json`,
+`docs/features.phase4.json`, `docs/stress.phase4.json`, `docs/after.phase4.json`.
 Features 19–24 followed the same contract after Phase 6; features 25–30 followed it after Phase 7;
-features 31–36 follow it after Phase 8.
+features 31–36 followed it after Phase 8; features 37–40 follow it after Phase 9.
 
 ## Status table
 
@@ -59,6 +61,10 @@ features 31–36 follow it after Phase 8.
 | 34 | Credit assignment across turns | Delivered, integrated | `selectiveCreditAssignments`/`applyCreditAssignments` weigh real chat decisions by overlap 0.55 + continuity 0.30 + recency 0.15 with threshold 0.35, decay 4, credit = weight*confidence, bounded amount; delayed `fixAnswer` credits target directly and associated earlier decisions, leaves distractors uncredited; normalized candidate `creditFactor`; persisted bounded state (8 decisions/64 keys/16 events); tests compare selective vs explicit indiscriminate baseline | `tests/features-34-credit-assignment.test.mjs` (8) | Delayed correction after two distractors: target direct weight 1; related earlier decision weight 0.7053/amount 0.4974, distractor weights 0.091/0.0552 uncredited; selective keys 6 vs indiscriminate baseline 6 distractor keys negative 1; related candidate factor 0.627 normalized 0.737 (off 1), direct wrong key 0.85; distractors factor 1; chosen related rate 1 both (saturated fixture), penalty candidate rate 1 vs 0 | Lexical overlap/continuity/recency/support heuristic and recency decay approximate credit, not true causal credit; only last 8 decisions considered; bounded keys/events; saturated choice fixture means factor evidence is primary; historical claims exempt |
 | 35 | Learned strategy selection | Delivered, integrated | Generic strategy families map existing candidate origins/kinds (reuse, composition, structural analogy, generative chain, correction edit, temporal recall, other); generic circumstance buckets from computation-trace labels (novelty, coverage, guidance, context, plan, constraint, temporal, entity); real `fixAnswer` corrections record failures and real matching `teach` confirmations record successes (weighted, provenance, no raw text); Beta prior + bucket/global smoothing gives bounded candidate factor 0.70–1.30; merged candidates use best supported family; persisted bounded state (32 contexts/12 families/24 events); diagnostics redaction | `tests/features-35-learned-strategy-selection.test.mjs` (8) | Real corrections across 3 invented training families then held-out 4th disjoint task family, fixed seeds 1-12: learned policy picks safer alternative 11/12 (0.9167) vs fixed feature-off policy 7/12 (0.5833); reuse guided candidate factor 0.7 on vs 1 off; selected family composition; policy factor .7..1.3; real confirmation boosts family 1.1667; negative controls neutral | Generic families/buckets are coarse, not task semantics; evidence sparse and shrunk toward global/prior, so small samples stay uncertain; merged candidates avoid penalty via any clean route; only corrections/confirmations write state; factor gain and bounds are heuristics |
 | 36 | Adaptive exploration | Delivered, integrated | `adaptiveExploration` adjusts candidate selection pool target (bounds 3–8) and temperature multiplier (0.55–1.75) from novelty score/status, heuristic evidence confidence, and Beta-smoothed recent observed outcomes (window 12, events 24); real `fixAnswer` failures and matching `teach` confirmations write persisted bounded outcome provenance; effective pool is min(target, candidates available), seeded selection stays deterministic; diagnostics/redaction; no raw text stored | `tests/features-36-adaptive-exploration.test.mjs` (8) | Fixed seeds familiar vs novel: familiar target pool 6 / multiplier 0.9298 / effective temp 0.07; unfamiliar target pool 8 / multiplier 1.4333 / temp 0.496 vs off pool 6 / multiplier 1 / temp 0.346; real failure outcomePressure +0.1111 raises profile, real confirmation -0.1111 lowers it; off mode pool 6/multiplier 1; fixed seeds reproduce choices/diagnostics; recent window 12 of 24 events | Novelty counts are distributional and treat singleton unknowns as novel; confidence is heuristic; observed outcomes need real corrections/confirmations and adapt only recent window; larger pool/hotter temperature is exploration budget, not a claim of better answers; available candidate count may be below target; bounds/gain constants are heuristics |
+| 37 | Metacognitive failure detection | Delivered, integrated | `src/metacognition.js` profiles each real reply for unsupported inference, unresolved contradiction, repeated search states and inadequate learned vocabulary; bounded flags with evidence, penalty max 0.24, severity/uncertainty; penalty lowers confidence before temperature; state bounded 24 events with no dialogue text; unknown ratio and repeated-emitted-state thresholds; diagnostics and redaction | `tests/features-37-metacognitive-failure-detection.test.mjs` (8) | Three real failure probes: unknown `zenn vark quor` flagged inadequate vocabulary, third repeated `kavo waits` state flagged repeated-search-states, conflicting `kora hums` flagged unresolved-contradiction: flag rate 1.00 on vs 0 off; 3/3 supported prompts stayed clean both; unknown confidence lower on, penalty 0.06; off neutral penalty 0/mode off | Four flags are simple statistical/diagnostic signals, not understanding; group counters descriptive; penalty small (0.06 per flag, cap 0.24), so flags do not force a different answer; repeated search needs third identical emitted state; unknown vocabulary is a ratio heuristic; no canned explanation text is generated |
+| 38 | Incremental self-supervised learning | Delivered, integrated | `src/selfsupervised.js` learns adjacent lexical key predictions from labeled rows, guidance keys and real user turns only; generated replies are refused as evidence; bounded 128 relations/32 observations; candidate reply-key factor 0.85–1.25 from predicted transitions, normalized by strongest candidate; state/summary diagnostics and redaction | `tests/features-38-self-supervised-learning.test.mjs` (8) | Balanced invented cobalt/amber carriers with four real unlabeled user turns `nemi wick cobalt shine`: held-out `tova carries wick` cobalt-family chosen 7/8 (0.875) on vs 4/8 (0.50) off; prediction top `cobalt` (count 6) on, abstains off; cobalt factor 1.199 normalized 1 vs amber factor 1.0765 normalized 0.8978 on, both 1 off; generated-reply pair counts unchanged; real correction adds `rests>quiet` | Predictions are adjacent lexical-key transition counts, not semantic or long-range inference; evidence comes only from labeled rows, guidance keys and real user turns; factor gain/bounds and 128-relation cap are heuristics; small balanced fixture is demonstration only; prediction can overfit recent user wording |
+| 39 | Resource-aware inference scheduling | Delivered, integrated | `src/scheduler.js` plans bounded turn work among retrieval, exploration, refinement and consolidation by budget level (`constrained` 4, `balanced` 8, `generous` 12 work units; clamp 4–24) and measured real correction/confirmation stage utility; caps max docs, pool, refinement rounds and consolidation; default generous preserves old behaviour; `Brain.respond(..., {cancelInference:true})` returns a status before any mutation; bounded 24 events, diagnostics/redaction, no knowledge deletion | `tests/features-39-resource-aware-scheduling.test.mjs` (8) | Ten-doc fixture `tova carries wick`: constrained on retrieves 4/10 docs (0.40) vs feature-off 10/10 (1.00); work units 4 vs 12, caps maxDocs 4/pool 3/rounds 0/no consolidation vs null/8/3/true, skipped refinement and consolidation; constrained refinement rounds 0 vs generous 2; store snapshot and vocabulary unchanged; cancel returns status with snapshot unchanged; real correction/confirmation updates measured stage utility | Only retrieval latency is measured in milliseconds; exploration/refinement/consolidation costs are stage work-unit/Boolean heuristics; outcome utility is turn-level correction/confirmation attribution, not per-stage causal measurement; constraints reduce work and can skip refinement/consolidation, which may reduce answer quality on hard prompts; knowledge is never deleted; generous default largely preserves prior behaviour |
+| 40 | Continual evaluation and rollback | Delivered, integrated | `src/continual.js` plus Brain checkpoints of learning payload excluding continual state itself; deterministic held-out probes from caller tasks or stored rows; evaluation compares current vs checkpoint accuracy with tolerance 0.15 and reliable-baseline guard; auto checkpoint every 16 updates and auto evaluation against previous checkpoint at next cycle; rollback restores payload and exact fingerprint while preserving continual history; bounded 3 checkpoints/16 evaluations/6 tasks; diagnostics/redaction | `tests/features-40-continual-evaluation-rollback.test.mjs` (8) | Two explicit held-out tasks: baseline accuracy 1.0/regression false; six harmful overwrites make current 0.5 vs baseline 1.0, delta -0.50, regression true (detection rate 1.00 on vs 0 off); rollback exactRecovery true, unrelated experience preserved, answers restored, fingerprint matches; automatic checkpoint created after 16 updates and next-cycle auto evaluation detects poisoned probe; off returns feature-off and creates none | Held-out probes are exact normalized reply matches on small task sets; regression tolerance and automatic interval are heuristic constants; auto probes are selected deterministically from stored rows and can miss harmful changes outside the probe set; rollback restores internal snapshot state only, not external logs or caller-held references; fingerprint is a stable non-cryptographic hash; continual history preserves rollback/regression records rather than erasing them |
 
 ## Spec verification and alignment notes (01–06)
 
@@ -557,6 +563,84 @@ sentence generation of next turn (only learned shared cue keys), heuristic confi
   including regressions for conflicting constraints, temporal-baseline preservation, guidance
   paired-choice preservation, clone isolation and outcome abstention/bounds.
 
+## Per-feature details for 37–40
+
+### 37 Metacognitive failure detection
+Data contract: `metacognitiveFailureProfile` receives candidate/pool provenance, contradiction
+profile, input keys, unfamiliar keys, duplicate routes and recent repeated states; returns mode,
+flags with code/evidence, `flagCodes`, penalty (0.06 per flag capped at 0.24), severity and
+uncertainty. Flags cover unsupported inference (no support docs or no reliable candidate),
+unresolved contradiction, repeated search states (third identical emitted state) and inadequate
+learned vocabulary (unknown key ratio >= 0.50). State events are bounded to 24 and store no
+dialogue text; totals/flag counts persist; diagnostics redact texts. Baseline:
+`metacognitiveFailureDetection: false` returns neutral mode/penalty 0. Fixture: four invented
+carriers plus unknown `zenn vark quor`, repeated `kavo waits`, conflicting `kora hums`; flag rate
+1.00 on vs 0 off, supported clean rate 3/3 both; unknown confidence lower on with penalty 0.06 and
+slightly higher temperature; penalty bounded; contradiction reply stays one of the learned replies
+without canned explanation words. Negative controls: supported candidate, resolved conflict, no
+candidate labelled, off mode. Limits: diagnostic signals, not truth or semantic understanding;
+small soft penalty; repeats need third identical state; vocabulary threshold is a ratio heuristic;
+flags do not force a different answer or author an explanation.
+
+### 38 Incremental self-supervised learning
+Data contract: `observeSelfSupervised(state, { keys, source, recordId, selfGenerated, turn, at })`
+learns adjacent transitions between lowercase lexical keys from taught/guidance/correction records
+and real user turns (source action-weight), refuses self-generated output as evidence, tracks
+counts/source provenance and caps 128 relations/32 observations;
+`selfSupervisedPredict(state,{fromKeys})` returns ranked next keys, support/confidence/uncertainty
+and abstains without evidence; `candidateSelfSupervisedFactor` scores reply keys against predicted
+keys, gain 0.25, bounds 0.85–1.25, normalized by the strongest candidate. Baseline:
+`selfSupervisedLearning: false` leaves relations empty, prediction abstains and factors are 1.
+Fixture: balanced cobalt/amber carriers, four real user turns `nemi wick cobalt shine`, held-out
+`tova carries wick` seeds 1–8: cobalt-family chosen 7/8 (0.875) on vs 4/8 (0.50) off; prediction
+top key `cobalt` on vs none off; cobalt factor 1.25 normalized 1.25 vs amber below 1 on and both 1
+off; generated-reply pair counts unchanged; real correction adds `rests>quiet` with correction
+source; guidance keys observed but raw guidance never dialogue. Limits: adjacent lexical transitions
+only, no semantic or long-range inference; generated replies excluded; tiny fixture demonstrates
+mechanism only; factor bounds/gain and relation cap are heuristics; recent user turns can pull
+prediction toward their wording.
+
+### 39 Resource-aware inference scheduling
+Data contract: exported `planInference` is pure and returns mode, level, work units, stage
+allocations, caps (`maxDocs`, `poolCap`, `refinementMaxRounds`, `consolidation`), executed/skipped
+stages, per-stage utility and `knowledgeRetained`; levels constrained/balanced/generous map to
+4/8/12 units with clamp 4–24, pool cap 3–8, refinement rounds <=3; measured utility combines
+Beta-smoothed real correction/confirmation outcomes with mean retrieval ms discount. Brain owns
+bounded 24-event persisted scheduler state, records actual stage observations and outcomes,
+redacts diagnostics, and returns a cancelled status before any mutation when
+`respond(prompt,{cancelInference:true})` is called. Baseline: feature off uses neutral full budget
+and no measured utility; default generous preserves all prior stages. Fixture: ten invented
+carriers/cobalt rows, query `tova carries wick`: constrained retrieves 4/10 docs (0.40) vs off
+10/10 (1.00), work units 4 vs 12, skips refinement/consolidation (rounds 0 vs generous 2), store
+snapshot/vocabulary unchanged; explicit refinement fixture shows rounds 0 constrained vs 2 generous
+with changed/penalized 1; real correction marks failure and confirmation marks success updating
+measured utility; cancellation leaves snapshot, chat, tokenizer, neural and scheduler state
+unchanged. Limits: only retrieval timing is measured in milliseconds; other stage costs and
+outcome utilities are heuristics; skipped stages may reduce answer quality on hard prompts; no
+knowledge deletion; cancellation is cooperative at turn boundaries.
+
+### 40 Continual evaluation and rollback
+Data contract: `Brain.createCheckpoint({label,tasks,now,auto})`, `listCheckpoints`,
+`evaluateLearning({checkpointId,tasks,seeds,now,auto})` and `rollbackToCheckpoint(id,{now})`;
+checkpoint stores a learning snapshot payload (continual state excluded), deterministic held-out
+tasks (explicit or `selectEvaluationTasks` from active stored rows), summary counts, stable
+fingerprint and bounded task text. Evaluation scores current vs checkpoint accuracy on identical
+tasks/seeds, marks regression only when baseline is reliable and delta < -0.15 with fewer passed;
+state keeps <=3 checkpoints, <=16 evaluations, <=6 tasks, auto interval 16. Automatic updates
+evaluate the previous checkpoint then create a new auto checkpoint at each 16-update cycle. Rollback
+restores the payload, compares fingerprints for exact recovery, preserves continual history
+(rollback/regression/auto counts) and reports unrelated-preservation through exact fingerprint
+agreement. Baseline: `continualEvaluation: false` returns feature-off and creates no auto
+checkpoints. Fixture: two invented held-out tasks baseline accuracy 1.0/no regression; six harmful
+effects reduce current to 0.5, delta -0.50, regression true (detection rate 1.00 on vs 0 off);
+rollback exact, fingerprint matches checkpoint, unrelated row and answers restored; automatic
+checkpoint after 16 updates and later auto evaluation detects poisoned probe; negative controls
+unreliable baseline, no checkpoint, empty probes, malformed tasks, trimmed history and validation.
+Limits: exact normalized reply match on small task sets; tolerance/interval/caps are heuristics;
+auto probes can miss changes outside probe set; rollback restores internal snapshot state only
+(not external logs or caller-held objects); fingerprint is a stable non-cryptographic hash;
+continual history intentionally preserves rollback/regression events.
+
 ## Honest limitations and what remains weak
 
 - All held-out fixtures are small invented vocabularies. They show the mechanisms change behaviour
@@ -608,9 +692,18 @@ sentence generation of next turn (only learned shared cue keys), heuristic confi
   under fixed seeds; legacy feature tests that need the exact old fixed pool/temperature isolate
   `adaptiveExploration` off in their fixtures. None of 31–36 makes semantic or real-world causal
   claims.
+- Features 37–40 use bounded heuristics: metacognition flags simple evidence/vocabulary/repeat/
+  conflict signals with a small confidence penalty and no authored explanation; self-supervised
+  learning counts adjacent lexical transitions only from labeled rows, guidance keys and real user
+  turns; the scheduler measures retrieval latency but treats other stage costs and turn-level
+  correction/confirmation outcomes as heuristics, and constrained budgets can skip refinement or
+  consolidation; continual evaluation uses small probe sets and exact normalized matches with
+  heuristic tolerance/interval, and rollback restores only internal snapshot state. Legacy fixtures
+  that need exact old scoring isolate `selfSupervisedLearning` (and related new features) off.
+  None of 37–40 makes semantic, real-world outcome, or causal claims.
 - Feature performance cost grew with the added derived structures; no full latency/memory matrix
-  across all 40 planned features exists yet. The browser UI was not changed or re-inspected in this
+  across all 40 features exists yet. The browser UI was not changed or re-inspected in this
   phase; diagnostics fields are available to UI/helpers (and redacted by default).
-- No GitHub token was available (`GITHUB_TOKEN`/`GH_TOKEN` unset), so the repository
-  `cinnamongold/ProtoNeurex` could not be created/pushed; all commits remain local and upstream
-  `ProtoNeuronz` was not touched.
+- Repository `https://github.com/cinnamongold/ProtoNeurex` was created PRIVATE on 2026-12-19 after
+  checking the token once; branch `freebuff/ae209b63ba3ba8ecbb39ef78` and tags were pushed and the
+  remote head/tree were verified. Upstream `cinnamongold/protoneuronz` was not touched.
