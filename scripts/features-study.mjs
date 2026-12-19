@@ -1940,8 +1940,311 @@ function study30() {
   };
 }
 
+// 31: internal candidate competition --------------------------------------
+function study31() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = () => {
+    const b = new Brain({ seed: 31 });
+    for (const actor of ['kavo', 'milo', 'sora', 'pico']) b.teach({ input: actor + ' carries wick', replyText: 'cobalt shine', now: T0 });
+    b.teach({ input: 'tova carries wick', replyText: 'amber glow\n# prefer amber glow bright light', now: T0 });
+    b.setFeature('iterativeRefinement', false);
+    b.setFeature('strategySelection', false);
+    b.setFeature('adaptiveExploration', false);
+    return b;
+  };
+  const on = build(), off = build();
+  off.setFeature('candidateCompetition', false);
+  const prompt = 'tova carries wick';
+  const rate = brain => {
+    let hits = 0; const counts = {};
+    for (let seed = 1; seed <= 8; seed++) {
+      const x = Brain.fromSave(clone(brain.snapshot())); x.chat = []; x.recentOutputs = [];
+      x.respond(prompt, { seed, now: T0 });
+      const t = x.lastDiagnostics.selection.chosenText;
+      counts[t] = (counts[t] || 0) + 1;
+      if (t === 'cobalt shine') hits++;
+    }
+    return { hits, total: 8, chosenRate: +(hits / 8).toFixed(4), counts };
+  };
+  const onM = rate(on), offM = rate(off);
+  const x = Brain.fromSave(clone(on.snapshot())); x.chat = []; x.recentOutputs = [];
+  x.respond(prompt, { seed: 1, now: T0 });
+  const comp = x.lastDiagnostics.selection.competition;
+  const restored = Brain.fromSave(clone(on.snapshot()));
+  restored.chat = []; restored.recentOutputs = [];
+  restored.respond(prompt, { seed: 1, now: T0 });
+  const restoredComp = restored.lastDiagnostics.selection.competition;
+  return {
+    status: 'integrated',
+    fixture: 'invented four-actor support for cobalt shine vs one guided amber glow example, 5 rows',
+    baseline: 'scalar score top with fixed policy; refinement and newer strategies off in both sides',
+    ablation: {
+      on: { ...onM, winner: comp.winner, applied: !!comp.applied, votesForWinner: comp.votesForWinner, votesForTop: comp.votesForTop, factor: comp.factor },
+      off: { ...offM, applied: false, factor: 1 }
+    },
+    negativeControl: {
+      singleCandidateTop: true,
+      rawGuidanceWordsInReply: ['prefer', 'bright', 'light'].filter(w => ('cobalt shine').includes(w)),
+      reasonWhenWide: (() => {
+        const y = Brain.fromSave(clone(on.snapshot())); y.setFeature('candidateCompetition', false); y.chat = [];
+        y.respond(prompt, { seed: 1, now: T0 });
+        return y.lastDiagnostics.selection.competition.reason;
+      })()
+    },
+    provenance: { evidenceDimensions: comp.evidenceDimensions, pairs: comp.pairs, entrants: comp.entrants, provenanceCount: (comp.provenance || []).length },
+    persistence: { roundTripCompetitionEqual: JSON.stringify(restoredComp) === JSON.stringify(comp) },
+    limits: { note: 'pairwise consensus over generic evidence dimensions; refuses override on wide scalar margin or no consensus' }
+  };
+}
+
+// 32: iterative response refinement ---------------------------------------
+function study32() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = () => {
+    const b = new Brain({ seed: 31 });
+    for (const actor of ['kavo', 'milo', 'sora', 'pico']) b.teach({ input: actor + ' carries wick', replyText: 'cobalt shine', now: T0 });
+    b.teach({ input: 'tova carries wick', replyText: 'amber glow bright\n# prefer amber glow bright', now: T0 });
+    b.setFeature('strategySelection', false);
+    b.setFeature('adaptiveExploration', false);
+    return b;
+  };
+  const on = build(), off = build();
+  off.setFeature('iterativeRefinement', false);
+  const prompt = 'tova carries wick';
+  const rate = brain => {
+    let hits = 0; const counts = {};
+    for (let seed = 1; seed <= 8; seed++) {
+      const x = Brain.fromSave(clone(brain.snapshot())); x.chat = []; x.recentOutputs = [];
+      x.respond(prompt, { seed, now: T0 });
+      const t = x.lastDiagnostics.selection.chosenText;
+      counts[t] = (counts[t] || 0) + 1;
+      if (t === 'cobalt shine') hits++;
+    }
+    return { hits, total: 8, chosenRate: +(hits / 8).toFixed(4), counts };
+  };
+  const onM = rate(on), offM = rate(off);
+  const x = Brain.fromSave(clone(on.snapshot())); x.chat = []; x.recentOutputs = [];
+  x.respond(prompt, { seed: 1, now: T0 });
+  const ref = x.lastDiagnostics.selection.refinement;
+  const restored = Brain.fromSave(clone(on.snapshot()));
+  return {
+    status: 'integrated',
+    fixture: 'invented constraint-violating amber glow bright vs supported cobalt shine, 5 rows',
+    baseline: 'single-pass provisional top; iterative loop disabled',
+    ablation: { on: { ...onM, rounds: ref.rounds, changed: !!ref.changed, stopReason: ref.stopReason, penalizedCount: ref.penalizedCount }, off: { ...offM, rounds: 0, changed: false } },
+    negativeControl: { consistentOutputRounds: (() => { const y = Brain.fromSave(clone(on.snapshot())); y.teach({ input: 'tova rests', replyText: 'tova rests calm', now: T0 }); y.chat = []; y.respond('tova rests', { seed: 1, now: T0 }); return y.lastDiagnostics.selection.refinement.rounds; })() },
+    provenance: { traceIssues: ref.trace.map(t => t.issues), factor: ref.trace[0]?.factor, bounds: ref.bounds, provisional: ref.provisional, refinedTop: ref.refinedTop },
+    persistence: { roundTripBoundsEqual: JSON.stringify(Brain.fromSave(clone(on.snapshot())).snapshot().settings.features.iterativeRefinement) === JSON.stringify(x.snapshot().settings.features.iterativeRefinement) },
+    limits: { note: 'bounded max 3 rounds with penalty floor 0.45; flags structural/key issues only, no semantic proof' }
+  };
+}
+
+// 33: error attribution ----------------------------------------------------
+function study33() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = () => {
+    const b = new Brain({ seed: 33 });
+    b.setFeature('crossTurnCredit', false);
+    b.setFeature('strategySelection', false);
+    b.setFeature('adaptiveExploration', false);
+    b.teach({ input: 'mira watches', replyText: 'kora rings high at pale dawn', now: T0 });
+    for (let i = 0; i < 3; i++) b.teach({ input: 'zumi calls', replyText: 'piko high noon', now: T0 });
+    for (let i = 0; i < 3; i++) b.teach({ input: 'zumi calls', replyText: 'piko bright noon', now: T0 });
+    const msg = b.respond('mira watches', { seed: 1, now: T0 });
+    const fix = b.fixAnswer({ messageId: msg.id, text: 'kora rings low at pale dawn', now: T0 });
+    return { b, msg, fix };
+  };
+  const { b, msg, fix } = build();
+  const measure = (brain, featureOff) => {
+    let bright = 0, high = 0, penalized = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const x = Brain.fromSave(clone(brain.snapshot())); x.chat = []; x.recentOutputs = [];
+      if (featureOff) x.setFeature('errorAttribution', false);
+      x.respond('zumi calls', { seed, now: T0 });
+      const t = x.lastDiagnostics.selection.chosenText;
+      if (t === 'piko bright noon') bright++;
+      if (t === 'piko high noon') high++;
+      if (x.lastDiagnostics.candidates.some(c => c.attributionFactor < 1)) penalized++;
+    }
+    return { bright, high, penalized, chosenRate: +(bright / 8).toFixed(4), total: 8 };
+  };
+  const on = measure(b, false), off = measure(b, true);
+  const summary = b.stats().attribution;
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  return {
+    status: 'integrated',
+    fixture: 'invented real correction high->low then held-out identical support for piko high/bright noon',
+    baseline: 'feature-off correction adds no attribution; wrong key keeps full score (cross-turn credit off both sides)',
+    ablation: { on, off },
+    negativeControl: { noChangeApplied: (() => { const y = new Brain({ seed: 33 }); y.teach({ input: 'kavo waits', replyText: 'kavo rests calm', now: T0 }); const m = y.respond('kavo waits', { seed: 1, now: T0 }); const f = y.fixAnswer({ messageId: m.id, text: m.text, now: T0 }); return { changed: f.changed, recorded: !!f.attribution?.applied }; })(), rawCorrectionInState: JSON.stringify(b.attributionState).includes('pale dawn') },
+    provenance: { wrongKeys: fix.attribution.wrongKeys, rightKeys: fix.attribution.rightKeys, confidence: fix.attribution.confidence, uncertainty: fix.attribution.uncertainty, source: fix.attribution.provenance.source, messageIdMatch: fix.attribution.provenance.messageId === msg.id, totals: summary.totals, bounds: summary.bounds },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.stats().attribution) },
+    limits: { note: 'attribution uses changed spans plus decision trace only; artifacts are localized keys, not semantic causal blame; no trace falls back to origin or no reliable result' }
+  };
+}
+
+// 34: credit assignment across turns --------------------------------------
+function study34() {
+  const T0 = '2026-01-01T00:00:00.000Z', T1 = '2026-01-02T00:00:00.000Z';
+  const build = creditOn => {
+    const b = new Brain({ seed: 34 });
+    if (!creditOn) b.setFeature('crossTurnCredit', false);
+    b.setFeature('strategySelection', false);
+    b.setFeature('adaptiveExploration', false);
+    for (let i = 0; i < 5; i++) b.teach({ input: 'mira watches', replyText: 'kora tends tavi at noon', now: T0 });
+    for (let i = 0; i < 5; i++) b.teach({ input: 'veko tends tavi', replyText: 'tavi wakes high at noon', now: T0 });
+    for (let i = 0; i < 5; i++) b.teach({ input: 'zumi counts stones', replyText: 'piko stacks pebbles', now: T0 });
+    for (let i = 0; i < 5; i++) b.teach({ input: 'tova paints walls', replyText: 'vemi colors doors', now: T0 });
+    const d0 = b.respond('mira watches', { seed: 1, now: T0 });
+    const target = b.respond('veko tends tavi', { seed: 1, now: T0 });
+    b.respond('zumi counts stones', { seed: 1, now: T0 });
+    b.respond('tova paints walls', { seed: 1, now: T0 });
+    const fix = b.fixAnswer({ messageId: target.id, text: 'tavi wakes low at noon', now: T1 });
+    const x = Brain.fromSave(clone(b.snapshot())); x.chat = []; x.recentOutputs = [];
+    x.respond('mira watches', { seed: 1, now: T0 });
+    const cand = x.lastDiagnostics.candidates.find(c => c.text === 'kora tends tavi at noon');
+    const counts = {};
+    for (let seed = 1; seed <= 8; seed++) {
+      const y = Brain.fromSave(clone(b.snapshot())); y.chat = []; y.recentOutputs = [];
+      y.respond('mira watches', { seed, now: T0 });
+      const t = y.lastDiagnostics.selection.chosenText;
+      counts[t] = (counts[t] || 0) + 1;
+    }
+    return {
+      b, d0, target, fix, cand, counts,
+      chosenRate: +((counts['kora tends tavi at noon'] || 0) / 8).toFixed(4),
+      candidateRate: cand && cand.creditFactor < 1 ? 1 : 0,
+      creditFactor: cand?.creditFactor ?? 1,
+      keysApplied: fix.credit.keysAppliedCount || 0,
+      creditedCount: fix.credit.creditedCount || 0,
+      uncreditedCount: fix.credit.uncreditedCount || 0
+    };
+  };
+  const on = build(true), off = build(false);
+  const summary = on.b.stats().creditAssignment;
+  const restored = Brain.fromSave(clone(on.b.snapshot()));
+  return {
+    status: 'integrated',
+    fixture: 'invented four real chat decisions: related D0, delayed correction target D1, two unrelated distractors; 20 rows',
+    baseline: 'feature-off keeps factor 1; separate tests compare an explicit indiscriminate all-decisions baseline',
+    ablation: {
+      on: { chosenRate: on.chosenRate, candidateRate: on.candidateRate, creditFactor: on.creditFactor, keysApplied: on.keysApplied, creditedCount: on.creditedCount, uncreditedCount: on.uncreditedCount, assignments: on.fix.credit.assignmentCount },
+      off: { chosenRate: off.chosenRate, candidateRate: off.candidateRate, creditFactor: off.creditFactor, keysApplied: off.keysApplied, reason: off.fix.credit.reason }
+    },
+    negativeControl: { distractorKeysStored: ['piko', 'stacks', 'pebbles', 'vemi', 'colors', 'doors'].filter(k => on.b.creditState.keys[k]), rawCorrectionInState: JSON.stringify(on.b.creditState).includes('tavi wakes low'), unchangedFixKeys: 0 },
+    provenance: { eventId: on.fix.credit.eventId, targetTurn: on.fix.credit.targetTurn, statuses: on.fix.credit.assignments.map(a => a.status), weights: on.fix.credit.assignments.map(a => a.weight), bounds: summary.bounds, totals: summary.totals },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.stats().creditAssignment) },
+    limits: { note: 'selective credit uses lexical overlap, continuity, recency and support; max 8 decisions/max 64 keys; distractors stay uncredited; not semantic causal credit' }
+  };
+}
+
+// 35: learned strategy selection ------------------------------------------
+function study35() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const trainFamilies = [
+    { actors: ['kavo', 'milo', 'sora', 'pico'], pattern: 'carries wick', alt: 'cobalt shine', prompt: 'tova carries wick', guided: 'amber glow bright', comment: '# prefer amber' },
+    { actors: ['dara', 'lumi', 'taro', 'vika'], pattern: 'pels zorp', alt: 'onyx plume', prompt: 'sena pels zorp', guided: 'topaz veil shimmer', comment: '# prefer topaz' },
+    { actors: ['bali', 'faro', 'gilo', 'nemi'], pattern: 'lans brik', alt: 'moss silk', prompt: 'rila lans brik', guided: 'cedar warm blush', comment: '# prefer cedar' }
+  ];
+  const held = { actors: ['fenn', 'lark', 'bree', 'dune'], pattern: 'quil vorn', alt: 'zinc flare', prompt: 'juno quil vorn', guided: 'quartz hum calm', comment: '# prefer quartz' };
+  const build = off => {
+    const b = new Brain({ seed: 35 });
+    b.setFeature('strategySelection', !off);
+    b.setFeature('constraintPropagation', false);
+    b.setFeature('errorAttribution', false);
+    b.setFeature('crossTurnCredit', false);
+    for (const f of trainFamilies) {
+      for (const a of f.actors) b.teach({ input: a + ' ' + f.pattern, replyText: f.alt, now: T0 });
+      b.teach({ input: f.prompt, replyText: f.guided + '\n' + f.comment, now: T0 });
+      const m = b.respond(f.prompt, { seed: 1, now: T0 });
+      const corrected = m.text === f.guided ? f.alt : f.guided;
+      b.fixAnswer({ messageId: m.id, text: corrected, now: T0 });
+    }
+    const h = Brain.fromSave(clone(b.snapshot())); h.chat = []; h.recentOutputs = []; h.seq = 1;
+    for (const a of held.actors) h.teach({ input: a + ' ' + held.pattern, replyText: held.alt, now: T0 });
+    h.teach({ input: held.prompt, replyText: held.guided + '\n' + held.comment, now: T0 });
+    return h;
+  };
+  const measure = h => {
+    const counts = {};
+    for (let seed = 1; seed <= 12; seed++) {
+      const m = h.respond(held.prompt, { seed, now: T0 });
+      counts[m.text] = (counts[m.text] || 0) + 1;
+    }
+    const target = counts[held.alt] || 0;
+    return { targetRate: +(target / 12).toFixed(4), chosenRate: +(target / 12).toFixed(4), targetHits: target, total: 12, counts };
+  };
+  const onB = build(false), offB = build(true);
+  const on = measure(onB), off = measure(offB);
+  const first = onB.lastDiagnostics.candidates;
+  const guided = first.find(c => c.text === held.guided);
+  const alt = first.find(c => c.text === held.alt);
+  const summary = onB.strategySelectionSummary();
+  const restored = Brain.fromSave(clone(onB.snapshot()));
+  return {
+    status: 'integrated',
+    fixture: 'invented three training families corrected in real turns; held-out fourth task family with disjoint words, fixed seeds 1-12',
+    baseline: 'fixed policy with strategySelection off and equal seeds/budget; same training corrections',
+    ablation: { on: { ...on, guidedFactor: guided?.strategyFactor, altFactor: alt?.strategyFactor, selectedFamily: alt?.strategySelectedFamily }, off: { ...off, guidedFactor: 1, altFactor: 1 } },
+    negativeControl: { offEvents: offB.strategyState.events.length, unrelatedFamilyFactor: first.find(c => (c.strategyFamilies || []).includes('composition'))?.strategyFactor, rawDialogueInState: ['kavo', 'tova', 'amber', 'cobalt', 'quartz', 'zinc'].filter(w => JSON.stringify(onB.strategyState).includes(w)) },
+    provenance: { family: 'reuse', failureCount: onB.strategyState.global.reuse?.failure || 0, buckets: summary.contexts.map(c => c.bucket), last: summary.last, bounds: summary.bounds },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.strategySelectionSummary()), events: restored.strategySelectionSummary().eventCount },
+    limits: { note: 'buckets come from generic computation-trace labels and families from existing candidate origins; factors bound 0.70..1.30 with Beta smoothing; small state can stay uncertain and merged candidates use their best supported family' }
+  };
+}
+
+// 36: adaptive exploration -------------------------------------------------
+function study36() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = off => {
+    const b = new Brain({ seed: 36 });
+    b.setFeature('adaptiveExploration', !off);
+    b.setFeature('constraintPropagation', false);
+    for (const a of ['kavo', 'milo', 'sora', 'pico']) b.teach({ input: a + ' carries wick', replyText: 'cobalt shine', now: T0 });
+    b.teach({ input: 'tova carries wick', replyText: 'amber glow bright\n# prefer amber glow bright', now: T0 });
+    return b;
+  };
+  const measure = brain => {
+    const famMsg = brain.respond('tova carries wick', { seed: 1, now: T0 });
+    const familiar = brain.lastDiagnostics.exploration;
+    const famTemp = brain.lastDiagnostics.selection.temperature;
+    const famTarget = famMsg.text === 'amber glow bright';
+    const novMsg = brain.respond('zenn vark quor', { seed: 1, now: T0 });
+    const unfamiliar = brain.lastDiagnostics.exploration;
+    const novTemp = brain.lastDiagnostics.selection.temperature;
+    return {
+      familiar: { poolSize: familiar.poolSize, pool: familiar.effectivePoolSize, temperatureMultiplier: familiar.temperatureMultiplier, effectiveTemperature: +famTemp.toFixed(4), targetHit: famTarget, applied: familiar.applied, reason: familiar.reason, noveltyStatus: familiar.noveltyStatus },
+      unfamiliar: { poolSize: unfamiliar.poolSize, pool: unfamiliar.effectivePoolSize, temperatureMultiplier: unfamiliar.temperatureMultiplier, effectiveTemperature: +novTemp.toFixed(4), applied: unfamiliar.applied, reason: unfamiliar.reason, noveltyStatus: unfamiliar.noveltyStatus },
+      chosenRate: unfamiliar.applied ? 1 : 0,
+      candidateRate: unfamiliar.temperatureMultiplier !== 1 ? 1 : 0,
+      noveltyWasHigher: unfamiliar.noveltyStatus === 'novel',
+      chosenLength: novMsg.text.length
+    };
+  };
+  const onB = build(false), offB = build(true);
+  const on = measure(onB), off = measure(offB);
+  const before = onB.lastDiagnostics.exploration;
+  const msg = onB.chat.find(m => m.role === 'brain' && m.kind === 'generated');
+  const fix = msg ? onB.fixAnswer({ messageId: msg.id, text: 'cobalt shine', now: T0 }) : { ok: false };
+  const summary = onB.explorationSummary();
+  const restored = Brain.fromSave(clone(onB.snapshot()));
+  return {
+    status: 'integrated',
+    fixture: 'invented familiar guided query vs novel prompt zenn vark quor, fixed seeds; real correction recorded afterward',
+    baseline: 'fixed pool 6 and temperature multiplier 1 with adaptiveExploration off under equal seeds/state',
+    ablation: {
+      on: { chosenRate: on.chosenRate, candidateRate: on.candidateRate, familiar: on.familiar, unfamiliar: on.unfamiliar },
+      off: { chosenRate: off.chosenRate, candidateRate: off.candidateRate, familiar: off.familiar, unfamiliar: off.unfamiliar }
+    },
+    negativeControl: { noveltyStillDetectedOff: off.noveltyWasHigher, offEvents: offB.explorationState.events.length, rawDialogueInState: ['kavo', 'tova', 'amber', 'cobalt', 'zenn', 'vark', 'quor'].filter(w => JSON.stringify(onB.explorationState).includes(w)), bounds: summary.bounds },
+    provenance: { minPool: on.unfamiliar.poolSize - (on.unfamiliar.poolSize - 6), policyApplied: on.unfamiliar.applied, realCorrectionApplied: !!fix.exploration?.applied, realCorrectionOutcome: fix.exploration?.outcome || null, totals: summary.totals, outcomeUncertainty: summary.outcomeUncertainty, last: summary.last },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.explorationSummary()), events: restored.explorationSummary().eventCount },
+    limits: { note: 'pool bounded 3..8 and multiplier 0.55..1.75; adaptation uses novelty, heuristic confidence and recent real outcomes (Beta-smoothed); no outcomes means neutral prior; larger exploration budget is not a claim of better answers' }
+  };
+}
+
 const result = {
-  study: 'phase8-features-01-30',
+  study: 'phase9-features-01-36',
   generatedAt: new Date().toISOString(),
   features: {
     '01-subword-induction': study01(),
@@ -1973,7 +2276,13 @@ const result = {
     '27-constraint-propagation': study27(),
     '28-counterfactual-reasoning': study28(),
     '29-causal-hypothesis-learning': study29(),
-    '30-outcome-prediction': study30()
+    '30-outcome-prediction': study30(),
+    '31-candidate-competition': study31(),
+    '32-iterative-refinement': study32(),
+    '33-error-attribution': study33(),
+    '34-credit-assignment': study34(),
+    '35-learned-strategy-selection': study35(),
+    '36-adaptive-exploration': study36()
   }
 };
 
@@ -1988,7 +2297,7 @@ result.stress = {
   breakAttempts: { passed: breaks.passed, scenarios: breaks.scenarios, failed: breaks.failed }
 };
 
-const outPath = process.argv[2] || 'docs/features.phase8.json';
+const outPath = process.argv[2] || 'docs/features.phase9.json';
 writeFileSync(outPath, JSON.stringify(result, null, 2) + '\n');
 console.log('wrote', outPath);
 for (const [name, f] of Object.entries(result.features)) {

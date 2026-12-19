@@ -1,0 +1,3093 @@
+{
+  "study": "phase9-features-01-36",
+  "generatedAt": "2026-12-19T14:32:27.276Z",
+  "features": {
+    "01-subword-induction": {
+      "status": "integrated",
+      "fixture": "invented zorflick paradigm, 4 rows",
+      "baseline": "character-only lexical similarity, manual merges only",
+      "ablation": {
+        "on": {
+          "lexicalSimilarity": 0.7322,
+          "chosenRate": 0,
+          "candidateRate": 1
+        },
+        "off": {
+          "lexicalSimilarity": 0.6154,
+          "chosenRate": 0,
+          "candidateRate": 0
+        }
+      },
+      "negativeControl": {
+        "prompt": "kavo bronskishly vemi",
+        "expectedCandidate": "vemi glows softly",
+        "candidateRateOn": 0
+      },
+      "provenance": {
+        "autoMerges": 6,
+        "sample": {
+          "id": 35,
+          "a": 6,
+          "b": 9,
+          "text": "or",
+          "count": 7,
+          "frequency": 7,
+          "compressionGain": 7,
+          "contexts": 3,
+          "contextDiversity": 1,
+          "wordTypes": 3,
+          "prefixTypes": 0,
+          "suffixTypes": 0,
+          "interiorTypes": 3,
+          "score": 9.426,
+          "interpretation": 1,
+          "trigger": "auto",
+          "at": 8
+        },
+        "observations": 10,
+        "rejectedMerges": 0,
+        "sampleCandidate": {
+          "key": "40:36",
+          "aId": 40,
+          "bId": 36,
+          "order": 3,
+          "frequency": 5,
+          "compressionGain": 5,
+          "contexts": 1,
+          "contextDiversity": 1,
+          "wordTypes": 1,
+          "prefixTypes": 1,
+          "suffixTypes": 0,
+          "interiorTypes": 0,
+          "score": 5.866433975699932
+        },
+        "mergeEvidence": {
+          "frequency": 7,
+          "compressionGain": 7,
+          "contexts": 3,
+          "contextDiversity": 1
+        }
+      },
+      "persistence": {
+        "roundTrip": true,
+        "oldIdsStable": true
+      }
+    },
+    "02-distributional-concepts": {
+      "status": "integrated",
+      "fixture": "invented welds/polishes paradigm with shared hub token gra",
+      "baseline": "raw weighted co-occurrence counts",
+      "ablation": {
+        "on": {
+          "topHitRate": 1,
+          "meanPartnerShare": 0.6392,
+          "meanHubWeight": 0.4055,
+          "sample": {
+            "top": "ren",
+            "topHit": true,
+            "partnerShare": 0.6392,
+            "hub": 0.4055
+          }
+        },
+        "off": {
+          "topHitRate": 1,
+          "meanPartnerShare": 0.5,
+          "meanHubWeight": 1,
+          "sample": {
+            "top": "ren",
+            "topHit": true,
+            "partnerShare": 0.5,
+            "hub": 1
+          }
+        }
+      },
+      "negativeControl": {
+        "unrelatedKeys": [
+          "qorb",
+          "zell"
+        ],
+        "cosine": 0,
+        "qorbDocs": 0,
+        "qorbNeighbors": 0,
+        "frequentUnrelated": {
+          "term": "zell",
+          "docs": 8,
+          "kavoTop": "ren",
+          "kavoZellCosine": 0,
+          "heldOutPartnerHits": 4
+        }
+      },
+      "provenance": {
+        "summaryMode": "ppmi",
+        "keyCount": 13,
+        "edgeCount": 70,
+        "diagnosticMode": "ppmi",
+        "kavoDocs": 1,
+        "kavoTop": "ren"
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "beforeMode": "ppmi",
+        "offModeAfterReload": "raw",
+        "offFlagAfterReload": false
+      }
+    },
+    "03-dynamic-sense-separation": {
+      "status": "integrated",
+      "fixture": "invented kora two-sense context fixture, 4 rows",
+      "baseline": "no sense clustering; context only through lexical relevance",
+      "ablation": {
+        "on": {
+          "hits": 16,
+          "total": 16,
+          "rate": 1
+        },
+        "off": {
+          "hits": 8,
+          "total": 16,
+          "rate": 0.5
+        }
+      },
+      "negativeControl": {
+        "unrelatedContextActive": 0,
+        "tiedContextActive": 0,
+        "unrelatedPromptKind": "generated",
+        "unseenContext": {
+          "hits": 16,
+          "total": 16,
+          "rate": 1,
+          "sensesAfter": 2
+        }
+      },
+      "provenance": {
+        "keyCount": 4,
+        "koraSenses": [
+          {
+            "id": "sense:kora:0",
+            "docs": 2,
+            "docIds": [
+              "exp_1",
+              "exp_2"
+            ],
+            "prototypeTop": [
+              "at",
+              "dalen",
+              "glims",
+              "moves"
+            ]
+          },
+          {
+            "id": "sense:kora:1",
+            "docs": 2,
+            "docIds": [
+              "exp_3",
+              "exp_4"
+            ],
+            "prototypeTop": [
+              "brins",
+              "in",
+              "mirn",
+              "moves"
+            ]
+          }
+        ]
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "dynamicSensesAfterThirdGroup": 3
+      }
+    },
+    "04-concept-abstraction": {
+      "status": "integrated",
+      "fixture": "invented singers/objects slots, 31 rows including hub-dilution fillers",
+      "baseline": "slot transfer without abstract-class fit (all known keys neutral)",
+      "ablation": {
+        "on": {
+          "hits": 16,
+          "total": 16,
+          "rate": 1
+        },
+        "off": {
+          "hits": 8,
+          "total": 16,
+          "rate": 0.5
+        }
+      },
+      "negativeControl": {
+        "unseenKey": "zorp",
+        "fitWithRen": 0,
+        "fitWithZenn": 0,
+        "classId": null
+      },
+      "provenance": {
+        "classCount": 7,
+        "sameSingerClass": true,
+        "sameObjectClass": true,
+        "distinctClasses": true,
+        "classMemberCounts": [
+          {
+            "key": "ren",
+            "classId": "abs_4",
+            "docs": 10,
+            "members": [
+              "sings",
+              "softly",
+              "melod",
+              "choir"
+            ]
+          },
+          {
+            "key": "tavi",
+            "classId": "abs_4",
+            "docs": 10,
+            "members": [
+              "sings",
+              "softly",
+              "melod",
+              "choir"
+            ]
+          },
+          {
+            "key": "luma",
+            "classId": "abs_4",
+            "docs": 10,
+            "members": [
+              "sings",
+              "softly",
+              "melod",
+              "choir"
+            ]
+          },
+          {
+            "key": "zenn",
+            "classId": "abs_1",
+            "docs": 9,
+            "members": [
+              "quietly",
+              "rests",
+              "shapes",
+              "granit"
+            ]
+          },
+          {
+            "key": "voss",
+            "classId": "abs_1",
+            "docs": 9,
+            "members": [
+              "quietly",
+              "rests",
+              "shapes",
+              "granit"
+            ]
+          },
+          {
+            "key": "kril",
+            "classId": "abs_1",
+            "docs": 9,
+            "members": [
+              "quietly",
+              "rests",
+              "shapes",
+              "granit"
+            ]
+          }
+        ],
+        "exceptionsProbe": {
+          "fitRenLuma": 1,
+          "memberLinks": 9,
+          "renLinks": 5,
+          "renExceptionNeighbors": [
+            "solos",
+            "claps",
+            "pico",
+            "and"
+          ],
+          "lumaChosen": "luma sings softly",
+          "exceptionalPropertyTransferred": false
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "classCount": 7
+      }
+    },
+    "05-typed-relationship-induction": {
+      "status": "integrated",
+      "fixture": "invented hands/passes actors with shared \"* smiles\" skeleton, 4 rows",
+      "baseline": "no relation induction; templates require exact fixed subject",
+      "ablation": {
+        "on": {
+          "hits": 8,
+          "total": 8,
+          "rate": 1
+        },
+        "off": {
+          "hits": 0,
+          "total": 8,
+          "rate": 0
+        }
+      },
+      "negativeControl": {
+        "kavo ziffs vemi": {
+          "relationMatches": 0,
+          "activeInDiagnostics": 0,
+          "relationCandidate": false
+        },
+        "vemi passes kavo": {
+          "relationMatches": 0,
+          "activeInDiagnostics": 0,
+          "relationCandidate": false
+        },
+        "luma passes kavo": {
+          "relationMatches": 0,
+          "activeInDiagnostics": 0,
+          "relationCandidate": false
+        },
+        "zorp hands ren": {
+          "relationMatches": 0,
+          "activeInDiagnostics": 0,
+          "relationCandidate": false
+        },
+        "ren hands kavo": {
+          "relationMatches": 0,
+          "activeInDiagnostics": 0,
+          "relationCandidate": false
+        }
+      },
+      "provenance": {
+        "count": 1,
+        "active": [
+          {
+            "id": "rel_1",
+            "support": 4,
+            "docIds": [
+              "exp_1",
+              "exp_2",
+              "exp_3",
+              "exp_4"
+            ],
+            "abstractFit": 0,
+            "anchors": [
+              {
+                "role": "subject",
+                "keys": 4
+              },
+              {
+                "role": "predicate",
+                "keys": 2
+              }
+            ],
+            "slots": [
+              {
+                "role": "object",
+                "open": true
+              }
+            ]
+          }
+        ],
+        "dynamicUpdate": {
+          "support": 5,
+          "docCount": 5,
+          "hasToki": true
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true
+      }
+    },
+    "06-compositional-concept-binding": {
+      "status": "integrated",
+      "fixture": "invented sends/greets repeated-reference fixture, 3 rows",
+      "baseline": "single-occurrence slots only; repeated reply references have no frame",
+      "ablation": {
+        "on": {
+          "hits": 16,
+          "total": 16,
+          "rate": 1,
+          "per": {
+            "sendNovel": {
+              "hits": 8,
+              "total": 8,
+              "rate": 1
+            },
+            "repeatInput": {
+              "hits": 8,
+              "total": 8,
+              "rate": 1
+            }
+          }
+        },
+        "off": {
+          "hits": 0,
+          "total": 16,
+          "rate": 0,
+          "per": {
+            "sendNovel": {
+              "hits": 0,
+              "total": 8,
+              "rate": 0
+            },
+            "repeatInput": {
+              "hits": 0,
+              "total": 8,
+              "rate": 0
+            }
+          }
+        }
+      },
+      "negativeControl": {
+        "prompt": "kavo greets vemi",
+        "frameMatches": 0,
+        "activeInDiagnostics": 0,
+        "boundCandidates": 0,
+        "chosen": "ren greets tavi warmly / ren bows to ren"
+      },
+      "provenance": {
+        "mode": "bound",
+        "multiRefFrames": 3,
+        "sampleBinding": {
+          "varId": "v0",
+          "key": "ren",
+          "boundKey": "vemi",
+          "inputPositions": [
+            4
+          ],
+          "replyPositions": [
+            0,
+            4
+          ],
+          "released": true
+        },
+        "dynamicUpdate": {
+          "multiRefFrames": 4,
+          "active": 1,
+          "provenanceId": "exp_4"
+        },
+        "swappedRoles": {
+          "on": {
+            "hits": 16,
+            "total": 16,
+            "rate": 1
+          },
+          "off": {
+            "hits": 0,
+            "total": 16,
+            "rate": 0
+          }
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "mode": "bound"
+      }
+    },
+    "07-hierarchical-phrase-discovery": {
+      "status": "integrated",
+      "fixture": "invented colored-object phrase corpus, 8 rows",
+      "baseline": "token templates without multi-token phrase units or nested phrase expansion",
+      "ablation": {
+        "on": {
+          "chosen": 12,
+          "candidate": 12,
+          "total": 12,
+          "rate": 1,
+          "candidateRate": 1,
+          "per": {
+            "heldOut": {
+              "chosen": 6,
+              "candidate": 6,
+              "total": 6,
+              "chosenRate": 1,
+              "candidateRate": 1
+            },
+            "newPosition": {
+              "chosen": 6,
+              "candidate": 6,
+              "total": 6,
+              "chosenRate": 1,
+              "candidateRate": 1
+            }
+          }
+        },
+        "off": {
+          "chosen": 0,
+          "candidate": 0,
+          "total": 12,
+          "rate": 0,
+          "candidateRate": 0,
+          "per": {
+            "heldOut": {
+              "chosen": 0,
+              "candidate": 0,
+              "total": 6,
+              "chosenRate": 0,
+              "candidateRate": 0
+            },
+            "newPosition": {
+              "chosen": 0,
+              "candidate": 0,
+              "total": 6,
+              "chosenRate": 0,
+              "candidateRate": 0
+            }
+          }
+        }
+      },
+      "negativeControl": {
+        "sora carries the copper key": {
+          "phraseCandidates": 0,
+          "active": 0
+        },
+        "sora leaves the blue bell and the gold key": {
+          "phraseCandidates": 0,
+          "active": 0
+        },
+        "sora hears the blue bell and the silver key": {
+          "phraseCandidates": 0,
+          "active": 0
+        }
+      },
+      "provenance": {
+        "phraseCount": 9,
+        "frameCount": 4,
+        "segmentationReversible": true,
+        "goldKey": {
+          "phraseId": "ph_2",
+          "support": 4,
+          "level": 0,
+          "parent": null,
+          "children": 2,
+          "docIds": 4,
+          "followers": [
+            {
+              "key": "glints",
+              "support": 4,
+              "share": 1
+            }
+          ]
+        },
+        "sampleFrame": {
+          "id": "pf_1",
+          "patternText": "<FREE> carries <PHRASE>",
+          "support": 2,
+          "docIds": 2
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "mode": "phrases"
+      }
+    },
+    "08-latent-grammatical-roles": {
+      "status": "integrated",
+      "fixture": "invented rilds/bants agent-action-patient corpus, 4 rows",
+      "baseline": "exact templates and typed relations; unseen open role keys fail closed anchors",
+      "ablation": {
+        "on": {
+          "chosen": 8,
+          "candidate": 8,
+          "total": 8,
+          "rate": 1,
+          "candidateRate": 1
+        },
+        "off": {
+          "chosen": 0,
+          "candidate": 0,
+          "total": 8,
+          "rate": 0,
+          "candidateRate": 0
+        }
+      },
+      "negativeControl": {
+        "zuki ziffs vemi": {
+          "roleCandidates": 0,
+          "active": 0
+        },
+        "tavi rilds kavo": {
+          "roleCandidates": 0,
+          "active": 0
+        },
+        "ren rilds kavo": {
+          "roleCandidates": 0,
+          "active": 0
+        },
+        "kavo rilds kavo": {
+          "roleCandidates": 0,
+          "active": 0
+        },
+        "zuki rilds": {
+          "roleCandidates": 0,
+          "active": 0
+        }
+      },
+      "provenance": {
+        "frameCount": 1,
+        "active": [
+          {
+            "frameId": "roleframe_1",
+            "support": 4,
+            "docIds": [
+              "exp_1",
+              "exp_2",
+              "exp_3",
+              "exp_4"
+            ],
+            "novelPositions": [
+              0,
+              2
+            ],
+            "roles": [
+              {
+                "inputPos": 0,
+                "kind": "open-role",
+                "key": "zuki"
+              },
+              {
+                "inputPos": 1,
+                "kind": "closed-anchor",
+                "key": "rilds"
+              },
+              {
+                "inputPos": 2,
+                "kind": "mapped-argument",
+                "key": "vemi"
+              }
+            ]
+          }
+        ],
+        "sampleFrame": {
+          "id": "roleframe_1",
+          "support": 4,
+          "replyPattern": "* polishes the glim",
+          "docIds": [
+            "exp_1",
+            "exp_2",
+            "exp_3",
+            "exp_4"
+          ]
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "mode": "latent-roles"
+      }
+    },
+    "09-agreement-dependency-induction": {
+      "status": "integrated",
+      "fixture": "invented brings/lantern cue co-variation corpus, 4 rows",
+      "baseline": "no long-distance cue table or free intervening filler",
+      "ablation": {
+        "on": {
+          "chosen": 12,
+          "candidate": 12,
+          "total": 12,
+          "rate": 1,
+          "candidateRate": 1,
+          "per": {
+            "heldOut": {
+              "chosen": 6,
+              "candidate": 6,
+              "total": 6,
+              "chosenRate": 1,
+              "candidateRate": 1
+            },
+            "longFiller": {
+              "chosen": 6,
+              "candidate": 6,
+              "total": 6,
+              "chosenRate": 1,
+              "candidateRate": 1
+            }
+          }
+        },
+        "off": {
+          "chosen": 0,
+          "candidate": 0,
+          "total": 12,
+          "rate": 0,
+          "candidateRate": 0,
+          "per": {
+            "heldOut": {
+              "chosen": 0,
+              "candidate": 0,
+              "total": 6,
+              "chosenRate": 0,
+              "candidateRate": 0
+            },
+            "longFiller": {
+              "chosen": 0,
+              "candidate": 0,
+              "total": 6,
+              "chosenRate": 0,
+              "candidateRate": 0
+            }
+          }
+        }
+      },
+      "negativeControl": {
+        "sora brings luma with the tall lantern flim": {
+          "agreementCandidates": 0,
+          "active": 0
+        },
+        "sora brings luma with the tall lantern": {
+          "agreementCandidates": 0,
+          "active": 0
+        },
+        "sora brings borta with the tall lantern luma": {
+          "agreementCandidates": 0,
+          "active": 0
+        },
+        "sora brings luma borta": {
+          "agreementCandidates": 0,
+          "active": 0
+        }
+      },
+      "provenance": {
+        "frameCount": 1,
+        "active": [
+          {
+            "frameId": "agr_1",
+            "support": 4,
+            "docIds": [
+              "exp_1",
+              "exp_2",
+              "exp_3",
+              "exp_4"
+            ],
+            "dependencies": [
+              {
+                "inputPos": 7,
+                "replyPos": 2,
+                "cue": "zel",
+                "value": "cool",
+                "purity": 1,
+                "distance": 5,
+                "cueValues": [
+                  "borta",
+                  "zel"
+                ],
+                "cueDocIds": [
+                  "exp_2",
+                  "exp_3"
+                ],
+                "docIds": [
+                  "exp_1",
+                  "exp_2",
+                  "exp_3",
+                  "exp_4"
+                ]
+              }
+            ],
+            "filler": {
+              "from": 3,
+              "to": 6,
+              "length": 4
+            }
+          }
+        ],
+        "sampleFrame": {
+          "id": "agr_1",
+          "support": 4,
+          "cueAtEnd": true,
+          "dependencies": [
+            {
+              "inputPos": 7,
+              "replyPos": 2,
+              "valueByCue": {
+                "borta": "warm",
+                "zel": "cool"
+              },
+              "purity": 1,
+              "distance": 5
+            }
+          ],
+          "gapMin": 4,
+          "docIds": [
+            "exp_1",
+            "exp_2",
+            "exp_3",
+            "exp_4"
+          ]
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "mode": "dependencies"
+      }
+    },
+    "10-analogical-mapping": {
+      "status": "integrated",
+      "fixture": "invented bring/raise source schema plus two single-example target domains, 6 rows",
+      "baseline": "templates require exact source words; no cross-domain openness transfer",
+      "ablation": {
+        "on": {
+          "chosen": 12,
+          "candidate": 12,
+          "total": 12,
+          "rate": 1,
+          "candidateRate": 1,
+          "per": {
+            "warmTarget": {
+              "chosen": 6,
+              "candidate": 6,
+              "total": 6,
+              "chosenRate": 1,
+              "candidateRate": 1
+            },
+            "orbTarget": {
+              "chosen": 6,
+              "candidate": 6,
+              "total": 6,
+              "chosenRate": 1,
+              "candidateRate": 1
+            }
+          }
+        },
+        "off": {
+          "chosen": 0,
+          "candidate": 0,
+          "total": 12,
+          "rate": 0,
+          "candidateRate": 0,
+          "per": {
+            "warmTarget": {
+              "chosen": 0,
+              "candidate": 0,
+              "total": 6,
+              "chosenRate": 0,
+              "candidateRate": 0
+            },
+            "orbTarget": {
+              "chosen": 0,
+              "candidate": 0,
+              "total": 6,
+              "chosenRate": 0,
+              "candidateRate": 0
+            }
+          }
+        }
+      },
+      "negativeControl": {
+        "nora brings kori the warm stone": {
+          "analogyCandidates": 0,
+          "active": 0
+        },
+        "nora passes kori the bright cup": {
+          "analogyCandidates": 0,
+          "active": 0
+        },
+        "nora passes kori the warm orb": {
+          "analogyCandidates": 0,
+          "active": 0
+        },
+        "nora carries miri the warm stone": {
+          "analogyCandidates": 0,
+          "active": 0
+        }
+      },
+      "provenance": {
+        "schemaCount": 1,
+        "frameCount": 2,
+        "active": [
+          {
+            "frameId": "ana_2",
+            "uncertainty": {
+              "level": "high",
+              "reason": "single-example-target-cluster",
+              "targetSupport": 1,
+              "sourceSupport": 4
+            },
+            "alignment": {
+              "shapeKey": "6|5|2>0,3>2,4>3,5>4",
+              "mappingPairs": "2>0,3>2,4>3,5>4",
+              "openPositions": [
+                0,
+                2
+              ],
+              "alignments": [
+                {
+                  "side": "input",
+                  "position": 1,
+                  "role": "structure-literal",
+                  "source": "brings",
+                  "target": "passes"
+                },
+                {
+                  "side": "input",
+                  "position": 4,
+                  "role": "mapped-literal",
+                  "source": "bright",
+                  "target": "warm"
+                },
+                {
+                  "side": "input",
+                  "position": 5,
+                  "role": "mapped-literal",
+                  "source": "cup",
+                  "target": "stone"
+                },
+                {
+                  "side": "reply",
+                  "position": 1,
+                  "role": "reply-literal",
+                  "source": "raises",
+                  "target": "guards"
+                }
+              ],
+              "novelOpenPositions": [
+                0,
+                2
+              ]
+            }
+          }
+        ],
+        "schema": {
+          "id": "schema_1",
+          "support": 4,
+          "docIds": [
+            "exp_1",
+            "exp_2",
+            "exp_3",
+            "exp_4"
+          ],
+          "mappingPairs": "2>0,3>2,4>3,5>4",
+          "openPositions": [
+            0,
+            2
+          ],
+          "replyLiterals": [
+            {
+              "replyPos": 1,
+              "key": "raises"
+            }
+          ]
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "mode": "analogical-schemas"
+      }
+    },
+    "11-multihop-evidence-aggregation": {
+      "status": "integrated",
+      "fixture": "invented independent and shared-document concept chains, 8 rows",
+      "baseline": "single-best indirect path without provenance independence discounting",
+      "ablation": {
+        "on": {
+          "chosen": 8,
+          "reuseCandidate": 8,
+          "total": 8,
+          "rate": 1,
+          "reuseRate": 1
+        },
+        "off": {
+          "chosen": 0,
+          "reuseCandidate": 0,
+          "total": 8,
+          "rate": 0,
+          "reuseRate": 0
+        }
+      },
+      "negativeControl": {
+        "duplicateChain": {
+          "target": "morn",
+          "independentGroups": 2,
+          "duplicatePaths": 2,
+          "weight": 0.1959,
+          "bestSingle": 0.1668
+        }
+      },
+      "provenance": {
+        "mode": "aggregated",
+        "cyclesTerminated": true,
+        "maxHops": 3,
+        "loron": {
+          "hop": 3,
+          "independentGroups": 2,
+          "weight": 0.1159,
+          "bestSingle": 0.0957,
+          "sharedDocDiscount": 0.712,
+          "docIds": [
+            "exp_3",
+            "exp_4",
+            "exp_6"
+          ],
+          "paths": [
+            {
+              "path": [
+                "kavo",
+                "sings",
+                "zenn",
+                "loron"
+              ],
+              "hop": 3,
+              "docIds": [
+                "exp_3",
+                "exp_4"
+              ],
+              "independent": true,
+              "novelty": 1,
+              "effectiveWeight": 0.0957
+            },
+            {
+              "path": [
+                "kavo",
+                "bants",
+                "zenn",
+                "loron"
+              ],
+              "hop": 3,
+              "docIds": [
+                "exp_3",
+                "exp_4",
+                "exp_6"
+              ],
+              "independent": true,
+              "novelty": 0.33,
+              "effectiveWeight": 0.0224
+            }
+          ]
+        },
+        "sampleEntry": {
+          "key": "rings",
+          "weight": 0.672,
+          "hop": 1,
+          "path": [
+            "kavo",
+            "rings"
+          ],
+          "via": "kavo",
+          "docIds": [
+            "exp_3",
+            "exp_6"
+          ],
+          "independentGroups": 2,
+          "bestSingle": 0.6,
+          "bestHop": 1,
+          "sharedDocDiscount": 0.7,
+          "duplicatePaths": 4,
+          "paths": [
+            {
+              "path": [
+                "kavo",
+                "rings"
+              ],
+              "hop": 1,
+              "weight": 0.6,
+              "via": "kavo",
+              "docIds": [
+                "exp_6"
+              ],
+              "provenanceKey": "exp_6",
+              "novelty": 1,
+              "effectiveWeight": 0.6,
+              "sharedDocs": 0,
+              "independent": true,
+              "duplicate": false
+            },
+            {
+              "path": [
+                "kavo",
+                "bants",
+                "rings"
+              ],
+              "hop": 2,
+              "weight": 0.36,
+              "via": "bants",
+              "docIds": [
+                "exp_3",
+                "exp_6"
+              ],
+              "provenanceKey": "exp_3|exp_6",
+              "novelty": 0.5,
+              "effectiveWeight": 0.18,
+              "sharedDocs": 1,
+              "independent": true,
+              "duplicate": false
+            },
+            {
+              "path": [
+                "kavo",
+                "tork",
+                "rings"
+              ],
+              "hop": 2,
+              "weight": 0.3114,
+              "via": "tork",
+              "docIds": [
+                "exp_6"
+              ],
+              "provenanceKey": "exp_6",
+              "novelty": 0,
+              "effectiveWeight": 0,
+              "sharedDocs": 1,
+              "independent": false,
+              "duplicate": true
+            },
+            {
+              "path": [
+                "kavo",
+                "bants",
+                "tork",
+                "rings"
+              ],
+              "hop": 3,
+              "weight": 0.1959,
+              "via": "tork",
+              "docIds": [
+                "exp_3",
+                "exp_6"
+              ],
+              "provenanceKey": "exp_3|exp_6",
+              "novelty": 0,
+              "effectiveWeight": 0,
+              "sharedDocs": 2,
+              "independent": false,
+              "duplicate": true
+            },
+            {
+              "path": [
+                "kavo",
+                "sings",
+                "bants",
+                "rings"
+              ],
+              "hop": 3,
+              "weight": 0.1842,
+              "via": "bants",
+              "docIds": [
+                "exp_3",
+                "exp_6"
+              ],
+              "provenanceKey": "exp_3|exp_6",
+              "novelty": 0,
+              "effectiveWeight": 0,
+              "sharedDocs": 2,
+              "independent": false,
+              "duplicate": true
+            },
+            {
+              "path": [
+                "kavo",
+                "tork",
+                "bants",
+                "rings"
+              ],
+              "hop": 3,
+              "weight": 0.1445,
+              "via": "bants",
+              "docIds": [
+                "exp_6"
+              ],
+              "provenanceKey": "exp_6",
+              "novelty": 0,
+              "effectiveWeight": 0,
+              "sharedDocs": 1,
+              "independent": false,
+              "duplicate": true
+            }
+          ]
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "mode": "aggregated"
+      }
+    },
+    "12-contradiction-detection": {
+      "status": "integrated",
+      "fixture": "invented amber/cobalt claim support and context scopes",
+      "baseline": "support-weighted selection with no conflict detection or balancing",
+      "ablation": {
+        "on": {
+          "chosen": {
+            "cobalt bell": 11,
+            "amber light": 1
+          },
+          "total": 12,
+          "cobaltRate": 0.9167,
+          "amberRate": 0.0833
+        },
+        "off": {
+          "chosen": {
+            "amber light": 11,
+            "cobalt bell": 1
+          },
+          "total": 12,
+          "cobaltRate": 0.0833,
+          "amberRate": 0.9167
+        }
+      },
+      "negativeControl": {
+        "matchingClaims": {
+          "groupCount": 0,
+          "chosen": "amber light"
+        },
+        "unrelatedContext": {
+          "active": false,
+          "chosen": "light / bell"
+        },
+        "resolvedMajority": {
+          "amber": 8,
+          "total": 8,
+          "retainsMinority": 8
+        }
+      },
+      "provenance": {
+        "mode": "scoped",
+        "groupCount": 1,
+        "genuineCount": 1,
+        "unresolvedCount": 1,
+        "resolvedCount": 0,
+        "groups": [
+          {
+            "id": "ctr_1",
+            "kind": "genuine-conflict",
+            "status": "unresolved",
+            "comparable": true,
+            "retained": true,
+            "uncertainty": 0.6667,
+            "docIds": [
+              "exp_1",
+              "exp_2"
+            ],
+            "variants": [
+              {
+                "reply": "amber light",
+                "support": 2,
+                "docIds": [
+                  "exp_1"
+                ],
+                "scopes": [
+                  {
+                    "scopeKey": "global",
+                    "scopeText": "global",
+                    "support": 2,
+                    "docIds": [
+                      "exp_1"
+                    ]
+                  }
+                ]
+              },
+              {
+                "reply": "cobalt bell",
+                "support": 1,
+                "docIds": [
+                  "exp_2"
+                ],
+                "scopes": [
+                  {
+                    "scopeKey": "global",
+                    "scopeText": "global",
+                    "support": 1,
+                    "docIds": [
+                      "exp_2"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "contextual": {
+          "exceptionCount": 1,
+          "dawn": "amber light",
+          "dusk": "cobalt bell",
+          "dawnKind": "contextual-exception",
+          "duskScope": "last dusk"
+        }
+      }
+    },
+    "13-belief-revision": {
+      "status": "integrated",
+      "fixture": "invented pax-feeding claims with one corrected reply and audit history",
+      "baseline": "revision-blind selection without stale claim discounting",
+      "ablation": {
+        "on": {
+          "chosen": 8,
+          "staleChosen": 0,
+          "total": 8,
+          "chosenRate": 1,
+          "staleFactor": 0.35,
+          "currentFactor": 1.1225
+        },
+        "off": {
+          "chosen": 8,
+          "staleChosen": 0,
+          "total": 8,
+          "chosenRate": 1,
+          "staleFactor": 1,
+          "currentFactor": 1
+        }
+      },
+      "negativeControl": {
+        "unknownClaim": null,
+        "contestedEqualConfidence": true,
+        "contestedStatuses": [
+          "active",
+          "active"
+        ],
+        "missingWithdrawal": "missing"
+      },
+      "provenance": {
+        "mode": "revision",
+        "active": 3,
+        "superseded": 1,
+        "retracted": 0,
+        "revisedInputs": 1,
+        "eventCount": 5,
+        "staleStatus": "superseded",
+        "activeSupport": 2,
+        "dependentLinks": 3
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "eventCount": 5
+      }
+    },
+    "14-source-reliability-learning": {
+      "status": "integrated",
+      "fixture": "invented oracle/rumor sources with identical held-out claim support and unequal error histories",
+      "baseline": "source-blind support weighting",
+      "ablation": {
+        "on": {
+          "chosen": 15,
+          "bell": 15,
+          "gong": 1,
+          "total": 16,
+          "chosenRate": 0.9375,
+          "bellFactor": 1,
+          "gongFactor": 0.8
+        },
+        "off": {
+          "chosen": 6,
+          "bell": 6,
+          "gong": 10,
+          "total": 16,
+          "chosenRate": 0.375,
+          "bellFactor": 1,
+          "gongFactor": 1
+        }
+      },
+      "negativeControl": {
+        "equalSourceFactors": [
+          1,
+          1
+        ],
+        "equalSourceReliabilities": [
+          0.6667,
+          0.6667
+        ],
+        "unknownReply": 1,
+        "cleanHasNoErrors": true
+      },
+      "provenance": {
+        "mode": "history",
+        "recordCount": 6,
+        "clean": {
+          "source": "oracle",
+          "confirmations": 4,
+          "errors": 0,
+          "reliability": 0.8333,
+          "uncertainty": 0.378
+        },
+        "noisy": {
+          "source": "rumor",
+          "confirmations": 1,
+          "errors": 2,
+          "reliability": 0.4,
+          "uncertainty": 0.4082,
+          "corrected": 1,
+          "withdrawn": 1
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "mode": "history"
+      }
+    },
+    "15-temporal-knowledge": {
+      "status": "integrated",
+      "fixture": "invented kora observations days apart with explicit query timestamps",
+      "baseline": "timestamp-blind selection; historical query text treated as current input",
+      "ablation": {
+        "on": {
+          "chosen": 24,
+          "total": 24,
+          "chosenRate": 1,
+          "current": 12,
+          "historical": 12,
+          "currentRate": 1,
+          "historicalRate": 1,
+          "currentFactor": 1.5,
+          "staleFactor": 0.25,
+          "historicalFactor": 1.5
+        },
+        "off": {
+          "chosen": 12,
+          "total": 24,
+          "chosenRate": 0.5,
+          "current": 7,
+          "historical": 5,
+          "currentRate": 0.5833,
+          "historicalRate": 0.4167,
+          "currentFactor": 1,
+          "staleFactor": 1,
+          "historicalFactor": 1
+        }
+      },
+      "negativeControl": {
+        "preHistoryRecallCount": 0,
+        "invalidDateParsed": null,
+        "unrelatedClaimFactor": 1,
+        "midRecall": [
+          {
+            "reply": "kora glows pale",
+            "recordId": "exp_1",
+            "ageMs": 345600000
+          }
+        ]
+      },
+      "provenance": {
+        "mode": "intervals",
+        "inputs": 1,
+        "events": 2,
+        "now": "2026-01-10T00:00:00.000Z",
+        "stateProgression": true,
+        "history": [
+          {
+            "recordId": "exp_1",
+            "revisionIndex": 0,
+            "from": "2026-01-01T00:00:00.000Z",
+            "to": null,
+            "active": true
+          },
+          {
+            "recordId": "exp_2",
+            "revisionIndex": 0,
+            "from": "2026-01-10T00:00:00.000Z",
+            "to": null,
+            "active": true
+          }
+        ]
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "events": 2
+      }
+    },
+    "16-entity-continuity": {
+      "status": "integrated",
+      "fixture": "invented vora/telo/luma co-occurrence lessons with an ambiguous luma cue",
+      "baseline": "no prior-turn referent resolution; ambiguous cues stay unresolved",
+      "ablation": {
+        "on": {
+          "chosen": 10,
+          "telo": 10,
+          "vora": 0,
+          "total": 10,
+          "chosenRate": 1,
+          "teloFactor": 1.2906
+        },
+        "off": {
+          "chosen": 5,
+          "telo": 5,
+          "vora": 5,
+          "total": 10,
+          "chosenRate": 0.5,
+          "teloFactor": 1
+        }
+      },
+      "negativeControl": {
+        "ambiguousResolved": false,
+        "ambiguousReason": "ambiguous-referents",
+        "missingRelationReason": "no-learned-relation",
+        "explicitEntityReason": "explicit-entity-in-current-turn"
+      },
+      "provenance": {
+        "mode": "continuity",
+        "turnCounter": 1,
+        "turns": 1,
+        "entities": 1,
+        "ambiguousReferents": [
+          {
+            "key": "vora",
+            "confidence": 0.3575
+          },
+          {
+            "key": "telo",
+            "confidence": 0.2906
+          }
+        ],
+        "resolvedProbe": {
+          "factor": 1.2906
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": false,
+        "turnCounter": 1
+      }
+    },
+    "17-working-memory": {
+      "status": "integrated",
+      "fixture": "invented lantern/river/beacon goals with shared cue lantern and a distractor turn",
+      "baseline": "current-turn relevance only; no retained or decayed goal focus",
+      "ablation": {
+        "on": {
+          "chosen": 8,
+          "amber": 8,
+          "dark": 0,
+          "total": 8,
+          "chosenRate": 1,
+          "amberFactor": 1.8
+        },
+        "off": {
+          "chosen": 0,
+          "amber": 0,
+          "dark": 8,
+          "total": 8,
+          "chosenRate": 0,
+          "amberFactor": 1
+        }
+      },
+      "negativeControl": {
+        "recentContextBlocked": true,
+        "recentContextReason": "recent-context-explains-input",
+        "recentContextFocusKeys": 0,
+        "boundedGoals": 6,
+        "decayedOlderWeight": [
+          1,
+          0.65
+        ]
+      },
+      "provenance": {
+        "mode": "working-memory",
+        "turnCounter": 2,
+        "goals": [
+          {
+            "id": "goal_2",
+            "turn": 2,
+            "weight": 1
+          },
+          {
+            "id": "goal_1",
+            "turn": 1,
+            "weight": 0.65
+          }
+        ],
+        "entities": 9,
+        "unresolved": 0,
+        "olderGoalProbe": {
+          "turn": 1,
+          "factor": 1.8
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": false,
+        "goals": 2
+      }
+    },
+    "18-episodic-memory-indexing": {
+      "status": "integrated",
+      "fixture": "invented tara archive episodes plus 80 distinct filler episodes",
+      "baseline": "linear scan over every stored experience document",
+      "ablation": {
+        "on": {
+          "chosen": 6,
+          "total": 6,
+          "chosenRate": 1,
+          "sameScored": 6,
+          "avgEvaluatedDocs": 2,
+          "mode": "indexed"
+        },
+        "off": {
+          "chosen": 6,
+          "total": 6,
+          "chosenRate": 1,
+          "sameScored": 6,
+          "avgEvaluatedDocs": 82,
+          "mode": "linear"
+        }
+      },
+      "negativeControl": {
+        "unseenCandidates": 0,
+        "unseenRelevant": 0,
+        "withdrawnRemoved": true
+      },
+      "provenance": {
+        "recall": {
+          "tara glorp": {
+            "linearRelevant": 2,
+            "indexedRelevant": 2,
+            "recall": 1,
+            "linearEvaluated": 82,
+            "indexedEvaluated": 2
+          },
+          "carris": {
+            "linearRelevant": 1,
+            "indexedRelevant": 1,
+            "recall": 1,
+            "linearEvaluated": 82,
+            "indexedEvaluated": 2
+          },
+          "quorvax zemi": {
+            "linearRelevant": 0,
+            "indexedRelevant": 0,
+            "recall": 1,
+            "linearEvaluated": 82,
+            "indexedEvaluated": 0
+          }
+        },
+        "timingMs": {
+          "linear": 0.3836,
+          "indexed": 0.076,
+          "speedup": 5.05
+        },
+        "query": {
+          "totalDocs": 82,
+          "candidateDocs": 2,
+          "evaluatedDocs": 2,
+          "skippedDocs": 80,
+          "reduction": 0.9756,
+          "postingsQueried": 10
+        },
+        "index": {
+          "mode": "indexed",
+          "totalDocs": 82,
+          "postings": 442,
+          "updates": 82,
+          "tagCategories": {
+            "in": 165,
+            "reply": 166,
+            "ctx": 0,
+            "bg": 103,
+            "bgctx": 0,
+            "concept": 0,
+            "src": 2,
+            "guide": 0,
+            "shape": 4,
+            "scope": 1,
+            "support": 1,
+            "other": 0
+          },
+          "provenance": [
+            "src:archive",
+            "src:filler"
+          ],
+          "conceptDirtyDocs": 82
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": false,
+        "postings": 442
+      }
+    },
+    "19-semantic-consolidation": {
+      "status": "integrated",
+      "fixture": "invented holds/luma rows, shared reply across three episodes plus rare-exception keys",
+      "baseline": "no cross-episode association consolidation; every candidate factor neutral",
+      "ablation": {
+        "on": {
+          "chosen": 10,
+          "total": 10,
+          "chosenRate": 1,
+          "exceptionCandidates": 10,
+          "factor": 1.2167
+        },
+        "off": {
+          "chosen": 10,
+          "total": 10,
+          "chosenRate": 1,
+          "exceptionCandidates": 10,
+          "factor": 1
+        }
+      },
+      "negativeControl": {
+        "missingEvidence": "no-consolidated-links",
+        "oneEpisodeEntries": 0,
+        "rareExceptionWinsOwnQuery": "zen rests cool",
+        "contradictionVisible": {
+          "support": 2,
+          "exceptions": 1,
+          "exceptionDocIds": [
+            "exp_3"
+          ]
+        }
+      },
+      "provenance": {
+        "mode": "consolidated",
+        "entryCount": 7,
+        "keyCount": 2,
+        "lumaGlows": {
+          "support": 3,
+          "totalDocs": 3,
+          "purity": 1,
+          "confidence": 0.8,
+          "docIds": [
+            "exp_1",
+            "exp_2",
+            "exp_3"
+          ]
+        },
+        "limits": {
+          "identitySkipped": true,
+          "maxEntries": 400
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "entryCount": 7
+      }
+    },
+    "20-interference-management": {
+      "status": "integrated",
+      "fixture": "invented amber/cobalt conflicting replies after sequential training, contradictionDetection off",
+      "baseline": "new evidence overwrites older representative support without balancing",
+      "ablation": {
+        "on": {
+          "chosenRate": 0.95,
+          "counts": {
+            "amber light": 19,
+            "cobalt bell": 1
+          },
+          "risk": 0.3333,
+          "factor": 1.2666
+        },
+        "off": {
+          "chosenRate": 0,
+          "counts": {
+            "cobalt bell": 20
+          }
+        }
+      },
+      "negativeControl": {
+        "unrelatedInputCounts": {
+          "silver chime": 11,
+          "chime": 1
+        },
+        "newerReplyFactor": 1,
+        "strongNewEvidence": {
+          "supportRatio": 6,
+          "adaptationFade": 0.25,
+          "risk": 0.1786,
+          "counts": {
+            "cobalt bell": 12
+          }
+        }
+      },
+      "provenance": {
+        "mode": "managed",
+        "groupCount": 1,
+        "representativeDocId": "exp_1",
+        "priorReplyKey": "amber light",
+        "priorSupport": 1,
+        "newSupport": 2,
+        "rawRisk": 0.3333,
+        "risk": 0.3333,
+        "adaptationFade": 1
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "risk": 0.3333
+      }
+    },
+    "21-spaced-internal-replay": {
+      "status": "integrated",
+      "fixture": "invented tavi route north/south rival plus neutral milo filler for warm-up turns",
+      "baseline": "no internal replay schedule; both rivals keep static support",
+      "ablation": {
+        "on": {
+          "chosenRate": 1,
+          "counts": {
+            "tavi north ridge": 20
+          }
+        },
+        "off": {
+          "chosenRate": 0.05,
+          "counts": {
+            "tavi south": 19,
+            "tavi north ridge": 1
+          }
+        }
+      },
+      "negativeControl": {
+        "unfilledRivalFactor": 1,
+        "unrelatedSupportUnchanged": 1,
+        "boundedReps": {
+          "maxEntries": 64,
+          "maxPerTurn": 2,
+          "maxReps": 4,
+          "baseInterval": 4,
+          "maxInterval": 16,
+          "gain": 0.25,
+          "decay": 0.75
+        }
+      },
+      "provenance": {
+        "mode": "spaced",
+        "totalReplays": 0,
+        "entries": 5,
+        "scheduled": {
+          "docId": "exp_1",
+          "nextTurn": 4,
+          "interval": 4,
+          "reps": 0,
+          "strength": 0,
+          "priority": 0.75,
+          "reasons": [
+            "underrepresented",
+            "conflict",
+            "informative"
+          ],
+          "lastReason": "scheduled"
+        },
+        "processed": {
+          "docId": "exp_1",
+          "reps": 1,
+          "interval": 8,
+          "nextTurn": 12
+        },
+        "perTurnMax": 2
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "totalReplays": 0
+      }
+    },
+    "22-novelty-detection": {
+      "status": "integrated",
+      "fixture": "invented luma/milo/sora/pico rows, novel query milo glorp",
+      "baseline": "verbatim lexical reuse without distributional novelty awareness",
+      "ablation": {
+        "on": {
+          "chosenRate": 0,
+          "storedReplies": 0,
+          "outputVariety": 14,
+          "status": "novel",
+          "score": 0.8,
+          "noveltyFactor": 0.64
+        },
+        "off": {
+          "chosenRate": 0.95,
+          "storedReplies": 19,
+          "outputVariety": 3
+        }
+      },
+      "negativeControl": {
+        "knownProfile": {
+          "status": "known",
+          "score": 0,
+          "chosenMatchesOff": true
+        },
+        "paraphrase": {
+          "status": "paraphrase",
+          "score": 0.45,
+          "unknownCount": 0
+        },
+        "empty": "empty",
+        "neverBansReply": true
+      },
+      "provenance": {
+        "mode": "distributional",
+        "totalDocs": 7,
+        "keyCount": 16,
+        "knownKeyCount": 10,
+        "rareKeyCount": 6,
+        "pairCount": 36,
+        "sampleKeys": [
+          {
+            "key": "milo",
+            "count": 2,
+            "status": "known"
+          },
+          {
+            "key": "glorp",
+            "count": 0,
+            "status": "unknown"
+          }
+        ]
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true
+      },
+      "limits": {
+        "boundedKeys": 16,
+        "nonSemantic": "distributional counts only; known words in new pairings are paraphrase, not understanding"
+      }
+    },
+    "23-calibrated-uncertainty": {
+      "status": "integrated",
+      "fixture": "invented kavo/zumi rows: repeated strong support, one-row known and one novel probe",
+      "baseline": "single raw candidate with no calibrated confidence or honest hedge",
+      "ablation": {
+        "on": {
+          "chosenRate": 1,
+          "hedged": true,
+          "confidence": 0.2015,
+          "text": "zumi glows warm / glows warm",
+          "alternatives": [
+            "zumi glows warm",
+            "glows warm"
+          ]
+        },
+        "off": {
+          "chosenRate": 0,
+          "hedged": false,
+          "confidence": null,
+          "text": "zumi glows warm"
+        }
+      },
+      "negativeControl": {
+        "strongConfidence": 0.8158,
+        "strongHedged": false,
+        "knownConfidence": 0.4589,
+        "knownHedged": false,
+        "novelConfidence": 0.2015,
+        "novelNoveltyPenalty": 0.28,
+        "everyHedgeWordLearned": true,
+        "confidenceCapped": true
+      },
+      "provenance": {
+        "mode": "calibrated",
+        "threshold": 0.35,
+        "reason": "low-confidence-learned-alternatives",
+        "components": {
+          "evidenceStrength": 0.3333,
+          "consistency": 0.4896,
+          "outcome": 0.5119,
+          "noveltyPenalty": 0.28,
+          "conflictPenalty": 0,
+          "outcomeBias": 0,
+          "constructionBonus": 0
+        },
+        "evidenceIds": [
+          "exp_1"
+        ],
+        "supportSum": 1,
+        "strongSupportSum": 4
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "predictions": 1
+      },
+      "limits": {
+        "threshold": 0.35,
+        "note": "confidence is heuristic evidence calibration, not a guaranteed error probability"
+      }
+    },
+    "24-information-seeking": {
+      "status": "integrated",
+      "fixture": "invented lumo clarification frame, held-out milo ambiguity, kavo unambiguous control",
+      "baseline": "direct reply only, no learned clarification question or outcome tracking",
+      "ablation": {
+        "on": {
+          "chosenRate": 1,
+          "asked": 8,
+          "total": 8
+        },
+        "off": {
+          "chosenRate": 0,
+          "asked": 0,
+          "total": 8
+        }
+      },
+      "negativeControl": {
+        "unambiguous": "analogy",
+        "learnedQuestionReturned": "Did you mean lumo bright or lumo dim?",
+        "ignoredOutcome": {
+          "asked": 1,
+          "resolved": 0,
+          "ignored": 1
+        },
+        "ignoredHelpfulness": [
+          {
+            "frameId": "inquiry_ffb137f1",
+            "helpfulness": 0.3333
+          }
+        ],
+        "stopReason": "asking-not-helpful"
+      },
+      "provenance": {
+        "mode": "inquiry",
+        "frameId": "inquiry_ffb137f1",
+        "template": "Did you mean {option1} or {option2}?",
+        "exampleDocId": "exp_3",
+        "optionDocIds": [
+          "exp_1",
+          "exp_2"
+        ],
+        "optionReplies": [
+          "lumo bright",
+          "lumo dim"
+        ],
+        "asked": "Did you mean milo walks south or milo runs north?",
+        "inquiry": {
+          "frameId": "inquiry_ffb137f1",
+          "optionCount": 2,
+          "expectedInfoGain": 0.5883,
+          "entropy": 1,
+          "helpfulness": 0.5
+        },
+        "outcome": {
+          "frameId": "inquiry_ffb137f1",
+          "outcome": "resolved",
+          "selectedOption": "milo runs north"
+        },
+        "totals": {
+          "asked": 1,
+          "resolved": 1,
+          "ignored": 0
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "pending": null,
+        "totals": {
+          "asked": 1,
+          "resolved": 1,
+          "ignored": 0
+        }
+      },
+      "limits": {
+        "maxFrames": 16,
+        "minInfoGain": 0.25,
+        "note": "asks only after a clarification frame is taught with two embedded learned options; learned questions are not general language generation"
+      }
+    },
+    "25-goal-inference": {
+      "status": "integrated",
+      "fixture": "invented milo-waits-north/south context goals plus corrected noro outcome, 5 rows",
+      "baseline": "support-weighted selection without context or correction goal evidence",
+      "ablation": {
+        "on": {
+          "hits": 10,
+          "total": 12,
+          "applied": 12,
+          "chosenRate": 0.8333
+        },
+        "off": {
+          "hits": 8,
+          "total": 12,
+          "applied": 0,
+          "chosenRate": 0.6667
+        }
+      },
+      "negativeControl": {
+        "contextFreeTie": {
+          "decisive": false,
+          "applied": false,
+          "reason": "competing-goals-uncertain",
+          "chosen": "light / cobalt bell"
+        },
+        "correctedOutcome": {
+          "replyText": "noro beta",
+          "applied": true,
+          "reason": "outcome-supported-goal"
+        },
+        "unknownInputGoals": false
+      },
+      "provenance": {
+        "mode": "goals",
+        "hypothesisCount": 5,
+        "bounds": {
+          "maxHypotheses": 256,
+          "goalGain": 0.3
+        },
+        "sample": [
+          {
+            "id": "goal_4",
+            "inputKey": "noro task",
+            "replyText": "noro beta",
+            "contextKeys": [],
+            "support": 1,
+            "correctedDocs": 1
+          },
+          {
+            "id": "goal_0",
+            "inputKey": "milo waits north",
+            "replyText": "milo ready north",
+            "contextKeys": [],
+            "support": 1,
+            "correctedDocs": 0
+          }
+        ]
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true
+      },
+      "limits": {
+        "bounds": {
+          "maxHypotheses": 256,
+          "goalGain": 0.3
+        },
+        "note": "goals come only from learned input/reply objectives plus context or correction evidence"
+      }
+    },
+    "26-subgoal-decomposition": {
+      "status": "integrated",
+      "fixture": "invented gather/fit wick-glass components composed into lights lantern, 6 rows",
+      "baseline": "direct reply selection without learned subgoal plans or dependencies",
+      "ablation": {
+        "on": {
+          "hits": 6,
+          "total": 6,
+          "planned": 6,
+          "chosenRate": 1,
+          "candidateRate": 1
+        },
+        "off": {
+          "hits": 6,
+          "total": 6,
+          "planned": 0,
+          "chosenRate": 1,
+          "candidateRate": 0
+        }
+      },
+      "negativeControl": {
+        "unrelatedInput": {
+          "plan": null,
+          "matched": false,
+          "reason": "no-matching-decomposition-frame"
+        },
+        "singleExample": 0
+      },
+      "provenance": {
+        "mode": "subgoals",
+        "frameCount": 1,
+        "frameId": "subgoal_0",
+        "support": 2,
+        "compositeDocIds": [
+          "exp_5",
+          "exp_6"
+        ],
+        "components": [
+          {
+            "skeleton": [
+              "*",
+              "gathers",
+              "wick"
+            ],
+            "replyKey": "wick ready",
+            "docIds": [
+              "exp_1",
+              "exp_3"
+            ]
+          },
+          {
+            "skeleton": [
+              "*",
+              "fits",
+              "wick"
+            ],
+            "replyKey": "glass ready",
+            "docIds": [
+              "exp_2",
+              "exp_4"
+            ]
+          }
+        ],
+        "plannedSubgoals": 2,
+        "fixedAnchors": 2
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true
+      },
+      "limits": {
+        "bounds": {
+          "maxFrames": 64,
+          "maxSubgoals": 8,
+          "subgoalGain": 0.4
+        },
+        "note": "decomposition requires a reusable slot pattern across at least two composites and complete component replies"
+      }
+    },
+    "27-constraint-propagation": {
+      "status": "integrated",
+      "fixture": "invented takes-red-path repeated pair plus minority conflicting actor, 8 rows",
+      "baseline": "support-weighted selection without input-pair or reply-implication constraints",
+      "ablation": {
+        "on": {
+          "hits": 20,
+          "total": 20,
+          "chosenRate": 1,
+          "factors": {
+            "good": 1.39,
+            "bad": 0.8635
+          }
+        },
+        "off": {
+          "hits": 14,
+          "total": 20,
+          "chosenRate": 0.7,
+          "factors": {
+            "good": 1,
+            "bad": 1
+          }
+        }
+      },
+      "negativeControl": {
+        "weakSupportRules": 0,
+        "splitEvidence": 0,
+        "unrelatedProfile": {
+          "active": false,
+          "reason": "no-matching-constraints"
+        }
+      },
+      "provenance": {
+        "mode": "constraints",
+        "ruleCount": 9,
+        "implicationCount": 8,
+        "bounds": {
+          "maxRules": 512,
+          "maxImplications": 512,
+          "maxDepth": 4,
+          "maxRequired": 12,
+          "constraintGain": 0.6
+        },
+        "requiredKeys": [
+          "light",
+          "shines",
+          "warm",
+          "red"
+        ],
+        "sampleRule": {
+          "id": "cr_3",
+          "antecedent": [
+            "path",
+            "red"
+          ],
+          "consequent": "shines",
+          "support": 4,
+          "total": 5,
+          "confidence": 0.8,
+          "docIds": [
+            "exp_1",
+            "exp_2",
+            "exp_3",
+            "exp_4"
+          ]
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true
+      },
+      "limits": {
+        "bounds": {
+          "maxRules": 512,
+          "maxImplications": 512,
+          "maxDepth": 4,
+          "maxRequired": 12,
+          "constraintGain": 0.6
+        },
+        "note": "constraints come only from repeated learned input pairs and reply implications; conflicts are reported, not enforced"
+      }
+    },
+    "28-counterfactual-reasoning": {
+      "status": "integrated",
+      "fixture": "invented tavi/milo movement replies with temporary replacement assumptions",
+      "baseline": "normal learned reply only; no isolated replacement evaluation",
+      "ablation": {
+        "on": {
+          "hits": 8,
+          "total": 8,
+          "cfTurns": 8,
+          "chosenRate": 1
+        },
+        "off": {
+          "hits": 0,
+          "total": 8,
+          "cfTurns": 0,
+          "chosenRate": 0
+        }
+      },
+      "negativeControl": {
+        "naturalWordingSubtype": "hedged",
+        "malformedSubtype": "hedged",
+        "originalReplyStill": "tavi strides north",
+        "persistentUnchanged": true
+      },
+      "provenance": {
+        "mode": "counterfactual",
+        "persisted": false,
+        "bounds": {
+          "maxAssumptions": 4,
+          "maxTextLength": 200
+        },
+        "replacedDocIds": [
+          "exp_1"
+        ],
+        "temporaryDocIds": [
+          "exp_6"
+        ],
+        "baseline": "tavi strides north",
+        "answer": "tavi leaps north",
+        "changed": true,
+        "isolation": "snapshot-clone"
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "persisted": false
+      },
+      "limits": {
+        "bounds": {
+          "maxAssumptions": 4,
+          "maxTextLength": 200
+        },
+        "note": "explicit API or cf command only; assumptions are never learned and no real-world claim is made"
+      }
+    },
+    "29-causal-hypothesis-learning": {
+      "status": "integrated",
+      "fixture": "invented wick/stone minimal-pair and confounded actor observations, 6 rows",
+      "baseline": "correlation and verbatim support only; no contrast or sequence separation",
+      "ablation": {
+        "on": {
+          "hits": 20,
+          "total": 20,
+          "counts": {
+            "luma glows": 20
+          },
+          "chosenRate": 1
+        },
+        "off": {
+          "hits": 11,
+          "total": 20,
+          "counts": {
+            "luma dims": 9,
+            "luma glows": 11
+          },
+          "chosenRate": 0.55
+        }
+      },
+      "negativeControl": {
+        "correlationOnly": {
+          "status": "correlation",
+          "applied": false,
+          "reason": "correlation-only-not-asserted",
+          "statuses": [
+            "correlation",
+            "correlation"
+          ]
+        },
+        "sequenceOnly": {
+          "statuses": [
+            "observed-sequence",
+            "observed-sequence",
+            "observed-sequence",
+            "observed-sequence"
+          ],
+          "possibleCauseCount": 0,
+          "profileApplied": false
+        },
+        "singleExampleHypotheses": 0,
+        "unrelatedProfileActive": false
+      },
+      "provenance": {
+        "mode": "causal",
+        "hypothesisCount": 30,
+        "bounds": {
+          "maxHypotheses": 128,
+          "maxDocs": 512,
+          "sequenceWindow": 32,
+          "causalGain": 0.35
+        },
+        "profile": {
+          "causeKey": "wick",
+          "effectKey": "glows",
+          "status": "possible-cause",
+          "evidenceLevel": "contrast-supported",
+          "confidence": 0.84,
+          "correlationSupport": 3,
+          "contrastSupport": 1,
+          "contrastAgainst": 0,
+          "sequenceCount": 3,
+          "applied": true
+        },
+        "wick": {
+          "cause": "wick",
+          "effect": "glows",
+          "status": "possible-cause",
+          "evidenceLevel": "contrast-supported",
+          "confidence": 0.84,
+          "correlationSupport": 3,
+          "causeTotal": 3,
+          "correlationRatio": 1,
+          "contrastSupport": 1,
+          "contrastAgainst": 0,
+          "sequenceCount": 3,
+          "evidence": [
+            "correlation",
+            "contrast",
+            "sequence"
+          ],
+          "docIds": [
+            "exp_1",
+            "exp_2",
+            "exp_4"
+          ],
+          "contrastPairIdsSupport": [
+            "exp_1>exp_3"
+          ],
+          "contrastPairIdsAgainst": [],
+          "id": "causal_1"
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "profileEqual": true
+      },
+      "limits": {
+        "bounds": {
+          "maxHypotheses": 128,
+          "maxDocs": 512,
+          "sequenceWindow": 32,
+          "causalGain": 0.35
+        },
+        "note": "hypotheses use observed sequence, correlation and minimal contrast evidence only; not real causality claims"
+      }
+    },
+    "30-outcome-prediction": {
+      "status": "integrated",
+      "fixture": "invented three-actor cyclic state transitions amber->silver->cobalt->amber, 9 rows",
+      "baseline": "global frequency baseline and previous-state recency baseline",
+      "ablation": {
+        "on": {
+          "chosenRate": 1,
+          "modelAccuracy": 1,
+          "frequencyAccuracy": 0.2,
+          "recencyAccuracy": 0,
+          "correct": 5,
+          "errors": 0,
+          "total": 5
+        },
+        "off": {
+          "chosenRate": 0,
+          "modelAccuracy": 0,
+          "total": 0
+        }
+      },
+      "negativeControl": {
+        "unknownState": {
+          "predicted": false,
+          "abstain": true,
+          "status": "no-evidence",
+          "reason": "no-learned-transition",
+          "nextStateKey": null,
+          "realWorldClaim": false
+        },
+        "weakSingleObservation": {
+          "status": "weak-transition",
+          "reason": "single-observed-transition",
+          "confidence": 0.4444,
+          "uncertainty": "high",
+          "realWorldClaim": false
+        },
+        "brokenHeldOut": {
+          "errorCount": 1,
+          "errors": [
+            {
+              "index": 0,
+              "fromStateKey": "silver",
+              "truthStateKey": "amber",
+              "predictedStateKey": "cobalt",
+              "abstained": false
+            }
+          ]
+        },
+        "noRealWorldClaim": {
+          "profile": false,
+          "summaryNote": "Learned-transition predictions only; not claims about real-world outcomes.",
+          "evaluationNote": "Top-1 accuracy on held-out state pairs; no real-world outcome is claimed."
+        }
+      },
+      "provenance": {
+        "mode": "outcomes",
+        "docCount": 9,
+        "stateCount": 3,
+        "transitionCount": 3,
+        "totalTransitions": 8,
+        "bounds": {
+          "maxDocs": 128,
+          "maxStates": 64,
+          "maxTransitions": 128,
+          "minConfidence": 0.45
+        },
+        "baseline": {
+          "frequencyStateKey": "cobalt",
+          "frequencyCount": 3,
+          "totalTransitions": 8,
+          "recencyStrategy": "previous-state"
+        },
+        "transitions": [
+          {
+            "id": "outcome_0",
+            "from": "silver",
+            "to": "cobalt",
+            "count": 3,
+            "docIds": [
+              "exp_2>exp_3",
+              "exp_5>exp_6",
+              "exp_8>exp_9"
+            ],
+            "sharedNextTurnKeys": [
+              "resumes"
+            ]
+          },
+          {
+            "id": "outcome_1",
+            "from": "amber",
+            "to": "silver",
+            "count": 3,
+            "docIds": [
+              "exp_1>exp_2",
+              "exp_4>exp_5",
+              "exp_7>exp_8"
+            ],
+            "sharedNextTurnKeys": [
+              "pauses"
+            ]
+          },
+          {
+            "id": "outcome_2",
+            "from": "cobalt",
+            "to": "amber",
+            "count": 2,
+            "docIds": [
+              "exp_3>exp_4",
+              "exp_6>exp_7"
+            ],
+            "sharedNextTurnKeys": [
+              "begins"
+            ]
+          }
+        ],
+        "heldOutActor": {
+          "source": "reply",
+          "stateKey": "amber",
+          "nextStateKey": "silver",
+          "nextTurnKeys": [
+            "pauses"
+          ],
+          "confidence": 0.64,
+          "uncertainty": "moderate",
+          "evidenceBased": true,
+          "realWorldClaim": false
+        },
+        "realReply": {
+          "text": "milo silver",
+          "predicted": true,
+          "stateKey": "silver",
+          "nextStateKey": "cobalt",
+          "nextTurnKeys": [
+            "resumes"
+          ],
+          "evidenceBased": true,
+          "realWorldClaim": false
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "roundTripProfileEqual": true
+      },
+      "limits": {
+        "bounds": {
+          "maxDocs": 128,
+          "maxStates": 64,
+          "maxTransitions": 128,
+          "minConfidence": 0.45
+        },
+        "note": "learned transition counts over document order only; no real-world outcome claims; abstains without evidence"
+      }
+    },
+    "31-candidate-competition": {
+      "status": "integrated",
+      "fixture": "invented four-actor support for cobalt shine vs one guided amber glow example, 5 rows",
+      "baseline": "scalar score top with fixed policy; refinement and newer strategies off in both sides",
+      "ablation": {
+        "on": {
+          "hits": 8,
+          "total": 8,
+          "chosenRate": 1,
+          "counts": {
+            "cobalt shine": 8
+          },
+          "winner": "cobalt shine",
+          "applied": true,
+          "votesForWinner": 3,
+          "votesForTop": 1,
+          "factor": 1.12
+        },
+        "off": {
+          "hits": 0,
+          "total": 8,
+          "chosenRate": 0,
+          "counts": {
+            "amber glow": 8
+          },
+          "applied": false,
+          "factor": 1
+        }
+      },
+      "negativeControl": {
+        "singleCandidateTop": true,
+        "rawGuidanceWordsInReply": [],
+        "reasonWhenWide": "feature-off"
+      },
+      "provenance": {
+        "evidenceDimensions": [
+          "constraint",
+          "support",
+          "association"
+        ],
+        "pairs": 10,
+        "entrants": 5,
+        "provenanceCount": 4
+      },
+      "persistence": {
+        "roundTripCompetitionEqual": true
+      },
+      "limits": {
+        "note": "pairwise consensus over generic evidence dimensions; refuses override on wide scalar margin or no consensus"
+      }
+    },
+    "32-iterative-refinement": {
+      "status": "integrated",
+      "fixture": "invented constraint-violating amber glow bright vs supported cobalt shine, 5 rows",
+      "baseline": "single-pass provisional top; iterative loop disabled",
+      "ablation": {
+        "on": {
+          "hits": 8,
+          "total": 8,
+          "chosenRate": 1,
+          "counts": {
+            "cobalt shine": 8
+          },
+          "rounds": 2,
+          "changed": true,
+          "stopReason": "refined-output-consistent",
+          "penalizedCount": 1
+        },
+        "off": {
+          "hits": 0,
+          "total": 8,
+          "chosenRate": 0,
+          "counts": {
+            "amber glow bright": 8
+          },
+          "rounds": 0,
+          "changed": false
+        }
+      },
+      "negativeControl": {
+        "consistentOutputRounds": 1
+      },
+      "provenance": {
+        "traceIssues": [
+          [
+            "constraint-violation"
+          ]
+        ],
+        "factor": 0.82,
+        "bounds": {
+          "maxRounds": 3,
+          "penaltyPerIssue": 0.18,
+          "minFactor": 0.45
+        },
+        "provisional": "amber glow bright",
+        "refinedTop": "cobalt shine"
+      },
+      "persistence": {
+        "roundTripBoundsEqual": true
+      },
+      "limits": {
+        "note": "bounded max 3 rounds with penalty floor 0.45; flags structural/key issues only, no semantic proof"
+      }
+    },
+    "33-error-attribution": {
+      "status": "integrated",
+      "fixture": "invented real correction high->low then held-out identical support for piko high/bright noon",
+      "baseline": "feature-off correction adds no attribution; wrong key keeps full score (cross-turn credit off both sides)",
+      "ablation": {
+        "on": {
+          "bright": 7,
+          "high": 1,
+          "penalized": 8,
+          "chosenRate": 0.875,
+          "total": 8
+        },
+        "off": {
+          "bright": 5,
+          "high": 3,
+          "penalized": 0,
+          "chosenRate": 0.625,
+          "total": 8
+        }
+      },
+      "negativeControl": {
+        "noChangeApplied": {
+          "changed": false,
+          "recorded": false
+        },
+        "rawCorrectionInState": false
+      },
+      "provenance": {
+        "wrongKeys": [
+          "high"
+        ],
+        "rightKeys": [
+          "low"
+        ],
+        "confidence": 0.82,
+        "uncertainty": "low",
+        "source": "real-correction",
+        "messageIdMatch": true,
+        "totals": {
+          "corrections": 1,
+          "attributed": 1,
+          "keyAttributions": 1,
+          "originAttributions": 0,
+          "noReliable": 0
+        },
+        "bounds": {
+          "maxEvents": 24,
+          "maxKeys": 64,
+          "maxOrigins": 16,
+          "penaltyPerKey": 0.18,
+          "originPenalty": 0.1,
+          "minFactor": 0.55
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true
+      },
+      "limits": {
+        "note": "attribution uses changed spans plus decision trace only; artifacts are localized keys, not semantic causal blame; no trace falls back to origin or no reliable result"
+      }
+    },
+    "34-credit-assignment": {
+      "status": "integrated",
+      "fixture": "invented four real chat decisions: related D0, delayed correction target D1, two unrelated distractors; 20 rows",
+      "baseline": "feature-off keeps factor 1; separate tests compare an explicit indiscriminate all-decisions baseline",
+      "ablation": {
+        "on": {
+          "chosenRate": 1,
+          "candidateRate": 1,
+          "creditFactor": 0.627,
+          "keysApplied": 6,
+          "creditedCount": 2,
+          "uncreditedCount": 2,
+          "assignments": 4
+        },
+        "off": {
+          "chosenRate": 1,
+          "candidateRate": 0,
+          "creditFactor": 1,
+          "keysApplied": 0,
+          "reason": "feature-off"
+        }
+      },
+      "negativeControl": {
+        "distractorKeysStored": [],
+        "rawCorrectionInState": false,
+        "unchangedFixKeys": 0
+      },
+      "provenance": {
+        "eventId": "cr_9_1",
+        "targetTurn": 4,
+        "statuses": [
+          "associated",
+          "direct",
+          "uncredited",
+          "uncredited"
+        ],
+        "weights": [
+          0.7053,
+          1,
+          0.091,
+          0.0552
+        ],
+        "bounds": {
+          "maxDecisions": 8,
+          "maxKeys": 64,
+          "maxEvents": 16,
+          "minWeight": 0.35,
+          "overlapWeight": 0.55,
+          "continuityWeight": 0.3,
+          "recencyWeight": 0.15,
+          "recencyDecay": 4,
+          "creditScale": 1,
+          "penaltyPerUnit": 0.15,
+          "minFactor": 0.55
+        },
+        "totals": {
+          "corrections": 1,
+          "assignments": 4,
+          "credited": 2,
+          "uncredited": 2,
+          "keysApplied": 6,
+          "noReliable": 0
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true
+      },
+      "limits": {
+        "note": "selective credit uses lexical overlap, continuity, recency and support; max 8 decisions/max 64 keys; distractors stay uncredited; not semantic causal credit"
+      }
+    },
+    "35-learned-strategy-selection": {
+      "status": "integrated",
+      "fixture": "invented three training families corrected in real turns; held-out fourth task family with disjoint words, fixed seeds 1-12",
+      "baseline": "fixed policy with strategySelection off and equal seeds/budget; same training corrections",
+      "ablation": {
+        "on": {
+          "targetRate": 0.9167,
+          "chosenRate": 0.9167,
+          "targetHits": 11,
+          "total": 12,
+          "counts": {
+            "zinc flare": 11,
+            "quartz hum calm": 1
+          },
+          "guidedFactor": 0.7,
+          "altFactor": 1,
+          "selectedFamily": "composition"
+        },
+        "off": {
+          "targetRate": 0.5833,
+          "chosenRate": 0.5833,
+          "targetHits": 7,
+          "total": 12,
+          "counts": {
+            "quartz hum calm": 3,
+            "zinc flare": 7,
+            "quartz hum calm / zinc flare": 2
+          },
+          "guidedFactor": 1,
+          "altFactor": 1
+        }
+      },
+      "negativeControl": {
+        "offEvents": 0,
+        "unrelatedFamilyFactor": 1,
+        "rawDialogueInState": []
+      },
+      "provenance": {
+        "family": "reuse",
+        "failureCount": 3,
+        "buckets": [
+          "nov=rare-known|cov=none|guide=strong|ctx=yes|plan=no|cns=none|tmp=current|ent=no",
+          "nov=rare-known|cov=none|guide=strong|ctx=no|plan=no|cns=none|tmp=current|ent=no"
+        ],
+        "last": {
+          "applied": true,
+          "reason": "failure-recorded",
+          "eventId": "st_7_3",
+          "at": "2026-01-01T00:00:00.000Z",
+          "turn": 7,
+          "source": "correction",
+          "messageId": "m6",
+          "family": "reuse",
+          "bucket": "nov=rare-known|cov=none|guide=strong|ctx=yes|plan=no|cns=none|tmp=current|ent=no",
+          "outcome": "failure",
+          "confidence": 1,
+          "previousSuccess": 0,
+          "previousFailure": 2,
+          "totalSuccess": 0,
+          "totalFailure": 3
+        },
+        "bounds": {
+          "maxContexts": 32,
+          "maxFamilies": 12,
+          "maxEvents": 24,
+          "prior": 0.5,
+          "alpha": 2,
+          "gain": 0.5,
+          "minFactor": 0.7,
+          "maxFactor": 1.3
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "events": 3
+      },
+      "limits": {
+        "note": "buckets come from generic computation-trace labels and families from existing candidate origins; factors bound 0.70..1.30 with Beta smoothing; small state can stay uncertain and merged candidates use their best supported family"
+      }
+    },
+    "36-adaptive-exploration": {
+      "status": "integrated",
+      "fixture": "invented familiar guided query vs novel prompt zenn vark quor, fixed seeds; real correction recorded afterward",
+      "baseline": "fixed pool 6 and temperature multiplier 1 with adaptiveExploration off under equal seeds/state",
+      "ablation": {
+        "on": {
+          "chosenRate": 1,
+          "candidateRate": 1,
+          "familiar": {
+            "poolSize": 6,
+            "pool": 5,
+            "temperatureMultiplier": 0.9298,
+            "effectiveTemperature": 0.07,
+            "targetHit": true,
+            "applied": true,
+            "reason": "exploit-confidence-success",
+            "noveltyStatus": "rare-known"
+          },
+          "unfamiliar": {
+            "poolSize": 8,
+            "pool": 2,
+            "temperatureMultiplier": 1.4333,
+            "effectiveTemperature": 0.496,
+            "applied": true,
+            "reason": "explore-novelty-uncertainty-outcomes",
+            "noveltyStatus": "novel"
+          }
+        },
+        "off": {
+          "chosenRate": 0,
+          "candidateRate": 0,
+          "familiar": {
+            "poolSize": 6,
+            "pool": 5,
+            "temperatureMultiplier": 1,
+            "effectiveTemperature": 0.07,
+            "targetHit": true,
+            "applied": false,
+            "reason": "feature-off",
+            "noveltyStatus": "rare-known"
+          },
+          "unfamiliar": {
+            "poolSize": 6,
+            "pool": 2,
+            "temperatureMultiplier": 1,
+            "effectiveTemperature": 0.346,
+            "applied": false,
+            "reason": "feature-off",
+            "noveltyStatus": "novel"
+          }
+        }
+      },
+      "negativeControl": {
+        "noveltyStillDetectedOff": true,
+        "offEvents": 0,
+        "rawDialogueInState": [],
+        "bounds": {
+          "maxEvents": 24,
+          "window": 12,
+          "minPool": 3,
+          "basePool": 6,
+          "maxPool": 8,
+          "minTempMultiplier": 0.55,
+          "maxTempMultiplier": 1.75,
+          "prior": 0.5,
+          "alpha": 2,
+          "noveltyWeight": 0.55,
+          "uncertaintyWeight": 0.25,
+          "outcomeWeight": 0.7,
+          "confidenceWeight": 0.35,
+          "successWeight": 0.7,
+          "poolSpan": 3,
+          "tempSpan": 0.6
+        }
+      },
+      "provenance": {
+        "minPool": 6,
+        "policyApplied": true,
+        "realCorrectionApplied": true,
+        "realCorrectionOutcome": "failure",
+        "totals": {
+          "successes": 0,
+          "failures": 1,
+          "corrections": 1,
+          "confirmations": 0,
+          "noReliable": 0
+        },
+        "outcomeUncertainty": "high",
+        "last": {
+          "applied": true,
+          "reason": "failure-recorded",
+          "eventId": "ex_5_1",
+          "at": "2026-01-01T00:00:00.000Z",
+          "turn": 5,
+          "source": "correction",
+          "messageId": "m2",
+          "outcome": "failure",
+          "confidence": 1,
+          "previousSuccess": 0,
+          "previousFailure": 0,
+          "totalSuccess": 0,
+          "totalFailure": 1
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "events": 1
+      },
+      "limits": {
+        "note": "pool bounded 3..8 and multiplier 0.55..1.75; adaptation uses novelty, heuristic confidence and recent real outcomes (Beta-smoothed); no outcomes means neutral prior; larger exploration budget is not a claim of better answers"
+      }
+    }
+  },
+  "stress": {
+    "learningCurve": [
+      {
+        "taught": 10,
+        "chosen": 0.6417,
+        "candidate": 0.9167,
+        "topRank": 0.7083,
+        "mrr": 0.8026,
+        "groupA": 0.6333,
+        "groupB": 0.65,
+        "statusTurns": 0
+      },
+      {
+        "taught": 50,
+        "chosen": 0.875,
+        "candidate": 1,
+        "topRank": 0.875,
+        "mrr": 0.9375,
+        "groupA": 0.8667,
+        "groupB": 0.8833,
+        "statusTurns": 0
+      },
+      {
+        "taught": 100,
+        "chosen": 0.9583,
+        "candidate": 1,
+        "topRank": 0.9583,
+        "mrr": 0.9792,
+        "groupA": 0.9167,
+        "groupB": 1,
+        "statusTurns": 0
+      },
+      {
+        "taught": 200,
+        "chosen": 1,
+        "candidate": 1,
+        "topRank": 1,
+        "mrr": 1,
+        "groupA": 1,
+        "groupB": 1,
+        "statusTurns": 0
+      },
+      {
+        "taught": 500,
+        "chosen": 1,
+        "candidate": 1,
+        "topRank": 1,
+        "mrr": 1,
+        "groupA": 1,
+        "groupB": 1,
+        "statusTurns": 0
+      }
+    ],
+    "breakAttempts": {
+      "passed": 13,
+      "scenarios": 13,
+      "failed": 0
+    }
+  }
+}
