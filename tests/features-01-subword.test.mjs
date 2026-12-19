@@ -91,6 +91,37 @@ test('subword state and behavior survive a save round trip and v2 tokenizer migr
   assert.ok(tk.wordFreq.size > 0, 'word counts reconstructed for later auto passes');
 });
 
+test('pair evidence records frequency, compression gain and contexts, and rejects suffix fragments that harm interpretation', () => {
+  const tk = new Tokenizer({ autoSubwords: false });
+  for (let i = 0; i < 6; i++) {
+    for (const w of ['zax', 'tax', 'sax', 'pax', 'axon']) tk.observe(w, { auto: false });
+    tk.observe('zorflick', { auto: false });
+  }
+  const created = tk.induceSubwords({ minFrequency: 6, maxMerges: 12 });
+  assert.ok(created.length >= 1, 'prefix stems are still induced');
+  const report = tk.subwordReport();
+  const learned = report.learned[0];
+  assert.ok(learned.frequency >= 6 && learned.compressionGain === learned.frequency);
+  assert.ok(Number.isInteger(learned.contexts) && learned.contexts >= 1);
+  assert.ok(learned.prefixTypes >= 1 && learned.wordTypes >= 1);
+  const axKey = tk.byText.get('a').id + ':' + tk.byText.get('x').id;
+  assert.ok(report.rejected.some(r => r.key === axKey));
+  assert.ok(report.candidates.every(c => c.frequency >= 1 && c.compressionGain === c.frequency && Number.isInteger(c.contexts) && c.contexts >= 1));
+  assert.ok(report.candidates.some(c => c.frequency >= 6 && c.contexts >= 1 && c.prefixTypes >= 1));
+  const rejected = report.rejected.find(r => r.text === 'ax');
+  assert.ok(rejected, 'suffix-dominant fragment ax is rejected despite high compression');
+  assert.equal(rejected.reason, 'suffix-dominant');
+  assert.ok(rejected.compressionGain >= 24 && rejected.contexts >= 1 && rejected.prefixTypes === 1 && rejected.suffixTypes === 4);
+  assert.equal(tk.merges.some(m => m.text === 'ax'), false);
+  assert.ok(created.some(c => 'zorflick'.startsWith(c.text) && c.text.length >= 2), 'zorflick stem is learned instead');
+  assert.ok(tk.subwordSimilarity('zorflickishly', 'zorflick').sharedChars >= 2, 'held-out related word keeps stem interpretation');
+  const seg = tk.segment('zorflickishly zax tax', { learn: true });
+  assert.equal(tk.decode(seg.map(t => t.id)), 'zorflickishly zax tax', 'boundaries stay reversible');
+  const restored = Tokenizer.from(JSON.parse(JSON.stringify(tk.serialize())));
+  assert.deepEqual(restored.serialize(), tk.serialize());
+  assert.deepEqual(restored.subwordReport().rejected, tk.subwordReport().rejected);
+});
+
 test('auto induction stays bounded and manual induction still works with the feature off', () => {
   const tk = new Tokenizer();
   for (let i = 0; i < 120; i++) tk.observe('florvax' + (i % 5) + ' florvant' + (i % 3));
