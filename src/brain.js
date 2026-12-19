@@ -1083,6 +1083,112 @@ export class Brain {
     while (this.recentOutputs.length > MAX_RECENT) this.recentOutputs.shift();
   }
 
+  // Feature 28: counterfactual reasoning in an isolated snapshot clone.
+  // An assumption replaces matching active records (or adds a temporary one)
+  // only inside the clone; the original store, tokenizer, neural state,
+  // settings and recency stay untouched. Evaluation is explicit (API or the
+  // `cf: assumption => reply ; prompt` command), not inferred from wording.
+  counterfactualSummary() {
+    const on = !!this.settings.features.counterfactualReasoning;
+    return {
+      mode: on ? 'counterfactual' : 'off', active: on, persisted: false,
+      isolation: 'snapshot-clone', invocation: 'explicit-api-or-cf-command',
+      bounds: { maxAssumptions: 4, maxTextLength: 200 },
+      reason: on ? 'available-explicit-evaluation' : 'feature-off'
+    };
+  }
+
+  counterfactual({ assumptions = [], prompt = '', seed = null, now = this._now() } = {}) {
+    const bounds = { maxAssumptions: 4, maxTextLength: 200 };
+    const on = !!this.settings.features.counterfactualReasoning;
+    if (!on) {
+      return { mode: 'off', active: false, ok: false, reason: 'feature-off', changed: false, persistentUnchanged: true, seed: null, assumptionCount: 0, assumptions: [], answer: null, baseline: null, isolation: { strategy: 'none', originalStateUntouched: true }, provenance: { replacedDocIds: [], temporaryDocIds: [], counterfactualDocIds: [], baselineDocIds: [] }, bounds };
+    }
+    const cloneState = x => JSON.parse(JSON.stringify(x));
+    const rawList = Array.isArray(assumptions) ? assumptions : (assumptions && typeof assumptions === 'object' ? [assumptions] : []);
+    const list = rawList.map(a => ({
+      input: String(a?.input ?? '').trim(), replyText: String(a?.replyText ?? '').trim()
+    }));
+    const fail = (reason, extra = {}) => ({
+      mode: 'counterfactual', active: true, ok: false, reason, changed: false, persistentUnchanged: true,
+      seed: null, assumptionCount: list.length, assumptions: list, answer: null, baseline: null,
+      isolation: { strategy: 'snapshot-clone', originalStateUntouched: true },
+      provenance: { replacedDocIds: [], temporaryDocIds: [], counterfactualDocIds: [], baselineDocIds: [] }, bounds, ...extra
+    });
+    if (!String(prompt ?? '').trim()) return fail('missing-prompt');
+    if (String(prompt).length > 200) return fail('prompt-too-long');
+    if (!list.length) return fail('no-assumptions');
+    if (list.length > bounds.maxAssumptions) return fail('too-many-assumptions');
+    if (list.some(a => !a.input || !a.replyText || a.input.length > bounds.maxTextLength || a.replyText.length > bounds.maxTextLength)) return fail('invalid-assumption');
+    const useSeed = Number.isFinite(seed) ? (seed >>> 0) : freshSeed();
+    const fingerprint = () => JSON.stringify({
+      experiences: this.store.snapshot(), tokenizer: this.tokenizer.serialize(), neural: this.neural.snapshot(),
+      settings: { ...this.settings, features: { ...this.settings.features } }, recentOutputs: this.recentOutputs
+    });
+    const before = fingerprint();
+    const norm = s => this.language.keyList(String(s ?? '')).filter(k => k && k.trim()).join(' ');
+    const makeClone = () => {
+      const temp = Brain.fromSave(cloneState(this.snapshot()));
+      temp.chat = [];
+      temp.recentOutputs = [];
+      return temp;
+    };
+    const baselineBrain = makeClone();
+    const baselineMsg = baselineBrain.respond(String(prompt).trim(), { seed: useSeed, now });
+    const baselineDiag = baselineBrain.lastDiagnostics;
+    const temp = makeClone();
+    const replacedDocIds = [];
+    const temporaryDocIds = [];
+    const temporaryAssumptions = [];
+    for (const a of list) {
+      const target = norm(a.input);
+      const matching = temp.store.all().filter(r => r.kind !== 'equivalence' && !r.withdrawn && norm(r.input) === target);
+      const replaced = [];
+      for (const rec of matching) {
+        const w = temp.withdrawExperience(rec.id, { reason: 'counterfactual-assumption', now });
+        if (w.ok && w.changed) { replaced.push(rec.id); replacedDocIds.push(rec.id); }
+      }
+      const taught = temp.teach({ input: a.input, replyText: a.replyText, source: 'counterfactual-assumption', now });
+      if (!taught.ok) return fail('assumption-not-learnable', { persistentUnchanged: before === fingerprint() });
+      temporaryDocIds.push(taught.record.id);
+      temporaryAssumptions.push({ input: a.input, replyText: a.replyText, replacedDocIds: replaced, temporaryDocId: taught.record.id });
+    }
+    const cfMsg = temp.respond(String(prompt).trim(), { seed: useSeed, now });
+    const cfDiag = temp.lastDiagnostics;
+    const summarizeAnswer = (msg, diag) => msg ? {
+      kind: msg.kind || null, subtype: msg.subtype || null, status: diag?.status || null, replyKind: msg.replyKind || null,
+      text: String(msg.text ?? ''), confidence: msg.confidence ?? null, uncertainty: msg.uncertainty || null,
+      hedged: !!msg.hedged, experienceId: msg.experienceId || null,
+      provenance: (msg.provenance || []).slice(0, 8),
+      diagnostics: diag ? {
+        status: diag.status || null,
+        selection: diag.selection ? { confidence: diag.selection.confidence, calibratedConfidence: diag.selection.calibratedConfidence, unsure: !!diag.selection.unsure, hedged: !!diag.selection.hedged } : null,
+        candidates: (diag.candidates || []).slice(0, 4).map(c => ({ text: c.text, final: c.final, experiences: (c.experiences || []).slice(0, 4) }))
+      } : null
+    } : null;
+    const answer = summarizeAnswer(cfMsg, cfDiag);
+    const baseline = summarizeAnswer(baselineMsg, baselineDiag);
+    const unchanged = before === fingerprint();
+    const ok = !!(cfMsg && cfMsg.kind !== 'status' && String(cfMsg.text ?? '').trim());
+    const out = {
+      mode: 'counterfactual', active: true, ok, reason: ok ? 'isolated-assumption-evaluated' : 'counterfactual-answer-unavailable',
+      changed: !!(answer && baseline && answer.text !== baseline.text), persistentUnchanged: unchanged,
+      seed: useSeed, assumptionCount: list.length, assumptions: temporaryAssumptions,
+      answer, baseline,
+      isolation: {
+        strategy: 'snapshot-clone', originalStateUntouched: unchanged,
+        tempStoreRecordCount: temp.store.all().length, replacedCount: replacedDocIds.length, temporaryCount: temporaryDocIds.length
+      },
+      provenance: {
+        replacedDocIds: [...new Set(replacedDocIds)], temporaryDocIds: temporaryDocIds.slice(),
+        counterfactualDocIds: (cfMsg?.provenance || []).slice(0, 8), baselineDocIds: (baselineMsg?.provenance || []).slice(0, 8)
+      },
+      caveat: 'Hypothetical evaluation only; established beliefs are unchanged.', bounds
+    };
+    if (!ok) out.reason = 'counterfactual-answer-unavailable';
+    return out;
+  }
+
   // Main chat turn. Commands are deterministic; conversation is generated.
   respond(text, { seed = null, now = this._now() } = {}) {
     const raw = String(text ?? '').trim();
@@ -1097,6 +1203,29 @@ export class Brain {
     const priorUser = priorUsers[0] || '';
     const prevPrevUser = priorUsers[1] || '';
     this._pushChat({ id: this._id(), role: 'user', text: raw, at: now });
+
+    // 0. Explicit counterfactual command: cf: assumption => reply ; prompt.
+    const cfCmd = raw.match(/^cf:\s*([\s\S]+?)\s*=>\s*([\s\S]+?)\s*;\s*([\s\S]+)$/i);
+    if (cfCmd && this.settings.features.counterfactualReasoning) {
+      const cf = this.counterfactual({
+        assumptions: [{ input: cfCmd[1].trim(), replyText: cfCmd[2].trim() }],
+        prompt: cfCmd[3].trim(), seed: Number.isFinite(seed) ? seed : null, now
+      });
+      this.lastDiagnostics = {
+        turn: this.seq, seed: cf.seed, status: cf.ok ? 'ok' : 'status', candidates: [],
+        counterfactual: cf, counterfactualSummary: this.counterfactualSummary()
+      };
+      if (!cf.ok || !cf.answer) {
+        return this._reply({ kind: 'status', text: 'Counterfactual not evaluated: ' + cf.reason + '.', at: now, replyKind: 'counterfactual-unavailable', counterfactual: cf });
+      }
+      return this._reply({
+        kind: 'generated', subtype: 'counterfactual', text: cf.answer.text, at: now, replyKind: 'counterfactual',
+        provenance: cf.provenance.counterfactualDocIds.slice(), seed: cf.seed,
+        counterfactual: cf,
+        confidence: cf.answer.confidence ?? null,
+        uncertainty: cf.answer.uncertainty || null
+      });
+    }
 
     // 1. Explicit equivalence command.
     const eq = raw.match(EQUIV_RE);
@@ -1479,6 +1608,7 @@ export class Brain {
       goals: this.language.goalSummary ? this.language.goalSummary() : null,
       subgoals: this.language.subgoalSummary ? this.language.subgoalSummary() : null,
       constraints: this.language.constraintSummary ? this.language.constraintSummary() : null,
+      counterfactual: this.counterfactualSummary(),
       novelty: this.language.noveltySummary ? this.language.noveltySummary() : null,
       calibration: this.calibrationSummary(),
       inquiry: this.inquirySummary(),

@@ -121,6 +121,35 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     rules: (cs.rules || []).map(r => ({ id: r.id, antecedentCount: (r.antecedent || []).length, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length })),
     implications: (cs.implications || []).map(r => ({ id: r.id, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length }))
   });
+  const redactCfAnswer = a => a ? ({
+    kind: a.kind, subtype: a.subtype || null, status: a.status || null, replyKind: a.replyKind || null,
+    textLength: String(a.text || '').length, confidence: a.confidence ?? null,
+    uncertaintyLevel: a.uncertainty?.level || null, hedged: !!a.hedged, experienceIdCount: a.experienceId ? 1 : 0,
+    provenanceCount: (a.provenance || []).length,
+    diagnostics: a.diagnostics ? {
+      status: a.diagnostics.status, selection: a.diagnostics.selection || null,
+      candidateCount: (a.diagnostics.candidates || []).length
+    } : null
+  }) : null;
+  const redactCounterfactual = cf => ({
+    mode: cf.mode, active: !!cf.active, ok: !!cf.ok, reason: cf.reason, changed: !!cf.changed,
+    persistentUnchanged: !!cf.persistentUnchanged, seed: cf.seed ?? null,
+    assumptionCount: cf.assumptionCount || (cf.assumptions || []).length || 0,
+    answer: redactCfAnswer(cf.answer), baseline: redactCfAnswer(cf.baseline),
+    isolation: cf.isolation ? {
+      strategy: cf.isolation.strategy, originalStateUntouched: !!cf.isolation.originalStateUntouched,
+      tempStoreRecordCount: cf.isolation.tempStoreRecordCount ?? null,
+      replacedCount: cf.isolation.replacedCount ?? (cf.provenance?.replacedDocIds || []).length,
+      temporaryCount: cf.isolation.temporaryCount ?? (cf.provenance?.temporaryDocIds || []).length
+    } : null,
+    provenance: cf.provenance ? {
+      replacedCount: (cf.provenance.replacedDocIds || []).length,
+      temporaryCount: (cf.provenance.temporaryDocIds || []).length,
+      counterfactualDocCount: (cf.provenance.counterfactualDocIds || []).length,
+      baselineDocCount: (cf.provenance.baselineDocIds || []).length
+    } : null,
+    bounds: cf.bounds
+  });
   const redactTurn = turn => {
     if (!turn || includeChat) return JSON.parse(JSON.stringify(turn));
     const copy = JSON.parse(JSON.stringify(turn));
@@ -298,6 +327,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (copy.subgoalState) copy.subgoalState = redactSubgoalState(copy.subgoalState);
     if (copy.constraints) copy.constraints = redactConstraintProfile(copy.constraints);
     if (copy.constraintState) copy.constraintState = redactConstraintState(copy.constraintState);
+    if (copy.counterfactual) copy.counterfactual = redactCounterfactual(copy.counterfactual);
     if (copy.inquiry) {
       const iq = copy.inquiry;
       copy.inquiry = {
