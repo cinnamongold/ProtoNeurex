@@ -51,6 +51,7 @@ export class LanguageModel {
     this._caches = { ngram: new Map(), key: new Map() };
     this._conceptRaw = new Map();
     this._conceptDocs = new Map();
+    this._conceptEdgeDocs = new Map();
     this._conceptsDirty = true;
     this._sensesDirty = true;
     this._abstractionsDirty = true;
@@ -1741,6 +1742,119 @@ export class LanguageModel {
     return reached;
   }
 
+  _edgeDocsFor(a, b) {
+    return this._conceptEdgeDocs.get(a)?.get(b) || this._conceptEdgeDocs.get(b)?.get(a) || null;
+  }
+
+  // Feature 11: bounded multi-hop evidence aggregation. Enumerate simple paths
+  // (a path never revisits a node, so cycles terminate), then combine path
+  // evidence with a provenance-aware noisy-OR: each path's contribution is
+  // discounted by the fraction of its supporting documents not already used by
+  // stronger paths. Duplicate paths from one observation therefore cannot
+  // inflate confidence, independent paths reinforce each other, and long paths
+  // are discounted per hop.
+  aggregatePaths(inputKeys, { maxHops = 3, fanout = 4, maxNodes = 48, maxPathsPerKey = 6, discount = 0.6, minWeight = 0.04, maxStates = 220 } = {}) {
+    this.ensureConcepts();
+    const reached = new Map();
+    const starts = [...new Set(this.contentKeys(inputKeys))].filter(k => this.concepts.has(k)).slice(0, 6);
+    if (!starts.length) return reached;
+    const queue = starts.map(k => ({ key: k, weight: 1, hop: 0, path: [k], docIds: new Set() }));
+    const pathsByKey = new Map();
+    let states = 0, transitions = 0;
+    while (queue.length && states < maxStates) {
+      const item = queue.shift();
+      states++;
+      if (item.hop >= maxHops) continue;
+      const row = this.concepts.get(item.key);
+      if (!row || !row.size) continue;
+      const neighbors = [...row]
+        .filter(([k, w]) => k.trim() && w > 0 && !item.path.includes(k))
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, fanout);
+      if (!neighbors.length) continue;
+      const rowMax = neighbors[0][1] || 1;
+      for (const [n, w] of neighbors) {
+        const strength = Math.log1p(w) / Math.log1p(rowMax);
+        const weight = item.weight * discount * strength;
+        if (weight < minWeight) continue;
+        const edgeDocs = this._edgeDocsFor(item.key, n);
+        const docs = new Set(item.docIds);
+        if (edgeDocs) for (const d of edgeDocs) docs.add(d);
+        if (!pathsByKey.has(n)) {
+          if (pathsByKey.size >= maxNodes) continue;
+          pathsByKey.set(n, []);
+        }
+        const hop = item.hop + 1;
+        const path = [...item.path, n];
+        const docList = [...docs].sort();
+        const candidate = { path, hop, weight, via: item.key, docIds: docList, provenanceKey: docList.join('|') };
+        const list = pathsByKey.get(n);
+        if (list.length < maxPathsPerKey) list.push(candidate);
+        else {
+          let worst = 0;
+          for (let i = 1; i < list.length; i++) if (list[i].weight < list[worst].weight) worst = i;
+          if (weight > list[worst].weight) list[worst] = candidate;
+        }
+        if (hop < maxHops && transitions < maxStates * 3) {
+          queue.push({ key: n, weight, hop, path, docIds: docs });
+          transitions++;
+        }
+      }
+      if (queue.length > 64) {
+        queue.sort((a, b) => b.weight - a.weight);
+        queue.length = 64;
+      }
+    }
+    for (const [target, list] of pathsByKey) {
+      list.sort((a, b) => b.weight - a.weight || a.hop - b.hop || a.path.join('>').localeCompare(b.path.join('>')));
+      const usedDocs = new Set();
+      let remaining = 1;
+      const entries = [];
+      for (const p of list.slice(0, maxPathsPerKey)) {
+        const docs = p.docIds || [];
+        const novelDocs = docs.filter(d => !usedDocs.has(d));
+        const novelty = docs.length ? novelDocs.length / docs.length : 1;
+        const eff = Math.max(0, Math.min(1, p.weight)) * novelty;
+        const entry = {
+          path: p.path.slice(), hop: p.hop, weight: +p.weight.toFixed(4), via: p.via,
+          docIds: docs.slice(0, 8), provenanceKey: p.provenanceKey,
+          novelty: +novelty.toFixed(2), effectiveWeight: +eff.toFixed(4),
+          sharedDocs: docs.length - novelDocs.length, independent: novelty > 0, duplicate: novelty === 0
+        };
+        if (novelty > 0) {
+          remaining *= (1 - eff);
+          for (const d of docs) usedDocs.add(d);
+        }
+        entries.push(entry);
+      }
+      const included = entries.filter(e => e.independent);
+      const best = included[0] || entries[0];
+      const combined = Math.max(0, Math.min(1, 1 - remaining));
+      const singleSum = included.reduce((n, e) => n + e.weight, 0) || 1;
+      reached.set(target, {
+        weight: +combined.toFixed(4), hop: best.hop, path: best.path.slice(), via: best.via,
+        docIds: [...usedDocs].sort().slice(0, 8), independentGroups: included.length,
+        bestSingle: best.weight, bestHop: best.hop, sharedDocDiscount: +(combined / singleSum).toFixed(3),
+        duplicatePaths: entries.filter(e => e.duplicate).length, paths: entries.slice(0, 6)
+      });
+    }
+    return reached;
+  }
+
+  multiHopSummary(inputKeys, opts = {}) {
+    if (!this.features.multiHopAggregation) {
+      const base = this.indirectPaths(inputKeys, { maxHops: 2, fanout: 5, discount: 0.55 });
+      const entries = [...base.entries()].sort((a, b) => b[1].weight - a[1].weight || a[0].localeCompare(b[0])).slice(0, 12).map(([key, v]) => ({
+        key, weight: +v.weight.toFixed(4), hop: v.hop, path: v.path, via: v.via,
+        docIds: [], independentGroups: 1, bestSingle: +v.weight.toFixed(4), duplicatePaths: 0, paths: []
+      }));
+      return { mode: 'single-best', entries, keyCount: entries.length, cyclesTerminated: true, maxHops: 2 };
+    }
+    const agg = this.aggregatePaths(inputKeys, opts);
+    const entries = [...agg.entries()].sort((a, b) => b[1].weight - a[1].weight || a[0].localeCompare(b[0])).slice(0, 12).map(([key, v]) => ({ key, ...v }));
+    return { mode: 'aggregated', entries, keyCount: agg.size, cyclesTerminated: true, maxHops: opts.maxHops ?? 3 };
+  }
+
   keyString(text) {
     return this.keyList(text).join(' ');
   }
@@ -2123,6 +2237,13 @@ export class LanguageModel {
       for (let j = Math.max(0, i - 4); j <= Math.min(allKeys.length - 1, i + 4); j++) {
         if (i === j || allKeys[i] === allKeys[j]) continue;
         this._inc2(this._conceptRaw, allKeys[i], allKeys[j], weight);
+        // Bounded document provenance per co-occurrence edge; used to discount
+        // shared observations when aggregating multi-hop paths.
+        let edgeRow = this._conceptEdgeDocs.get(allKeys[i]);
+        if (!edgeRow) { edgeRow = new Map(); this._conceptEdgeDocs.set(allKeys[i], edgeRow); }
+        let edgeDocs = edgeRow.get(allKeys[j]);
+        if (!edgeDocs) { edgeDocs = new Set(); edgeRow.set(allKeys[j], edgeDocs); }
+        if (edgeDocs.size < 32) edgeDocs.add(rec.id);
       }
     }
     this._conceptsDirty = true;
@@ -2513,7 +2634,11 @@ export class LanguageModel {
       let sum = 0;
       for (const h of top) sum += h.weight;
       indirect = Math.min(1, sum / Math.sqrt(Math.max(1, top.length) + 1));
-      paths = top.map(h => ({ from: h.path[0], to: h.key, path: h.path, hop: h.hop, weight: +h.weight.toFixed(3) }));
+      paths = top.map(h => ({
+        from: h.path[0], to: h.key, path: h.path, hop: h.hop, weight: +h.weight.toFixed(3),
+        docIds: (h.docIds || []).slice(0, 6), independentGroups: h.independentGroups ?? 1,
+        bestSingle: h.bestSingle ?? null, sharedDocDiscount: h.sharedDocDiscount ?? null
+      }));
     }
     const score = lexical * 1.0 + concept * 0.35 + prevDice * 0.25 + contextScore * 0.5 + indirect * 0.35;
     return {

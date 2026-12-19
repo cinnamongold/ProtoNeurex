@@ -157,7 +157,10 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   }
 
   // 1. Retrieve relevant experiences, broadening when direct evidence is weak.
-  const indirect = typeof language.indirectPaths === 'function' ? language.indirectPaths(inputKeys) : new Map();
+  const useAggregatedPaths = !!language.features?.multiHopAggregation && typeof language.aggregatePaths === 'function';
+  const indirect = useAggregatedPaths
+    ? language.aggregatePaths(inputKeys)
+    : (typeof language.indirectPaths === 'function' ? language.indirectPaths(inputKeys) : new Map());
   const scoredDocs = [];
   let broadened = 0;
   const indirectEvidence = [];
@@ -636,6 +639,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     roles: typeof language.latentRoleSummary === 'function' ? language.latentRoleSummary(inputKeys) : null,
     agreements: typeof language.agreementSummary === 'function' ? language.agreementSummary(inputKeys) : null,
     analogies: typeof language.analogySummary === 'function' ? language.analogySummary(inputKeys) : null,
+    paths: typeof language.multiHopSummary === 'function' ? language.multiHopSummary(inputKeys) : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),
