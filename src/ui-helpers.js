@@ -107,6 +107,9 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       if (c.replay) {
         out.replay = { mode: c.replay.mode, strength: c.replay.strength, reps: c.replay.reps, boost: c.replay.boost, matchedDocCount: (c.replay.matchedDocIds || []).length };
       }
+      if (c.novelty) {
+        out.novelty = { mode: c.novelty.mode, status: c.novelty.status, score: c.novelty.score, verbatim: !!c.novelty.verbatim, factor: c.novelty.factor, reason: c.novelty.reason };
+      }
       if (Array.isArray(out.sources)) out.sources = out.sources.map(() => 'redacted');
       return out;
     });
@@ -185,6 +188,14 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
           newReplies: (g.newReplies || []).map(v => ({ support: v.support, docCount: (v.docIds || []).length }))
         })),
         profile: copy.interference.profile ? { mode: copy.interference.profile.mode, factor: copy.interference.profile.factor, risk: copy.interference.profile.risk, reason: copy.interference.profile.reason } : null
+      };
+    }
+    if (copy.novelty) {
+      const n = copy.novelty;
+      copy.novelty = {
+        mode: n.mode, active: !!n.active, status: n.status, score: n.score, familiarity: n.familiarity,
+        keyCount: n.keyCount, knownCount: n.knownCount, rareCount: n.rareCount, unknownCount: n.unknownCount,
+        pairCount: n.pairCount, unseenPairCount: n.unseenPairCount, reason: n.reason
       };
     }
     if (copy.replay) {
@@ -279,6 +290,13 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
   const redactStats = stats => {
     if (!stats || typeof stats !== 'object') return stats;
     const s = JSON.parse(JSON.stringify(stats));
+    if (s.novelty) {
+      const n = s.novelty;
+      s.novelty = {
+        mode: n.mode, totalDocs: n.totalDocs, keyCount: n.keyCount, knownKeyCount: n.knownKeyCount,
+        rareKeyCount: n.rareKeyCount, pairCount: n.pairCount, profile: n.profile ? { mode: n.profile.mode, status: n.profile.status, score: n.profile.score, reason: n.profile.reason } : null
+      };
+    }
     if (s.replay) {
       const rp = s.replay;
       s.replay = {

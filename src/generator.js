@@ -33,6 +33,8 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   consolidationGain: 0.5,
   interferenceGain: 0.8,
   replayGain: 0.25,
+  noveltyReusePenalty: 0.45,
+  noveltyUncertainty: 0.35,
   temporalGain: 0.5,
   temporalStalePenalty: 0.75,
   selectionTemperature: 0.48
@@ -605,6 +607,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     if (c.verbatim && c.coverage > bestVerbatimCoverage) bestVerbatimCoverage = c.coverage;
   }
   const recentSigs = recentOutputs.map(signature);
+  const noveltyProfile = language.features?.noveltyDetection && typeof language.noveltyProfile === 'function'
+    ? language.noveltyProfile(inputKeys)
+    : { mode: 'off', active: false, status: 'off', score: 0, reason: 'unavailable' };
   for (const c of candidates) {
     const keys = language.keyList(c.text);
     c.relevanceScore = c.baseRelevance || 0;
@@ -758,6 +763,26 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       }
     }
     c.replayFactor = +replayFactor.toFixed(4);
+    // Novelty detection: reuse of a verbatim stored reply is discounted for
+    // novel or new-pairing inputs so compositional candidates can compete;
+    // known inputs stay neutral and the discount never removes a candidate.
+    let noveltyFactor = 1;
+    c.novelty = null;
+    if (noveltyProfile?.active) {
+      let factor = 1;
+      let reason = 'neutral';
+      if (c.verbatim && noveltyProfile.score > 0) {
+        if (noveltyProfile.status === 'novel') { factor = 1 - cfg.noveltyReusePenalty * noveltyProfile.score; reason = 'discount-verbatim-reuse-novel'; }
+        else if (noveltyProfile.status === 'paraphrase') { factor = 1 - cfg.noveltyReusePenalty * 0.35 * noveltyProfile.score; reason = 'discount-verbatim-reuse-paraphrase'; }
+        else if (noveltyProfile.status === 'rare-known') { factor = 1 - cfg.noveltyReusePenalty * 0.25 * noveltyProfile.score; reason = 'discount-verbatim-reuse-rare'; }
+      }
+      noveltyFactor = Math.max(0.2, factor);
+      c.novelty = {
+        mode: 'distributional', status: noveltyProfile.status, score: noveltyProfile.score,
+        verbatim: !!c.verbatim, factor: +noveltyFactor.toFixed(4), reason
+      };
+    }
+    c.noveltyFactor = +noveltyFactor.toFixed(4);
     // Source reliability weights supporting citations by their observed
     // confirmation/correction history. Unknown or uncited sources stay 1.
     const source = language.features?.sourceReliability && typeof language.sourceWeightFor === 'function'
@@ -801,11 +826,17 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   // weakest candidate factor so a boost shared by every candidate (which
   // carries no choice signal) cannot act as a global temperature shift.
   const minConsolidation = candidates.reduce((m, c) => Math.min(m, c.consolidationFactor ?? 1), Infinity);
+  // Novelty factors are discounts (<=1); normalize by the largest factor so
+  // a discount shared by every candidate cannot sharpen selection globally.
+  const maxNovelty = candidates.reduce((m, c) => Math.max(m, c.noveltyFactor ?? 1), 0);
   for (const c of candidates) {
     const raw = c.consolidationFactor ?? 1;
     const normalized = minConsolidation > 0 ? raw / minConsolidation : 1;
     c.consolidationFactorNormalized = +normalized.toFixed(4);
-    c.final *= normalized;
+    const rawNovelty = c.noveltyFactor ?? 1;
+    const novNorm = maxNovelty > 0 ? rawNovelty / maxNovelty : 1;
+    c.noveltyFactorNormalized = +novNorm.toFixed(4);
+    c.final *= normalized * novNorm;
   }
   // Indirect evidence changes selection only when one retrieved candidate
   // explains the input distinctly better than every other retrieved candidate.
@@ -859,6 +890,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   let confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength + 0.5 * indirectStrength + 0.4 * entityStrength + 0.35 * wmStrength));
   if (conflicted) confidence = Math.max(0, confidence - 0.5 * Math.max(0.2, contradictionProfile.uncertainty || 0.5));
   else if (unresolvedConflict) confidence = Math.max(0, confidence - 0.15);
+  const noveltyPenalty = noveltyProfile?.active ? cfg.noveltyUncertainty * (noveltyProfile.score || 0) : 0;
+  confidence = Math.max(0, confidence - noveltyPenalty);
   const temp = Math.max(0.07, cfg.selectionTemperature * Math.exp(-3 * confidence));
   if (pool.length > 1) {
     const weights = pool.map((c, i) => Math.exp((c.final - top) / temp) / (1 + i * 0.08));
@@ -877,6 +910,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       poolSize: pool.length, chosenIndex, chosenProbability: +chosenProbability.toFixed(4),
       temperature: +temp.toFixed(4), confidence: +confidence.toFixed(4), ambiguous, topMargin: +topMargin.toFixed(4),
       conflicted, variantsInPool: poolVariantKeys.size,
+      novelty: { mode: noveltyProfile?.mode || 'off', status: noveltyProfile?.status || 'off', score: noveltyProfile?.score || 0, confidencePenalty: +noveltyPenalty.toFixed(4) },
       contradiction: contradictionProfile && contradictionProfile.active ? {
         groupId: contradictionProfile.groupId, kind: contradictionProfile.kind,
         unresolved: contradictionProfile.unresolved, resolved: contradictionProfile.resolved,
@@ -912,6 +946,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     consolidation: typeof language.consolidationSummary === 'function' ? language.consolidationSummary(inputKeys) : null,
     interference: typeof language.interferenceSummary === 'function' ? language.interferenceSummary(inputKeys) : null,
     replay: replayProfile || null,
+    novelty: language.features?.noveltyDetection ? noveltyProfile : { ...noveltyProfile, mode: 'off' },
     sources: typeof language.sourceSummary === 'function' ? language.sourceSummary() : null,
     temporal: typeof language.temporalSummary === 'function' ? language.temporalSummary(inputText, temporalQuery.queryTime) : null,
     entities: entityProfile || null,

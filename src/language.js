@@ -2230,6 +2230,7 @@ export class LanguageModel {
     this._buildTemporal();
     this._buildConsolidations();
     this._buildInterference();
+    this._buildNoveltyStats();
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
     this.totals.guidanceRecords = this.docs.filter(d => d.guidanceKeys.length).length;
@@ -3074,6 +3075,101 @@ export class LanguageModel {
         totalDocs: g.totalDocs, risk: g.risk
       })),
       profile: keyStr ? this.interferenceCandidate(keys, '') : null
+    };
+  }
+
+  // Feature 22: distributional novelty detection. Key document frequencies
+  // and key-pair co-occurrence rates classify an input as known, rare-known,
+  // a paraphrase (known keys in a new pairing) or novel (unseen keys).
+  _noveltyPairKey(a, b) {
+    return a < b ? a + '\u0001' + b : b + '\u0001' + a;
+  }
+
+  _buildNoveltyStats() {
+    this.keyDocCounts = new Map();
+    this.keyPairCounts = new Map();
+    if (!this.features.noveltyDetection) return;
+    for (const doc of this.docs) {
+      const keys = [...new Set([...(doc.inputKeys || []), ...(doc.replyKeys || [])].filter(k => this._isLexicalKey(k)))];
+      for (const k of keys) this.keyDocCounts.set(k, (this.keyDocCounts.get(k) || 0) + 1);
+      for (let i = 0; i < keys.length; i++) {
+        for (let j = i + 1; j < keys.length; j++) {
+          const pk = this._noveltyPairKey(keys[i], keys[j]);
+          this.keyPairCounts.set(pk, (this.keyPairCounts.get(pk) || 0) + 1);
+        }
+      }
+    }
+  }
+
+  noveltyProfile(input) {
+    const off = { mode: 'off', active: false, status: 'off', score: 0, familiarity: 1, keys: [], unknownKeys: [], rareKeys: [], unseenPairs: [], keyCount: 0, knownCount: 0, rareCount: 0, unknownCount: 0, pairCount: 0, unseenPairCount: 0, reason: 'feature-off' };
+    if (!this.features.noveltyDetection) return off;
+    const keyCounts = this.keyDocCounts || new Map();
+    const pairCounts = this.keyPairCounts || new Map();
+    const rawKeys = Array.isArray(input)
+      ? input
+      : this.contentKeys(this.keyList(String(input ?? '')));
+    const keys = [...new Set(rawKeys.filter(k => typeof k === 'string' && this._isLexicalKey(k)))].slice(0, 16);
+    if (!keys.length) {
+      return { ...off, mode: 'distributional', active: true, status: 'empty', reason: 'no-content-keys' };
+    }
+    const keyProfiles = keys.map(k => {
+      const count = keyCounts.get(k) || 0;
+      return { key: k, count, status: count === 0 ? 'unknown' : (count === 1 ? 'rare' : 'known') };
+    });
+    const unknown = keyProfiles.filter(k => k.status === 'unknown');
+    const rare = keyProfiles.filter(k => k.status === 'rare');
+    const known = keyProfiles.filter(k => k.status === 'known');
+    const unseenPairs = [];
+    let pairCount = 0;
+    for (let i = 0; i < keys.length; i++) {
+      for (let j = i + 1; j < keys.length; j++) {
+        pairCount++;
+        if (!pairCounts.get(this._noveltyPairKey(keys[i], keys[j]))) unseenPairs.push([keys[i], keys[j]]);
+      }
+    }
+    const pairRatio = pairCount ? unseenPairs.length / pairCount : 0;
+    let status, score, reason;
+    if (unknown.length) {
+      status = 'novel';
+      score = Math.min(1, 0.5 + 0.4 * (unknown.length / keys.length) + 0.1 * pairRatio);
+      reason = 'unseen-content-keys';
+    } else if (rare.length) {
+      status = 'rare-known';
+      score = Math.min(0.45, 0.2 + 0.25 * (rare.length / keys.length) + 0.1 * pairRatio);
+      reason = 'single-document-keys';
+    } else if (unseenPairs.length) {
+      status = 'paraphrase';
+      score = Math.min(0.45, 0.25 + 0.2 * pairRatio);
+      reason = 'unseen-key-pairing';
+    } else {
+      status = 'known';
+      score = 0;
+      reason = 'seen-keys-and-pairings';
+    }
+    score = +score.toFixed(4);
+    return {
+      mode: 'distributional', active: true, status, score: +score.toFixed(4), familiarity: +(1 - score).toFixed(4),
+      keys: keyProfiles, unknownKeys: unknown.map(k => k.key), rareKeys: rare.map(k => k.key),
+      unseenPairs: unseenPairs.slice(0, 8),
+      keyCount: keys.length, knownCount: known.length, rareCount: rare.length, unknownCount: unknown.length,
+      pairCount, unseenPairCount: unseenPairs.length, reason
+    };
+  }
+
+  noveltySummary() {
+    if (!this.features.noveltyDetection) {
+      return { mode: 'off', totalDocs: 0, keyCount: 0, knownKeyCount: 0, rareKeyCount: 0, pairCount: 0, profile: null };
+    }
+    const keyCounts = this.keyDocCounts || new Map();
+    const pairCounts = this.keyPairCounts || new Map();
+    let knownKeyCount = 0, rareKeyCount = 0;
+    for (const count of keyCounts.values()) {
+      if (count >= 2) knownKeyCount++; else if (count === 1) rareKeyCount++;
+    }
+    return {
+      mode: 'distributional', totalDocs: this.docs.length, keyCount: keyCounts.size,
+      knownKeyCount, rareKeyCount, pairCount: pairCounts.size, profile: this.lastNoveltyProfile || null
     };
   }
 
