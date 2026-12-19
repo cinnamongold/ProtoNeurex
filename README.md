@@ -11,12 +11,14 @@ The owner-extra neuromodulator layer is documented in [docs/CHEMISTRY.md](docs/C
 its sources in [docs/CHEMISTRY_RESEARCH.md](docs/CHEMISTRY_RESEARCH.md).
 The attached spec is saved at
 [docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt](docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt).
+The release audit is [docs/AUDIT.md](docs/AUDIT.md); it records the honest limits and states that
+internet search was removed and is not shipped. Live site: https://cinnamongold.github.io/ProtoNeurex/.
 
 ## Run
 
 ```bash
 npm start        # serves the app at http://localhost:3000
-npm test         # runs the Node test suite (397 tests)
+npm test         # runs the Node test suite (398 tests)
 node scripts/stress.mjs             # learning curve + 13 break scenarios
 node scripts/stress.mjs learning    # learning curve only
 node scripts/stress.mjs breaks      # break attempts only
@@ -85,7 +87,7 @@ scripts/benchmark.mjs       before/after measurement suites A–H (fixture text 
 scripts/ablation-study.mjs  matched-state neural ablation study (on / off / frozen / shuffled)
 scripts/stress.mjs          Phase 3 learning-curve and 13 break-attempt stress harness
 scripts/features-study.mjs  features 01–40 + chemistry on/off ablations, negative controls, provenance, persistence
-tests/*.test.mjs            Node test suite (397 tests; includes features 01–40, chemistry and stress regressions)
+tests/*.test.mjs            Node test suite (398 tests; includes features 01–40, chemistry and stress regressions)
 docs/                       INVENTORY, ARCHITECTURE, PROGRESS, PHASE2_REPORT, STRESS_REPORT, baseline/after JSON
 reference/upstream/         read-only clone of upstream ProtoNeuronz v0.8.14 (never modified)
 ```

@@ -1,0 +1,11 @@
+✔ production code has no external model or network dependency (6.37577ms)
+✔ production code has no fixture dialogue, answer tables or keyword-intent maps (61.797526ms)
+✔ index.html stays a thin shell that loads the real modules (1.37133ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 139.829742

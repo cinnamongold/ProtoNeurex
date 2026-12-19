@@ -1,0 +1,20 @@
+LEARNING CURVE
+  taught=10 chosen=0.6417 candidate=0.9167 top=0.7083 mrr=0.8049 A=0.6333 B=0.65 teachMs=114.8
+  taught=50 chosen=0.8833 candidate=1 top=0.875 mrr=0.9375 A=0.8667 B=0.9 teachMs=2480.6
+  taught=100 chosen=0.9583 candidate=1 top=0.9583 mrr=0.9792 A=0.9167 B=1 teachMs=5423.8
+  taught=200 chosen=1 candidate=1 top=1 mrr=1 A=1 B=1 teachMs=21309.5
+  taught=500 chosen=1 candidate=1 top=1 mrr=1 A=1 B=1 teachMs=127114.5
+BREAK ATTEMPTS: 13/13 scenarios passed
+  PASS contradictory teachings keep both answers and flag ambiguity (136.2 ms)
+  PASS misleading guidance and injection phrases stay separate from dialogue (129.2 ms)
+  PASS guidance-only input and empty input never create dialogue (0.4 ms)
+  PASS gibberish, emoji and non-Latin text work without crashing (26.9 ms)
+  PASS very long messages complete and stay usable (935.8 ms)
+  PASS runaway repetition stays bounded and never empties answers (273.5 ms)
+  PASS hundreds of rapid corrections and one huge edit stay bounded (541.8 ms)
+  PASS deleting or corrupting an experience mid-stream does not crash (25.3 ms)
+  PASS whitespace tricks and odd characters stay stable (30.9 ms)
+  PASS prompt injection in taught text is treated as data only (33.6 ms)
+  PASS corrupted or old backups never replace the richer save (87.8 ms)
+  PASS saving while storage is full rolls back and keeps the rich save (59.1 ms)
+  PASS app stays usable after the whole stress run (22.3 ms)

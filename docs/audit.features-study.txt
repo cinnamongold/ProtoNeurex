@@ -1,0 +1,43 @@
+wrote docs/features.phase11.json
+01-subword-induction on=0 off=0 cand 1/0
+02-distributional-concepts on=undefined off=undefined
+03-dynamic-sense-separation on=1 off=0.5
+04-concept-abstraction on=1 off=0.5
+05-typed-relationship-induction on=1 off=0
+06-compositional-concept-binding on=0.5 off=0
+07-hierarchical-phrase-discovery on=1 off=0 cand 1/0
+08-latent-grammatical-roles on=1 off=0 cand 1/0
+09-agreement-dependency-induction on=1 off=0 cand 1/0
+10-analogical-mapping on=1 off=0 cand 1/0
+11-multihop-evidence-aggregation on=1 off=0 reuse 1/0
+12-contradiction-detection on=undefined off=undefined cobalt 0.9167/0.0833
+13-belief-revision on=1 off=1
+14-source-reliability-learning on=0.9375 off=0.125
+15-temporal-knowledge on=1 off=0.5
+16-entity-continuity on=1 off=0.5
+17-working-memory on=1 off=0
+18-episodic-memory-indexing on=1 off=1
+19-semantic-consolidation on=1 off=1
+20-interference-management on=0.95 off=0.05
+21-spaced-internal-replay on=1 off=0.05
+22-novelty-detection on=0 off=0.95
+23-calibrated-uncertainty on=1 off=0
+24-information-seeking on=1 off=0
+25-goal-inference on=0.8333 off=0.6667
+26-subgoal-decomposition on=1 off=1 cand 1/0
+27-constraint-propagation on=1 off=0.7
+28-counterfactual-reasoning on=1 off=0
+29-causal-hypothesis-learning on=1 off=0.4
+30-outcome-prediction on=1 off=0
+31-candidate-competition on=1 off=1
+32-iterative-refinement on=1 off=1
+33-error-attribution on=0.875 off=0.5
+34-credit-assignment on=1 off=1 cand 1/0
+35-learned-strategy-selection on=0.9167 off=0.5833
+36-adaptive-exploration on=1 off=0 cand 1/0
+37-metacognitive-failure-detection on=1 off=0
+38-incremental-self-supervised-learning on=0.875 off=0.5
+39-resource-aware-inference-scheduling on=0.4 off=1
+40-continual-evaluation-rollback on=1 off=0
+extra-neuromodulator-chemistry on=0.9688 off=0.1563
+stress curve 0.6417 -> 0.8833 -> 0.9583 -> 1 -> 1 breaks 13/13

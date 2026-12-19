@@ -663,7 +663,7 @@ factors; bounded/NaN/long-run checks pass (6,000 mixed updates/tick + 6,000 tick
 baseline). Limits: bounded proxy, hand-set constants, invented fixture, repeated duplicate teaches
 used as confirmations, coarse coverage gate, no continuous time, support counts stored examples
 not truth, no biological/clinical claim. `tests/chemistry.test.mjs` has 8 tests; full `npm test`
-is 397 tests.
+is 398 tests. See `docs/AUDIT.md` for the Phase 11 release audit and honest status table.
 
 ## Honest limitations and what remains weak
 
