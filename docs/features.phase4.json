@@ -1,0 +1,469 @@
+{
+  "study": "phase4-features-01-06",
+  "generatedAt": "2026-12-19T07:21:23.389Z",
+  "features": {
+    "01-subword-induction": {
+      "status": "integrated",
+      "fixture": "invented zorflick paradigm, 4 rows",
+      "baseline": "character-only lexical similarity, manual merges only",
+      "ablation": {
+        "on": {
+          "lexicalSimilarity": 0.7322,
+          "chosenRate": 0,
+          "candidateRate": 1
+        },
+        "off": {
+          "lexicalSimilarity": 0.6154,
+          "chosenRate": 0,
+          "candidateRate": 0
+        }
+      },
+      "negativeControl": {
+        "prompt": "kavo bronskishly vemi",
+        "expectedCandidate": "vemi glows softly",
+        "candidateRateOn": 0
+      },
+      "provenance": {
+        "autoMerges": 6,
+        "sample": {
+          "id": 35,
+          "a": 6,
+          "b": 9,
+          "text": "or",
+          "count": 7,
+          "trigger": "auto",
+          "at": 8
+        },
+        "observations": 10
+      },
+      "persistence": {
+        "roundTrip": true,
+        "oldIdsStable": true
+      }
+    },
+    "02-distributional-concepts": {
+      "status": "integrated",
+      "fixture": "invented welds/polishes paradigm with shared hub token gra",
+      "baseline": "raw weighted co-occurrence counts",
+      "ablation": {
+        "on": {
+          "topHitRate": 1,
+          "meanPartnerShare": 0.6392,
+          "meanHubWeight": 0.4055,
+          "sample": {
+            "top": "ren",
+            "topHit": true,
+            "partnerShare": 0.6392,
+            "hub": 0.4055
+          }
+        },
+        "off": {
+          "topHitRate": 1,
+          "meanPartnerShare": 0.5,
+          "meanHubWeight": 1,
+          "sample": {
+            "top": "ren",
+            "topHit": true,
+            "partnerShare": 0.5,
+            "hub": 1
+          }
+        }
+      },
+      "negativeControl": {
+        "unrelatedKeys": [
+          "qorb",
+          "zell"
+        ],
+        "cosine": 0,
+        "qorbDocs": 0,
+        "qorbNeighbors": 0
+      },
+      "provenance": {
+        "summaryMode": "ppmi",
+        "keyCount": 13,
+        "edgeCount": 70,
+        "diagnosticMode": "ppmi",
+        "kavoDocs": 1,
+        "kavoTop": "ren"
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "beforeMode": "ppmi",
+        "offModeAfterReload": "raw",
+        "offFlagAfterReload": false
+      }
+    },
+    "03-dynamic-sense-separation": {
+      "status": "integrated",
+      "fixture": "invented kora two-sense context fixture, 4 rows",
+      "baseline": "no sense clustering; context only through lexical relevance",
+      "ablation": {
+        "on": {
+          "hits": 16,
+          "total": 16,
+          "rate": 1
+        },
+        "off": {
+          "hits": 4,
+          "total": 16,
+          "rate": 0.25
+        }
+      },
+      "negativeControl": {
+        "unrelatedContextActive": 0,
+        "tiedContextActive": 0,
+        "unrelatedPromptKind": "generated"
+      },
+      "provenance": {
+        "keyCount": 4,
+        "koraSenses": [
+          {
+            "id": "sense:kora:0",
+            "docs": 2,
+            "docIds": [
+              "exp_1",
+              "exp_2"
+            ],
+            "prototypeTop": [
+              "at",
+              "dalen",
+              "glims",
+              "moves"
+            ]
+          },
+          {
+            "id": "sense:kora:1",
+            "docs": 2,
+            "docIds": [
+              "exp_3",
+              "exp_4"
+            ],
+            "prototypeTop": [
+              "brins",
+              "in",
+              "mirn",
+              "moves"
+            ]
+          }
+        ]
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "dynamicSensesAfterThirdGroup": 3
+      }
+    },
+    "04-concept-abstraction": {
+      "status": "integrated",
+      "fixture": "invented singers/objects slots, 31 rows including hub-dilution fillers",
+      "baseline": "slot transfer without abstract-class fit (all known keys neutral)",
+      "ablation": {
+        "on": {
+          "hits": 16,
+          "total": 16,
+          "rate": 1
+        },
+        "off": {
+          "hits": 8,
+          "total": 16,
+          "rate": 0.5
+        }
+      },
+      "negativeControl": {
+        "unseenKey": "zorp",
+        "fitWithRen": 0,
+        "fitWithZenn": 0,
+        "classId": null
+      },
+      "provenance": {
+        "classCount": 7,
+        "sameSingerClass": true,
+        "sameObjectClass": true,
+        "distinctClasses": true,
+        "classMemberCounts": [
+          {
+            "key": "ren",
+            "classId": "abs_4",
+            "docs": 10,
+            "members": [
+              "sings",
+              "softly",
+              "melod",
+              "choir"
+            ]
+          },
+          {
+            "key": "tavi",
+            "classId": "abs_4",
+            "docs": 10,
+            "members": [
+              "sings",
+              "softly",
+              "melod",
+              "choir"
+            ]
+          },
+          {
+            "key": "luma",
+            "classId": "abs_4",
+            "docs": 10,
+            "members": [
+              "sings",
+              "softly",
+              "melod",
+              "choir"
+            ]
+          },
+          {
+            "key": "zenn",
+            "classId": "abs_1",
+            "docs": 9,
+            "members": [
+              "quietly",
+              "rests",
+              "shapes",
+              "granit"
+            ]
+          },
+          {
+            "key": "voss",
+            "classId": "abs_1",
+            "docs": 9,
+            "members": [
+              "quietly",
+              "rests",
+              "shapes",
+              "granit"
+            ]
+          },
+          {
+            "key": "kril",
+            "classId": "abs_1",
+            "docs": 9,
+            "members": [
+              "quietly",
+              "rests",
+              "shapes",
+              "granit"
+            ]
+          }
+        ]
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "classCount": 7
+      }
+    },
+    "05-typed-relationship-induction": {
+      "status": "integrated",
+      "fixture": "invented hands/passes actors with shared \"* smiles\" skeleton, 4 rows",
+      "baseline": "no relation induction; templates require exact fixed subject",
+      "ablation": {
+        "on": {
+          "hits": 8,
+          "total": 8,
+          "rate": 1
+        },
+        "off": {
+          "hits": 0,
+          "total": 8,
+          "rate": 0
+        }
+      },
+      "negativeControl": {
+        "kavo ziffs vemi": {
+          "relationMatches": 0,
+          "activeInDiagnostics": 0,
+          "relationCandidate": false
+        },
+        "vemi passes kavo": {
+          "relationMatches": 0,
+          "activeInDiagnostics": 0,
+          "relationCandidate": false
+        },
+        "luma passes kavo": {
+          "relationMatches": 0,
+          "activeInDiagnostics": 0,
+          "relationCandidate": false
+        },
+        "zorp hands ren": {
+          "relationMatches": 0,
+          "activeInDiagnostics": 0,
+          "relationCandidate": false
+        }
+      },
+      "provenance": {
+        "count": 1,
+        "active": [
+          {
+            "id": "rel_1",
+            "support": 4,
+            "docIds": [
+              "exp_1",
+              "exp_2",
+              "exp_3",
+              "exp_4"
+            ],
+            "abstractFit": 0,
+            "anchors": [
+              {
+                "role": "subject",
+                "keys": 4
+              },
+              {
+                "role": "predicate",
+                "keys": 2
+              }
+            ],
+            "slots": [
+              {
+                "role": "object",
+                "open": true
+              }
+            ]
+          }
+        ],
+        "dynamicUpdate": {
+          "support": 5,
+          "docCount": 5,
+          "hasToki": true
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true
+      }
+    },
+    "06-compositional-concept-binding": {
+      "status": "integrated",
+      "fixture": "invented sends/greets repeated-reference fixture, 3 rows",
+      "baseline": "single-occurrence slots only; repeated reply references have no frame",
+      "ablation": {
+        "on": {
+          "hits": 16,
+          "total": 16,
+          "rate": 1,
+          "per": {
+            "sendNovel": {
+              "hits": 8,
+              "total": 8,
+              "rate": 1
+            },
+            "repeatInput": {
+              "hits": 8,
+              "total": 8,
+              "rate": 1
+            }
+          }
+        },
+        "off": {
+          "hits": 0,
+          "total": 16,
+          "rate": 0,
+          "per": {
+            "sendNovel": {
+              "hits": 0,
+              "total": 8,
+              "rate": 0
+            },
+            "repeatInput": {
+              "hits": 0,
+              "total": 8,
+              "rate": 0
+            }
+          }
+        }
+      },
+      "negativeControl": {
+        "prompt": "kavo greets vemi",
+        "frameMatches": 0,
+        "activeInDiagnostics": 0,
+        "boundCandidates": 0,
+        "chosen": "ren greets ren bows to ren"
+      },
+      "provenance": {
+        "mode": "bound",
+        "multiRefFrames": 3,
+        "sampleBinding": {
+          "varId": "v0",
+          "key": "ren",
+          "boundKey": "vemi",
+          "inputPositions": [
+            4
+          ],
+          "replyPositions": [
+            0,
+            4
+          ],
+          "released": true
+        },
+        "dynamicUpdate": {
+          "multiRefFrames": 4,
+          "active": 1,
+          "provenanceId": "exp_4"
+        }
+      },
+      "persistence": {
+        "roundTripSummaryEqual": true,
+        "mode": "bound"
+      }
+    }
+  },
+  "stress": {
+    "learningCurve": [
+      {
+        "taught": 10,
+        "chosen": 0.7,
+        "candidate": 1,
+        "topRank": 0.7083,
+        "mrr": 0.8163,
+        "groupA": 0.5,
+        "groupB": 0.9,
+        "statusTurns": 0
+      },
+      {
+        "taught": 50,
+        "chosen": 0.8083,
+        "candidate": 1,
+        "topRank": 0.875,
+        "mrr": 0.9375,
+        "groupA": 0.9667,
+        "groupB": 0.65,
+        "statusTurns": 0
+      },
+      {
+        "taught": 100,
+        "chosen": 0.9333,
+        "candidate": 1,
+        "topRank": 0.9583,
+        "mrr": 0.9792,
+        "groupA": 0.9,
+        "groupB": 0.9667,
+        "statusTurns": 0
+      },
+      {
+        "taught": 200,
+        "chosen": 0.9333,
+        "candidate": 1,
+        "topRank": 1,
+        "mrr": 1,
+        "groupA": 0.8667,
+        "groupB": 1,
+        "statusTurns": 0
+      },
+      {
+        "taught": 500,
+        "chosen": 1,
+        "candidate": 1,
+        "topRank": 1,
+        "mrr": 1,
+        "groupA": 1,
+        "groupB": 1,
+        "statusTurns": 0
+      }
+    ],
+    "breakAttempts": {
+      "passed": 13,
+      "scenarios": 13,
+      "failed": 0
+    }
+  }
+}

@@ -1,0 +1,297 @@
+{
+  "generatedAt": "2026-12-19T07:22:01.091Z",
+  "suiteA_structural": {
+    "turns": 50,
+    "emptyRate": 0,
+    "expectedCandidateRate": 1,
+    "expectedChosenRate": 1,
+    "mrr": 1,
+    "novelChosenRate": 1,
+    "verbatimChosenRate": 0,
+    "compositionCandidates": 20,
+    "compositionChosenNovel": true,
+    "reproducible": true,
+    "distinctAcross24Seeds": 1,
+    "perPrompt": [
+      {
+        "input": "welcome neo",
+        "expected": "glad to see neo!",
+        "chosenHit": 1,
+        "candHit": 1,
+        "distinct": 1
+      },
+      {
+        "input": "fen tuli",
+        "expected": "the fen holds tuli",
+        "chosenHit": 1,
+        "candHit": 1,
+        "distinct": 1
+      },
+      {
+        "input": "dax sees vora",
+        "expected": "vora greets dax warmly",
+        "chosenHit": 1,
+        "candHit": 1,
+        "distinct": 1
+      },
+      {
+        "input": "tova brings plim",
+        "expected": "plim arrives with tova",
+        "chosenHit": 1,
+        "candHit": 1,
+        "distinct": 1
+      },
+      {
+        "input": "lori at noon",
+        "expected": "lori rests at noon.",
+        "chosenHit": 1,
+        "candHit": 1,
+        "distinct": 1
+      }
+    ]
+  },
+  "suiteB_unfamiliar": {
+    "one-unknown-slot": {
+      "input": "welcome quorvax",
+      "expected": "glad to see quorvax!",
+      "emptyRate": 0,
+      "expectedCandidateRate": 1,
+      "expectedChosenRate": 1
+    },
+    "unknown-second-slot": {
+      "input": "fen quorvax",
+      "expected": "the fen holds quorvax",
+      "emptyRate": 0,
+      "expectedCandidateRate": 1,
+      "expectedChosenRate": 1
+    },
+    "misspelling": {
+      "input": "wlecome ivy",
+      "expected": "glad to see ivy!",
+      "emptyRate": 0,
+      "expectedCandidateRate": 1,
+      "expectedChosenRate": 1
+    },
+    "mostly-unknown": {
+      "input": "dax zibble wug",
+      "expected": null,
+      "emptyRate": 0,
+      "expectedCandidateRate": null,
+      "expectedChosenRate": null
+    },
+    "all-unknown": {
+      "input": "zibble wubba flarn",
+      "expected": null,
+      "emptyRate": 0,
+      "expectedCandidateRate": null,
+      "expectedChosenRate": null
+    },
+    "acquisition": {
+      "acquired": true,
+      "recalled": true,
+      "reply": "vorb rings soft"
+    }
+  },
+  "suiteC_guidance": {
+    "pairsCompared": 20,
+    "meanTargetScoreDelta": 3.2121,
+    "pairedChoiceChangeRate": 0.1,
+    "rawCommentLeaks": 0,
+    "perInput": [
+      {
+        "input": "torch north",
+        "prefer": "the torch is bright",
+        "meanScoreDelta": 3.2121,
+        "choiceChanged": 1
+      },
+      {
+        "input": "ember north",
+        "prefer": "the ember is bright",
+        "meanScoreDelta": 3.2121,
+        "choiceChanged": 1
+      }
+    ],
+    "guidanceKeyCount": 4
+  },
+  "suiteD_correctionTransfer": {
+    "inScopeCandidateRate": 1,
+    "inScopeChosenRate": 1,
+    "outScopeCandidateRate": 1,
+    "outScopeChosenRate": 1,
+    "outScopeLeakRate": 0,
+    "taughtCorrectedRate": 1,
+    "taughtUntouchedRate": 1,
+    "rule": [
+      {
+        "old": "zup",
+        "next": "zub",
+        "left": "*",
+        "right": "nol",
+        "count": 2
+      }
+    ],
+    "details": [
+      {
+        "input": "vemi nol",
+        "expected": "vemi zub nol",
+        "scope": "in",
+        "candidateRate": 1,
+        "chosenRate": 1,
+        "leakRate": 0
+      },
+      {
+        "input": "juna lim",
+        "expected": "juna zup lim",
+        "scope": "out",
+        "candidateRate": 1,
+        "chosenRate": 1,
+        "leakRate": 0
+      },
+      {
+        "input": "juna dax",
+        "expected": "juna zup dax",
+        "scope": "out",
+        "candidateRate": 1,
+        "chosenRate": 1,
+        "leakRate": 0
+      }
+    ]
+  },
+  "suiteE_correctionBasics": {
+    "punctuationCorrectionAccepted": true,
+    "supportUnchanged": true,
+    "revisionsAfterFix": 2,
+    "repeatedCorrectionChanged": false,
+    "revisionsAfterRepeat": 2,
+    "cancelNoop": true
+  },
+  "suiteF_performance": {
+    "n50": {
+      "totalTeachMs": 98.2,
+      "meanTeachMs": 1.96,
+      "meanRespondMs": 9.7,
+      "rebuildMs": 1.2,
+      "heapUsedMB": 27.8,
+      "templates": 50
+    },
+    "n200": {
+      "totalTeachMs": 575.7,
+      "meanTeachMs": 2.88,
+      "meanRespondMs": 43.35,
+      "rebuildMs": 5.11,
+      "heapUsedMB": 44.5,
+      "templates": 202
+    },
+    "n500": {
+      "totalTeachMs": 1631.9,
+      "meanTeachMs": 3.26,
+      "meanRespondMs": 108.23,
+      "rebuildMs": 16.42,
+      "heapUsedMB": 70.5,
+      "templates": 503
+    }
+  },
+  "suiteG_ruleTransfer": {
+    "heldOutCandidateRate": 1,
+    "heldOutTopRankRate": 1,
+    "heldOutChosenRate": 0.9,
+    "mistakeStillCandidateRate": 1,
+    "mistakeChosenRate": 0.1,
+    "rule": [
+      {
+        "old": "zup",
+        "next": "zub",
+        "left": "*",
+        "right": "*",
+        "count": 4
+      }
+    ],
+    "details": [
+      {
+        "input": "juna dax",
+        "expected": "juna zub dax",
+        "candidateRate": 1,
+        "topRankRate": 1,
+        "chosenRate": 0.9,
+        "mistakeCandidateRate": 1,
+        "mistakeChosenRate": 0.1
+      },
+      {
+        "input": "vemi dax",
+        "expected": "vemi zub dax",
+        "candidateRate": 1,
+        "topRankRate": 1,
+        "chosenRate": 0.9,
+        "mistakeCandidateRate": 1,
+        "mistakeChosenRate": 0.1
+      }
+    ]
+  },
+  "suiteH_neuralAblation": {
+    "baseSeed": 2026,
+    "seeds": 30,
+    "turnsPerMode": 180,
+    "modes": {
+      "on": {
+        "turns": 180,
+        "statusTurns": 0,
+        "expectedCandidateRate": 1,
+        "chosenHitRate": 0.8,
+        "mrr": 1,
+        "meanRank": 1,
+        "expectedBeatsCompetingRate": 1,
+        "meanExpectedAlignment": 0.4419,
+        "meanCompetingAlignment": 0.3128,
+        "meanExpectedFinal": 4.333,
+        "meanCompetingFinal": 3.924,
+        "readoutAbsSumForNewWord": 1.6515,
+        "synapseWeightsChanged": true
+      },
+      "off": {
+        "turns": 180,
+        "statusTurns": 0,
+        "expectedCandidateRate": 1,
+        "chosenHitRate": 0.6,
+        "mrr": 1,
+        "meanRank": 1,
+        "expectedBeatsCompetingRate": 0,
+        "meanExpectedAlignment": 0,
+        "meanCompetingAlignment": 0,
+        "meanExpectedFinal": 2.9332,
+        "meanCompetingFinal": 2.9332,
+        "readoutAbsSumForNewWord": 0,
+        "synapseWeightsChanged": false
+      },
+      "frozen": {
+        "turns": 180,
+        "statusTurns": 0,
+        "expectedCandidateRate": 1,
+        "chosenHitRate": 0.0111,
+        "mrr": 0.5,
+        "meanRank": 2,
+        "expectedBeatsCompetingRate": 0,
+        "meanExpectedAlignment": 0.1659,
+        "meanCompetingAlignment": 0.4974,
+        "meanExpectedFinal": 3.4588,
+        "meanCompetingFinal": 4.5088,
+        "readoutAbsSumForNewWord": 0,
+        "synapseWeightsChanged": false
+      },
+      "shuffled": {
+        "turns": 180,
+        "statusTurns": 0,
+        "expectedCandidateRate": 1,
+        "chosenHitRate": 0.4056,
+        "mrr": 0.7528,
+        "meanRank": 1.4944,
+        "expectedBeatsCompetingRate": 0.5056,
+        "meanExpectedAlignment": 0.396,
+        "meanCompetingAlignment": 0.4026,
+        "meanExpectedFinal": 4.1877,
+        "meanCompetingFinal": 4.2086,
+        "readoutAbsSumForNewWord": 1.6515,
+        "synapseWeightsChanged": true
+      }
+    }
+  }
+}

@@ -8,19 +8,22 @@ no API, no CDN asset and no authored dialogue in production code.
 Phase 1 delivered the foundations. Phase 2 delivered the Core Overhaul (all 13 spec items); see
 [docs/PHASE2_REPORT.md](PHASE2_REPORT.md) for the requirement map, metrics, ablation results and
 limits. Phase 3 delivered stress testing and hardening (learning curve, 13 break scenarios,
-regressions and weak-spot fixes); see [docs/STRESS_REPORT.md](STRESS_REPORT.md). Background
-intelligence systems and Phase 4 surfaces/packaging remain planned work; nothing here pretends to be
-one of the 40 features already finished.
+regressions and weak-spot fixes); see [docs/STRESS_REPORT.md](STRESS_REPORT.md). Phase 4 has
+delivered intelligence features 01–06 (incremental subword induction, distributional PPMI concepts,
+dynamic sense separation, concept abstraction, typed relationship induction, compositional concept
+binding); see [docs/FEATURES.md](FEATURES.md) for contracts, ablations, controls and limits.
+Features 07–40 and Phase 4 surfaces/packaging remain planned work; nothing here pretends they are
+finished.
 
 ## 1. Authoritative owners of learned state
 
 | Learned state | Authoritative owner | File | Notes |
 |---|---|---|---|
-| Vocabulary, stable token ids, characters, words, subword merges, pair counts | `Tokenizer` | `src/tokenizer.js` | IDs are append-only. `decode(encode(text)) === text` for any text whose characters are learnable. New words from taught/confirmed text are added as word tokens; subword merges are induced from observed character-pair frequencies. Versioned serialization (`version: 2`), v1 (characters-only) migration keeps old IDs and is idempotent. |
+| Vocabulary, stable token ids, characters, words, subword merges, pair counts, word counts/observation counter | `Tokenizer` | `src/tokenizer.js` | IDs are append-only. `decode(encode(text)) === text` for any text whose characters are learnable. New words are added as word tokens; feature 01 induces subword merges automatically during `observe()` from observed character-pair frequencies (bounded word counts/merges, merge provenance `{id,a,b,text,count,trigger,at}`) and can be toggled with `setAutoSubwords`. Versioned serialization (`version: 3`) with idempotent v1/v2 migration that keeps old IDs. |
 | Experiences: taught examples, corrections, original replies, revision lineage, differential correction analyses, contextual scope, guidance records, confirmations/support, provenance | `ExperienceStore` | `src/experiences.js` | Single source of truth for user knowledge. Guidance is parsed out before storage. Corrections never delete the original reply; `support` counts confirmations, not edits; each real text change stores an analysis (spans with left/right context) in `corrections[]`, bounded to 32 entries per record. Equivalences are stored as records with `kind: 'equivalence'`. |
 | Synaptic weights, neuron state, eligibility traces, dopamine, learned readout weights | `NeuralNetwork` (SNN + readout) | `src/neural.js` | LIF spiking cells (160–768, 12 synapses each), reward-modulated eligibility plasticity, and a learned sparse linear readout `tokenId → weights over neurons`. `learnSequence` runs a prompt-context→reply-token association phase (`learnPromptReply`) before next-token sequence learning, using deterministic negative tokens. Code cells depend only on the stable token id. |
 | Settings, chat transcript, recent-output signatures (repetition context), sequence counter | `Brain` | `src/brain.js` | Chat is UI history, not evidence. Recent output signatures are a bounded window used only for the repetition penalty. |
-| Derived language: n-gram counts, transition table, input↔reply associations, co-occurrence concept vectors, positional substitution templates and multi-slot frames, context associations, guidance evidence profiles, learned rewrite rules, canonical equivalence keys | `LanguageModel` | `src/language.js` | **Derived, never persisted.** Rebuilt from `ExperienceStore` + `Tokenizer` after corrections, deduped confirmations and equivalences. A new taught example appends incrementally (`appendExperience`) and refreshes structural support and edit rules instead of re-tokenizing every old document. `reset()` + full `rebuild()` remains the reference path. |
+| Derived language: n-gram counts, transition table, input↔reply associations, co-occurrence concept vectors (raw counts + lazy PPMI), context-clustered senses, abstract key classes, typed relations, positional substitution templates and bound multi-slot frames, context associations, guidance evidence profiles, learned rewrite rules, canonical equivalence keys | `LanguageModel` | `src/language.js` | **Derived, never persisted.** Rebuilt from `ExperienceStore` + `Tokenizer` after corrections, deduped confirmations and equivalences. Feature state is lazily derived with dirty flags (`ensureConcepts`, `ensureSenses`, `ensureAbstractions`, `ensureRelations`) and toggled by `settings.features` via `src/features.js`; summaries expose provenance and diagnostics. `reset()` + full `rebuild()` remains the reference path. |
 
 Transient state: neuron activity vector during one generation, candidate list, diagnostics for the
 last turn. None of it is treated as durable evidence.
@@ -49,12 +52,15 @@ Every learned item carries the same minimal shape:
 - **Candidate provenance** (`Brain.lastDiagnostics`, shown in Memory and Advanced Lab):
   `{ text, kind, origins, base, neural, guidance, assoc, coverage, repetition, final, verbatim, experiences[] }`.
   Each score component is the number used in the final product (see `src/generator.js`):
-  `final = base × neuralFactor × guidanceFactor × associationFactor × coverageFactor × correctionFactor × contextFactor × repetition × verbatimFactor`,
+  `final = base × neuralFactor × guidanceFactor × associationFactor × coverageFactor × correctionFactor × contextFactor × senseFactor × repetition × verbatimFactor`,
   with `neuralFactor = 1 + 1.8·neural·neuralGain` (1 when mode is `off`),
   `guidanceFactor = 1 + guidanceGain·guidance`, `associationFactor = 1 + 0.9·assoc`,
   `coverageFactor = 1 + 0.6·max(0, coverage − max(1, bestVerbatimCoverage))`,
-  `contextFactor = 1 + 0.22·context`, and a bounded correction factor that raises corrected forms in
-  scope and lowers mistaken forms without banning them. `assoc` is learned input→reply co-occurrence
+  `contextFactor = 1 + 0.22·context`, `senseFactor = 1 + senseGain·sense` (active-sense contrast
+  evidence from feature 03), and a bounded correction factor that raises corrected forms in scope
+  and lowers mistaken forms without banning them. Base scores for template/frame/relation
+  candidates include abstraction class fit (feature 04) and relation gain (feature 05); bound
+  multi-reference frames also get a binding factor (feature 06). `assoc` is learned input→reply co-occurrence
   evidence; `coverage` counts distinct input content keys present in the candidate reply, and the
   bonus only applies when a novel candidate covers more than any verbatim stored reply (and more than
   one key). Diagnostics also expose origins, relevance, correction evidence (applied rules, matches,
@@ -109,9 +115,12 @@ Every learned item carries the same minimal shape:
 ### Responding
 1. Explicit commands first: `a = b` (equivalence), `teach: q => a`, arithmetic `calc:` / pure
    numeric expressions. These are deterministic and exempt from exploration/repetition.
-2. Otherwise `buildCandidates()` builds: substitution candidates from learned templates, multi-slot
-   frame candidates (only frames with at least one fixed content token), reuse of relevant
-   experiences, spliced/clause-recombined candidates, rule-rewritten candidates from `applyEditRules`,
+2. Otherwise `buildCandidates()` builds: substitution candidates from learned templates (fuzzy matches
+   use subword-informed lexical similarity), multi-slot frame candidates (only frames with at least
+   one fixed content token; feature 06 binds repeated reply references and repeated input
+   variables, rejecting inconsistent bindings), typed relation candidates with open object slots
+   (feature 05), reuse of relevant experiences, spliced/clause-recombined candidates,
+   rule-rewritten candidates from `applyEditRules`,
    and transition-sampled chains biased by input associations, one-hop concept neighbors, context
    associations, guidance token bias and the neural readout. Unknown inputs can match templates
    fuzzily (discounted and reported) or fill slots by copying the unknown token; bounded multi-hop
@@ -199,16 +208,18 @@ Dependency order (all items delivered, with limits recorded in the report):
    counts. Extend readout to phrase transition decisions; never fake contribution.
 
 ### Background intelligence systems (Spec 02 features 01–40; planned; separate from the Phase 3 stress pass)
-Foundations map to features as follows: tokenizer (01 incremental subword induction — extension of
-Phase 1), concepts (02 distributional representations, 03 sense separation, 04 abstraction),
-templates/transitions (05 typed relationships, 06 binding, 07 phrases, 08 latent roles),
-corrections/experiences (09–14 contradiction, belief revision, reliability), experiences/time
-(15–19 temporal, entity continuity, working memory, episodic index, consolidation), replay and
-interference (20–21), novelty/uncertainty (22–24), goal and planning (25–28), causal/outcome (29–30),
-candidate/refinement/attribution (31–34), strategy/exploration/metacognition (35–39), and
-evaluation/rollback (40, extends Phase 1 persistence). Each feature must add: explicit data
-contract, integration into the real path, ablation or controlled comparison, invented-content
-held-out test, persistence round trip, bounds and failure reporting.
+Foundations map to features as follows: tokenizer (01 incremental subword induction — **delivered**),
+concepts (02 distributional representations, 03 sense separation, 04 abstraction — **delivered**),
+templates/transitions (05 typed relationships, 06 binding — **delivered**; 07 phrases, 08 latent roles
+planned), corrections/experiences (09–14 contradiction, belief revision, reliability),
+experiences/time (15–19 temporal, entity continuity, working memory, episodic index, consolidation),
+replay and interference (20–21), novelty/uncertainty (22–24), goal and planning (25–28),
+causal/outcome (29–30), candidate/refinement/attribution (31–34),
+strategy/exploration/metacognition (35–39), and evaluation/rollback (40, extends Phase 1
+persistence). Each feature must add: explicit data contract, integration into the real path,
+ablation or controlled comparison, invented-content held-out test, persistence round trip, bounds
+and failure reporting. Features 01–06 evidence is in `docs/FEATURES.md` and
+`docs/features.phase4.json`.
 
 ### Phase 4 — Surfaces, performance and evidence
 PWA/offline packaging, optional compact single-file build, mobile device verification, latency and
@@ -238,5 +249,10 @@ memory measurements across brain sizes, complete 40-feature metric matrix and au
 - Browser UI interactions (double-tap timing, guidance mirror scrolling, modal behaviour, mobile
   keyboard, new Memory evidence sections) are implemented; see `docs/PHASE2_REPORT.md` for what was
   verified in a real browser in this environment and what was not.
+- Features 01–06 limits: greedy/bounded statistical clustering and exact positional skeletons, small
+  invented fixtures, no parser/morphology/coreference/negation, heuristic relation role labels,
+  possible fragment selection under strong sense gain, and slightly higher teach cost at n=500.
+  Details and ablation numbers are in `docs/FEATURES.md`; stress snapshot is
+  `docs/stress.phase4.json` (curve 0.70→1.00, 13/13 breaks).
 - Full Phase 2 limits and unproven claims are listed in `docs/PHASE2_REPORT.md`; Phase 3 stress
   coverage, fixes and remaining weak spots are listed in `docs/STRESS_REPORT.md`.

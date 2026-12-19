@@ -1,20 +1,22 @@
-# Protoneuronz Next — Phase 3 Stress-Tested Core
+# Protoneuronz Next — Stress-Tested Core + Intelligence Features 01–06
 
 A from-scratch, fully client-side learned brain. No external model, no API, no build step.
 See [docs/INVENTORY.md](docs/INVENTORY.md) for the upstream study,
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for owners and interfaces,
 [docs/PHASE2_REPORT.md](docs/PHASE2_REPORT.md) for the Phase 2 requirement map, metrics, ablation
-results and limits, and [docs/STRESS_REPORT.md](docs/STRESS_REPORT.md) for the Phase 3 learning
-curve, break attempts, fixes and remaining weak spots.
+results and limits, [docs/STRESS_REPORT.md](docs/STRESS_REPORT.md) for the Phase 3 learning
+curve, break attempts, fixes and remaining weak spots, and [docs/FEATURES.md](docs/FEATURES.md) for
+the delivered intelligence features 01–06 (status table, contract evidence, ablations, limits).
 
 ## Run
 
 ```bash
 npm start        # serves the app at http://localhost:3000
-npm test         # runs the Node test suite (96 tests)
+npm test         # runs the Node test suite (126 tests)
 node scripts/stress.mjs             # learning curve + 13 break scenarios
 node scripts/stress.mjs learning    # learning curve only
 node scripts/stress.mjs breaks      # break attempts only
+node scripts/features-study.mjs docs/features.phase4.json   # features 01–06 ablations + controls
 ```
 
 No dependencies are needed. `PORT=8080 npm start` changes the port. Opening `index.html` from a file
@@ -50,12 +52,13 @@ will not work because the browser blocks ES modules on `file://`.
 ```
 index.html                  UI shell (no embedded logic or dialogue)
 server.mjs                  zero-dependency static server
-src/tokenizer.js            expandable reversible subword tokenizer, stable ids, cached lookup
+src/tokenizer.js            reversible tokenizer v3, stable ids, cached lookup, auto subword induction (feature 01)
 src/neural.js               spiking network + learned readout + prompt→reply association training
 src/guidance.js             # comment parsing, \# escape, line mask for highlighting
 src/differential.js         correction alignment, spans, contexts, rewrite-rule evidence
 src/experiences.js          experience store: taught, corrected, revisions, corrections[], scope, guidance
-src/language.js             derived n-grams, concepts, templates, frames, context, guidance, edit rules
+src/features.js             feature flags, normalization, sparse cosine and top-entry helpers
+src/language.js             derived n-grams, PPMI concepts, senses, abstractions, relations, bound frames, templates, context, guidance, edit rules
 src/generator.js            candidate construction, scoring, bounded repetition, seeded selection
 src/brain.js                orchestrator, commands, correction, hypotheses, snapshots
 src/persistence.js          v1→v2→v3→v4 migrations, upstream .pnb adapter, storage guard/rollback
@@ -64,7 +67,8 @@ src/ui-helpers.js           pure UI helpers (seed parser, diagnostics report and
 scripts/benchmark.mjs       before/after measurement suites A–H (fixture text only in scripts)
 scripts/ablation-study.mjs  matched-state neural ablation study (on / off / frozen / shuffled)
 scripts/stress.mjs          Phase 3 learning-curve and 13 break-attempt stress harness
-tests/*.test.mjs            Node test suite (96 tests; includes stress regressions)
+scripts/features-study.mjs  features 01–06 on/off ablations, negative controls, provenance, persistence
+tests/*.test.mjs            Node test suite (126 tests; includes features 01–06 and stress regressions)
 docs/                       INVENTORY, ARCHITECTURE, PROGRESS, PHASE2_REPORT, STRESS_REPORT, baseline/after JSON
 reference/upstream/         read-only clone of upstream ProtoNeuronz v0.8.14 (never modified)
 ```
@@ -76,5 +80,9 @@ Versioned format `PNZNextBrain` v4 in `localStorage`; migrations from v1, v2, v3
 analyses from revision lineage and adds the unfamiliar-term log and self-generated turn counter.
 A less-developed save cannot overwrite a richer one. Nothing is sent off the device.
 
-Phases 1–2 and the Phase 3 stress hardening are complete. Background intelligence systems and
-Phase 4 surfaces/packaging remain planned in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §6.
+Phases 1–2, the Phase 3 stress hardening and intelligence features 01–06 (incremental subword
+induction, distributional concepts, dynamic sense separation, concept abstraction, typed
+relationship induction, compositional concept binding) are complete. Features 07+ and Phase 4
+surfaces/packaging remain planned in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §6. The spec
+file `02_ProtoNeuronz_40_Intelligence_Features_Revised.txt` was not found in the workspace; see
+[docs/FEATURES.md](docs/FEATURES.md) for the contract used and what to re-check if re-attached.
