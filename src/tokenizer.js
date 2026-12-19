@@ -13,7 +13,7 @@ export const PAD_ID = 0;
 export const BOS_ID = 1;
 export const EOS_ID = 2;
 export const UNK_ID = -1;
-export const TOKENIZER_VERSION = 2;
+export const TOKENIZER_VERSION = 3;
 
 const WORD_RUN = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
 const WORD_LIKE = /^[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*$/u;
@@ -23,14 +23,24 @@ export function isWordLike(text) {
 }
 
 export class Tokenizer {
-  constructor() {
+  constructor(options = {}) {
     this.byText = new Map();
     this.tokens = [];
     this.merges = [];
     this.nextId = 0;
     for (const s of SPECIALS) this._push(s.text, s.kind, s.id);
-    // Space and common single characters are not pre-seeded with words.
-    this.observeTextCounts = new Map(); // pair text -> frequency (learned evidence)
+    // Word-type frequencies feed iterative subword induction. They are bounded
+    // so long sessions keep a fixed memory budget.
+    this.wordFreq = new Map();
+    this.observations = 0;
+    this.lastAutoMerges = [];
+    this.auto = {
+      enabled: options.autoSubwords !== false,
+      interval: Number.isInteger(options.autoInterval) && options.autoInterval > 0 ? options.autoInterval : 8,
+      minFrequency: Number.isInteger(options.autoMinFrequency) && options.autoMinFrequency > 0 ? options.autoMinFrequency : 3,
+      maxMerges: Number.isInteger(options.autoMaxMerges) && options.autoMaxMerges > 0 ? options.autoMaxMerges : 6
+    };
+    this.observeTextCounts = new Map(); // pair text -> frequency (legacy counter)
     this._segVersion = 0;
     this._segCache = null;
   }
@@ -163,16 +173,18 @@ export class Tokenizer {
     return out;
   }
 
-  // Record observed token pairs from a confirmed text for subword induction.
-  // Whole words are learned as word tokens, and adjacent character pairs
-  // inside each word run are counted so frequent fragments can become
-  // subword tokens later.
-  observe(text) {
+  // Record one observed text. Whole words become word tokens and their
+  // character/subword sequences feed pair counts. Every auto interval the
+  // tokenizer runs one bounded iterative merge pass over the observed word
+  // types, so induction advances online without a manual call.
+  observe(text, { auto = true } = {}) {
     this.learn(text);
     const str = String(text ?? '');
     const pairs = dataPair(this);
     for (const m of str.matchAll(WORD_RUN)) {
-      const chars = [...m[0]];
+      const word = m[0];
+      this.wordFreq.set(word, (this.wordFreq.get(word) || 0) + 1);
+      const chars = [...word];
       for (let i = 0; i + 1 < chars.length; i++) {
         const a = this.ensureChar(chars[i]);
         const b = this.ensureChar(chars[i + 1]);
@@ -180,24 +192,106 @@ export class Tokenizer {
         pairs.set(key, (pairs.get(key) || 0) + 1);
       }
     }
+    if (this.wordFreq.size > 2048) {
+      const kept = [...this.wordFreq.entries()]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, 1536);
+      this.wordFreq = new Map(kept);
+    }
+    this.observations++;
+    this.lastAutoMerges = [];
+    if (auto && this.auto.enabled && this.observations % this.auto.interval === 0) {
+      this.lastAutoMerges = this.induceSubwords({
+        minFrequency: this.auto.minFrequency,
+        maxMerges: this.auto.maxMerges,
+        trigger: 'auto'
+      });
+    }
     return this.segment(text, { learn: true });
   }
 
-  // Induce subword tokens from frequent observed adjacent pairs.
-  // Compression gain: each merge replaces freq occurrences of 2 tokens with 1.
-  induceSubwords({ minFrequency = 3, maxMerges = 8 } = {}) {
-    const pairs = dataPair(this);
+  // Greedy decomposition of a word into existing character and subword
+  // tokens only. Whole-word tokens are skipped so repeated words can expose
+  // shared fragments instead of hiding behind the whole-word token.
+  _pieceTokens(word) {
+    const str = String(word ?? '');
+    const out = [];
+    let i = 0;
+    while (i < str.length) {
+      const cp = str.codePointAt(i);
+      const ch = String.fromCodePoint(cp);
+      const list = this._lookupCache().byFirst.get(ch) || [];
+      let match = null;
+      for (const t of list) {
+        if (t.kind !== 'char' && t.kind !== 'subword') continue;
+        if (!str.startsWith(t.text, i)) continue;
+        if (!match || t.text.length > match.text.length || (t.text.length === match.text.length && t.id < match.id)) match = t;
+      }
+      if (match) {
+        out.push(match);
+        i += match.text.length;
+        continue;
+      }
+      const id = this.ensureChar(ch);
+      const token = this.byText.get(ch);
+      out.push(token || { id, text: ch, kind: 'char' });
+      i += ch.length;
+    }
+    return out;
+  }
+
+  pieces(word) {
+    return this._pieceTokens(word).map(t => ({ id: t.id, text: t.text, kind: t.kind, subword: t.kind === 'subword' }));
+  }
+
+  setAutoSubwords(enabled) {
+    this.auto = { ...this.auto, enabled: !!enabled };
+    return this;
+  }
+
+  // Shared prefix of subword pieces between two surface strings. Only pieces
+  // learned by induction (kind 'subword', at least two characters) count, so
+  // single characters cannot inflate the score.
+  subwordSimilarity(a, b) {
+    if (a === b) return { score: 1, sharedChars: [...String(a)].length, sharedPieces: [] };
+    if (!a || !b) return { score: 0, sharedChars: 0, sharedPieces: [] };
+    const pa = this._pieceTokens(a), pb = this._pieceTokens(b);
+    let sharedChars = 0;
+    const sharedPieces = [];
+    const n = Math.min(pa.length, pb.length);
+    for (let i = 0; i < n; i++) {
+      if (pa[i].text !== pb[i].text) break;
+      if (pa[i].kind === 'subword' && [...pa[i].text].length >= 2) {
+        sharedChars += [...pa[i].text].length;
+        if (!sharedPieces.includes(pa[i].text)) sharedPieces.push(pa[i].text);
+      }
+    }
+    const minLen = Math.min([...String(a)].length, [...String(b)].length) || 1;
+    return { score: Math.min(1, sharedChars / minLen), sharedChars, sharedPieces };
+  }
+
+  // Induce subword tokens with iterative merges over observed word types.
+  // Each step re-reads the current character/subword decomposition, so a new
+  // merge can take part in later merges in the same pass. Merges carry their
+  // count, trigger and observation index as provenance.
+  induceSubwords({ minFrequency = 3, maxMerges = 8, trigger = 'manual' } = {}) {
     const created = [];
+    const skipped = new Set();
     for (let step = 0; step < maxMerges; step++) {
+      const pairs = this._piecePairs();
       let bestKey = null, bestCount = 0;
       for (const [key, count] of pairs) {
-        if (count < minFrequency) continue;
+        if (skipped.has(key) || count < minFrequency) continue;
         if (count > bestCount) { bestCount = count; bestKey = key; }
       }
       if (!bestKey) break;
+      skipped.add(bestKey);
       const [aId, bId] = bestKey.split(':').map(Number);
-      const a = this.tokens.find(t => t.id === aId), b = this.tokens.find(t => t.id === bId);
-      pairs.delete(bestKey);
+      // Repeating a token with itself only doubles it; it does not expose new
+      // shared fragments, so it is skipped as a merge candidate.
+      if (aId === bId) continue;
+      const idMap = this._lookupCache().idMap;
+      const a = idMap.get(aId), b = idMap.get(bId);
       if (!a || !b) continue;
       const text = a.text + b.text;
       const existing = this.byText.get(text);
@@ -205,12 +299,26 @@ export class Tokenizer {
         created.push({ id: existing.id, text, reused: true });
         continue;
       }
-      if (text.length > 24) continue;
+      if ([...text].length > 24) continue;
       const entry = this._push(text, 'subword');
-      this.merges.push({ id: entry.id, a: aId, b: bId, text, count: bestCount });
-      created.push({ id: entry.id, text, count: bestCount });
+      const merge = { id: entry.id, a: aId, b: bId, text, count: bestCount, trigger, at: this.observations };
+      this.merges.push(merge);
+      created.push({ ...merge });
     }
     return created;
+  }
+
+  _piecePairs() {
+    const pairs = new Map();
+    for (const [word, freq] of this.wordFreq) {
+      if (!isWordLike(word) || [...word].length < 2) continue;
+      const seq = this._pieceTokens(word);
+      for (let i = 0; i + 1 < seq.length; i++) {
+        const key = seq[i].id + ':' + seq[i + 1].id;
+        pairs.set(key, (pairs.get(key) || 0) + freq);
+      }
+    }
+    return pairs;
   }
 
   serialize() {
@@ -219,7 +327,9 @@ export class Tokenizer {
       nextId: this.nextId,
       tokens: this.tokens.map(t => ({ id: t.id, text: t.text, kind: t.kind })),
       merges: this.merges.map(m => ({ ...m })),
-      pairCounts: [...dataPair(this)].slice(0, 4096).map(([k, n]) => [k, n])
+      pairCounts: [...dataPair(this)].slice(0, 4096).map(([k, n]) => [k, n]),
+      observations: this.observations,
+      wordFreq: [...this.wordFreq].slice(0, 2048).map(([w, n]) => [w, n])
     };
   }
 
@@ -234,7 +344,7 @@ export class Tokenizer {
       for (const ch of chars) if (typeof ch === 'string' && ch.length) tk.ensureChar(ch);
       return tk.serialize();
     }
-    if (raw.version !== TOKENIZER_VERSION) throw new Error('Unknown tokenizer version ' + raw.version);
+    if (raw.version !== 2 && raw.version !== TOKENIZER_VERSION) throw new Error('Unknown tokenizer version ' + raw.version);
     const tk = new Tokenizer();
     tk.tokens = [];
     tk.byText.clear();
@@ -248,6 +358,20 @@ export class Tokenizer {
     }
     tk.nextId = Math.max(tk.nextId, Number.isInteger(raw.nextId) ? raw.nextId : 0);
     tk.merges = Array.isArray(raw.merges) ? raw.merges.filter(m => m && Number.isInteger(m.id)).map(m => ({ ...m })) : [];
+    tk.observations = Number.isInteger(raw.observations) && raw.observations >= 0 ? raw.observations : 0;
+    if (Array.isArray(raw.wordFreq)) {
+      for (const row of raw.wordFreq.slice(0, 2048)) {
+        if (Array.isArray(row) && typeof row[0] === 'string' && row[0] && Number.isFinite(row[1]) && row[1] > 0) {
+          tk.wordFreq.set(row[0], Math.min(1e9, row[1]));
+        }
+      }
+    } else {
+      // v2 migration: reconstruct deterministic word-type counts from the
+      // learned word tokens so future auto passes still see a corpus.
+      for (const t of tk.tokens) {
+        if (t.kind === 'word' && t.text) tk.wordFreq.set(t.text, 1);
+      }
+    }
     const pairMap = dataPair(tk);
     if (Array.isArray(raw.pairCounts)) {
       for (const row of raw.pairCounts.slice(0, 4096)) {
@@ -266,6 +390,8 @@ export class Tokenizer {
     tk.byText = new Map(tk.tokens.map(t => [t.text, t]));
     tk.nextId = state.nextId;
     tk.merges = state.merges.map(m => ({ ...m }));
+    tk.observations = state.observations;
+    tk.wordFreq = new Map(state.wordFreq.map(([w, n]) => [w, n]));
     dataPair(tk).clear();
     for (const [k, n] of state.pairCounts) dataPair(tk).set(k, n);
     return tk;

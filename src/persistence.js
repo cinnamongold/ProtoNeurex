@@ -10,6 +10,7 @@ import { ExperienceStore } from './experiences.js';
 import { NeuralNetwork, SNN } from './neural.js';
 import { parseGuidance } from './guidance.js';
 import { analyzeCorrection } from './differential.js';
+import { FEATURE_DEFAULTS, normalizeFeatureFlags } from './features.js';
 
 export const SAVE_FORMAT = 'PNZNextBrain';
 export const SAVE_VERSION = 4;
@@ -18,7 +19,8 @@ export const LEGACY_UPSTREAM_FORMAT = 'ProtoNeuronzBrain';
 export const DEFAULT_SETTINGS = Object.freeze({
   neuralMode: 'on',
   neuralGain: 0.6,
-  guidanceGain: 0.5
+  guidanceGain: 0.5,
+  features: FEATURE_DEFAULTS
 });
 
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -245,6 +247,7 @@ export function validateSave(save) {
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];
   if (!modes.includes(save.settings.neuralMode)) save.settings.neuralMode = 'on';
+  save.settings.features = normalizeFeatureFlags(save.settings.features);
   return { ok: true };
 }
 

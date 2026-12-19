@@ -16,6 +16,7 @@ import {
   developmentScore, exportBackup
 } from './persistence.js';
 import { freshSeed } from './prng.js';
+import { FEATURE_KEYS, normalizeFeatureFlags } from './features.js';
 
 const MAX_CHAT = 150;
 const MAX_RECENT = 12;
@@ -102,9 +103,9 @@ export class Brain {
     this.created = new Date().toISOString();
     this.tokenizer = new Tokenizer();
     this.store = new ExperienceStore();
-    this.language = new LanguageModel(this.tokenizer);
+    this.settings = { ...DEFAULT_SETTINGS, features: normalizeFeatureFlags(DEFAULT_SETTINGS.features) };
+    this.language = new LanguageModel(this.tokenizer, this.settings.features);
     this.neural = new NeuralNetwork(this.seed, cap);
-    this.settings = { ...DEFAULT_SETTINGS };
     this.chat = [];
     this.recentOutputs = [];
     this.seq = 1;
@@ -150,7 +151,18 @@ export class Brain {
   _now() { return new Date().toISOString(); }
 
   rebuild() {
+    this.language.setFeatures(this.settings.features);
     this.language.rebuild(this.store);
+    if (this.tokenizer && typeof this.tokenizer.setAutoSubwords === 'function') {
+      this.tokenizer.setAutoSubwords(!!this.settings.features.subwordInduction);
+    }
+    return this;
+  }
+
+  setFeature(name, value) {
+    if (!FEATURE_KEYS.includes(name)) return this;
+    this.settings.features[name] = !!value;
+    this.rebuild();
     return this;
   }
 
@@ -165,6 +177,10 @@ export class Brain {
     if (key === 'neuralGain' || key === 'guidanceGain') {
       const v = Number(value);
       if (Number.isFinite(v)) this.settings[key] = Math.max(0, Math.min(2, v));
+    }
+    if (key === 'features' && value && typeof value === 'object') {
+      for (const f of FEATURE_KEYS) if (typeof value[f] === 'boolean') this.settings.features[f] = value[f];
+      this.rebuild();
     }
     return this;
   }
@@ -411,7 +427,7 @@ export class Brain {
       tokenizer: this.tokenizer.serialize(),
       experiences: this.store.snapshot(),
       neural: this.neural.snapshot(),
-      settings: { ...this.settings },
+      settings: { ...this.settings, features: { ...this.settings.features } },
       chat: this.chat.map(m => ({ ...m })),
       recentOutputs: this.recentOutputs.slice(),
       unfamiliar: [...this.unfamiliar.values()].map(e => ({ ...e, contexts: e.contexts.slice() })),
@@ -431,9 +447,9 @@ export class Brain {
     brain.tokenizer = Tokenizer.from(save.tokenizer);
     brain.store = ExperienceStore.from(save.experiences);
     brain.neural = NeuralNetwork.from(save.neural, save.neural.seed || 1337);
-    brain.language = new LanguageModel(brain.tokenizer);
+    brain.settings = { ...DEFAULT_SETTINGS, ...save.settings, features: normalizeFeatureFlags(save.settings?.features) };
+    brain.language = new LanguageModel(brain.tokenizer, brain.settings.features);
     brain.rebuild();
-    brain.settings = { ...DEFAULT_SETTINGS, ...save.settings };
     brain.created = save.created || brain.created;
     brain.chat = save.chat.map(m => ({ ...m }));
     brain.recentOutputs = save.recentOutputs.slice();
@@ -484,6 +500,8 @@ export class Brain {
       chatTurns: this.chat.length,
       vocabulary: this.tokenizer.tokens.filter(t => t.kind !== 'special').length,
       merges: this.tokenizer.merges.length,
+      autoMerges: this.tokenizer.merges.filter(m => m.trigger === 'auto').length,
+      features: { ...this.settings.features },
       neural: this.neural.summarize(),
       settings: { ...this.settings },
       developmentScore: developmentScore(this.snapshot())

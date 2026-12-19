@@ -65,6 +65,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   const inputSeg = tokenizer.segment(inputText, { learn: false });
   const inputIds = inputSeg.filter(t => t.id !== UNK_ID && t.text.trim()).map(t => t.id);
   const inputKeys = language.keyList(inputText);
+  if (typeof language.ensureConcepts === 'function') language.ensureConcepts();
   const inputConcept = language.conceptVector(inputKeys);
   // Preceding context: the last one or two user turns, so contextual evidence
   // can match learned similarity across turns rather than exact strings.
@@ -135,7 +136,12 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       if (seenUnf.has(k) || language.vocabKeys.has(k)) continue;
       seenUnf.add(k);
       const eq = language.canonKey(k) !== k;
-      unfamiliar.push({ key: k, surface: t.text, lexicalNeighbors: language.lexicalNeighbors(k, 3), equivalence: eq });
+      const useSubwords = !!language.features?.subwordInduction && typeof tokenizer.pieces === 'function';
+      const pieces = useSubwords ? tokenizer.pieces(t.text) : [];
+      const subwordCoverage = useSubwords && pieces.length
+        ? +(pieces.filter(p => p.kind === 'subword').reduce((n, p) => n + [...p.text].length, 0) / Math.max(1, [...t.text].length)).toFixed(3)
+        : 0;
+      unfamiliar.push({ key: k, surface: t.text, lexicalNeighbors: language.lexicalNeighbors(k, 3), equivalence: eq, pieces: pieces.map(p => ({ text: p.text, kind: p.kind })), subwordCoverage });
     }
   }
 

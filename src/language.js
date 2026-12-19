@@ -4,11 +4,27 @@
 
 import { BOS_ID, EOS_ID, UNK_ID } from './tokenizer.js';
 import { extractRewriteRules, alignmentTokens } from './differential.js';
+import { FEATURE_DEFAULTS, normalizeFeatureFlags, sparseCosine, topEntries } from './features.js';
 
 export class LanguageModel {
-  constructor(tokenizer) {
+  constructor(tokenizer, features = null) {
     this.tokenizer = tokenizer;
+    this.features = normalizeFeatureFlags({ ...FEATURE_DEFAULTS, ...(features || {}) });
     this.reset();
+  }
+
+  setFeatures(features) {
+    this.features = normalizeFeatureFlags({ ...this.features, ...(features || {}) });
+    if (this.docs.length) this._invalidateDerived();
+    return this.features;
+  }
+
+  _invalidateDerived() {
+    this._caches.key.clear();
+    this._conceptsDirty = true;
+    this._sensesDirty = true;
+    this._abstractionsDirty = true;
+    this._relationsDirty = true;
   }
 
   reset() {
@@ -28,6 +44,18 @@ export class LanguageModel {
     this.guidanceInput = new Map(); // guidance key -> Map(input key -> weight)
     this.guidanceStats = new Map(); // guidance key -> outcome statistics (distinct docs)
     this._caches = { ngram: new Map(), key: new Map() };
+    this._conceptRaw = new Map();
+    this._conceptDocs = new Map();
+    this._conceptsDirty = true;
+    this._sensesDirty = true;
+    this._abstractionsDirty = true;
+    this._relationsDirty = true;
+    this.senses = new Map();
+    this.senseReply = new Map();
+    this._senseOfDoc = new Map();
+    this.abstractions = [];
+    this.abstractOf = new Map();
+    this.relations = [];
     this.equivParent = new Map();   // canonical surface key -> parent key
     this.vocabKeys = new Set();     // canonical reply/input keys observed
     this.editRules = [];            // learned differential rewrite evidence
@@ -102,6 +130,61 @@ export class LanguageModel {
     return (keys || []).filter(k => k && k.trim());
   }
 
+  // Distributional concept model (feature 02). Raw co-occurrence counts are
+  // converted lazily to positive PMI weights when the feature is on; with the
+  // feature off the raw weighted counts are exposed (the Phase 1-3 baseline).
+  ensureConcepts() {
+    if (!this._conceptsDirty) return this.concepts;
+    this._conceptsDirty = false;
+    const out = new Map();
+    const raw = this._conceptRaw;
+    if (!this.features.distributionalConcepts) {
+      for (const [a, row] of raw) if (row.size) out.set(a, new Map(row));
+      this.concepts = out;
+      return this.concepts;
+    }
+    let total = 0;
+    const rowSum = new Map(), colSum = new Map();
+    for (const [a, row] of raw) {
+      for (const [b, w] of row) {
+        total += w;
+        rowSum.set(a, (rowSum.get(a) || 0) + w);
+        colSum.set(b, (colSum.get(b) || 0) + w);
+      }
+    }
+    if (total <= 0) { this.concepts = out; return this.concepts; }
+    for (const [a, row] of raw) {
+      const outRow = new Map();
+      for (const [b, w] of row) {
+        const pmi = Math.log((w * total) / ((rowSum.get(a) || 1) * (colSum.get(b) || 1)));
+        if (pmi > 0) outRow.set(b, +pmi.toFixed(6));
+      }
+      if (outRow.size) out.set(a, outRow);
+    }
+    this.concepts = out;
+    return this.concepts;
+  }
+
+  conceptSummary(keys = [], limit = 3) {
+    this.ensureConcepts();
+    const list = [...new Set((keys || []).filter(k => typeof k === 'string' && k.trim()))].slice(0, 12);
+    return {
+      mode: this.features.distributionalConcepts ? 'ppmi' : 'raw',
+      keys: list.map(k => {
+        const row = this.concepts.get(k) || new Map();
+        const rawRow = this._conceptRaw.get(k) || new Map();
+        return {
+          key: k,
+          docs: this._conceptDocs.get(k)?.size || 0,
+          docIds: [...(this._conceptDocs.get(k) || [])].slice(0, 4),
+          neighbors: topEntries(row, limit).map(([n, w]) => ({ key: n, weight: +w.toFixed(4), raw: +(rawRow.get(n) || 0).toFixed(4) }))
+        };
+      }),
+      keyCount: this.concepts.size,
+      edgeCount: [...this.concepts.values()].reduce((n, r) => n + r.size, 0)
+    };
+  }
+
   // --- lexical similarity and unfamiliar input ---------------------------
   // Edit-distance similarity between two surface keys. This is lexical
   // evidence only; it is never treated as meaning equivalence.
@@ -113,7 +196,13 @@ export class LanguageModel {
     const cached = this._caches.key.get(cacheKey);
     if (cached !== undefined) return cached;
     const maxLen = Math.max(a.length, b.length);
-    if (Math.abs(a.length - b.length) / maxLen > 0.6) { this._caches.key.set(cacheKey, 0); return 0; }
+    if (Math.abs(a.length - b.length) / maxLen > 0.6) {
+      // Subword pieces can still connect words whose character difference is
+      // large (for example a known stem with a new suffix).
+      const sub = this._subwordSimilarity(a, b);
+      this._caches.key.set(cacheKey, sub);
+      return sub;
+    }
     const prev = new Array(b.length + 1);
     const cur = new Array(b.length + 1);
     for (let j = 0; j <= b.length; j++) prev[j] = j;
@@ -125,9 +214,36 @@ export class LanguageModel {
       }
       for (let j = 0; j <= b.length; j++) prev[j] = cur[j];
     }
-    const sim = Math.max(0, 1 - prev[b.length] / maxLen);
+    let sim = Math.max(0, 1 - prev[b.length] / maxLen);
+    const sub = this._subwordSimilarity(a, b);
+    if (sub > sim) sim = sub;
     this._caches.key.set(cacheKey, sim);
     return sim;
+  }
+
+  _subwordSimilarity(a, b) {
+    if (!this.features.subwordInduction || !this.tokenizer?.subwordSimilarity) return 0;
+    const info = this.tokenizer.subwordSimilarity(a, b);
+    if (info.sharedChars < 2) return 0;
+    const charSim = this._caches.key.get(a < b ? a + '\u0000' + b : b + '\u0000' + a) ?? null;
+    void charSim;
+    return Math.min(1, 0.55 * this._charSimilarityOnly(a, b) + 0.45 * info.score);
+  }
+
+  _charSimilarityOnly(a, b) {
+    const maxLen = Math.max(a.length, b.length) || 1;
+    const prev = new Array(b.length + 1);
+    const cur = new Array(b.length + 1);
+    for (let j = 0; j <= b.length; j++) prev[j] = j;
+    for (let i = 1; i <= a.length; i++) {
+      cur[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      }
+      for (let j = 0; j <= b.length; j++) prev[j] = cur[j];
+    }
+    return Math.max(0, 1 - prev[b.length] / maxLen);
   }
 
   // Soft Dice overlap: exact token matches plus lexical near-matches above a
@@ -169,6 +285,7 @@ export class LanguageModel {
   // from reached keys to their best discounted path. Cycles are impossible
   // along one path; fan-out, depth and node count are capped.
   indirectPaths(inputKeys, { maxHops = 2, fanout = 5, maxNodes = 48, discount = 0.55 } = {}) {
+    this.ensureConcepts();
     const reached = new Map();
     const starts = [...new Set(this.contentKeys(inputKeys))].filter(k => this.concepts.has(k)).slice(0, 8);
     if (!starts.length) return reached;
@@ -577,14 +694,24 @@ export class LanguageModel {
     }
     for (const k of assocIn) this.vocabKeys.add(k);
     for (const k of assocOut) this.vocabKeys.add(k);
-    // Distributional co-occurrence over the full exchange.
+    // Distributional co-occurrence over the full exchange. Raw counts are
+    // kept here; PPMI weights are derived lazily (ensureConcepts).
     const allKeys = [...assocIn, ...assocOut];
+    for (const k of allKeys) {
+      this.vocabKeys.add(k);
+      if (!this._conceptDocs.has(k)) this._conceptDocs.set(k, new Set());
+      this._conceptDocs.get(k).add(rec.id);
+    }
     for (let i = 0; i < allKeys.length; i++) {
-      for (let j = Math.max(0, i - 3); j <= Math.min(allKeys.length - 1, i + 3); j++) {
+      for (let j = Math.max(0, i - 4); j <= Math.min(allKeys.length - 1, i + 4); j++) {
         if (i === j || allKeys[i] === allKeys[j]) continue;
-        this._inc2(this.concepts, allKeys[i], allKeys[j], weight);
+        this._inc2(this._conceptRaw, allKeys[i], allKeys[j], weight);
       }
     }
+    this._conceptsDirty = true;
+    this._sensesDirty = true;
+    this._abstractionsDirty = true;
+    this._relationsDirty = true;
     // Structural templates: input token appearing exactly once in the reply
     // becomes a replaceable slot. No grammar or word list is involved.
     const contextContent = [...new Set(ctxToks.map(t => t.key).filter(k => k.trim()))];
@@ -888,6 +1015,7 @@ export class LanguageModel {
   }
 
   conceptVector(keys) {
+    this.ensureConcepts();
     const vec = new Map();
     for (const k of new Set(keys)) {
       const neighbors = this.concepts.get(k);
