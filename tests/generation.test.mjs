@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Brain, evaluateArithmetic } from '../src/brain.js';
-import { buildCandidates, repetitionFactor, signature } from '../src/generator.js';
+import { buildCandidates, inputMatchTier, repetitionFactor, signature } from '../src/generator.js';
 
 function ask(brain, text, seed) {
   const msg = brain.respond(text, { seed });
@@ -228,4 +228,60 @@ test('guidance-only teach through brain.teach does not invent a dialogue target'
   assert.equal(r.ok, false);
   assert.equal(r.reason, 'guidance-only');
   assert.equal(brain.language.docs.length, 0);
+});
+
+test('exact and near-exact taught prompts win over a shared majority reply', () => {
+  const brain = new Brain({ seed: 71 });
+  const own = 'cobalt shine with amber glow';
+  const shared = 'cobalt shines with blue glow';
+  brain.teach({ input: 'kavo carries wick', replyText: own + '\n# prefer amber glow warm soft light' });
+  for (const actor of ['milo', 'pico', 'sora']) {
+    brain.teach({ input: actor + ' carries wick', replyText: shared });
+  }
+  const base = brain.snapshot();
+  const fresh = () => {
+    const b = Brain.fromSave(JSON.parse(JSON.stringify(base)));
+    b.chat = []; b.recentOutputs = [];
+    return b;
+  };
+  for (let seed = 1; seed <= 12; seed++) {
+    const b = fresh();
+    const m = b.respond('kavo carries wick', { seed });
+    assert.equal(m.text, own, 'exact prompt returns its own taught reply for seed ' + seed);
+    assert.equal(b.lastDiagnostics.selection.directMatch.tier, 'exact');
+    assert.equal(b.lastDiagnostics.selection.poolTier, 'exact');
+  }
+  for (let seed = 1; seed <= 6; seed++) {
+    const b = fresh();
+    const m = b.respond('kavo carris wick', { seed });
+    assert.equal(m.text, own, 'near-exact typo returns the matched taught reply for seed ' + seed);
+    assert.equal(b.lastDiagnostics.selection.directMatch.tier, 'near');
+    assert.equal(b.lastDiagnostics.selection.poolTier, 'near');
+  }
+  const majority = fresh();
+  assert.equal(majority.respond('milo carries wick', { seed: 2 }).text, shared, 'shared majority prompt returns its own taught reply');
+  assert.equal(inputMatchTier('kavo carris wick', 'kavo carries wick'), 'near');
+  assert.equal(inputMatchTier('tiko carries lamp', 'tika carries lamp'), null, 'similar four-letter names are not near-exact');
+  assert.equal(inputMatchTier('nora holds luma', 'sora holds lumi'), null, 'different actor and object words are not near-exact');
+});
+
+test('generated surface realisation keeps a learned leading article', () => {
+  const brain = new Brain({ seed: 1776881178 });
+  brain.teach({ input: 'lantern rule', replyText: 'The lantern glows warm when it is carried.' });
+  brain.teach({ input: 'sora carries lantern', replyText: 'The lantern glows warm when sora carries it.' });
+  const base = brain.snapshot();
+  let primaryChains = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const b = Brain.fromSave(JSON.parse(JSON.stringify(base)));
+    b.chat = []; b.recentOutputs = [];
+    const m = b.respond('carry lantern at dusk', { seed });
+    assert.match(m.text, /^The\b/, 'chosen reply keeps the learned opening: ' + m.text);
+    const chains = b.lastDiagnostics.candidates.filter(c => c.origins?.includes('transitions') && !c.fragmentary);
+    assert.ok(chains.length > 0, 'transitions built a primary chain');
+    primaryChains += chains.length;
+    for (const c of chains) {
+      assert.match(c.text, /^The\b/, 'generated chain starts with the learned article: ' + c.text);
+    }
+  }
+  assert.ok(primaryChains > 0);
 });

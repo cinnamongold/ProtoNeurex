@@ -6,11 +6,14 @@ import { buildDiagnosticsReport } from '../src/ui-helpers.js';
 
 const clone = x => JSON.parse(JSON.stringify(x));
 const T0 = '2026-01-01T00:00:00.000Z';
+// Same content words in a non-exact order: exact/near-exact taught inputs now
+// take priority over majority guidance, so reordering isolates refinement.
+const PROBE_QUERY = 'tova wick carries';
 
 // Invented symbols. Four actors support cobalt shine (constraint-compatible).
-// One exact example offers amber glow bright with a guidance comment that
-// prefers it. The provisional scalar top violates the learned constraint and
-// is caught by iterative refinement before final selection.
+// One example offers amber glow bright with a guidance comment that prefers
+// it. The provisional scalar top violates the learned constraint and is
+// caught by iterative refinement before final selection.
 function fixture() {
   const b = new Brain({ seed: 31 });
   // Isolate refinement from feature 38 self-supervised key prediction.
@@ -28,7 +31,7 @@ function fixture() {
 
 test('iterative refinement flags provisional inconsistencies with bounded trace and provenance', () => {
   const b = fixture();
-  const m = b.respond('tova carries wick', { seed: 1, now: T0 });
+  const m = b.respond(PROBE_QUERY, { seed: 1, now: T0 });
   assert.equal(m.text, 'cobalt shine');
   const ref = b.lastDiagnostics.selection.refinement;
   assert.equal(ref.mode, 'iterative');
@@ -75,8 +78,8 @@ test('real path improves held-out selection under misleading guidance; feature-o
   for (let seed = 1; seed <= 8; seed++) {
     const a = Brain.fromSave(clone(on.snapshot())); a.chat = []; a.recentOutputs = [];
     const c = Brain.fromSave(clone(off.snapshot())); c.chat = []; c.recentOutputs = [];
-    a.respond('tova carries wick', { seed, now: T0 });
-    c.respond('tova carries wick', { seed, now: T0 });
+    a.respond(PROBE_QUERY, { seed, now: T0 });
+    c.respond(PROBE_QUERY, { seed, now: T0 });
     const ta = a.lastDiagnostics.selection.chosenText;
     const tc = c.lastDiagnostics.selection.chosenText;
     onCounts[ta] = (onCounts[ta] || 0) + 1;
@@ -86,7 +89,7 @@ test('real path improves held-out selection under misleading guidance; feature-o
   assert.equal(offCounts['amber glow bright'], 8);
   assert.equal(offCounts['cobalt shine'] || 0, 0);
   const b = Brain.fromSave(clone(off.snapshot())); b.chat = []; b.recentOutputs = [];
-  b.respond('tova carries wick', { seed: 3, now: T0 });
+  b.respond(PROBE_QUERY, { seed: 3, now: T0 });
   assert.equal(b.lastDiagnostics.selection.refinement.mode, 'off');
   assert.equal(b.lastDiagnostics.selection.refinement.reason, 'feature-off');
   assert.ok(b.lastDiagnostics.candidates.every(c => c.refinementFactor === 1 && c.refinementIssues.length === 0));
@@ -199,15 +202,15 @@ test('refinement diagnostics survive snapshot round trip and keep feature flags'
   const c = Brain.fromSave(clone(snap));
   c.setFeature('iterativeRefinement', false);
   a.chat = []; a.recentOutputs = []; c.chat = []; c.recentOutputs = [];
-  a.respond('tova carries wick', { seed: 3, now: T0 });
-  c.respond('tova carries wick', { seed: 3, now: T0 });
+  a.respond(PROBE_QUERY, { seed: 3, now: T0 });
+  c.respond(PROBE_QUERY, { seed: 3, now: T0 });
   assert.equal(a.lastDiagnostics.selection.chosenText, 'cobalt shine');
   assert.equal(c.lastDiagnostics.selection.chosenText, 'amber glow bright');
   assert.equal(a.stats().features.iterativeRefinement, true);
   assert.equal(c.stats().features.iterativeRefinement, false);
   const restored = Brain.fromSave(clone(a.snapshot()));
   restored.chat = []; restored.recentOutputs = [];
-  restored.respond('tova carries wick', { seed: 3, now: T0 });
+  restored.respond(PROBE_QUERY, { seed: 3, now: T0 });
   assert.equal(restored.lastDiagnostics.selection.refinement.stopReason, 'refined-output-consistent');
   assert.deepEqual(restored.lastDiagnostics.selection.refinement.trace[0].issues, ['constraint-violation']);
   assert.equal(restored.lastDiagnostics.refinement.stopReason, 'refined-output-consistent');
@@ -216,7 +219,7 @@ test('refinement diagnostics survive snapshot round trip and keep feature flags'
 
 test('diagnostic exports redact refinement candidate text while keeping issues and factors', () => {
   const b = fixture();
-  b.respond('tova carries wick', { seed: 1, now: T0 });
+  b.respond(PROBE_QUERY, { seed: 1, now: T0 });
   const report = buildDiagnosticsReport({
     stats: b.stats(), lastDiagnostics: b.lastDiagnostics, settings: b.settings, chat: b.chat, includeChat: false
   });
@@ -243,8 +246,8 @@ test('feature-off ablation leaves candidate scores unchanged and consistent outp
   const on = fixture();
   const off = fixture();
   off.setFeature('iterativeRefinement', false);
-  const mo = on.respond('tova carries wick', { seed: 5, now: T0 });
-  const mf = off.respond('tova carries wick', { seed: 5, now: T0 });
+  const mo = on.respond(PROBE_QUERY, { seed: 5, now: T0 });
+  const mf = off.respond(PROBE_QUERY, { seed: 5, now: T0 });
   assert.equal(mo.text, 'cobalt shine');
   assert.equal(mf.text, 'amber glow bright');
   assert.equal(on.lastDiagnostics.selection.refinement.changed, true);

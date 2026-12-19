@@ -195,6 +195,9 @@ export class Brain {
     if (String(result.chosen.text || '').includes('?')) {
       return { mode: 'inquiry', active: true, asked: false, reason: 'question-already-learned', frameCount: frames.length, framesAvailable: frames.length, question: null, frameId: null, optionTexts: [], optionFinals: [], optionCount: 0, entropy: 0, expectedInfoGain: 0, helpfulness: 0 };
     }
+    if (result.retrieval && Number.isFinite(result.retrieval.scoredDocs) && result.retrieval.scoredDocs === 0) {
+      return { mode: 'inquiry', active: true, asked: false, reason: 'no-learned-evidence', frameCount: frames.length, framesAvailable: frames.length, question: null, frameId: null, optionTexts: [], optionFinals: [], optionCount: 0, entropy: 0, expectedInfoGain: 0, helpfulness: 0 };
+    }
     const options = (result.candidates || []).map(c => ({ text: c.text, final: c.final, experienceIds: (c.experienceIds || []).slice(0, 6) }));
     const confidence = result.calibration?.active ? result.calibration.confidence : (result.selection?.confidence ?? 0);
     const proposal = this.language.inquiryCandidate(raw, options, { outcomes: this.inquiryState.outcomes, confidence });
@@ -2531,6 +2534,7 @@ export class Brain {
       turn: this.seq, seed: useSeed, status: result.status,
       candidates: (result.candidates || []).map(c => ({
         text: c.text, kind: c.kind, origins: c.origins, base: +c.base.toFixed(4),
+        directMatch: c.directMatch || null, fragmentary: !!c.fragmentary,
         relevance: +(c.relevanceScore ?? 0).toFixed(4),
         neural: +c.neuralAlignment.toFixed(4), guidance: +c.guidance.toFixed(4),
         assoc: +(c.assoc ?? 0).toFixed(4), coverage: c.coverage ?? 0, sense: +(c.sense ?? 0).toFixed(4),

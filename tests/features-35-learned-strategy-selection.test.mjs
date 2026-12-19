@@ -9,6 +9,13 @@ import {
 } from '../src/strategies.js';
 
 const T0 = '2026-01-01T00:00:00.000Z';
+// Same content words in a non-exact order: exact/near-exact taught inputs now
+// take priority over the learned majority alternative, so reordering isolates
+// the strategy-selection policy on the same learned evidence.
+const nonExact = prompt => {
+  const words = String(prompt).trim().split(/\s+/);
+  return words.length > 1 ? [...words.slice(1), words[0]].join(' ') : prompt;
+};
 
 function simpleBrain({ off = false } = {}) {
   const b = new Brain({ seed: 35 });
@@ -44,7 +51,7 @@ function trainWithRealCorrections(off = false) {
   for (const f of trainFamilies) {
     for (const a of f.actors) b.teach({ input: a + ' ' + f.pattern, replyText: f.alt, now: T0 });
     b.teach({ input: f.prompt, replyText: f.guided + '\n' + f.comment, now: T0 });
-    const m = b.respond(f.prompt, { seed: 1, now: T0 });
+    const m = b.respond(nonExact(f.prompt), { seed: 1, now: T0 });
     assert.ok(m.text === f.guided || m.text === f.alt, 'training reply should be one of the two learned replies');
     assert.equal(m.decisionTrace.strategyFamily, off ? 'other' : 'reuse');
     const corrected = m.text === f.guided ? f.alt : f.guided;
@@ -115,7 +122,7 @@ test('held-out task families improve under the learned policy versus the fixed f
   const seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   const offCounts = { target: 0, guided: 0, other: 0 };
   for (const seed of seeds) {
-    const m = off.respond(heldFamily.prompt, { seed, now: T0 });
+    const m = off.respond(nonExact(heldFamily.prompt), { seed, now: T0 });
     if (m.text === heldFamily.alt) offCounts.target++;
     else if (m.text === heldFamily.guided) offCounts.guided++;
     else offCounts.other++;
@@ -127,7 +134,7 @@ test('held-out task families improve under the learned policy versus the fixed f
   const onCounts = { target: 0, guided: 0, other: 0 };
   let firstCandidates = null;
   for (const seed of seeds) {
-    const m = on.respond(heldFamily.prompt, { seed, now: T0 });
+    const m = on.respond(nonExact(heldFamily.prompt), { seed, now: T0 });
     if (m.text === heldFamily.alt) onCounts.target++;
     else if (m.text === heldFamily.guided) onCounts.guided++;
     else onCounts.other++;
@@ -145,7 +152,7 @@ test('held-out task families improve under the learned policy versus the fixed f
   assert.equal(alternativeOn.strategyFactor, 1);
   assert.ok(alternativeOn.final > guidedOn.final, 'penalized reuse candidate should drop below the composition alternative');
   const offClone = heldoutClone(offBase);
-  offClone.respond(heldFamily.prompt, { seed: 1, now: T0 });
+  offClone.respond(nonExact(heldFamily.prompt), { seed: 1, now: T0 });
   const guidedOff = offClone.lastDiagnostics.candidates.find(c => c.text === heldFamily.guided);
   assert.equal(guidedOff.strategyFactor, 1);
   assert.equal(guidedOff.strategySelectedFamily, 'other');

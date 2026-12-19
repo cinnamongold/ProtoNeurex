@@ -6,10 +6,13 @@ import { buildDiagnosticsReport } from '../src/ui-helpers.js';
 
 const clone = x => JSON.parse(JSON.stringify(x));
 const T0 = '2026-01-01T00:00:00.000Z';
+// Same content words in a non-exact order: exact/near-exact taught inputs now
+// take priority over majority guidance, so reordering isolates competition.
+const PROBE_QUERY = 'tova wick carries';
 
-// Invented symbols. Four actors support cobalt shine; a single exact example
-// says amber glow with a misleading guidance line that prefers amber. The
-// scalar score favors amber glow, while cobalt shines wins learned evidence
+// Invented symbols. Four actors support cobalt shine; a single example says
+// amber glow with a misleading guidance line that prefers amber. The scalar
+// score favors amber glow, while cobalt shines wins learned evidence
 // dimensions (constraint compatibility, document support, association).
 function fixture() {
   const b = new Brain({ seed: 31 });
@@ -28,7 +31,7 @@ function fixture() {
 
 test('candidate competition compares supported candidates with learned evidence and provenance', () => {
   const b = fixture();
-  const m = b.respond('tova carries wick', { seed: 1, now: T0 });
+  const m = b.respond(PROBE_QUERY, { seed: 1, now: T0 });
   assert.equal(m.text, 'cobalt shine');
   const comp = b.lastDiagnostics.selection.competition;
   assert.equal(comp.mode, 'competition');
@@ -64,8 +67,8 @@ test('competition improves held-out selection under misleading guidance; feature
   for (let seed = 1; seed <= 8; seed++) {
     const a = Brain.fromSave(clone(on.snapshot())); a.chat = []; a.recentOutputs = [];
     const c = Brain.fromSave(clone(off.snapshot())); c.chat = []; c.recentOutputs = [];
-    a.respond('tova carries wick', { seed, now: T0 });
-    c.respond('tova carries wick', { seed, now: T0 });
+    a.respond(PROBE_QUERY, { seed, now: T0 });
+    c.respond(PROBE_QUERY, { seed, now: T0 });
     const ta = a.lastDiagnostics.selection.chosenText;
     const tc = c.lastDiagnostics.selection.chosenText;
     onCounts[ta] = (onCounts[ta] || 0) + 1;
@@ -75,11 +78,11 @@ test('competition improves held-out selection under misleading guidance; feature
   assert.equal(offCounts['amber glow'], 8);
   assert.equal(offCounts['cobalt shine'] || 0, 0);
   const a = Brain.fromSave(clone(on.snapshot())); a.chat = []; a.recentOutputs = [];
-  a.respond('tova carries wick', { seed: 2, now: T0 });
+  a.respond(PROBE_QUERY, { seed: 2, now: T0 });
   assert.equal(a.lastDiagnostics.selection.competition.applied, true);
   assert.ok(a.lastDiagnostics.candidates.find(x => x.text === 'cobalt shine').competitionFactor > 1);
   const c = Brain.fromSave(clone(off.snapshot())); c.chat = []; c.recentOutputs = [];
-  c.respond('tova carries wick', { seed: 2, now: T0 });
+  c.respond(PROBE_QUERY, { seed: 2, now: T0 });
   assert.equal(c.lastDiagnostics.selection.competition.mode, 'off');
   assert.equal(c.lastDiagnostics.selection.competition.applied, false);
   assert.ok(c.lastDiagnostics.candidates.every(x => x.competitionFactor === 1));
@@ -93,7 +96,7 @@ test('regression: wide scalar margin preserves guidance choice; competition refu
   }
   b.teach({ input: 'tova carries wick', replyText: 'amber glow bright\n# prefer amber glow bright', now: T0 });
   b.setFeature('iterativeRefinement', false);
-  const m = b.respond('tova carries wick', { seed: 1, now: T0 });
+  const m = b.respond(PROBE_QUERY, { seed: 1, now: T0 });
   assert.equal(m.text, 'amber glow bright');
   const comp = b.lastDiagnostics.selection.competition;
   assert.equal(comp.winner, 'cobalt shine');
@@ -180,15 +183,15 @@ test('competition is bounded and its derived evidence round-trips through snapsh
   c.setFeature('candidateCompetition', false);
   c.setFeature('iterativeRefinement', false);
   a.chat = []; a.recentOutputs = []; c.chat = []; c.recentOutputs = [];
-  a.respond('tova carries wick', { seed: 3, now: T0 });
-  c.respond('tova carries wick', { seed: 3, now: T0 });
+  a.respond(PROBE_QUERY, { seed: 3, now: T0 });
+  c.respond(PROBE_QUERY, { seed: 3, now: T0 });
   assert.equal(a.lastDiagnostics.selection.chosenText, 'cobalt shine');
   assert.equal(c.lastDiagnostics.selection.chosenText, 'amber glow');
   assert.equal(a.stats().features.candidateCompetition, true);
   assert.equal(c.stats().features.candidateCompetition, false);
   const restored = Brain.fromSave(clone(a.snapshot()));
   restored.chat = []; restored.recentOutputs = [];
-  restored.respond('tova carries wick', { seed: 3, now: T0 });
+  restored.respond(PROBE_QUERY, { seed: 3, now: T0 });
   assert.deepEqual(restored.lastDiagnostics.selection.competition.evidenceDimensions,
     ['constraint', 'support', 'association']);
   assert.equal(restored.lastDiagnostics.selection.competition.reason, 'condorcet-consensus-override');
@@ -205,7 +208,7 @@ test('competition is bounded and its derived evidence round-trips through snapsh
 
 test('real reply path exposes competition and raw guidance cannot leak into dialogue', () => {
   const b = fixture();
-  const m = b.respond('tova carries wick', { seed: 4, now: T0 });
+  const m = b.respond(PROBE_QUERY, { seed: 4, now: T0 });
   assert.equal(m.kind, 'generated');
   assert.equal(m.text, 'cobalt shine');
   assert.equal(m.guidance > 0, true, 'guidance evidence still contributes to scoring');
@@ -213,7 +216,7 @@ test('real reply path exposes competition and raw guidance cannot leak into dial
   const off = fixture();
   off.setFeature('candidateCompetition', false);
   off.setFeature('iterativeRefinement', false);
-  off.respond('tova carries wick', { seed: 4, now: T0 });
+  off.respond(PROBE_QUERY, { seed: 4, now: T0 });
   assert.equal(off.lastDiagnostics.selection.chosenText, 'amber glow');
   assert.equal(off.lastDiagnostics.selection.competition.mode, 'off');
   assert.equal(off.lastDiagnostics.selection.competition.reason, 'feature-off');
@@ -221,7 +224,7 @@ test('real reply path exposes competition and raw guidance cannot leak into dial
 
 test('diagnostic exports redact competition candidate text and preserve evidence counts', () => {
   const b = fixture();
-  b.respond('tova carries wick', { seed: 1, now: T0 });
+  b.respond(PROBE_QUERY, { seed: 1, now: T0 });
   const report = buildDiagnosticsReport({
     stats: b.stats(), lastDiagnostics: b.lastDiagnostics, settings: b.settings, chat: b.chat, includeChat: false
   });

@@ -19,7 +19,8 @@ function fixture({ off = false } = {}) {
   return b;
 }
 
-const familiarPrompt = 'tova carries wick';
+// Non-exact reordered query isolates exploration from exact-taught priority.
+const familiarPrompt = 'tova wick carries';
 const unfamiliarPrompt = 'zenn vark quor';
 
 test('adaptive exploration data contract, neutral prior, bounds and clamping', () => {

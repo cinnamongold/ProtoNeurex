@@ -119,9 +119,11 @@ test('constraints forward-chain across learned rules on synthetic held-out input
 test('real reply path uses propagated constraints and ablation changes selection', async () => {
   const onCounts = {};
   const offCounts = {};
+  // Non-exact reordered query isolates constraints from exact-taught priority.
+  const probe = 'takes red path tova';
   for (let seed = 1; seed <= 20; seed++) {
     const on = fixture();
-    const rOn = on.respond('tova takes red path', { seed, now: T0 });
+    const rOn = on.respond(probe, { seed, now: T0 });
     onCounts[rOn.text] = (onCounts[rOn.text] || 0) + 1;
     if (seed === 1) {
       assert.equal(on.lastDiagnostics.constraints.reason, 'learned-constraints-propagated');
@@ -139,7 +141,7 @@ test('real reply path uses propagated constraints and ablation changes selection
     }
     const off = fixture();
     off.setFeature('constraintPropagation', false);
-    const rOff = off.respond('tova takes red path', { seed, now: T0 });
+    const rOff = off.respond(probe, { seed, now: T0 });
     offCounts[rOff.text] = (offCounts[rOff.text] || 0) + 1;
     if (seed === 1) {
       assert.equal(rOff.constraints, null);

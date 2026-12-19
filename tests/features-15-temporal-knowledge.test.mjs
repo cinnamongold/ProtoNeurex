@@ -74,6 +74,7 @@ test('current and historical queries select different states only with temporal 
   b.setFeature('adaptiveExploration', false);
   b.setFeature('selfSupervisedLearning', false);
   let onCurrent = 0, onHistorical = 0, offCurrent = 0, offHistorical = 0;
+  const offCurrentChoices = [], offHistoricalChoices = [];
   for (let seed = 1; seed <= 12; seed++) {
     const cur = run(b, 'kora hums at dawn', seed);
     const hist = run(b, 'kora hums at dawn 2026-01-05', seed);
@@ -97,6 +98,8 @@ test('current and historical queries select different states only with temporal 
     const offHist = run(offBrain, 'kora hums at dawn 2026-01-05', seed);
     if (offCur.message.text === 'kora dims deep') offCurrent++;
     if (offHist.message.text === 'kora glows pale') offHistorical++;
+    offCurrentChoices.push(offCur.message.text);
+    offHistoricalChoices.push(offHist.message.text);
     assert.ok(offCur.cands.every(c => c.temporalFactor === 1));
     assert.equal(offHist.diag.temporal.mode, 'off');
   }
@@ -104,7 +107,9 @@ test('current and historical queries select different states only with temporal 
   assert.equal(onHistorical, 12);
   assert.ok(offCurrent < onCurrent && offCurrent > 0, 'baseline shows no recency preference');
   assert.ok(offHistorical < onHistorical && offHistorical > 0, 'baseline shows no historical recall');
-  assert.equal(offCurrent, offHistorical, 'baseline treats historical text as the same current query');
+  // Baseline uses the same stripped query, so each seed chooses the same reply;
+  // direct-match priority changed the old 6/6 split, so compare per-seed replies.
+  assert.deepEqual(offHistoricalChoices, offCurrentChoices, 'baseline treats historical text as the same current query');
 });
 
 test('correction keeps the earlier state queryable without overwriting current knowledge', () => {

@@ -80,6 +80,45 @@ export function signature(text) {
     .trim();
 }
 
+// Bounded word edit similarity used only for near-exact input matching.
+function wordSimilarity(a, b) {
+  if (a === b) return 1;
+  const la = a.length, lb = b.length;
+  if (!la || !lb) return 0;
+  const maxLen = Math.max(la, lb);
+  if (Math.abs(la - lb) / maxLen > 0.25) return 0;
+  const prev = new Array(lb + 1);
+  for (let j = 0; j <= lb; j++) prev[j] = j;
+  for (let i = 1; i <= la; i++) {
+    let diag = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= lb; j++) {
+      const up = prev[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + cost);
+      diag = up;
+    }
+  }
+  return 1 - prev[lb] / maxLen;
+}
+
+// Exact or one-word near-exact student input match. Punctuation, spacing and
+// case normalize through signature(); one substituted word counts as near when
+// the word spelling is close enough to be a likely typo, not a new word.
+export function inputMatchTier(queryText, taughtText) {
+  const query = signature(queryText).split(' ').filter(Boolean);
+  const taught = signature(taughtText).split(' ').filter(Boolean);
+  if (!query.length || query.length !== taught.length) return null;
+  if (query.join(' ') === taught.join(' ')) return 'exact';
+  let differences = 0;
+  for (let i = 0; i < query.length; i++) {
+    if (query[i] === taught[i]) continue;
+    differences++;
+    if (differences > 1 || wordSimilarity(query[i], taught[i]) < 0.8) return null;
+  }
+  return differences === 1 ? 'near' : 'exact';
+}
+
 // Bounded, context-sensitive repetition penalty.
 // Returns a multiplier in [1 - maxPenalty, 1]. It never reaches zero, so an
 // old reply is never permanently banned. Short answers get a smaller penalty.
@@ -616,7 +655,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     }
     const entry = {
       text: clean, kind, base, experienceIds: [...new Set(experienceIds.filter(Boolean))],
-      origins: [extra.origin || kind], verbatim: storedSigs.has(sig),
+      origins: [extra.origin || kind], verbatim: storedSigs.has(sig), fragmentary: !!extra.fragmentary,
       tokenIds: clipTokens(tokenizer.segment(clean, { learn: false }).map(t => t.id)),
       contentIds: clipTokens(tokenizer.segment(clean, { learn: false }).filter(t => t.id !== UNK_ID && t.text.trim()).map(t => t.id)),
       appliedCorrections: extra.applied || [], correctionRuleIds: extra.correctionRuleIds || [],
@@ -857,31 +896,47 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     return Math.exp(-Math.abs(count - profile.length.target) / (tol + 1));
   };
   const allIds = [...new Set(language.docs.flatMap(d => d.replyIds))];
-  const generateChain = (streamSeed) => {
+  const bosRow = language.cont.get(BOS_ID);
+  const bosIds = new Set();
+  const bosStartWeights = [];
+  if (bosRow) {
+    for (const [id, count] of bosRow) {
+      if (id === BOS_ID || id === EOS_ID || id === UNK_ID) continue;
+      bosIds.add(id);
+      const key = idToKey.get(id);
+      const assoc = key !== undefined ? (inputAssoc.get(key) || 0) : 0;
+      const gb = key !== undefined ? (profile?.tokenBias.get(key) || 0) : 0;
+      bosStartWeights.push([id, 0.4 + Math.log1p(count) + 0.8 * assoc + 0.8 * gb]);
+    }
+  }
+  const generateChain = (streamSeed, bosOnly = false) => {
     const r = makeRng(streamSeed);
     const outIds = [];
     let prev2 = null, prev1 = null;
-    // Pick a start token from learned input associations first, else from
-    // learned unigram evidence (never EOS/BOS).
-    // Candidate construction uses the guidance profile: start tokens can come
-    // from guidance-associated reply tokens, and each step adds a bounded
-    // guidance token bias. This is construction, not only re-scoring.
-    const startWeights = [];
-    for (const [key, w] of inputAssoc) {
-      const id = keyToId.get(key);
-      if (id !== undefined) startWeights.push([id, 0.4 + w + 0.8 * (profile?.tokenBias.get(key) || 0)]);
-    }
-    if (!startWeights.length && profile && profile.keys.length) {
-      for (const [key, b] of profile.tokenBias) {
+    // Primary surface realisation starts only from learned BOS sentence
+    // starters so a leading article survives. Non-BOS starts are kept as
+    // fragmentary uncertainty alternatives and are never primary answers.
+    let startWeights;
+    if (bosOnly) {
+      startWeights = bosStartWeights.slice();
+    } else {
+      startWeights = [];
+      for (const [key, w] of inputAssoc) {
         const id = keyToId.get(key);
-        if (id !== undefined) startWeights.push([id, 0.4 + 1.2 * b]);
+        if (id !== undefined) startWeights.push([id, 0.4 + w + 0.8 * (profile?.tokenBias.get(key) || 0)]);
       }
-    }
-    if (!startWeights.length) {
-      for (const [key, w] of language.unigram) {
-        const id = Number(key.slice(2));
-        if (id === BOS_ID || id === EOS_ID || id === UNK_ID) continue;
-        startWeights.push([id, Math.log1p(w)]);
+      if (!startWeights.length && profile && profile.keys.length) {
+        for (const [key, b] of profile.tokenBias) {
+          const id = keyToId.get(key);
+          if (id !== undefined) startWeights.push([id, 0.4 + 1.2 * b]);
+        }
+      }
+      if (!startWeights.length) {
+        for (const [key, w] of language.unigram) {
+          const id = Number(key.slice(2));
+          if (id === BOS_ID || id === EOS_ID || id === UNK_ID) continue;
+          startWeights.push([id, Math.log1p(w)]);
+        }
       }
     }
     if (!startWeights.length) return null;
@@ -920,14 +975,21 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     }
     const text = tokenizer.decode(outIds).trim();
     if (!text || text.length > 160) return null;
-    return { text, ids: outIds };
+    return { text, ids: outIds, startedAtBos: bosIds.has(first) };
   };
+  const chainBase = 0.5 + 0.3 * (focus[0]?.score || 0);
+  const bosChain = generateChain(((seed >>> 0) + 0x2545f491) >>> 0, true);
+  if (bosChain) {
+    push(bosChain.text, 'generated', chainBase, docsForIds(language, bosChain.ids), { origin: 'transitions' });
+  }
   const chainCount = 4;
   for (let s = 0; s < chainCount; s++) {
     const chain = generateChain(((seed >>> 0) + Math.imul(s + 1, 0x9e3779b1)) >>> 0);
     if (!chain) continue;
     const sources = docsForIds(language, chain.ids);
-    push(chain.text, 'generated', 0.5 + 0.3 * (focus[0]?.score || 0), sources, { origin: 'transitions' });
+    push(chain.text, 'generated', chainBase, sources, {
+      origin: 'transitions', fragmentary: chain.startedAtBos ? undefined : true
+    });
   }
 
   // 5b. Apply learned correction rewrites (bounded) to every candidate built so
@@ -950,6 +1012,27 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       });
     }
   }
+
+  // Direct taught-pair evidence: an exact or near-exact input match marks the
+  // taught reply signature as a direct match, independent of route provenance.
+      const directTiers = new Map();
+  for (const doc of language.docs) {
+    // With temporal knowledge on, a dated query is separate from the plain
+    // taught input; with it off, the date is stripped and the query is treated
+    // like the same current query.
+    const tier = inputMatchTier(useTemporal ? rawInputText : inputText, doc.rec.input);
+    if (!tier) continue;
+    const replySig = signature(doc.rec.reply);
+    if (!replySig) continue;
+    const entry = directTiers.get(replySig) || { tier, docIds: [] };
+    if (tier === 'exact' && entry.tier !== 'exact') {
+      entry.tier = 'exact'; entry.docIds = [doc.id];
+    } else if (entry.tier === tier) {
+      if (!entry.docIds.includes(doc.id)) entry.docIds.push(doc.id);
+    }
+    directTiers.set(replySig, entry);
+  }
+  for (const c of candidates) c.directMatch = directTiers.get(signature(c.text)) || null;
 
   if (!candidates.length) {
     return {
@@ -1372,6 +1455,20 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     options: { refinementPenalty: cfg.refinementPenalty, refinementMaxRounds: scheduledRounds, refinementMinFactor: cfg.refinementMinFactor }
   });
   candidates.sort((a, b) => b.final - a.final || a.text.localeCompare(b.text));
+  // An exact direct taught match wins over majority/generic candidates; if no
+  // exact match exists, a near-exact direct match wins. All direct replies for
+  // the same input stay selectable so seeded variation and evidence features
+  // still operate inside the matched tier.
+  const primaryCandidates = candidates.filter(c => !c.fragmentary);
+  const exactDirect = primaryCandidates.filter(c => c.directMatch?.tier === 'exact');
+  const nearDirect = exactDirect.length ? [] : primaryCandidates.filter(c => c.directMatch?.tier === 'near');
+  const directPool = exactDirect.length ? exactDirect : (nearDirect.length ? nearDirect : null);
+  // When every input key is unknown there is no learned frame to protect, so
+  // fragmentary chains remain selectable alternatives for exploration. If any
+  // input key is known, only coherent BOS-started candidates are primary.
+  const allInputUnknown = !!(noveltyProfile?.active && Array.isArray(noveltyProfile.keys)
+    && noveltyProfile.keys.length > 0 && noveltyProfile.keys.every(k => k.status === 'unknown'));
+  const selectionCandidates = directPool || ((allInputUnknown || !primaryCandidates.length) ? candidates : primaryCandidates);
 
   // Evidence confidence lowers exploration temperature: strong guidance or
   // neural alignment makes the preferred candidate steadier, while a weak
@@ -1402,7 +1499,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     return Math.max(0, conf - novPenalty);
   };
   const unresolvedConflict = !!(contradictionProfile?.active && contradictionProfile.unresolved);
-  const preConfidence = evidenceConfidenceFor(candidates[0], false);
+  const preConfidence = evidenceConfidenceFor(selectionCandidates[0], false);
   const exploration = adaptiveExploration({
     featureOn: !!language.features?.adaptiveExploration,
     noveltyScore: noveltyProfile?.active ? (noveltyProfile.score || 0) : 0,
@@ -1419,7 +1516,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   // usually kept while near-equal supported candidates still vary by seed.
   const scheduledPoolCap = scheduler && Number.isInteger(scheduler.caps?.poolCap) && scheduler.caps.poolCap > 0 ? scheduler.caps.poolCap : null;
   const targetPoolSize = scheduledPoolCap ? Math.min(exploration.poolSize, scheduledPoolCap) : exploration.poolSize;
-  const pool = candidates.slice(0, targetPoolSize);
+  const pool = selectionCandidates.slice(0, targetPoolSize);
   const top = pool[0].final;
   const topMargin = pool.length > 1 ? (top - pool[1].final) / (top || 1) : 1;
   const poolVariantKeys = new Set(pool.map(c => c.contradiction?.matched ? c.contradiction.replyKey : null).filter(Boolean));
@@ -1502,7 +1599,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     }
     const evidenceStrength = supportSum / (supportSum + 2);
     const topSig = signature(pool[0].text);
-    const rival = candidates.find(c => signature(c.text) !== topSig);
+    const rivalSource = directPool ? selectionCandidates : candidates;
+    const rival = rivalSource.find(c => signature(c.text) !== topSig);
     const distinctMargin = rival ? Math.max(0, (pool[0].final - rival.final) / (Math.abs(pool[0].final) || 1)) : 0.8;
     const consistency = Math.min(1, distinctMargin / 0.35);
     let outcome = 0.5 + 0.25 * Math.max(-1, Math.min(1, ((chosen.sourceReliability ?? cfg.sourceNeutral) - cfg.sourceNeutral) / Math.max(0.01, 1 - cfg.sourceNeutral)));
@@ -1525,6 +1623,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     for (const tag of ['template', 'relation', 'latent-role', 'temporal']) {
       if (originSet.has(tag)) constructionBonus += 0.06;
     }
+    if ((chosen.goalFactor ?? 1) > 1) constructionBonus += 0.06;
     constructionBonus = +Math.min(0.18, constructionBonus).toFixed(4);
     const confidenceCal = Math.max(0, Math.min(0.95, 0.1 + 0.4 * evidenceStrength + 0.35 * consistency + 0.15 * outcome + constructionBonus - noveltyPenalty - conflictPenalty));
     const altCands = [];
@@ -1537,10 +1636,13 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       if (altCands.length >= 2) break;
     }
     const conflictBypass = conflicted && unresolvedConflict;
+    const directTaughtAnswer = !!(chosen.directMatch && chosen.directMatch.tier);
     unsure = confidenceCal < cfg.calibrationThreshold;
-    hedged = unsure && !conflictBypass && altCands.length >= 2;
+    hedged = unsure && !conflictBypass && altCands.length >= 2 && !directTaughtAnswer;
     if (hedged) hedgeText = altCands.map(a => a.text).join(' / ');
-    const hedgeSuppressed = unsure && !hedged ? (conflictBypass ? 'conflict-balancing-path' : 'single-distinct-candidate') : null;
+    const hedgeSuppressed = unsure && !hedged
+      ? (conflictBypass ? 'conflict-balancing-path' : (directTaughtAnswer && altCands.length >= 2 ? 'direct-taught-match' : 'single-distinct-candidate'))
+      : null;
     uncertaintyLevel = confidenceCal < cfg.calibrationThreshold ? 'high' : (confidenceCal < 0.6 ? 'moderate' : 'low');
     calibration = {
       mode: 'calibrated', active: true, confidence: +confidenceCal.toFixed(4), uncertaintyLevel,
@@ -1565,6 +1667,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       temperatureMultiplier: +exploration.temperatureMultiplier.toFixed(4),
       confidence: +confidence.toFixed(4), ambiguous, topMargin: +topMargin.toFixed(4),
       calibratedConfidence: calibration.confidence, uncertaintyLevel, unsure, hedged,
+      hedgeSuppressed: calibration.hedgeSuppressed ?? null,
+      directMatch: chosen.directMatch || null, poolTier: directPool ? chosen.directMatch.tier : null,
       conflicted, variantsInPool: poolVariantKeys.size,
       competition: competition ? {
         mode: competition.mode, active: !!competition.active, decisive: !!competition.decisive,
@@ -1730,11 +1834,21 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
 
 function docsForIds(language, ids) {
   const set = new Set(ids);
+  const contentIds = new Set();
+  for (const doc of language.docs) {
+    for (const tok of doc.replyTokens) {
+      if (tok.id !== UNK_ID && tok.text.trim()) contentIds.add(tok.id);
+    }
+  }
+  const chainContent = ids.filter(id => id !== UNK_ID && contentIds.has(id)).length;
+  const needed = chainContent >= 2 ? 2 : 1;
   const found = [];
   for (const doc of language.docs) {
     let shared = 0;
-    for (const id of doc.replyIds) if (set.has(id)) shared++;
-    if (shared >= 2) found.push(doc.id);
+    for (const tok of doc.replyTokens) {
+      if (tok.id !== UNK_ID && tok.text.trim() && set.has(tok.id)) shared++;
+    }
+    if (shared >= needed) found.push(doc.id);
     if (found.length >= 3) break;
   }
   return found;

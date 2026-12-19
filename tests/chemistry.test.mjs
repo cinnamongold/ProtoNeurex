@@ -257,7 +257,8 @@ test('correction path fires norepinephrine reset and raises acetylcholine on the
 
 test('ablation: chemistry on favors the support-confirmed reply more often than off, with negative controls', () => {
   const N = 32;
-  const prompt = 'tova carries wick';
+  // Non-exact reordered query isolates chemistry from exact-taught priority.
+  const prompt = 'tova wick carries';
   const onBrain = chemistryFixture({ chem: true });
   const offBrain = chemistryFixture({ chem: false });
   let onHits = 0, offHits = 0, onTempDiffs = 0, onGates = 0;

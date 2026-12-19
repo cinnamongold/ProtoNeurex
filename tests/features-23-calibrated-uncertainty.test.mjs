@@ -274,6 +274,28 @@ test('guidance stays out of hedges, no reliable output stays status, and respons
   assert.ok(novel.diag.calibration.confidence >= 0 && novel.diag.calibration.confidence <= 1);
 });
 
+test('direct taught answers stay unhedged while genuinely low-confidence novel input still hedges', () => {
+  const direct = new Brain({ seed: 24 });
+  direct.teach({ input: 'tiko carries lamp', replyText: 'the lamp glows warm', now: T0 });
+  const exact = converse(direct, ['tiko carries lamp'], 1);
+  assert.equal(exact.message.text, 'the lamp glows warm');
+  assert.equal(exact.message.hedged, false);
+  assert.equal(exact.diag.selection.directMatch.tier, 'exact');
+  assert.equal(exact.diag.selection.hedged, false);
+  const near = converse(direct, ['tiko carris lamp'], 1);
+  assert.equal(near.message.text, 'the lamp glows warm', 'near-exact direct taught answer is returned directly');
+  assert.equal(near.message.hedged, false);
+  assert.equal(near.diag.selection.directMatch.tier, 'near');
+  assert.equal(near.diag.selection.hedged, false);
+  // Genuinely low-confidence novel input still uses learned uncertainty wording.
+  const weakNovel = converse(oneRowBrain(), ['zumi glorp'], 1);
+  assert.equal(weakNovel.diag.calibration.unsure, true);
+  assert.equal(weakNovel.diag.calibration.hedged, true);
+  assert.equal(weakNovel.message.hedged, true);
+  assert.equal(weakNovel.message.text, weakNovel.diag.calibration.alternatives.join(' / '));
+  assert.ok(weakNovel.message.text.includes(' / '), 'low-confidence novel input lists learned alternatives');
+});
+
 test('regression: structural construction evidence is recorded and raises confidence honestly', () => {
   // Same fixture as the stress harness: a typo-tolerant learned template covers
   // the input entity. The candidate is still novel, so novelty penalty stays,

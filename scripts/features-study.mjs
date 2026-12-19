@@ -1728,7 +1728,8 @@ function study27() {
     let hits = 0, total = 0, factors = null;
     for (let seed = 1; seed <= 20; seed++) {
       const fresh = Brain.fromSave(clone(brain.snapshot())); fresh.chat = []; fresh.recentOutputs = [];
-      const m = fresh.respond('tova takes red path', { seed, now: T0 });
+      // Reordered non-exact probe isolates constraints from exact-taught priority.
+      const m = fresh.respond('takes red path tova', { seed, now: T0 });
       total++;
       if (m.text === 'red light shines warm') hits++;
       if (seed === 1) factors = {
@@ -1947,6 +1948,8 @@ function study31() {
     const b = new Brain({ seed: 31 });
     for (const actor of ['kavo', 'milo', 'sora', 'pico']) b.teach({ input: actor + ' carries wick', replyText: 'cobalt shine', now: T0 });
     b.teach({ input: 'tova carries wick', replyText: 'amber glow\n# prefer amber glow bright light', now: T0 });
+    // Isolate competition from feature 38 self-supervised key prediction.
+    b.setFeature('selfSupervisedLearning', false);
     b.setFeature('iterativeRefinement', false);
     b.setFeature('strategySelection', false);
     b.setFeature('adaptiveExploration', false);
@@ -1954,7 +1957,8 @@ function study31() {
   };
   const on = build(), off = build();
   off.setFeature('candidateCompetition', false);
-  const prompt = 'tova carries wick';
+  // Reordered non-exact probe isolates competition from exact-taught priority.
+  const prompt = 'tova wick carries';
   const rate = brain => {
     let hits = 0; const counts = {};
     for (let seed = 1; seed <= 8; seed++) {
@@ -2004,13 +2008,16 @@ function study32() {
     const b = new Brain({ seed: 31 });
     for (const actor of ['kavo', 'milo', 'sora', 'pico']) b.teach({ input: actor + ' carries wick', replyText: 'cobalt shine', now: T0 });
     b.teach({ input: 'tova carries wick', replyText: 'amber glow bright\n# prefer amber glow bright', now: T0 });
+    // Isolate refinement from feature 38 self-supervised key prediction.
+    b.setFeature('selfSupervisedLearning', false);
     b.setFeature('strategySelection', false);
     b.setFeature('adaptiveExploration', false);
     return b;
   };
   const on = build(), off = build();
   off.setFeature('iterativeRefinement', false);
-  const prompt = 'tova carries wick';
+  // Reordered non-exact probe isolates refinement from exact-taught priority.
+  const prompt = 'tova wick carries';
   const rate = brain => {
     let hits = 0; const counts = {};
     for (let seed = 1; seed <= 8; seed++) {
@@ -2141,6 +2148,11 @@ function study34() {
 // 35: learned strategy selection ------------------------------------------
 function study35() {
   const T0 = '2026-01-01T00:00:00.000Z';
+  // Reordered non-exact probes isolate strategy selection from exact-taught priority.
+  const nonExact = prompt => {
+    const words = String(prompt).trim().split(/\s+/);
+    return words.length > 1 ? [...words.slice(1), words[0]].join(' ') : prompt;
+  };
   const trainFamilies = [
     { actors: ['kavo', 'milo', 'sora', 'pico'], pattern: 'carries wick', alt: 'cobalt shine', prompt: 'tova carries wick', guided: 'amber glow bright', comment: '# prefer amber' },
     { actors: ['dara', 'lumi', 'taro', 'vika'], pattern: 'pels zorp', alt: 'onyx plume', prompt: 'sena pels zorp', guided: 'topaz veil shimmer', comment: '# prefer topaz' },
@@ -2156,7 +2168,7 @@ function study35() {
     for (const f of trainFamilies) {
       for (const a of f.actors) b.teach({ input: a + ' ' + f.pattern, replyText: f.alt, now: T0 });
       b.teach({ input: f.prompt, replyText: f.guided + '\n' + f.comment, now: T0 });
-      const m = b.respond(f.prompt, { seed: 1, now: T0 });
+      const m = b.respond(nonExact(f.prompt), { seed: 1, now: T0 });
       const corrected = m.text === f.guided ? f.alt : f.guided;
       b.fixAnswer({ messageId: m.id, text: corrected, now: T0 });
     }
@@ -2168,7 +2180,7 @@ function study35() {
   const measure = h => {
     const counts = {};
     for (let seed = 1; seed <= 12; seed++) {
-      const m = h.respond(held.prompt, { seed, now: T0 });
+      const m = h.respond(nonExact(held.prompt), { seed, now: T0 });
       counts[m.text] = (counts[m.text] || 0) + 1;
     }
     const target = counts[held.alt] || 0;
@@ -2205,7 +2217,8 @@ function study36() {
     return b;
   };
   const measure = brain => {
-    const famMsg = brain.respond('tova carries wick', { seed: 1, now: T0 });
+    // Reordered non-exact familiar probe isolates exploration from exact-taught priority.
+    const famMsg = brain.respond('tova wick carries', { seed: 1, now: T0 });
     const familiar = brain.lastDiagnostics.exploration;
     const famTemp = brain.lastDiagnostics.selection.temperature;
     const famTarget = famMsg.text === 'amber glow bright';
@@ -2502,13 +2515,15 @@ function study40() {
 function study41() {
   const T0 = '2026-01-01T00:00:00.000Z';
   const GUIDANCE = 'prefer amber glow bright light warm soft clear vivid';
-  const prompt = 'tova carries wick';
+  const taughtPrompt = 'tova carries wick';
+  // Reordered non-exact probe isolates chemistry from exact-taught priority.
+  const prompt = 'tova wick carries';
   const build = chem => {
     const b = new Brain({ seed: 31 });
     b.setFeature('neurochemistry', chem);
     for (const f of ['iterativeRefinement', 'strategySelection', 'adaptiveExploration', 'candidateCompetition']) b.setFeature(f, false);
     for (const actor of ['kavo', 'milo', 'sora', 'pico']) b.teach({ input: actor + ' carries wick', replyText: 'cobalt shine', now: T0 });
-    b.teach({ input: prompt, replyText: 'amber glow\n# ' + GUIDANCE, now: T0 });
+    b.teach({ input: taughtPrompt, replyText: 'amber glow\n# ' + GUIDANCE, now: T0 });
     for (let i = 0; i < 4; i++) {
       for (const actor of ['kavo', 'milo', 'sora', 'pico']) b.teach({ input: actor + ' carries wick', replyText: 'cobalt shine', now: T0 });
     }
