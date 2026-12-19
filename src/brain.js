@@ -335,6 +335,7 @@ export class Brain {
       senses: result.senses || null,
       senseSummary: result.senseSummary || null,
       abstractions: result.abstractions || null,
+      relations: result.relations || null,
       correctionRules: (this.language.editRules || []).map(r => ({
         id: r.id, kind: r.kind, from: r.oldText, to: r.newText, left: r.left, right: r.right,
         count: r.count, confidence: +r.confidence.toFixed(3), conflicted: r.conflicted, experiences: r.experiences

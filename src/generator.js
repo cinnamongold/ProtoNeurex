@@ -14,6 +14,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   associationGain: 0.9,
   compositionGain: 0.6,
   abstractionGain: 0.65,
+  relationGain: 0.8,
   senseGain: 2.0,
   selectionTemperature: 0.48
 });
@@ -238,6 +239,25 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       const base = (0.92 + 0.1 * Math.log1p(frame.support) + structural + 0.45 * topRel + 0.08 * novelSlots) * approxFactor * classFactor;
       push(text, 'analogy', base, [frame.experienceId], {
         origin: approx.length ? 'fuzzy-frame' : 'frame', approximations: approx.slice(), baseRelevance: topRel, abstractionFit: classFit, bindings
+      });
+    }
+  }
+
+  // 2c. Typed relationships: after related examples share a reply skeleton and
+  // substitution map, closed input positions are typed anchors and the open
+  // object slot can be filled by a new member.
+  if (typeof language.matchRelations === 'function') {
+    for (const { relation, closed, released } of language.matchRelations(inputKeys)) {
+      const text = language.applyRelation(relation, inputKeys, segByKey);
+      const topRel = focus[0]?.score || 0;
+      const base = (1.05 + 0.15 * Math.log1p(relation.support) + 0.1 * closed) * (1 + cfg.relationGain);
+      push(text, 'analogy', base, relation.docIds, {
+        origin: 'relation', baseRelevance: topRel,
+        relation: {
+          id: relation.id, anchors: closed, support: relation.support,
+          slots: relation.slots.map(s => ({ inputPos: s.inputPos, role: s.role, replyPositions: s.replyPositions.slice(), released: released.includes(s.inputPos) })),
+          docIds: relation.docIds.slice(0, 6), inputPattern: relation.inputPattern, replyPattern: relation.replyPattern
+        }
       });
     }
   }
@@ -492,7 +512,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   const senseStrength = senseProfile && senseProfile.active
     ? Math.max(0, Math.min(1, senseProfile.active.reduce((n, a) => n + a.match * a.weight, 0)))
     : 0;
-  const confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength));
+  const relationStrength = pool[0].relation ? 1 : 0;
+  const confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength));
   const temp = Math.max(0.07, cfg.selectionTemperature * Math.exp(-3 * confidence));
   if (pool.length > 1) {
     const weights = pool.map((c, i) => Math.exp((c.final - top) / temp) / (1 + i * 0.08));
@@ -518,6 +539,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     senses: senseProfile || null,
     senseSummary: typeof language.senseSummary === 'function' ? language.senseSummary(inputKeys) : null,
     abstractions: typeof language.abstractionSummary === 'function' ? language.abstractionSummary(inputKeys) : null,
+    relations: typeof language.relationSummary === 'function' ? language.relationSummary(inputKeys) : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),

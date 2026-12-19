@@ -408,6 +408,161 @@ export class LanguageModel {
     };
   }
 
+  // Typed relationship induction (feature 05). Experiences whose reply reuses
+  // an input token are grouped by their input length, substitution mapping
+  // and reply skeleton. Across the group, non-substituted input positions
+  // become typed anchors with their observed key set; substituted positions
+  // become open object slots mapped to reply positions.
+  ensureRelations() {
+    if (!this._relationsDirty) return this.relations;
+    this._relationsDirty = false;
+    this.relations = [];
+    if (!this.features.typedRelations) return this.relations;
+    const groups = new Map();
+    for (const doc of this.docs.slice(0, 400)) {
+      const inToks = this.tokens(doc.rec.input);
+      const outToks = this.tokens(doc.rec.reply);
+      const ik = inToks.map(t => t.key);
+      const ok = outToks.map(t => t.key);
+      if (ik.filter(k => k.trim()).length < 2 || ok.filter(k => k.trim()).length < 1) continue;
+      const mapped = [];
+      for (let i = 0; i < ik.length; i++) {
+        if (!ik[i].trim()) continue;
+        const hits = [];
+        for (let j = 0; j < ok.length; j++) if (ok[j] === ik[i]) hits.push(j);
+        if (hits.length && hits.length <= 2) mapped.push([i, hits]);
+      }
+      if (!mapped.length) continue;
+      const replyOwner = new Map();
+      for (const [i, hits] of mapped) for (const j of hits) if (!replyOwner.has(j)) replyOwner.set(j, i);
+      const replyPattern = ok.map((k, j) => replyOwner.has(j) ? '*' : k);
+      const sig = [ik.length, ok.length, mapped.map(([i, hits]) => i + '>' + hits.join(',')).join(';'), replyPattern.join('\u0001')].join('|');
+      let g = groups.get(sig);
+      if (!g) {
+        g = { sig, mapped, replyOwner, records: [], docIds: new Set(), inputLen: ik.length, replyLen: ok.length };
+        groups.set(sig, g);
+      }
+      if (g.records.length < 40) {
+        g.records.push({ docId: doc.id, ik, ok, outTexts: outToks.map(t => t.text) });
+        g.docIds.add(doc.id);
+      }
+    }
+    const built = [];
+    for (const g of groups.values()) {
+      if (g.records.length < 2) continue;
+      const mappedPos = new Map(g.mapped);
+      const anchors = [];
+      const inputAnchorValues = new Set(g.mapped.map(([i]) => i));
+      for (let i = 0; i < g.inputLen; i++) {
+        if (inputAnchorValues.has(i)) continue;
+        const first = g.records[0].ik[i];
+        if (!first || !first.trim()) continue;
+        const keys = [];
+        const seen = new Set();
+        let stable = true;
+        for (const rec of g.records) {
+          const k = rec.ik[i];
+          if (!k || !k.trim()) { stable = false; break; }
+          if (!seen.has(k)) { seen.add(k); keys.push(k); }
+        }
+        if (!stable || !keys.length) continue;
+        anchors.push({ inputPos: i, role: keys.length <= 3 ? 'predicate' : 'subject', keys: keys.slice(0, 16) });
+      }
+      const slots = [];
+      for (const [inputPos, hits] of g.mapped) {
+        const values = [];
+        const seen = new Set();
+        for (const rec of g.records) {
+          const k = rec.ik[inputPos];
+          if (!seen.has(k)) { seen.add(k); values.push(k); }
+        }
+        slots.push({ inputPos, role: 'object', replyPositions: hits.slice(), values: values.slice(0, 24), open: true });
+      }
+      if (!anchors.length || !slots.length) continue;
+      const rep = g.records[0];
+      const replySkeleton = [];
+      let literalCount = 0;
+      for (let j = 0; j < g.replyLen; j++) {
+        if (g.replyOwner.has(j)) replySkeleton.push({ slot: g.replyOwner.get(j) });
+        else {
+          replySkeleton.push({ key: rep.ok[j], text: rep.outTexts[j] });
+          if (rep.ok[j].trim()) literalCount++;
+        }
+      }
+      if (!literalCount) continue;
+      built.push({
+        id: '', anchors, slots, replySkeleton, inputLen: g.inputLen, replyLen: g.replyLen,
+        support: g.records.length, docIds: [...g.docIds].slice(0, 12),
+        inputPattern: rep.ik.map((k, i) => mappedPos.has(i) ? '*' : k).join(''),
+        replyPattern: replySkeleton.map(t => t.slot !== undefined ? '*' : t.text).join(''),
+        mapping: g.mapped.map(([i, hits]) => ({ inputPos: i, replyPositions: hits.slice() }))
+      });
+    }
+    built.sort((a, b) => b.support - a.support || a.inputPattern.localeCompare(b.inputPattern));
+    built.slice(0, 24).forEach((r, i) => { r.id = 'rel_' + (i + 1); });
+    this.relations = built.slice(0, 24);
+    return this.relations;
+  }
+
+  matchRelations(inputKeys) {
+    if (!this.features.typedRelations) return [];
+    this.ensureRelations();
+    const matches = [];
+    for (const relation of this.relations) {
+      if (inputKeys.length !== relation.inputLen) continue;
+      let ok = true;
+      let closed = 0;
+      for (const anchor of relation.anchors) {
+        const k = inputKeys[anchor.inputPos];
+        if (!k || !anchor.keys.includes(k)) { ok = false; break; }
+        closed++;
+      }
+      if (!ok) continue;
+      const released = [];
+      for (const slot of relation.slots) {
+        const k = inputKeys[slot.inputPos];
+        if (!k || !k.trim()) { ok = false; break; }
+        if (!slot.values.includes(k)) released.push(slot.inputPos);
+      }
+      if (!ok) continue;
+      matches.push({ relation, closed, released });
+    }
+    matches.sort((a, b) => b.relation.support - a.relation.support || b.closed - a.closed || a.relation.id.localeCompare(b.relation.id));
+    return matches;
+  }
+
+  applyRelation(relation, inputKeys, surfaceByKey = new Map()) {
+    return relation.replySkeleton.map(tok => {
+      if (tok.slot === undefined) return tok.text;
+      const k = inputKeys[tok.slot];
+      let text = surfaceByKey.get(k) || k || '';
+      const original = relation.replySkeleton.find(t => t.key && t.key === k);
+      if (original?.text && /^\p{Lu}/u.test(original.text) && /^\p{Ll}/u.test(text)) text = text[0].toUpperCase() + text.slice(1);
+      return text;
+    }).join('').trim();
+  }
+
+  relationSummary(keys = []) {
+    if (!this.features.typedRelations) return { mode: 'off', count: 0, active: [] };
+    this.ensureRelations();
+    const matches = this.matchRelations(keys);
+    return {
+      mode: 'typed',
+      count: this.relations.length,
+      active: matches.slice(0, 4).map(m => ({
+        id: m.relation.id,
+        relations: this.relations.length,
+        anchors: m.relation.anchors.map(a => ({ inputPos: a.inputPos, role: a.role, keys: a.keys.slice(0, 8) })),
+        slots: m.relation.slots.map(s => ({ inputPos: s.inputPos, role: s.role, replyPositions: s.replyPositions.slice(), open: s.open, known: s.values.includes(keys[s.inputPos]) || s.values.slice(0, 4) })),
+        released: m.released.slice(),
+        support: m.relation.support,
+        docIds: m.relation.docIds.slice(0, 6),
+        inputPattern: m.relation.inputPattern,
+        replyPattern: m.relation.replyPattern
+      }))
+    };
+  }
+
   conceptSummary(keys = [], limit = 3) {
     this.ensureConcepts();
     const list = [...new Set((keys || []).filter(k => typeof k === 'string' && k.trim()))].slice(0, 12);
