@@ -13,6 +13,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   selectionPool: 6,
   associationGain: 0.9,
   compositionGain: 0.6,
+  senseGain: 2.0,
   selectionTemperature: 0.48
 });
 
@@ -73,6 +74,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     ...(prevText ? language.keyList(prevText) : []),
     ...(prevPrevText ? language.keyList(prevPrevText) : [])
   ];
+  const senseProfile = typeof language.senseProfile === 'function'
+    ? language.senseProfile(inputKeys, prevKeys)
+    : null;
   const neuralCtx = neuralContext(neural, inputIds, { mode: neuralMode, seed });
   const activity = neuralCtx.activity;
   const rng = makeRng(seed >>> 0);
@@ -446,6 +450,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     const correctionFactor = Math.max(0.4, Math.min(1.8, 1 + 0.5 * c.correction));
     c.context = typeof language.contextBias === 'function' ? language.contextBias(keys, prevKeys) : 0;
     c.assoc = typeof language.associationScore === 'function' ? language.associationScore(c.text, inputKeys) : 0;
+    c.sense = senseProfile && typeof language.senseScoreForProfile === 'function'
+      ? language.senseScoreForProfile(keys, senseProfile)
+      : 0;
     c.repetition = repetitionFactor(signature(c.text), recentSigs, { maxPenalty: cfg.maxPenalty, penaltyWindow: cfg.penaltyWindow });
     c.relevance = c.relevanceScore ?? 0;
     // One covered input key is ordinary alignment; only extra concepts that
@@ -458,6 +465,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       * coverageBonus
       * correctionFactor
       * (1 + 0.22 * c.context)
+      * (1 + cfg.senseGain * c.sense)
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
   }
@@ -477,7 +485,10 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   // or neutral profile keeps seeded variety.
   const guideMag = Math.min(1, Math.abs(pool[0].guidance || 0) / 2);
   const alignMag = neuralMode === 'off' ? 0 : Math.max(0, Math.min(1, (pool[0].neuralAlignment || 0) * cfg.neuralGain));
-  const confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag));
+  const senseStrength = senseProfile && senseProfile.active
+    ? Math.max(0, Math.min(1, senseProfile.active.reduce((n, a) => n + a.match * a.weight, 0)))
+    : 0;
+  const confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength));
   const temp = Math.max(0.07, cfg.selectionTemperature * Math.exp(-3 * confidence));
   if (pool.length > 1) {
     const weights = pool.map((c, i) => Math.exp((c.final - top) / temp) / (1 + i * 0.08));
@@ -500,6 +511,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     retrieval: { broadened, indirect: indirectEvidence.slice(0, 6), scoredDocs: scoredDocs.length },
     unfamiliar,
     concepts: typeof language.conceptSummary === 'function' ? language.conceptSummary(inputKeys, 3) : null,
+    senses: senseProfile || null,
+    senseSummary: typeof language.senseSummary === 'function' ? language.senseSummary(inputKeys) : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),

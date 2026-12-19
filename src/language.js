@@ -165,6 +165,149 @@ export class LanguageModel {
     return this.concepts;
   }
 
+  _isLexicalKey(k) {
+    return typeof k === 'string' && !!k.trim() && /[\p{L}\p{N}]/u.test(k);
+  }
+
+  // Dynamic sense separation (feature 03). For each input key, occurrence
+  // contexts across exchanges are grouped by context cosine. A key gets
+  // senses only when its occurrences actually split into two or more context
+  // clusters; each sense stores a context prototype, document ids and reply
+  // token weights learned from its occurrences.
+  ensureSenses() {
+    if (!this._sensesDirty) return this.senses;
+    this._sensesDirty = false;
+    this.senses = new Map();
+    this.senseReply = new Map();
+    this._senseOfDoc = new Map();
+    if (!this.features.senseSeparation) return this.senses;
+    const maxSenses = 4, minCosine = 0.5, maxKeys = 180;
+    const occByKey = new Map();
+    for (const doc of this.docs) {
+      const inLex = [...new Set(doc.inputKeys.filter(k => this._isLexicalKey(k)))].slice(0, 12);
+      if (!inLex.length) continue;
+      const outLex = [...new Set(doc.replyKeys.filter(k => this._isLexicalKey(k)))].slice(0, 16);
+      const all = [...new Set([...inLex, ...outLex])];
+      for (const key of inLex) {
+        const neighbors = new Map();
+        for (const k of all) if (k !== key) neighbors.set(k, doc.weight || 1);
+        let list = occByKey.get(key);
+        if (!list) { list = []; occByKey.set(key, list); }
+        list.push({ docId: doc.id, neighbors, replyKeys: outLex, weight: doc.weight || 1 });
+      }
+    }
+    const keys = [...occByKey.keys()]
+      .sort((a, b) => occByKey.get(b).length - occByKey.get(a).length || a.localeCompare(b))
+      .slice(0, maxKeys);
+    for (const key of keys) {
+      const occs = occByKey.get(key);
+      if (occs.length < 2) continue;
+      const clusters = [];
+      for (const occ of occs) {
+        let best = null, bestSim = -1;
+        for (const c of clusters) {
+          const sim = sparseCosine(occ.neighbors, c.sum);
+          if (sim > bestSim) { bestSim = sim; best = c; }
+        }
+        let cluster = best && bestSim >= minCosine ? best : null;
+        if (!cluster) {
+          if (clusters.length < maxSenses) {
+            cluster = { sum: new Map(), docs: new Set(), occurrences: [], replyWeights: new Map() };
+            clusters.push(cluster);
+          } else {
+            cluster = best;
+          }
+        }
+        for (const [n, w] of occ.neighbors) cluster.sum.set(n, (cluster.sum.get(n) || 0) + w);
+        cluster.docs.add(occ.docId);
+        cluster.occurrences.push(occ);
+        for (const rk of occ.replyKeys) cluster.replyWeights.set(rk, (cluster.replyWeights.get(rk) || 0) + occ.weight);
+      }
+      if (clusters.length < 2) continue;
+      const list = clusters.map((c, i) => {
+        const id = 'sense:' + key + ':' + i;
+        for (const d of c.docs) this._senseOfDoc.set(key + '|' + d, id);
+        this.senseReply.set(id, new Map(c.replyWeights));
+        return {
+          id, key, prototype: c.sum,
+          prototypeTop: topEntries(c.sum, 6).map(([k, w]) => ({ key: k, weight: +w.toFixed(4) })),
+          docs: new Set(c.docs), docIds: [...c.docs].slice(0, 8), count: c.occurrences.length
+        };
+      });
+      this.senses.set(key, list);
+    }
+    return this.senses;
+  }
+
+  senseProfile(inputKeys, prevKeys = []) {
+    this.ensureSenses();
+    const active = [];
+    if (!this.features.senseSeparation) return { active, mode: 'off', totalWeight: 0 };
+    const inputLex = [...new Set((inputKeys || []).filter(k => this._isLexicalKey(k)))].slice(0, 12);
+    const prevLex = [...new Set((prevKeys || []).filter(k => this._isLexicalKey(k)))].slice(0, 12);
+    for (const key of inputLex) {
+      const list = this.senses.get(key);
+      if (!list || list.length < 2) continue;
+      const ctx = new Map();
+      for (const k of [...prevLex, ...inputLex]) if (k !== key) ctx.set(k, (ctx.get(k) || 0) + 1);
+      if (!ctx.size) continue;
+      const scored = list.map(s => ({ sense: s, match: sparseCosine(ctx, s.prototype) }));
+      scored.sort((a, b) => b.match - a.match || a.sense.id.localeCompare(b.sense.id));
+      const best = scored[0], second = scored[1] || { match: 0 };
+      if (best.match < 0.05) continue;
+      const sum = scored.reduce((n, x) => n + x.match, 0) || 1;
+      active.push({
+        key, senseId: best.sense.id, match: +best.match.toFixed(4), margin: +(best.match - second.match).toFixed(4),
+        weight: +(best.match / sum).toFixed(4), senses: list.length, docs: best.sense.docs.size,
+        prototypeTop: best.sense.prototypeTop.slice(0, 4).map(x => x.key)
+      });
+    }
+    const totalWeight = active.reduce((n, a) => n + a.weight, 0);
+    return { active, mode: 'context', totalWeight: +totalWeight.toFixed(4) };
+  }
+
+  senseScoreForProfile(candidateKeys, profile) {
+    if (!profile || !profile.active || !profile.active.length) return 0;
+    const cand = [...new Set((candidateKeys || []).filter(k => this._isLexicalKey(k)))].slice(0, 24);
+    if (!cand.length) return 0;
+    const shareFor = (senseId) => {
+      const row = this.senseReply.get(senseId);
+      if (!row) return 0;
+      let sum = 0;
+      for (const k of cand) if (row.has(k)) sum += Math.log1p(row.get(k));
+      return sum / Math.sqrt(cand.length);
+    };
+    let sum = 0, total = 0;
+    for (const a of profile.active) {
+      const list = this.senses.get(a.key) || [];
+      const own = shareFor(a.senseId);
+      const otherScores = list.filter(s => s.id !== a.senseId).map(s => shareFor(s.id));
+      const otherAvg = otherScores.length ? otherScores.reduce((x, y) => x + y, 0) / otherScores.length : 0;
+      const contrast = own > 0 ? (own - otherAvg) / (own + otherAvg + 0.5) : 0;
+      sum += a.weight * Math.max(0, Math.min(1, contrast));
+      total += a.weight;
+    }
+    return total > 0 ? Math.max(0, Math.min(1, sum / total)) : 0;
+  }
+
+  senseScore(candidate, inputKeys, prevKeys = []) {
+    const keys = Array.isArray(candidate) ? candidate : this.keyList(candidate);
+    return this.senseScoreForProfile(keys, this.senseProfile(inputKeys, prevKeys));
+  }
+
+  senseSummary(keys = []) {
+    this.ensureSenses();
+    const list = [...new Set((keys || []).filter(k => this._isLexicalKey(k)))].slice(0, 12);
+    return {
+      mode: this.features.senseSeparation ? 'context' : 'off',
+      keyCount: this.senses.size,
+      keys: list.map(k => ({
+        key: k,
+        senses: (this.senses.get(k) || []).map(s => ({ id: s.id, docs: s.docs.size, docIds: s.docIds, count: s.count, prototypeTop: s.prototypeTop.slice(0, 4) }))
+      }))
+    };
+  }
+
   conceptSummary(keys = [], limit = 3) {
     this.ensureConcepts();
     const list = [...new Set((keys || []).filter(k => typeof k === 'string' && k.trim()))].slice(0, 12);

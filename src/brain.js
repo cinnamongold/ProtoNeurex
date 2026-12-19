@@ -315,7 +315,7 @@ export class Brain {
         text: c.text, kind: c.kind, origins: c.origins, base: +c.base.toFixed(4),
         relevance: +(c.relevanceScore ?? 0).toFixed(4),
         neural: +c.neuralAlignment.toFixed(4), guidance: +c.guidance.toFixed(4),
-        assoc: +(c.assoc ?? 0).toFixed(4), coverage: c.coverage ?? 0,
+        assoc: +(c.assoc ?? 0).toFixed(4), coverage: c.coverage ?? 0, sense: +(c.sense ?? 0).toFixed(4),
         correction: +(c.correction ?? 0).toFixed(4), context: +(c.context ?? 0).toFixed(4),
         correctionEvidence: c.correctionEvidence ? {
           applied: (c.correctionEvidence.applied || []).map(a => ({ id: a.id, kind: a.kind, from: a.oldText, to: a.newText, count: a.count, confidence: a.confidence })),
@@ -330,6 +330,8 @@ export class Brain {
       guidance: result.guidance || null,
       retrieval: result.retrieval || { broadened: 0, indirect: [], scoredDocs: 0 },
       concepts: result.concepts || null,
+      senses: result.senses || null,
+      senseSummary: result.senseSummary || null,
       correctionRules: (this.language.editRules || []).map(r => ({
         id: r.id, kind: r.kind, from: r.oldText, to: r.newText, left: r.left, right: r.right,
         count: r.count, confidence: +r.confidence.toFixed(3), conflicted: r.conflicted, experiences: r.experiences
