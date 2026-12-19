@@ -327,6 +327,36 @@ export function validateSave(save) {
       return { ok: false, error: 'Credit assignment state is invalid' };
     }
   }
+  if (save.strategySelection !== undefined) {
+    const st = save.strategySelection;
+    const nonNegInt = v => Number.isInteger(v) && v >= 0;
+    const recOk = r => r && typeof r === 'object' && !Array.isArray(r) && nonNegInt(r.success) && nonNegInt(r.failure) &&
+      (r.lastTurn === null || r.lastTurn === undefined || Number.isFinite(r.lastTurn)) &&
+      (r.lastAt === null || r.lastAt === undefined || typeof r.lastAt === 'string') &&
+      (r.lastEvent === null || r.lastEvent === undefined || Number.isFinite(r.lastEvent));
+    const globalOk = st && st.global && typeof st.global === 'object' && !Array.isArray(st.global) &&
+      Object.keys(st.global).length <= 12 &&
+      Object.entries(st.global).every(([k, v]) => typeof k === 'string' && k.length > 0 && k.length <= 40 && recOk(v));
+    const contextsOk = st && st.contexts && typeof st.contexts === 'object' && !Array.isArray(st.contexts) &&
+      Object.keys(st.contexts).length <= 32 &&
+      Object.entries(st.contexts).every(([k, v]) => typeof k === 'string' && k.length > 0 && k.length <= 240 && v && typeof v === 'object' && !Array.isArray(v) &&
+        v.strategies && typeof v.strategies === 'object' && !Array.isArray(v.strategies) && Object.keys(v.strategies).length <= 12 &&
+        Object.entries(v.strategies).every(([f, r]) => typeof f === 'string' && f.length > 0 && f.length <= 40 && recOk(r)));
+    const totals = st && st.totals;
+    const totalsOk = totals && typeof totals === 'object' && !Array.isArray(totals) &&
+      ['corrections', 'confirmations', 'successes', 'failures', 'noReliable'].every(k => nonNegInt(totals[k]));
+    const eventOk = e => e && typeof e === 'object' && !Array.isArray(e) &&
+      (e.mode === 'off' || e.mode === 'learned') && typeof e.reason === 'string' &&
+      (e.family === null || e.family === undefined || typeof e.family === 'string') &&
+      (e.bucket === null || e.bucket === undefined || typeof e.bucket === 'string') &&
+      (e.outcome === null || e.outcome === undefined || e.outcome === 'success' || e.outcome === 'failure') &&
+      Number.isFinite(e.confidence);
+    const eventsOk = st && Array.isArray(st.events) && st.events.length <= 24 && st.events.every(eventOk) &&
+      (st.last === null || st.last === undefined || eventOk(st.last));
+    if (!st || typeof st !== 'object' || Array.isArray(st) || !totalsOk || !globalOk || !contextsOk || !eventsOk) {
+      return { ok: false, error: 'Strategy selection state is invalid' };
+    }
+  }
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];
   if (!modes.includes(save.settings.neuralMode)) save.settings.neuralMode = 'on';

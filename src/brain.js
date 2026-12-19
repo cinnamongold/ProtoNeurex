@@ -21,6 +21,9 @@ import {
   CREDIT_BOUNDS, emptyCreditState, selectiveCreditAssignments, applyCreditAssignments,
   creditAssignmentSummary as summarizeCredit
 } from './credit.js';
+import {
+  STRATEGY_BOUNDS, emptyStrategyState, recordStrategyOutcome, strategySummary as summarizeStrategy
+} from './strategies.js';
 
 const MAX_CHAT = 150;
 const MAX_RECENT = 12;
@@ -129,6 +132,7 @@ export class Brain {
     this.inquiryState = this._emptyInquiryState();
     this.attributionState = this._emptyAttributionState();
     this.creditState = emptyCreditState();
+    this.strategyState = emptyStrategyState();
   }
 
   // --- feature 24: information-seeking behavior ----------------------------
@@ -782,6 +786,182 @@ export class Brain {
     return summary;
   }
 
+  // --- feature 35: learned strategy selection ------------------------------
+  _cleanStrategyEvent(a) {
+    const e = a && typeof a === 'object' ? a : {};
+    const str = (v, max = 80) => typeof v === 'string' ? v.slice(0, max) : null;
+    const num = v => Number.isFinite(v) ? v : null;
+    const int = v => Number.isInteger(v) && v >= 0 ? v : 0;
+    const outcome = e.outcome === 'success' || e.outcome === 'failure' ? e.outcome : null;
+    return {
+      mode: e.mode === 'off' ? 'off' : 'learned', active: !!e.active, applied: !!e.applied,
+      reason: str(e.reason, 80), eventId: str(e.eventId, 60), at: str(e.at, 40),
+      turn: num(e.turn), source: str(e.source, 30) || 'correction', messageId: str(e.messageId, 60),
+      family: str(e.family, 40), bucket: str(e.bucket, 240), outcome,
+      confidence: Number.isFinite(e.confidence) ? +Math.max(0, Math.min(1, e.confidence)).toFixed(4) : 0,
+      previousSuccess: int(e.previousSuccess), previousFailure: int(e.previousFailure),
+      previousBucketSuccess: int(e.previousBucketSuccess), previousBucketFailure: int(e.previousBucketFailure),
+      totalSuccess: int(e.totalSuccess), totalFailure: int(e.totalFailure),
+      bounds: { ...STRATEGY_BOUNDS }
+    };
+  }
+
+  _recordStrategyOutcome({ msg, outcome = 'failure', source = 'correction', now = this._now() } = {}) {
+    const bounds = { ...STRATEGY_BOUNDS };
+    const off = {
+      mode: 'off', active: false, applied: false, reason: 'feature-off', eventId: null, at: now,
+      turn: this.seq, source, messageId: msg?.id || null, family: null, bucket: null, outcome: null,
+      confidence: 0, previousSuccess: 0, previousFailure: 0, previousBucketSuccess: 0,
+      previousBucketFailure: 0, totalSuccess: 0, totalFailure: 0, bounds
+    };
+    if (!this.settings.features.strategySelection) return off;
+    const state = this.strategyState || emptyStrategyState();
+    const trace = msg && msg.decisionTrace && typeof msg.decisionTrace === 'object' ? msg.decisionTrace : null;
+    const family = typeof trace?.strategyFamily === 'string' && trace.strategyFamily ? trace.strategyFamily : null;
+    const bucket = typeof trace?.strategyBucket === 'string' && trace.strategyBucket ? trace.strategyBucket : null;
+    const count = (state.totals?.corrections || 0) + (state.totals?.confirmations || 0) + (state.totals?.noReliable || 0);
+    const eventId = 'st_' + this.seq + '_' + (count + 1);
+    if (!family || !bucket) {
+      const next = JSON.parse(JSON.stringify(state));
+      next.totals = { ...emptyStrategyState().totals, ...(next.totals || {}) };
+      next.totals.noReliable = (next.totals.noReliable || 0) + 1;
+      const last = this._cleanStrategyEvent({
+        ...off, mode: 'learned', active: true, reason: 'no-decision-strategy-trace', eventId, family, bucket
+      });
+      next.last = JSON.parse(JSON.stringify(last));
+      this.strategyState = next;
+      return last;
+    }
+    const next = recordStrategyOutcome(state, {
+      family, bucket, outcome, source, turn: this.seq, at: now, messageId: msg.id || null,
+      confidence: msg.hedged ? 0.5 : 1, eventId, bounds
+    });
+    this.strategyState = next;
+    return this._cleanStrategyEvent(next.last);
+  }
+
+  // A re-teach of the exact input and displayed reply of an earlier generated
+  // turn confirms the strategy that produced it. No record is created here;
+  // teach() calls this only after the store accepted the example/confirmation.
+  _confirmStrategyFromTeach({ input = '', replyText = '', now = this._now() } = {}) {
+    const bounds = { ...STRATEGY_BOUNDS };
+    const off = {
+      mode: this.settings.features.strategySelection ? 'learned' : 'off',
+      active: !!this.settings.features.strategySelection, applied: false,
+      reason: this.settings.features.strategySelection ? 'no-matching-generated-decision' : 'feature-off',
+      eventId: null, at: now, turn: this.seq, source: 'confirmation', messageId: null,
+      family: null, bucket: null, outcome: null, confidence: 0, previousSuccess: 0, previousFailure: 0,
+      previousBucketSuccess: 0, previousBucketFailure: 0, totalSuccess: 0, totalFailure: 0, bounds
+    };
+    if (!this.settings.features.strategySelection) return off;
+    const inSig = signature(input), replySig = signature(replyText);
+    if (!inSig || !replySig) return off;
+    for (let i = this.chat.length - 1; i >= 0; i--) {
+      const m = this.chat[i];
+      if (!m || m.role !== 'brain' || m.kind !== 'generated') continue;
+      const trace = m.decisionTrace && typeof m.decisionTrace === 'object' ? m.decisionTrace : null;
+      if (typeof trace?.strategyFamily !== 'string' || typeof trace?.strategyBucket !== 'string') continue;
+      let prompt = '';
+      for (let j = i - 1; j >= 0; j--) {
+        if (this.chat[j] && this.chat[j].role === 'user') { prompt = this.chat[j].text; break; }
+      }
+      if (signature(prompt) !== inSig || signature(m.text) !== replySig) continue;
+      const state = this.strategyState || emptyStrategyState();
+      const count = (state.totals?.corrections || 0) + (state.totals?.confirmations || 0) + (state.totals?.noReliable || 0);
+      const eventId = 'st_' + this.seq + '_' + (count + 1);
+      const next = recordStrategyOutcome(state, {
+        family: trace.strategyFamily, bucket: trace.strategyBucket, outcome: 'success', source: 'confirmation',
+        turn: Number.isFinite(trace.turn) ? trace.turn : this.seq, at: now, messageId: m.id || null,
+        confidence: m.hedged ? 0.5 : 1, eventId, bounds
+      });
+      this.strategyState = next;
+      return this._cleanStrategyEvent(next.last);
+    }
+    return off;
+  }
+
+  _strategySnapshot() {
+    const s = this.strategyState || emptyStrategyState();
+    const rec = r => ({
+      success: r?.success || 0, failure: r?.failure || 0,
+      lastTurn: Number.isFinite(r?.lastTurn) ? r.lastTurn : null,
+      lastAt: typeof r?.lastAt === 'string' ? r.lastAt : null,
+      lastEvent: Number.isFinite(r?.lastEvent) ? r.lastEvent : null
+    });
+    return {
+      global: Object.fromEntries(Object.entries(s.global || {}).map(([k, v]) => [k, rec(v)])),
+      contexts: Object.fromEntries(Object.entries(s.contexts || {}).map(([k, v]) => [k, {
+        strategies: Object.fromEntries(Object.entries(v?.strategies || {}).map(([f, r]) => [f, rec(r)])),
+        lastTurn: Number.isFinite(v?.lastTurn) ? v.lastTurn : null,
+        lastAt: typeof v?.lastAt === 'string' ? v.lastAt : null,
+        lastEvent: Number.isFinite(v?.lastEvent) ? v.lastEvent : null
+      }])),
+      events: (s.events || []).map(e => this._cleanStrategyEvent(e)),
+      totals: { ...emptyStrategyState().totals, ...(s.totals || {}) },
+      last: s.last ? this._cleanStrategyEvent(s.last) : null
+    };
+  }
+
+  _restoreStrategy(raw) {
+    const clean = emptyStrategyState();
+    if (!raw || typeof raw !== 'object') { this.strategyState = clean; return; }
+    const nonNeg = v => Number.isInteger(v) && v >= 0 ? v : 0;
+    for (const k of Object.keys(clean.totals)) clean.totals[k] = nonNeg(raw.totals?.[k]);
+    const str = (v, max = 80) => typeof v === 'string' ? v.slice(0, max) : null;
+    const num = v => Number.isFinite(v) ? v : null;
+    const cleanRec = r => {
+      const x = r && typeof r === 'object' ? r : {};
+      return {
+        success: nonNeg(x.success), failure: nonNeg(x.failure),
+        lastTurn: num(x.lastTurn), lastAt: str(x.lastAt, 40), lastEvent: num(x.lastEvent)
+      };
+    };
+    const attempts = r => (r.success || 0) + (r.failure || 0);
+    const global = {};
+    if (raw.global && typeof raw.global === 'object' && !Array.isArray(raw.global)) {
+      for (const [family, v] of Object.entries(raw.global)) {
+        if (typeof family !== 'string' || !family || family.length > 40 || !v || typeof v !== 'object') continue;
+        global[family] = cleanRec(v);
+      }
+    }
+    clean.global = Object.fromEntries(Object.entries(global)
+      .sort((a, b) => attempts(b[1]) - attempts(a[1]) || (b[1].lastEvent ?? -1) - (a[1].lastEvent ?? -1) || a[0].localeCompare(b[0]))
+      .slice(0, clean.bounds.maxFamilies));
+    const contexts = {};
+    if (raw.contexts && typeof raw.contexts === 'object' && !Array.isArray(raw.contexts)) {
+      for (const [bucket, v] of Object.entries(raw.contexts)) {
+        if (typeof bucket !== 'string' || !bucket || bucket.length > 240 || !v || typeof v !== 'object') continue;
+        const strategies = {};
+        if (v.strategies && typeof v.strategies === 'object' && !Array.isArray(v.strategies)) {
+          for (const [family, r] of Object.entries(v.strategies)) {
+            if (typeof family !== 'string' || !family || family.length > 40 || !r || typeof r !== 'object') continue;
+            strategies[family] = cleanRec(r);
+          }
+        }
+        contexts[bucket] = {
+          strategies: Object.fromEntries(Object.entries(strategies)
+            .sort((a, b) => attempts(b[1]) - attempts(a[1]) || (b[1].lastEvent ?? -1) - (a[1].lastEvent ?? -1) || a[0].localeCompare(b[0]))
+            .slice(0, clean.bounds.maxFamilies)),
+          lastTurn: num(v.lastTurn), lastAt: str(v.lastAt, 40), lastEvent: num(v.lastEvent)
+        };
+      }
+    }
+    clean.contexts = Object.fromEntries(Object.entries(contexts)
+      .sort((a, b) => {
+        const ea = Object.values(a[1].strategies).reduce((n, r) => n + attempts(r), 0);
+        const eb = Object.values(b[1].strategies).reduce((n, r) => n + attempts(r), 0);
+        return eb - ea || (b[1].lastEvent ?? -1) - (a[1].lastEvent ?? -1) || a[0].localeCompare(b[0]);
+      }).slice(0, clean.bounds.maxContexts));
+    if (Array.isArray(raw.events)) clean.events = raw.events.filter(e => e && typeof e === 'object').slice(-clean.bounds.maxEvents).map(e => this._cleanStrategyEvent(e));
+    clean.last = raw.last && typeof raw.last === 'object' ? this._cleanStrategyEvent(raw.last) : null;
+    this.strategyState = clean;
+  }
+
+  strategySelectionSummary() {
+    const on = !!this.settings.features.strategySelection;
+    return summarizeStrategy(this.strategyState, { mode: on ? 'learned' : 'off', active: on });
+  }
+
   // --- feature 21: spaced internal replay ---------------------------------
   // Brain-owned bounded schedule of replayed documents. Replay only produces
   // a transient candidate boost for the turn; it never edits support,
@@ -1410,7 +1590,9 @@ export class Brain {
     else this.rebuild();
     if (!res.deduped) this.lastNeuralFeedback = this._feedback(input, res.record.reply, { reward: 0.8 });
     this._resolveCalibrationTeach({ inputKey: this._calibrationKey(input), replySig: signature(res.record.reply), now });
-    return { ...res, neural: this.lastNeuralFeedback };
+    const strategy = this._confirmStrategyFromTeach({ input, replyText: res.record.reply, now });
+    if (strategy?.applied && this.lastDiagnostics) this.lastDiagnostics.strategySelection = this.strategySelectionSummary();
+    return { ...res, neural: this.lastNeuralFeedback, strategy };
   }
 
   learnEquivalence(a, b, now = this._now()) {
@@ -1628,7 +1810,7 @@ export class Brain {
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
       neuralMode: this.settings.neuralMode, entityProfile, wmProfile, replayProfile,
-      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, calibrationOutcome: this._calibrationOutcome(), attributionState: this.attributionState, creditState: this.creditState }
+      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, calibrationOutcome: this._calibrationOutcome(), attributionState: this.attributionState, creditState: this.creditState, strategyState: this.strategyState }
     });
     const calibration = result.calibration || null;
     const inquiry = resolvedInquiry
@@ -1673,6 +1855,13 @@ export class Brain {
         creditFactor: c.creditFactor ?? 1, creditFactorNormalized: c.creditFactorNormalized ?? 1,
         creditReason: c.creditReason || null, creditWrongKeys: (c.creditMatchedKeys || []).slice(),
         creditTotalNegative: +(c.creditTotalNegative ?? 0).toFixed(4),
+        strategyFamily: c.strategyFamily || null, strategyFamilies: (c.strategyFamilies || []).slice(),
+        strategySelectedFamily: c.strategySelectedFamily || null, strategyFactor: c.strategyFactor ?? 1,
+        strategyReliability: +(c.strategyReliability ?? 0.5).toFixed(4), strategyGlobalReliability: +(c.strategyGlobalReliability ?? 0.5).toFixed(4),
+        strategyConfidence: +(c.strategyConfidence ?? 0).toFixed(4), strategyUncertainty: c.strategyUncertainty || 'none',
+        strategySource: c.strategySource || 'prior', strategyEvidenceCount: c.strategyEvidenceCount ?? 0,
+        strategyDelta: +(c.strategyDelta ?? 0).toFixed(4), strategyReason: c.strategyReason || null,
+        strategyBucket: c.strategyBucket || null,
         refinementFactor: c.refinementFactor ?? 1, refinementIssues: (c.refinementIssues || []).slice(),
         abstraction: +(c.abstractionFit ?? 0).toFixed(2), bindings: c.bindings || [],
         relation: c.relation || null, phrase: c.phrase || null, role: c.role || null, agreement: c.agreement || null, analogy: c.analogy || null, contradiction: c.contradiction || null,
@@ -1715,6 +1904,7 @@ export class Brain {
       refinement: result.refinement || null,
       attribution: this.attributionSummary(),
       creditAssignment: this.creditAssignmentSummary(),
+      strategySelection: this.strategySelectionSummary(),
       senseSummary: result.senseSummary || null,
       abstractions: result.abstractions || null,
       relations: result.relations || null,
@@ -1813,6 +2003,11 @@ export class Brain {
         turn: this.seq, seed: useSeed,
         origin: (chosen.origins && chosen.origins[0]) || chosen.kind || null,
         origins: (chosen.origins || []).slice(0, 5), strategy: chosen.kind || null,
+        strategyFamily: chosen.strategyFamily || (chosen.kind || null),
+        strategyFamilies: (chosen.strategyFamilies || []).slice(0, 5),
+        strategySelectedFamily: chosen.strategySelectedFamily || chosen.strategyFamily || (chosen.kind || null),
+        strategyFactor: chosen.strategyFactor ?? 1,
+        strategyBucket: result.strategyBucket || chosen.strategyBucket || null,
         docIds: (chosen.experienceIds || []).slice(0, 8),
         constraintRuleIds: result.constraints?.active && Array.isArray(result.constraints.matchedRules)
           ? result.constraints.matchedRules.map(r => r.id).filter(Boolean).slice(0, 8) : [],
@@ -1892,6 +2087,7 @@ export class Brain {
       msg, input: prompt, originalText: msg.text, correctedText: res.record.reply,
       analysis: res.analysis, recordId: res.record.id, now
     });
+    const strategy = this._recordStrategyOutcome({ msg, outcome: 'failure', source: 'correction', now });
     msg.originalText = msg.originalText || msg.text;
     msg.text = res.record.reply;
     msg.kind = 'corrected';
@@ -1930,8 +2126,9 @@ export class Brain {
     if (this.lastDiagnostics) {
       this.lastDiagnostics.attribution = this.attributionSummary();
       this.lastDiagnostics.creditAssignment = this.creditAssignmentSummary();
+      this.lastDiagnostics.strategySelection = this.strategySelectionSummary();
     }
-    return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback, attribution, credit };
+    return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback, attribution, credit, strategy };
   }
 
   // --- persistence --------------------------------------------------------
@@ -1957,6 +2154,7 @@ export class Brain {
       inquiry: this._inquirySnapshot(),
       attribution: this._attributionSnapshot(),
       creditAssignment: this._creditSnapshot(),
+      strategySelection: this._strategySnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -1997,6 +2195,7 @@ export class Brain {
     brain._restoreInquiry(save.inquiry);
     brain._restoreAttribution(save.attribution);
     brain._restoreCredit(save.creditAssignment);
+    brain._restoreStrategy(save.strategySelection);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -2037,6 +2236,7 @@ export class Brain {
       inquiry: this.inquirySummary(),
       attribution: this.attributionSummary(),
       creditAssignment: this.creditAssignmentSummary(),
+      strategySelection: this.strategySelectionSummary(),
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,
       entityContinuity: this.entityContinuitySummary(),

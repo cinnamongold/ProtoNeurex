@@ -5,6 +5,7 @@
 import { BOS_ID, EOS_ID, UNK_ID } from './tokenizer.js';
 import { makeRng } from './prng.js';
 import { parseTemporalQuery } from './features.js';
+import { STRATEGY_BOUNDS, strategyBucketFor, strategyCandidateFactor } from './strategies.js';
 
 export const GENERATOR_DEFAULTS = Object.freeze({
   neuralGain: 0.6,
@@ -53,6 +54,9 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   attributionMinFactor: 0.55,
   creditPenalty: 0.15,
   creditMinFactor: 0.55,
+  strategyGain: 0.5,
+  strategyMinFactor: 0.70,
+  strategyMaxFactor: 1.30,
   selectionTemperature: 0.48
 });
 
@@ -374,6 +378,25 @@ export function creditFactorFor(c, { language, creditState = null, options = {} 
     matchedKeys, matchedKeyCount: matchedKeys.length, totalNegative: +totalNegative.toFixed(4),
     penalty: +penalty.toFixed(4), minFactor, reason: 'cross-turn-credit'
   };
+}
+
+// Feature 35: learned strategy selection. Candidate strategies are evaluated
+// against the current generic circumstance bucket using real correction and
+// confirmation outcomes from persisted state; unsupported strategies stay
+// neutral. A merged candidate uses its most favorable supported family.
+const STRATEGY_OFF = Object.freeze({
+  mode: 'off', active: false, applied: false, factor: 1, family: 'other', selectedFamily: 'other',
+  families: ['other'], reliability: 0.5, globalReliability: 0.5, confidence: 0, uncertainty: 'none',
+  source: 'prior', evidenceCount: 0, delta: 0, reason: 'feature-off', bucket: 'unknown'
+});
+
+export function strategyFactorForCandidate(c, { language, strategyState = null, bucket = 'unknown', options = {} } = {}) {
+  const bounds = {
+    ...STRATEGY_BOUNDS, gain: options.strategyGain ?? 0.5,
+    minFactor: options.strategyMinFactor ?? 0.70, maxFactor: options.strategyMaxFactor ?? 1.30
+  };
+  if (!language?.features?.strategySelection) return { ...STRATEGY_OFF, bucket, bounds };
+  return strategyCandidateFactor(c, { state: strategyState, bucket, bounds });
 }
 
 // Neural activity for this input. In 'off' mode no activity and no readout
@@ -946,6 +969,18 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const noveltyProfile = language.features?.noveltyDetection && typeof language.noveltyProfile === 'function'
     ? language.noveltyProfile(noveltyKeys)
     : { mode: 'off', active: false, status: 'off', score: 0, reason: 'unavailable' };
+  // Generic circumstance bucket for learned strategy selection, derived only
+  // from computation-trace properties of this turn.
+  const strategyBucket = strategyBucketFor({
+    novelty: noveltyProfile?.status || 'off',
+    coverage: coverageKeys.length ? (bestVerbatimCoverage >= coverageKeys.length ? 'full' : (bestVerbatimCoverage > 0 ? 'partial' : 'none')) : 'empty',
+    guidance: profile?.keys?.length ? ((profile.strength ?? 0) >= 0.5 ? 'strong' : 'weak') : 'none',
+    context: prevKeys.length > 0,
+    plan: !!(subgoalProfile?.active && subgoalProfile.matched),
+    constraint: constraintProfile?.active && constraintProfile.matchedRules?.length ? (constraintProfile.decisive ? 'decisive' : 'matched') : 'none',
+    temporal: temporalQuery.queryTime !== null ? 'historical' : 'current',
+    entity: !!(entityProfile?.resolved && entityProfile.referent)
+  });
   for (const c of candidates) {
     const keys = language.keyList(c.text);
     c.relevanceScore = c.baseRelevance || 0;
@@ -1165,6 +1200,23 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     c.creditReason = credit.reason;
     c.creditMatchedKeys = credit.matchedKeys;
     c.creditTotalNegative = credit.totalNegative;
+    // Learned strategy selection over generic generation families.
+    const strategy = strategyFactorForCandidate(c, {
+      language, strategyState: options.strategyState, bucket: strategyBucket, options: cfg
+    });
+    c.strategyFamily = strategy.family;
+    c.strategyFamilies = strategy.families;
+    c.strategySelectedFamily = strategy.selectedFamily;
+    c.strategyFactor = strategy.factor;
+    c.strategyReliability = strategy.reliability;
+    c.strategyGlobalReliability = strategy.globalReliability;
+    c.strategyConfidence = strategy.confidence;
+    c.strategyUncertainty = strategy.uncertainty;
+    c.strategySource = strategy.source;
+    c.strategyEvidenceCount = strategy.evidenceCount;
+    c.strategyDelta = strategy.delta;
+    c.strategyReason = strategy.reason;
+    c.strategyBucket = strategyBucket;
     // Bound frame variables are role substitutions, not class slots; do not
     // apply the mismatch penalty to repeated-variable binding frames.
     const abstractionFactor = c.abstractionFit < 0 && language.features?.conceptAbstraction && !(c.bindings && c.bindings.length)
@@ -1233,7 +1285,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     const rawCredit = c.creditFactor ?? 1;
     const creditNorm = maxCredit > 0 ? rawCredit / maxCredit : 1;
     c.creditFactorNormalized = +creditNorm.toFixed(4);
-    c.final *= normalized * novNorm * constraintNorm * causalNorm * attributionNorm * creditNorm;
+    c.final *= normalized * novNorm * constraintNorm * causalNorm * attributionNorm * creditNorm * (c.strategyFactor ?? 1);
   }
   // Indirect evidence changes selection only when one retrieved candidate
   // explains the input distinctly better than every other retrieved candidate.
@@ -1433,6 +1485,13 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
         penalizedCandidates: candidates.filter(c => (c.creditFactor ?? 1) < 1).length,
         minFactor: candidates.reduce((m, c) => Math.min(m, c.creditFactor ?? 1), 1)
       },
+      strategy: {
+        mode: language.features?.strategySelection ? 'learned' : 'off', active: !!language.features?.strategySelection,
+        bucket: strategyBucket,
+        boostedCandidates: candidates.filter(c => (c.strategyFactor ?? 1) > 1).length,
+        discountedCandidates: candidates.filter(c => (c.strategyFactor ?? 1) < 1).length,
+        selectedFamily: chosen.strategySelectedFamily || chosen.strategyFamily || null
+      },
       novelty: { mode: noveltyProfile?.mode || 'off', status: noveltyProfile?.status || 'off', score: noveltyProfile?.score || 0, confidencePenalty: +noveltyPenalty.toFixed(4) },
       contradiction: contradictionProfile && contradictionProfile.active ? {
         groupId: contradictionProfile.groupId, kind: contradictionProfile.kind,
@@ -1482,6 +1541,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       competition,
       refinement,
       hedge: hedged ? { style: 'learned-alternatives', alternativeCount: 2 } : null,
+    strategyBucket,
     hedgeText: hedged ? hedgeText : null,
     guidanceKeys,
     guidance: profile ? {

@@ -121,6 +121,25 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     rules: (cs.rules || []).map(r => ({ id: r.id, antecedentCount: (r.antecedent || []).length, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length })),
     implications: (cs.implications || []).map(r => ({ id: r.id, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length }))
   });
+  const redactStrategySummary = st => st ? ({
+    mode: st.mode, active: !!st.active, eventCount: st.eventCount ?? 0,
+    contextCount: st.contextCount ?? 0, familyCount: st.familyCount ?? 0,
+    totals: st.totals ? { ...st.totals } : null, bounds: st.bounds ? { ...st.bounds } : null,
+    families: (st.families || []).map(f => ({ family: f.family, success: f.success, failure: f.failure, lastTurn: f.lastTurn ?? null })),
+    contexts: (st.contexts || []).map(c => ({
+      bucket: c.bucket, strategyCount: (c.strategies || []).length,
+      totalSuccess: (c.strategies || []).reduce((n, s) => n + (s.success || 0), 0),
+      totalFailure: (c.strategies || []).reduce((n, s) => n + (s.failure || 0), 0),
+      strategies: (c.strategies || []).map(s => ({ family: s.family, success: s.success, failure: s.failure, lastTurn: s.lastTurn ?? null }))
+    })),
+    last: st.last ? {
+      applied: !!st.last.applied, reason: st.last.reason, eventId: st.last.eventId, at: st.last.at,
+      turn: st.last.turn, source: st.last.source, messageId: st.last.messageId,
+      family: st.last.family, bucket: st.last.bucket, outcome: st.last.outcome, confidence: st.last.confidence,
+      previousSuccess: st.last.previousSuccess, previousFailure: st.last.previousFailure,
+      totalSuccess: st.last.totalSuccess, totalFailure: st.last.totalFailure
+    } : null
+  }) : null;
   const redactCreditAssignment = a => a ? ({
     mode: a.mode, active: !!a.active, eventCount: a.eventCount, keyCount: a.keyCount,
     totals: a.totals, bounds: a.bounds,
@@ -579,6 +598,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     }
     if (copy.attribution) copy.attribution = redactAttribution(copy.attribution);
     if (copy.creditAssignment) copy.creditAssignment = redactCreditAssignment(copy.creditAssignment);
+    if (copy.strategySelection) copy.strategySelection = redactStrategySummary(copy.strategySelection);
     return copy;
   };
   const redactStats = stats => {
@@ -605,6 +625,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (s.outcome) s.outcome = redactOutcomeState(s.outcome);
     if (s.attribution) s.attribution = redactAttribution(s.attribution);
     if (s.creditAssignment) s.creditAssignment = redactCreditAssignment(s.creditAssignment);
+    if (s.strategySelection) s.strategySelection = redactStrategySummary(s.strategySelection);
     if (s.novelty) {
       const n = s.novelty;
       s.novelty = {
