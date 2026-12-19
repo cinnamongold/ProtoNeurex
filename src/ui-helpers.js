@@ -85,6 +85,29 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       revisions: h.revisions, baseScore: h.baseScore, docCount: (h.docIds || []).length, contextKeyCount: (h.contextKeys || []).length
     }))
   });
+  const redactSubgoalProfile = p => ({
+    mode: p.mode, active: !!p.active, matched: !!p.matched, reason: p.reason, frameCount: p.frameCount || 0,
+    patternLength: (p.patternKeys || p.goalPattern || []).length,
+    fixedAnchors: p.fixedAnchors || 0, slotPos: p.slotPos ?? null, support: p.support || 0,
+    subgoalCount: p.subgoalCount || 0, confidence: p.confidence, uncertainty: p.uncertainty,
+    dependencyCount: (p.dependencies || []).length, compositeDocCount: (p.compositeDocIds || []).length,
+    subgoals: (p.subgoals || []).map(s => ({
+      index: s.index, replyKeyCount: (s.replyKeys || []).length, dependsOn: (s.dependsOn || []).slice(),
+      support: s.support, docCount: (s.docIds || []).length, learnedFromCount: (s.learnedFromSkeletons || []).length
+    })),
+    bounds: p.bounds
+  });
+  const redactSubgoalState = ss => ({
+    mode: ss.mode, active: !!ss.active, frameCount: ss.frameCount || 0, bounds: ss.bounds,
+    frames: (ss.frames || []).map(f => ({
+      patternLength: (f.patternKeys || []).length, slotPos: f.slotPos, support: f.support,
+      compositeDocCount: (f.compositeDocIds || []).length,
+      components: (f.components || []).map(c => ({
+        skeletonLength: (c.skeleton || []).length, replyKeyCount: (c.replyKey || '').split(' ').filter(Boolean).length,
+        support: c.support, docCount: (c.docIds || []).length
+      }))
+    }))
+  });
   const redactTurn = turn => {
     if (!turn || includeChat) return JSON.parse(JSON.stringify(turn));
     const copy = JSON.parse(JSON.stringify(turn));
@@ -136,6 +159,15 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
           mode: c.goal.mode, active: !!c.goal.active, applied: !!c.goal.applied, matched: !!c.goal.matched,
           factor: c.goal.factor, gain: c.goal.gain, confidence: c.goal.confidence, reason: c.goal.reason,
           goalId: c.goal.goalId || null, hypothesisCount: c.goal.hypothesisCount || 0
+        };
+      }
+      if (c.subgoals) {
+        out.subgoals = {
+          mode: c.subgoals.mode, active: !!c.subgoals.active, matched: !!c.subgoals.matched,
+          factor: c.subgoals.factor, gain: c.subgoals.gain, frameId: c.subgoals.frameId || null,
+          coverage: c.subgoals.coverage, matchedSubgoals: c.subgoals.matchedSubgoals || 0,
+          subgoalCount: c.subgoals.subgoalCount || 0, confidence: c.subgoals.confidence,
+          reason: c.subgoals.reason, dependencyCount: (c.subgoals.dependsOn || []).length
         };
       }
       if (Array.isArray(out.sources)) out.sources = out.sources.map(() => 'redacted');
@@ -239,6 +271,8 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (copy.hedge) copy.hedge = { style: copy.hedge.style, alternativeCount: copy.hedge.alternativeCount };
     if (copy.goals) copy.goals = redactGoalProfile(copy.goals);
     if (copy.goalState) copy.goalState = redactGoalState(copy.goalState);
+    if (copy.subgoals) copy.subgoals = redactSubgoalProfile(copy.subgoals);
+    if (copy.subgoalState) copy.subgoalState = redactSubgoalState(copy.subgoalState);
     if (copy.inquiry) {
       const iq = copy.inquiry;
       copy.inquiry = {
@@ -383,6 +417,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       };
     }
     if (s.goals) s.goals = redactGoalState(s.goals);
+    if (s.subgoals) s.subgoals = redactSubgoalState(s.subgoals);
     if (s.novelty) {
       const n = s.novelty;
       s.novelty = {

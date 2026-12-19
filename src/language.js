@@ -96,6 +96,7 @@ export class LanguageModel {
     this.keyDocCounts = new Map();
     this.inquiryFrames = [];
     this.goalHypotheses = [];
+    this.subgoalFrames = [];
     this.episodic = {
       postings: new Map(), docById: new Map(), docTags: new Map(), docConceptTags: new Map(),
       docOrder: new Map(), dirtyConcept: new Set(), updates: 0, conceptUpdates: 0, lastQuery: null
@@ -2234,6 +2235,7 @@ export class LanguageModel {
     this._buildNoveltyStats();
     this._buildInquiries();
     this._buildGoalHypotheses();
+    this._buildSubgoalFrames();
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
     this.totals.guidanceRecords = this.docs.filter(d => d.guidanceKeys.length).length;
@@ -3474,6 +3476,247 @@ export class LanguageModel {
         confirmations: h.confirmations, correctedDocs: h.correctedDocs, revisions: h.revisions, baseScore: h.baseScore
       })),
       bounds: { maxHypotheses: 256, goalGain: 0.3 }
+    };
+  }
+
+  // Feature 26: subgoal decomposition. A reusable decomposition is induced
+  // from observed examples only: a composite reply that contains the complete
+  // learned replies of at least two component experiences, with reusable
+  // input patterns across examples. No task checklist or action words are
+  // built in. Frames keep component provenance, learned reply text and
+  // dependency links inferred from shared reply/input keys.
+  _subgoalLexical(keys) {
+    return (keys || []).filter(k => this._isLexicalKey(k));
+  }
+
+  _buildSubgoalFrames() {
+    this.subgoalFrames = [];
+    if (!this.features.subgoalDecomposition) return;
+    const docs = this.docs.slice(0, 512);
+    const keyDocs = new Map();
+    for (const d of docs) {
+      const keys = [...new Set(this._subgoalLexical(d.inputKeys))];
+      d._subgoalInputLex = keys;
+      d._subgoalReplyLex = [...new Set(this._subgoalLexical(d.replyKeys))];
+      for (const k of keys) {
+        if (!keyDocs.has(k)) keyDocs.set(k, []);
+        const list = keyDocs.get(k);
+        if (list.length < 48) list.push(d);
+      }
+    }
+    // 1. Find composite experiences with at least two complete learned
+    // component replies contained in the composite reply.
+    const composites = [];
+    for (const d of docs) {
+      const dRep = new Set(d._subgoalReplyLex);
+      if (d._subgoalInputLex.length < 2 || dRep.size < 2) continue;
+      const seen = new Set();
+      const cand = [];
+      for (const k of d._subgoalInputLex) {
+        for (const c of keyDocs.get(k) || []) {
+          if (c.id === d.id || seen.has(c.id)) continue;
+          seen.add(c.id);
+          const crep = c._subgoalReplyLex;
+          if (!crep.length || crep.length >= dRep.size) continue;
+          if (!crep.every(x => dRep.has(x))) continue;
+          if (!c._subgoalInputLex.some(x => d._subgoalInputLex.includes(x))) continue;
+          const firstPos = Math.min(...crep.map(x => this._subgoalLexical(d.replyKeys).indexOf(x)).filter(i => i >= 0));
+          cand.push({ doc: c, replySet: crep, size: crep.length, firstPos: Number.isFinite(firstPos) ? firstPos : 999 });
+        }
+      }
+      if (cand.length < 2) continue;
+      cand.sort((a, b) => b.size - a.size || a.firstPos - b.firstPos || a.doc.id.localeCompare(b.doc.id));
+      const chosen = [];
+      const covered = new Set();
+      for (const link of cand) {
+        // Skip a component whose full reply is already covered by a larger
+        // chosen component (sub-replies do not add a separate step).
+        if (link.replySet.every(k => covered.has(k))) continue;
+        chosen.push(link);
+        for (const k of link.replySet) covered.add(k);
+        if (chosen.length >= 6) break;
+      }
+      if (chosen.length < 2) continue;
+      chosen.sort((a, b) => a.firstPos - b.firstPos || a.doc.id.localeCompare(b.doc.id));
+      composites.push({ doc: d, links: chosen });
+      if (composites.length >= 64) break;
+    }
+    if (composites.length < 2) return;
+    // 2. Learn a goal pattern from composites with the same lexical length
+    // that differ at exactly one input position (one open slot) and share
+    // fixed anchor keys.
+    const groups = new Map();
+    for (let i = 0; i < composites.length; i++) {
+      for (let j = i + 1; j < composites.length; j++) {
+        const A = composites[i].doc._subgoalInputLex;
+        const B = composites[j].doc._subgoalInputLex;
+        if (A.length !== B.length || A.length < 2) continue;
+        const diff = [];
+        for (let p = 0; p < A.length; p++) if (A[p] !== B[p]) diff.push(p);
+        if (diff.length !== 1) continue;
+        const slotPos = diff[0];
+        const fixed = A.length - 1;
+        if (fixed < 1) continue;
+        const patternKeys = A.map((k, p) => p === slotPos ? '*' : k);
+        const patternId = patternKeys.join('|');
+        let g = groups.get(patternId);
+        if (!g) { g = { patternKeys, slotPos, compositeIds: new Set(), members: [] }; groups.set(patternId, g); }
+        for (const comp of [composites[i], composites[j]]) {
+          if (!g.compositeIds.has(comp.doc.id)) {
+            g.compositeIds.add(comp.doc.id);
+            g.members.push(comp);
+          }
+        }
+      }
+    }
+    // 3. For each pattern, derive component skeletons by replacing the slot
+    // value in component inputs with '*'; keep skeletons observed with at
+    // least two composite examples.
+    const frameMap = new Map();
+    for (const g of groups.values()) {
+      if (g.members.length < 2) continue;
+      for (const comp of g.members) {
+        const slotValue = comp.doc._subgoalInputLex[g.slotPos];
+        const comps = [];
+        let valid = true;
+        for (const link of comp.links) {
+          const lex = link.doc._subgoalInputLex;
+          const skeleton = lex.map(k => k === slotValue ? '*' : k);
+          const replyKey = link.doc._subgoalReplyLex.join(' ');
+          if (!replyKey) { valid = false; break; }
+          const sig = skeleton.join(' ') + '>' + replyKey;
+          const prev = comps.find(c => c.sig === sig);
+          if (prev) {
+            if (!prev.docIds.includes(link.doc.id)) prev.docIds.push(link.doc.id);
+            prev.support += Math.max(1, Number(link.doc.rec.support) || 1);
+          } else {
+            comps.push({
+              sig, skeleton, replyKey, replyKeys: link.doc._subgoalReplyLex.slice(),
+              replyText: link.doc.rec.reply, docIds: [link.doc.id],
+              support: Math.max(1, Number(link.doc.rec.support) || 1), firstPos: link.firstPos
+            });
+          }
+        }
+        if (!valid || comps.length < 2) continue;
+        comps.sort((a, b) => a.firstPos - b.firstPos || a.sig.localeCompare(b.sig));
+        const frameKey = g.patternKeys.join('|') + '::' + comps.map(c => c.sig).join('||');
+        let f = frameMap.get(frameKey);
+        if (!f) {
+          f = {
+            id: 'subgoal_' + (this.subgoalFrames.length + frameMap.size), patternKeys: g.patternKeys.slice(),
+            slotPos: g.slotPos, compositeDocIds: [], components: [], support: 0, docIds: []
+          };
+          frameMap.set(frameKey, f);
+        }
+        if (!f.compositeDocIds.includes(comp.doc.id)) {
+          f.compositeDocIds.push(comp.doc.id);
+          f.support += Math.max(1, Number(comp.doc.rec.support) || 1);
+        }
+        for (const c of comps) {
+          let fc = f.components.find(x => x.sig === c.sig);
+          if (!fc) {
+            fc = { sig: c.sig, skeleton: c.skeleton.slice(), replyKey: c.replyKey, replyKeys: c.replyKeys.slice(), replyText: c.replyText, docIds: [], support: 0 };
+            f.components.push(fc);
+          }
+          fc.support += c.support;
+          for (const id of c.docIds) if (!fc.docIds.includes(id)) fc.docIds.push(id);
+          if (!f.docIds.includes(comp.doc.id)) f.docIds.push(comp.doc.id);
+        }
+      }
+    }
+    for (const f of frameMap.values()) {
+      if (f.support < 2 || f.components.length < 2) continue;
+      this.subgoalFrames.push(f);
+    }
+    // Keep the reply-position order established when each frame was built.
+    this.subgoalFrames = this.subgoalFrames
+      .sort((a, b) => b.support - a.support || a.id.localeCompare(b.id))
+      .slice(0, 64)
+      .map((f, i) => ({ ...f, id: 'subgoal_' + i, compositeDocIds: f.compositeDocIds.slice(0, 16), components: f.components.slice(0, 8).map(c => ({ ...c, docIds: c.docIds.slice(0, 16) })) }));
+  }
+
+  subgoalProfile(inputKeys = [], profile = null) {
+    const off = { mode: 'off', active: false, matched: false, reason: 'feature-off', frameCount: 0, frameId: null, goalPattern: [], slotValues: {}, subgoals: [], subgoalCount: 0, confidence: 0, uncertainty: 'off', bounds: { maxFrames: 64, maxSubgoals: 8, subgoalGain: 0.4 } };
+    if (!this.features.subgoalDecomposition) return off;
+    const keys = this._subgoalLexical(inputKeys);
+    const candidates = [];
+    for (const f of this.subgoalFrames) {
+      if (keys.length !== f.patternKeys.length) continue;
+      let ok = true;
+      for (let i = 0; i < keys.length; i++) {
+        if (f.patternKeys[i] !== '*' && f.patternKeys[i] !== keys[i]) { ok = false; break; }
+      }
+      if (!ok) continue;
+      candidates.push(f);
+    }
+    if (!candidates.length) return { ...off, mode: 'subgoals', reason: this.subgoalFrames.length ? 'no-matching-decomposition-frame' : 'no-learned-decomposition', frameCount: this.subgoalFrames.length, uncertainty: 'none' };
+    candidates.sort((a, b) => b.support - a.support || b.components.length - a.components.length || a.id.localeCompare(b.id));
+    const frame = candidates[0];
+    const slotValues = { [frame.slotPos]: keys[frame.slotPos] };
+    const subgoals = [];
+    for (const c of frame.components.slice(0, 8)) {
+      const inputKeys = c.skeleton.map(k => k === '*' ? keys[frame.slotPos] : k);
+      const inputKey = inputKeys.join(' ');
+      const inputText = inputKeys.join(' ');
+      const dependsOn = [];
+      for (let j = 0; j < subgoals.length; j++) {
+        const prev = subgoals[j];
+        if (prev.replyKeys.some(k => inputKeys.includes(k))) dependsOn.push(prev.index);
+      }
+      subgoals.push({
+        index: subgoals.length + 1, inputKey, inputText, inputKeys,
+        replyKey: c.replyKey, replyKeys: c.replyKeys.slice(), replyText: c.replyText,
+        dependsOn, support: c.support, docIds: c.docIds.slice(0, 8),
+        learnedFromSkeletons: [c.sig]
+      });
+    }
+    const avgCompSupport = frame.components.reduce((n, c) => n + c.support, 0) / Math.max(1, frame.components.length);
+    const confidence = +Math.min(0.92, 0.35 + 0.15 * frame.support + 0.05 * Math.min(4, avgCompSupport)).toFixed(4);
+    const fixedAnchors = frame.patternKeys.filter(k => k !== '*').length;
+    return {
+      mode: 'subgoals', active: true, matched: true, reason: 'learned-decomposition-frame-match',
+      frameCount: this.subgoalFrames.length, frameId: frame.id,
+      goalPattern: frame.patternKeys.map((k, i) => k === '*' ? keys[i] : k),
+      patternKeys: frame.patternKeys.slice(), slotPos: frame.slotPos, slotValues,
+      fixedAnchors, subgoals, subgoalCount: subgoals.length,
+      compositeDocIds: frame.compositeDocIds.slice(), support: frame.support,
+      dependencies: subgoals.flatMap(s => s.dependsOn.map(d => ({ from: d, to: s.index }))),
+      confidence, uncertainty: frame.support >= 3 && confidence >= 0.7 ? 'low' : 'moderate',
+      bounds: { maxFrames: 64, maxSubgoals: 8, subgoalGain: 0.4 }
+    };
+  }
+
+  subgoalCandidate(inputKeys, candidateText, profile = null, { gain = 0.4 } = {}) {
+    const base = { mode: 'subgoals', active: true, matched: false, factor: 1, gain, frameId: null, coverage: 0, matchedSubgoals: 0, subgoalCount: 0, confidence: 0, reason: null, dependsOn: [] };
+    if (!this.features.subgoalDecomposition) return { ...base, mode: 'off', active: false, reason: 'feature-off' };
+    const p = profile && profile.mode === 'subgoals' ? profile : this.subgoalProfile(inputKeys);
+    if (!p.active) return { ...base, active: false, reason: p.reason || 'no-learned-decomposition' };
+    const replyKeys = new Set(this._subgoalLexical(this.keyList(String(candidateText ?? ''))));
+    const union = new Set();
+    let matchedSubgoals = 0;
+    for (const s of p.subgoals) {
+      let hit = true;
+      for (const k of s.replyKeys) { union.add(k); if (!replyKeys.has(k)) hit = false; }
+      if (hit) matchedSubgoals++;
+    }
+    const coverage = union.size ? [...union].filter(k => replyKeys.has(k)).length / union.size : 0;
+    const allCovered = matchedSubgoals === p.subgoals.length && p.subgoals.length > 0;
+    const out = { ...base, active: true, matched: coverage > 0, factor: 1, frameId: p.frameId, coverage: +coverage.toFixed(4), matchedSubgoals, subgoalCount: p.subgoals.length, confidence: p.confidence, dependsOn: p.dependencies.map(d => ({ ...d })) };
+    if (!(coverage > 0)) return { ...out, reason: 'candidate-does-not-cover-subgoals' };
+    const factor = 1 + gain * p.confidence * coverage * (allCovered ? 1.25 : 0.5);
+    return { ...out, factor: +factor.toFixed(4), reason: allCovered ? 'covers-all-learned-subgoals' : 'covers-some-learned-subgoals' };
+  }
+
+  subgoalSummary() {
+    if (!this.features.subgoalDecomposition) return { mode: 'off', active: false, frameCount: 0, frames: [], bounds: { maxFrames: 64, maxSubgoals: 8, subgoalGain: 0.4 } };
+    return {
+      mode: 'subgoals', active: true, frameCount: this.subgoalFrames.length,
+      frames: this.subgoalFrames.slice(0, 16).map(f => ({
+        id: f.id, patternKeys: f.patternKeys.slice(), slotPos: f.slotPos, support: f.support,
+        compositeDocIds: f.compositeDocIds.slice(),
+        components: f.components.map(c => ({ skeleton: c.skeleton.slice(), sig: c.sig, replyKey: c.replyKey, replyText: c.replyText, support: c.support, docIds: c.docIds.slice() }))
+      })),
+      bounds: { maxFrames: 64, maxSubgoals: 8, subgoalGain: 0.4 }
     };
   }
 

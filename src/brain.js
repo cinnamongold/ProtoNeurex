@@ -1171,6 +1171,7 @@ export class Brain {
         neural: +c.neuralAlignment.toFixed(4), guidance: +c.guidance.toFixed(4),
         assoc: +(c.assoc ?? 0).toFixed(4), coverage: c.coverage ?? 0, sense: +(c.sense ?? 0).toFixed(4),
         goal: c.goal || null, goalFactor: c.goalFactor ?? 1,
+        subgoals: c.subgoals || null, subgoalFactor: c.subgoalFactor ?? 1,
         abstraction: +(c.abstractionFit ?? 0).toFixed(2), bindings: c.bindings || [],
         relation: c.relation || null, phrase: c.phrase || null, role: c.role || null, agreement: c.agreement || null, analogy: c.analogy || null, contradiction: c.contradiction || null,
         belief: c.belief || null, beliefFactor: c.beliefFactor ?? 1,
@@ -1201,6 +1202,8 @@ export class Brain {
       senses: result.senses || null,
       goals: result.goals || null,
       goalState: this.language.goalSummary ? this.language.goalSummary() : null,
+      subgoals: result.subgoals || null,
+      subgoalState: this.language.subgoalSummary ? this.language.subgoalSummary() : null,
       senseSummary: result.senseSummary || null,
       abstractions: result.abstractions || null,
       relations: result.relations || null,
@@ -1276,6 +1279,11 @@ export class Brain {
         reason: result.goals.reason
       } : null,
       ...(hedgedReply ? { alternatives: calibration.alternatives.slice() } : {}),
+      plan: result.subgoals?.active && result.subgoals.matched ? {
+        frameId: result.subgoals.frameId, goalPattern: result.subgoals.goalPattern,
+        subgoals: result.subgoals.subgoals.map(s => ({ index: s.index, inputKey: s.inputKey, inputText: s.inputText, replyKey: s.replyKey, replyText: s.replyText, dependsOn: s.dependsOn.slice(), docIds: s.docIds.slice() })),
+        dependencies: result.subgoals.dependencies, support: result.subgoals.support, confidence: result.subgoals.confidence
+      } : null,
       inquiry: inquiryAsked ? { frameId: inquiry.frameId, optionCount: inquiry.optionCount, expectedInfoGain: inquiry.expectedInfoGain, entropy: inquiry.entropy, helpfulness: inquiry.helpfulness } : null,
       inquiryOutcome: resolvedInquiry ? { frameId: resolvedInquiry.frameId, outcome: resolvedInquiry.outcome, selectedOption: resolvedInquiry.selectedOption || null } : null,
       confidence: calibration?.active ? calibration.confidence : null,
@@ -1460,6 +1468,7 @@ export class Brain {
       interference: this.language.interferenceSummary ? this.language.interferenceSummary() : null,
       replay: this.replaySummary(),
       goals: this.language.goalSummary ? this.language.goalSummary() : null,
+      subgoals: this.language.subgoalSummary ? this.language.subgoalSummary() : null,
       novelty: this.language.noveltySummary ? this.language.noveltySummary() : null,
       calibration: this.calibrationSummary(),
       inquiry: this.inquirySummary(),

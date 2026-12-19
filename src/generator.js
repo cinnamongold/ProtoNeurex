@@ -41,6 +41,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   temporalGain: 0.5,
   temporalStalePenalty: 0.75,
   goalGain: 0.3,
+  subgoalGain: 0.4,
   selectionTemperature: 0.48
 });
 
@@ -125,6 +126,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const goalProfile = goalProfileRaw && useTemporal && parsedTemporal.queryTime !== null
     ? { ...goalProfileRaw, applied: false, reason: 'temporal-historical-query' }
     : goalProfileRaw;
+  const subgoalProfile = typeof language.subgoalProfile === 'function'
+    ? language.subgoalProfile(inputKeys)
+    : null;
   const neuralCtx = neuralContext(neural, inputIds, { mode: neuralMode, seed });
   const activity = neuralCtx.activity;
   const rng = makeRng(seed >>> 0);
@@ -655,6 +659,10 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       ? language.goalCandidate(inputKeys, c.text, goalProfile, { gain: cfg.goalGain })
       : { mode: 'off', active: false, applied: false, matched: false, factor: 1, gain: cfg.goalGain, goalId: null, topReplyKey: null, confidence: 0, reason: 'feature-off' };
     c.goalFactor = c.goal?.factor ?? 1;
+    c.subgoals = language.features?.subgoalDecomposition && typeof language.subgoalCandidate === 'function'
+      ? language.subgoalCandidate(inputKeys, c.text, subgoalProfile, { gain: cfg.subgoalGain })
+      : { mode: 'off', active: false, matched: false, factor: 1, gain: cfg.subgoalGain, frameId: null, coverage: 0, matchedSubgoals: 0, subgoalCount: 0, confidence: 0, reason: 'feature-off', dependsOn: [] };
+    c.subgoalFactor = c.subgoals?.factor ?? 1;
     c.contradiction = typeof language.contradictionCandidate === 'function'
       ? language.contradictionCandidate(keys, contradictionProfile)
       : null;
@@ -841,6 +849,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       * (1 + 0.22 * c.context)
       * (1 + cfg.senseGain * c.sense)
       * c.goalFactor
+      * c.subgoalFactor
       * (c.contradiction?.factor ?? 1)
       * (1 + cfg.phraseGain * (c.phrase ? 1.8 : 0))
       * (1 + cfg.roleGain * (c.role ? 0.1 : 0))
@@ -1053,6 +1062,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     concepts: typeof language.conceptSummary === 'function' ? language.conceptSummary(inputKeys, 3) : null,
     senses: senseProfile || null,
     goals: goalProfile || null,
+    subgoals: subgoalProfile || null,
     senseSummary: typeof language.senseSummary === 'function' ? language.senseSummary(inputKeys) : null,
     abstractions: typeof language.abstractionSummary === 'function' ? language.abstractionSummary(inputKeys) : null,
     relations: typeof language.relationSummary === 'function' ? language.relationSummary(inputKeys) : null,
