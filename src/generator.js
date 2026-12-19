@@ -93,7 +93,11 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   // query time and is stripped from content matching. Without one the query
   // is current; the raw prompt is untouched when the feature is off.
   const useTemporal = !!language.features?.temporalKnowledge;
-  const temporalQuery = useTemporal ? parseTemporalQuery(rawInputText) : { text: rawInputText, queryTime: null, queryText: null };
+  const parsedTemporal = parseTemporalQuery(rawInputText);
+  // An ISO date annotation is query metadata in both modes: with temporal
+  // knowledge on it selects an interval, with it off the base text is handled
+  // exactly like the same query without a date.
+  const temporalQuery = { text: parsedTemporal.text, queryTime: useTemporal ? parsedTemporal.queryTime : null, queryText: parsedTemporal.queryText };
   const inputText = temporalQuery.text;
   const inputSeg = tokenizer.segment(inputText, { learn: false });
   const inputIds = inputSeg.filter(t => t.id !== UNK_ID && t.text.trim()).map(t => t.id);
@@ -611,8 +615,12 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   }
   const bestNonVerbatimCoverage = candidates.reduce((m, c) => c.verbatim ? m : Math.max(m, c.coverage || 0), 0);
   const recentSigs = recentOutputs.map(signature);
+  // Novelty looks only at content keys, and a temporal annotation is query
+  // metadata rather than new content whether or not temporal recall is on.
+  const noveltyKeySource = parsedTemporal.queryTime !== null ? language.keyList(parsedTemporal.text) : inputKeys;
+  const noveltyKeys = [...new Set(language.contentKeys(noveltyKeySource))];
   const noveltyProfile = language.features?.noveltyDetection && typeof language.noveltyProfile === 'function'
-    ? language.noveltyProfile(inputKeys)
+    ? language.noveltyProfile(noveltyKeys)
     : { mode: 'off', active: false, status: 'off', score: 0, reason: 'unavailable' };
   for (const c of candidates) {
     const keys = language.keyList(c.text);
@@ -778,7 +786,12 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       // Only discount verbatim reuse that is still competitive on input
       // coverage; a low-coverage stored reply is already handled by the
       // composition/coverage bonus and must not be double-penalized.
-      if (c.verbatim && noveltyProfile.score > 0 && c.coverage >= bestNonVerbatimCoverage) {
+      const unknownShare = noveltyProfile.keyCount ? (noveltyProfile.unknownCount || 0) / noveltyProfile.keyCount : 0;
+      const novelShareEligible = noveltyProfile.status !== 'novel' || unknownShare >= 0.25;
+      // Do not discount a reuse that is already grounded by an active contextual
+      // sense or by a learned typo-tolerant template; those are not blind reuse.
+      const groundedReuse = c.sense > 0 || (c.origins || []).includes('fuzzy-template');
+      if (c.verbatim && noveltyProfile.score > 0 && c.coverage >= bestNonVerbatimCoverage && novelShareEligible && !groundedReuse) {
         if (noveltyProfile.status === 'novel') { factor = 1 - cfg.noveltyReusePenalty * noveltyProfile.score; reason = 'discount-verbatim-reuse-novel'; }
         else if (noveltyProfile.status === 'paraphrase') { factor = 1 - cfg.noveltyReusePenalty * 0.35 * noveltyProfile.score; reason = 'discount-verbatim-reuse-paraphrase'; }
         else if (noveltyProfile.status === 'rare-known') { factor = 1 - cfg.noveltyReusePenalty * 0.25 * noveltyProfile.score; reason = 'discount-verbatim-reuse-rare'; }
@@ -894,7 +907,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const indirectStrength = pool[0].indirectBoosted ? Math.min(1, pool[0].indirectExplain || 0) : 0;
   const entityStrength = pool[0].entityContinuity?.matched ? Math.min(1, pool[0].entityContinuity.confidence || 0) : 0;
   const wmStrength = pool[0].wm?.strength || 0;
-  let confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength + 0.5 * indirectStrength + 0.4 * entityStrength + 0.35 * wmStrength));
+  const temporalStrength = pool[0].temporal && pool[0].temporalFactor > 1 ? Math.min(1, pool[0].temporalFactor - 1) : 0;
+  let confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength + 0.5 * indirectStrength + 0.4 * entityStrength + 0.35 * wmStrength + 0.4 * temporalStrength));
   if (conflicted) confidence = Math.max(0, confidence - 0.5 * Math.max(0.2, contradictionProfile.uncertainty || 0.5));
   else if (unresolvedConflict) confidence = Math.max(0, confidence - 0.15);
   const noveltyPenalty = noveltyProfile?.active ? cfg.noveltyUncertainty * (noveltyProfile.score || 0) : 0;
@@ -954,7 +968,17 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     const conflictUncertainty = (unresolvedConflict && contradictionProfile?.active) ? Math.max(0, contradictionProfile.uncertainty || 0) : 0;
     const noveltyPenalty = cfg.calibrationNoveltyPenalty * noveltyScore;
     const conflictPenalty = cfg.calibrationConflictPenalty * conflictUncertainty;
-    const confidenceCal = Math.max(0, Math.min(0.95, 0.1 + 0.4 * evidenceStrength + 0.35 * consistency + 0.15 * outcome - noveltyPenalty - conflictPenalty));
+    // Learned structural construction (typo-tolerant templates, templates,
+    // relations, latent roles, temporal recall) is positive evidence that the
+    // candidate is grounded in learned structure, not a guess from surface words.
+    const originSet = new Set(chosen.origins || []);
+    let constructionBonus = 0;
+    if (originSet.has('fuzzy-template')) constructionBonus += 0.06;
+    for (const tag of ['template', 'relation', 'latent-role', 'temporal']) {
+      if (originSet.has(tag)) constructionBonus += 0.06;
+    }
+    constructionBonus = +Math.min(0.18, constructionBonus).toFixed(4);
+    const confidenceCal = Math.max(0, Math.min(0.95, 0.1 + 0.4 * evidenceStrength + 0.35 * consistency + 0.15 * outcome + constructionBonus - noveltyPenalty - conflictPenalty));
     const altCands = [];
     const seenAlt = new Set();
     for (const c of [chosen, ...candidates]) {
@@ -976,7 +1000,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       alternatives: altCands.map(a => a.text), alternativeFinals: altCands.map(a => a.final),
       components: {
         evidenceStrength: +evidenceStrength.toFixed(4), consistency: +consistency.toFixed(4), outcome: +outcome.toFixed(4),
-        noveltyPenalty: +noveltyPenalty.toFixed(4), conflictPenalty: +conflictPenalty.toFixed(4), outcomeBias
+        noveltyPenalty: +noveltyPenalty.toFixed(4), conflictPenalty: +conflictPenalty.toFixed(4), outcomeBias, constructionBonus
       },
       evidenceIds, supportSum, revisedDocs,
       reason: hedged ? 'low-confidence-learned-alternatives' : (unsure ? 'low-confidence-' + (hedgeSuppressed || 'unhedged') : 'confidence-above-threshold')

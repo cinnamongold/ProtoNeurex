@@ -1187,7 +1187,7 @@ export class Brain {
           matches: (c.correctionEvidence.matches || []).map(m => ({ id: m.id, from: m.from, to: m.to, count: m.count, confidence: m.confidence })),
           mistakes: (c.correctionEvidence.mistakes || []).map(m => ({ id: m.id, from: m.from, to: m.to, count: m.count, confidence: m.confidence }))
         } : { applied: [], matches: [], mistakes: [] },
-        repetition: +c.repetition.toFixed(4), final: +c.final.toFixed(4),
+        repetition: +c.repetition.toFixed(4), final: +c.final.toFixed(6),
         verbatim: c.verbatim, experiences: c.experienceIds,
         approximations: c.approximations || [], paths: c.paths || [],
         indirectExplain: +(c.indirectExplain ?? 0).toFixed(4), indirectPaths: c.indirectPaths || [], indirectBoosted: !!c.indirectBoosted

@@ -273,3 +273,33 @@ test('guidance stays out of hedges, no reliable output stays status, and respons
   }
   assert.ok(novel.diag.calibration.confidence >= 0 && novel.diag.calibration.confidence <= 1);
 });
+
+test('regression: structural construction evidence is recorded and raises confidence honestly', () => {
+  // Same fixture as the stress harness: a typo-tolerant learned template covers
+  // the input entity. The candidate is still novel, so novelty penalty stays,
+  // but grounded construction evidence is recorded and keeps the reply direct.
+  const b = new Brain({ seed: 2025 });
+  for (const [input, replyText] of [
+    ['welcome ivy', 'glad to see ivy!'], ['welcome zora', 'glad to see zora!'],
+    ['fen qal', 'the fen holds qal'], ['fen mor', 'the fen holds mor'],
+    ['dax sees luma', 'luma greets dax warmly'], ['dax sees brik', 'brik greets dax warmly'],
+    ['tova brings kip', 'kip arrives with tova'], ['tova brings nesh', 'nesh arrives with tova'],
+    ['lori at dusk', 'lori rests at dusk.'], ['lori at dawn', 'lori rests at dawn.']
+  ]) b.teach({ input, replyText });
+  let hits = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const r = converse(b, ['wlecome ivy'], seed);
+    const cal = r.diag.calibration;
+    assert.equal(cal.components.constructionBonus, 0.06);
+    assert.equal(cal.components.noveltyPenalty, 0.28);
+    assert.ok(cal.confidence >= cal.threshold, 'grounded construction clears the confidence threshold');
+    assert.equal(cal.hedged, false);
+    assert.equal(r.message.hedged, false);
+    if (r.message.text === 'glad to see ivy!') hits++;
+  }
+  assert.ok(hits >= 4, 'grounded typo correction keeps the learned wording: ' + hits + '/6');
+  // Weak one-row novel case has no structural construction bonus and stays hedged.
+  const weak = converse(oneRowBrain(), ['zumi glorp'], 1);
+  assert.equal(weak.diag.calibration.components.constructionBonus, 0);
+  assert.equal(weak.message.hedged, true);
+});

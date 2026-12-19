@@ -260,3 +260,31 @@ test('honest limits: distributional novelty is bounded, non-semantic and never b
   assert.ok(candidate.noveltyFactor >= 0.2 && candidate.noveltyFactor <= 1);
   assert.ok(r.message.text.length > 0);
 });
+
+test('regression: typo-tolerant reuse stays grounded and temporal annotations are not novelty', () => {
+  const b = fixture();
+  // Temporal annotation is query metadata, not a novel content word, even when
+  // temporal recall is disabled: the dated baseline matches the plain query.
+  const offT = Brain.fromSave(clone(b.snapshot()));
+  offT.setFeature('temporalKnowledge', false);
+  const plain = run(offT, 'luma north', 2);
+  const dated = run(offT, 'luma north 2026-01-05', 2);
+  assert.equal(dated.diag.novelty.status, 'known');
+  assert.equal(dated.diag.novelty.unknownKeys.includes('2026-01-05'), false);
+  assert.equal(dated.message.text, plain.message.text);
+  // Typo-tolerant learned template covers the input entity; it is grounded
+  // reuse, so its candidate is not blindly discounted below an unrelated reply.
+  const s = new Brain({ seed: 2025 });
+  for (const [input, replyText] of [
+    ['welcome ivy', 'glad to see ivy!'], ['welcome zora', 'glad to see zora!'],
+    ['fen qal', 'the fen holds qal'], ['fen mor', 'the fen holds mor']
+  ]) s.teach({ input, replyText });
+  const r = run(s, 'wlecome ivy', 1);
+  const ivy = r.cands.find(c => c.text === 'glad to see ivy!');
+  const zora = r.cands.find(c => c.text === 'glad to see zora!');
+  assert.equal(r.diag.novelty.status, 'novel');
+  assert.ok(ivy.origins.includes('fuzzy-template'));
+  assert.equal(ivy.noveltyFactor, 1);
+  assert.equal(ivy.novelty.reason, 'neutral');
+  assert.ok(ivy.final > zora.final, 'grounded typo-tolerant reuse outranks unrelated name');
+});
