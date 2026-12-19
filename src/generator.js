@@ -29,6 +29,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   sourceReliabilityGain: 0.8,
   sourceNeutral: 0.65,
   entityGain: 1.0,
+  wmGain: 0.8,
   temporalGain: 0.5,
   temporalStalePenalty: 0.75,
   selectionTemperature: 0.48
@@ -78,7 +79,7 @@ function clipTokens(ids, max = 16) {
 }
 
 // Build and score candidates. Returns { status, chosen, candidates, ... }.
-export function buildCandidates({ language, tokenizer, neural, inputText: rawInputText, prevText = '', prevPrevText = '', seed = 1, recentOutputs = [], neuralMode = 'on', entityProfile = null, options = {} }) {
+export function buildCandidates({ language, tokenizer, neural, inputText: rawInputText, prevText = '', prevPrevText = '', seed = 1, recentOutputs = [], neuralMode = 'on', entityProfile = null, wmProfile = null, options = {} }) {
   const cfg = { ...GENERATOR_DEFAULTS, ...options };
   // Temporal knowledge: an explicit ISO-like timestamp selects a historical
   // query time and is stripped from content matching. Without one the query
@@ -685,6 +686,24 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       if (matched) entityFactor = 1 + cfg.entityGain * entityProfile.referent.confidence;
     }
     c.entityFactor = +entityFactor.toFixed(4);
+    // Working memory: older still-active goal/entity keys from before the
+    // immediately previous turn can lift a reply that reactivates them, but
+    // only when the recent-context check did not block the profile.
+    let wmFactor = 1;
+    c.wm = null;
+    if (language.features?.workingMemory && wmProfile?.active && !wmProfile.blockedByRecentContext && wmProfile.focusKeys?.length) {
+      const replyKeys = new Set(language.contentKeys(keys));
+      const matched = wmProfile.focusKeys.filter(fk => replyKeys.has(fk.key));
+      const overlapWeight = matched.reduce((n, fk) => n + (fk.weight || 0), 0);
+      const strength = Math.min(1, overlapWeight);
+      c.wm = {
+        mode: 'working-memory', overlap: +overlapWeight.toFixed(4), strength: +strength.toFixed(4),
+        matchedKeys: matched.map(fk => fk.key).slice(0, 6), matchedInput: wmProfile.matchedKeys.slice(0, 6),
+        olderGoalTurns: wmProfile.olderGoals.map(g => g.turn).slice(0, 4), unresolved: wmProfile.unresolved.length
+      };
+      if (strength > 0) wmFactor = 1 + cfg.wmGain * strength;
+    }
+    c.wmFactor = +wmFactor.toFixed(4);
     // Source reliability weights supporting citations by their observed
     // confirmation/correction history. Unknown or uncited sources stay 1.
     const source = language.features?.sourceReliability && typeof language.sourceWeightFor === 'function'
@@ -717,6 +736,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       * beliefFactor
       * temporalFactor
       * entityFactor
+      * wmFactor
       * source.factor
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
@@ -769,7 +789,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const analogyStrength = pool[0].analogy ? 1 : 0;
   const indirectStrength = pool[0].indirectBoosted ? Math.min(1, pool[0].indirectExplain || 0) : 0;
   const entityStrength = pool[0].entityContinuity?.matched ? Math.min(1, pool[0].entityContinuity.confidence || 0) : 0;
-  let confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength + 0.5 * indirectStrength + 0.4 * entityStrength));
+  const wmStrength = pool[0].wm?.strength || 0;
+  let confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength + 0.5 * indirectStrength + 0.4 * entityStrength + 0.35 * wmStrength));
   if (conflicted) confidence = Math.max(0, confidence - 0.5 * Math.max(0.2, contradictionProfile.uncertainty || 0.5));
   else if (unresolvedConflict) confidence = Math.max(0, confidence - 0.15);
   const temp = Math.max(0.07, cfg.selectionTemperature * Math.exp(-3 * confidence));
@@ -815,6 +836,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     sources: typeof language.sourceSummary === 'function' ? language.sourceSummary() : null,
     temporal: typeof language.temporalSummary === 'function' ? language.temporalSummary(inputText, temporalQuery.queryTime) : null,
     entities: entityProfile || null,
+    workingMemory: wmProfile || null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),

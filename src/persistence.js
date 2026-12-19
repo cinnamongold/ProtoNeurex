@@ -251,6 +251,14 @@ export function validateSave(save) {
       return { ok: false, error: 'Entity continuity state is invalid' };
     }
   }
+  if (save.workingMemory !== undefined) {
+    const wm = save.workingMemory;
+    if (!wm || typeof wm !== 'object' || !Array.isArray(wm.goals) || wm.goals.length > 16 ||
+      (wm.unresolved !== undefined && (!Array.isArray(wm.unresolved) || wm.unresolved.length > 16)) ||
+      wm.goals.some(g => !g || typeof g !== 'object' || typeof g.turn !== 'number' || !Array.isArray(g.keys))) {
+      return { ok: false, error: 'Working memory state is invalid' };
+    }
+  }
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];
   if (!modes.includes(save.settings.neuralMode)) save.settings.neuralMode = 'on';

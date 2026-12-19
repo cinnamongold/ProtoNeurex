@@ -118,6 +118,202 @@ export class Brain {
     this.selfGeneratedTurns = 0;
     this.entityState = this._emptyEntityState();
     this.lastEntityProfile = null;
+    this.wm = this._emptyWorkingMemory();
+    this.lastWmProfile = null;
+  }
+
+  // --- feature 17: working memory ----------------------------------------
+  // Bounded active representation of recent conversation goals, entities and
+  // unresolved relationships. Older goals decay on every turn; the profile
+  // only acts when an older goal (not the immediate previous turn) overlaps
+  // the current input, so stale context cannot silently hijack a new topic.
+  _emptyWorkingMemory() {
+    return {
+      turnCounter: 0, goals: [], entities: [], unresolved: [], resolved: [], resolvedCount: 0,
+      maxGoals: 6, maxAgeTurns: 4, decay: 0.65, minWeight: 0.2, lastUpdate: null
+    };
+  }
+
+  _wmKeys(text, limit = 8) {
+    const keys = [];
+    for (const k of this.language.contentKeys(this.language.keyList(text))) {
+      if (!k || keys.includes(k)) continue;
+      if (typeof this.language._isLexicalKey === 'function' && !this.language._isLexicalKey(k)) continue;
+      keys.push(k);
+      if (keys.length >= limit) break;
+    }
+    return keys;
+  }
+
+  _workingMemoryProfile(rawInput, prevUserText = '') {
+    const base = {
+      mode: 'working-memory', active: true, focusKeys: [], matchedKeys: [], olderGoals: [],
+      unresolved: [], blockedByRecentContext: false, reason: 'no-older-goals',
+      nextTurn: this.wm.turnCounter + 1
+    };
+    if (!this.settings.features.workingMemory) return { ...base, mode: 'off', active: false, reason: 'feature-off' };
+    const currentKeys = this._wmKeys(rawInput);
+    const prevKeys = this._wmKeys(prevUserText, 12);
+    base.unresolved = this.wm.unresolved.map(u => ({ id: u.id, kind: u.kind, keys: (u.keys || []).slice(), turn: u.turn }));
+    const older = this.wm.goals.filter(g => g.turn < this.wm.turnCounter);
+    if (!older.length) return base;
+    base.olderGoals = older.map(g => ({ id: g.id, turn: g.turn, weight: +g.weight.toFixed(4), keys: g.keys.slice(), focusKeys: g.focusKeys.slice() }));
+    if (currentKeys.some(k => prevKeys.includes(k))) {
+      return { ...base, blockedByRecentContext: true, reason: 'recent-context-explains-input' };
+    }
+    const weights = new Map();
+    for (const g of older) {
+      for (const k of g.focusKeys) {
+        const w = g.weight;
+        if (!weights.has(k) || w > weights.get(k)) weights.set(k, w);
+      }
+    }
+    const matched = currentKeys.filter(k => weights.has(k));
+    if (!matched.length) return { ...base, reason: 'no-active-goal-overlap' };
+    const focusKeys = [...weights.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 16)
+      .map(([key, weight]) => ({ key, weight: +weight.toFixed(4) }));
+    return { ...base, focusKeys, matchedKeys: matched, reason: 'matched-older-goal' };
+  }
+
+  _recordWorkingMemory(rawInput, result, now, prevUserText = '') {
+    if (!this.settings.features.workingMemory) return;
+    const wm = this.wm;
+    wm.turnCounter++;
+    const turn = wm.turnCounter;
+    const decayed = [];
+    for (const g of wm.goals) {
+      const weight = g.weight * wm.decay;
+      if (weight >= wm.minWeight && turn - g.turn <= wm.maxAgeTurns) decayed.push({ ...g, weight });
+    }
+    wm.goals = decayed;
+    const inputKeys = this._wmKeys(rawInput);
+    if (inputKeys.length) {
+      const replyKeys = result.status === 'ok' && result.chosen ? this._wmKeys(result.chosen.text) : [];
+      const focusKeys = [...new Set([...inputKeys, ...replyKeys])].slice(0, 14);
+      const ambiguous = result.status === 'ok' && result.selection?.ambiguous;
+      const conflicted = result.status === 'ok' && result.selection?.conflicted;
+      const ok = result.status === 'ok' && !ambiguous && !conflicted;
+      // Resolve earlier unresolved relationships when this turn supplies a
+      // decisive, overlapping answer.
+      const resolvedNow = [];
+      if (ok) {
+        const turnKeys = new Set(focusKeys);
+        wm.unresolved = wm.unresolved.filter(u => {
+          const overlap = (u.keys || []).some(k => turnKeys.has(k));
+          if (!overlap) return true;
+          const entry = { ...u, resolvedAt: now, resolvedTurn: turn, resolvedByKeys: [...turnKeys].filter(k => (u.keys || []).includes(k)).slice(0, 6) };
+          wm.resolved.push(entry);
+          wm.resolvedCount++;
+          resolvedNow.push(entry);
+          return false;
+        });
+        if (wm.resolved.length > 12) wm.resolved = wm.resolved.slice(-12);
+      }
+      const goal = {
+        id: 'goal_' + turn, turn, keys: inputKeys, replyKeys, focusKeys, weight: 1,
+        status: result.status || 'unknown', ambiguous: !!ambiguous, conflicted: !!conflicted,
+        at: now, resolvedUnresolved: resolvedNow.map(u => u.id)
+      };
+      wm.goals.push(goal);
+      if (!ok) {
+        const kind = result.status !== 'ok' ? 'unresolved-request' : (conflicted ? 'conflict' : 'ambiguity');
+        const existing = wm.unresolved.find(u => kind === u.kind && (u.keys || []).some(k => inputKeys.includes(k)));
+        if (existing) {
+          existing.turn = turn; existing.at = now; existing.prompt = String(rawInput).slice(0, 80);
+          existing.keys = [...new Set([...existing.keys, ...inputKeys, ...replyKeys])].slice(0, 14);
+          existing.occurrences = (existing.occurrences || 1) + 1;
+        } else {
+          wm.unresolved.push({
+            id: 'unresolved_' + turn, turn, kind, keys: focusKeys.slice(),
+            prompt: String(rawInput).slice(0, 80), at: now, occurrences: 1,
+            detail: result.selection ? { topMargin: result.selection.topMargin, conflicted: !!result.selection.conflicted } : null
+          });
+          if (wm.unresolved.length > 6) wm.unresolved.shift();
+        }
+      }
+    }
+    wm.goals.sort((a, b) => b.turn - a.turn);
+    if (wm.goals.length > wm.maxGoals) wm.goals = wm.goals.slice(0, wm.maxGoals);
+    // Active entities are derived from goal focus keys with their goal weight.
+    const ent = new Map();
+    for (const g of wm.goals) {
+      for (const k of g.focusKeys) {
+        let e = ent.get(k);
+        if (!e) { e = { key: k, weight: 0, lastTurn: 0, goalIds: [] }; ent.set(k, e); }
+        if (g.weight > e.weight) e.weight = g.weight;
+        if (g.turn > e.lastTurn) e.lastTurn = g.turn;
+        if (!e.goalIds.includes(g.id)) e.goalIds.push(g.id);
+      }
+    }
+    wm.entities = [...ent.values()].sort((a, b) => b.weight - a.weight || b.lastTurn - a.lastTurn || a.key.localeCompare(b.key))
+      .slice(0, 12).map(e => ({ ...e, weight: +e.weight.toFixed(4), goalIds: e.goalIds.slice(0, 4) }));
+    wm.lastUpdate = now;
+  }
+
+  _workingMemorySnapshot() {
+    return {
+      turnCounter: this.wm.turnCounter, lastUpdate: this.wm.lastUpdate,
+      goals: this.wm.goals.map(g => ({
+        id: g.id, turn: g.turn, keys: g.keys.slice(), replyKeys: g.replyKeys.slice(), focusKeys: g.focusKeys.slice(),
+        weight: +g.weight.toFixed(4), status: g.status, ambiguous: !!g.ambiguous, conflicted: !!g.conflicted, at: g.at,
+        resolvedUnresolved: (g.resolvedUnresolved || []).slice()
+      })),
+      entities: this.wm.entities.map(e => ({ key: e.key, weight: e.weight, lastTurn: e.lastTurn, goalIds: (e.goalIds || []).slice() })),
+      unresolved: this.wm.unresolved.map(u => ({ ...u, keys: (u.keys || []).slice() })),
+      resolved: this.wm.resolved.map(u => ({ ...u, keys: (u.keys || []).slice() })),
+      resolvedCount: this.wm.resolvedCount
+    };
+  }
+
+  _restoreWorkingMemory(raw) {
+    const clean = this._emptyWorkingMemory();
+    if (!raw || typeof raw !== 'object') { this.wm = clean; return; }
+    clean.turnCounter = Number.isInteger(raw.turnCounter) && raw.turnCounter >= 0 ? raw.turnCounter : 0;
+    clean.lastUpdate = typeof raw.lastUpdate === 'string' ? raw.lastUpdate : null;
+    const strList = (v, max = 14) => Array.isArray(v) ? v.filter(k => typeof k === 'string' && k.trim()).slice(0, max) : [];
+    if (Array.isArray(raw.goals)) {
+      clean.goals = raw.goals.filter(g => g && typeof g === 'object' && Array.isArray(g.keys))
+        .map((g, i) => ({
+          id: typeof g.id === 'string' ? g.id : 'goal_' + (i + 1),
+          turn: Number.isFinite(g.turn) ? g.turn : i + 1,
+          keys: strList(g.keys), replyKeys: strList(g.replyKeys), focusKeys: strList(g.focusKeys, 14),
+          weight: Number.isFinite(g.weight) ? Math.max(0, Math.min(1, g.weight)) : 1,
+          status: typeof g.status === 'string' ? g.status : 'unknown',
+          ambiguous: !!g.ambiguous, conflicted: !!g.conflicted, at: typeof g.at === 'string' ? g.at : '',
+          resolvedUnresolved: strList(g.resolvedUnresolved, 8)
+        }))
+        .sort((a, b) => b.turn - a.turn).slice(0, clean.maxGoals);
+    }
+    if (Array.isArray(raw.entities)) {
+      clean.entities = raw.entities.filter(e => e && typeof e === 'object' && typeof e.key === 'string')
+        .map(e => ({ key: e.key, weight: Number.isFinite(e.weight) ? +Math.max(0, e.weight).toFixed(4) : 0, lastTurn: Number.isFinite(e.lastTurn) ? e.lastTurn : 0, goalIds: strList(e.goalIds, 4) }))
+        .slice(0, 12);
+    }
+    clean.unresolved = Array.isArray(raw.unresolved) ? raw.unresolved.filter(u => u && typeof u === 'object' && Array.isArray(u.keys)).map((u, i) => ({
+      id: typeof u.id === 'string' ? u.id : 'unresolved_' + (i + 1), turn: Number.isFinite(u.turn) ? u.turn : 0,
+      kind: typeof u.kind === 'string' ? u.kind : 'ambiguity', keys: strList(u.keys),
+      prompt: typeof u.prompt === 'string' ? u.prompt : '', at: typeof u.at === 'string' ? u.at : '',
+      occurrences: Number.isFinite(u.occurrences) ? u.occurrences : 1, detail: u.detail && typeof u.detail === 'object' ? u.detail : null
+    })).slice(0, 6) : [];
+    clean.resolved = Array.isArray(raw.resolved) ? raw.resolved.filter(u => u && typeof u === 'object').slice(-12).map(u => ({ ...u, keys: strList(u.keys) })) : [];
+    clean.resolvedCount = Number.isInteger(raw.resolvedCount) && raw.resolvedCount >= 0 ? raw.resolvedCount : clean.resolved.length;
+    this.wm = clean;
+  }
+
+  workingMemorySummary() {
+    if (!this.settings.features.workingMemory) {
+      return { mode: 'off', active: false, turnCounter: this.wm.turnCounter, goals: [], entities: [], unresolved: [], resolvedCount: this.wm.resolvedCount, bounds: { maxGoals: this.wm.maxGoals, maxAgeTurns: this.wm.maxAgeTurns, decay: this.wm.decay, minWeight: this.wm.minWeight } };
+    }
+    return {
+      mode: 'working-memory', active: true, turnCounter: this.wm.turnCounter, lastUpdate: this.wm.lastUpdate,
+      goals: this.wm.goals.map(g => ({ id: g.id, turn: g.turn, keys: g.keys.slice(), replyKeys: g.replyKeys.slice(), focusKeys: g.focusKeys.slice(), weight: +g.weight.toFixed(4), status: g.status, ambiguous: !!g.ambiguous, conflicted: !!g.conflicted, resolvedUnresolved: (g.resolvedUnresolved || []).slice() })),
+      entities: this.wm.entities.map(e => ({ ...e, goalIds: (e.goalIds || []).slice() })),
+      unresolved: this.wm.unresolved.map(u => ({ ...u, keys: (u.keys || []).slice() })),
+      resolved: this.wm.resolved.slice(-6).map(u => ({ ...u, keys: (u.keys || []).slice() })),
+      resolvedCount: this.wm.resolvedCount,
+      bounds: { maxGoals: this.wm.maxGoals, maxAgeTurns: this.wm.maxAgeTurns, decay: this.wm.decay, minWeight: this.wm.minWeight },
+      profile: this.lastWmProfile
+    };
   }
 
   // --- feature 16: entity continuity ------------------------------------
@@ -464,13 +660,16 @@ export class Brain {
     const useSeed = Number.isFinite(seed) ? (seed >>> 0) : freshSeed();
     const entityProfile = this._entityProfile(raw);
     this.lastEntityProfile = entityProfile;
+    const wmProfile = this._workingMemoryProfile(raw, priorUser);
+    this.lastWmProfile = wmProfile;
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
-      neuralMode: this.settings.neuralMode, entityProfile,
+      neuralMode: this.settings.neuralMode, entityProfile, wmProfile,
       options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain }
     });
     this._recordEntityTurn(raw, result.status === 'ok' && result.chosen ? result.chosen.text : '', now);
+    this._recordWorkingMemory(raw, result, now, priorUser);
     this.lastDiagnostics = {
       turn: this.seq, seed: useSeed, status: result.status,
       candidates: (result.candidates || []).map(c => ({
@@ -484,6 +683,7 @@ export class Brain {
         sourceFactor: c.sourceFactor ?? 1, sourceReliability: +(c.sourceReliability ?? 0.65).toFixed(4), sources: c.sources || [],
         temporal: c.temporal || null, temporalFactor: c.temporalFactor ?? 1,
         entityContinuity: c.entityContinuity || null, entityFactor: c.entityFactor ?? 1,
+        wm: c.wm || null, wmFactor: c.wmFactor ?? 1,
         correction: +(c.correction ?? 0).toFixed(4), context: +(c.context ?? 0).toFixed(4),
         correctionEvidence: c.correctionEvidence ? {
           applied: (c.correctionEvidence.applied || []).map(a => ({ id: a.id, kind: a.kind, from: a.oldText, to: a.newText, count: a.count, confidence: a.confidence })),
@@ -515,6 +715,8 @@ export class Brain {
       temporal: result.temporal || null,
       entities: result.entities || entityProfile || null,
       entityContinuity: this.entityContinuitySummary(),
+      workingMemory: result.workingMemory || wmProfile || null,
+      workingMemoryState: this.workingMemorySummary(),
       correctionRules: (this.language.editRules || []).map(r => ({
         id: r.id, kind: r.kind, from: r.oldText, to: r.newText, left: r.left, right: r.right,
         count: r.count, confidence: +r.confidence.toFixed(3), conflicted: r.conflicted, experiences: r.experiences
@@ -612,6 +814,25 @@ export class Brain {
       lastTurn.replyKeys = this._entityKeys(res.record.reply).slice(0, 8);
       lastTurn.correctedAt = now;
     }
+    if (this.settings.features.workingMemory && this.wm.goals.length) {
+      const lastGoal = this.wm.goals.slice().sort((a, b) => b.turn - a.turn)[0];
+      const correctedKeys = this._wmKeys(res.record.reply);
+      lastGoal.replyKeys = correctedKeys;
+      lastGoal.focusKeys = [...new Set([...lastGoal.keys, ...correctedKeys])].slice(0, 14);
+      const turnKeys = new Set(lastGoal.focusKeys);
+      const resolvedByFix = [];
+      this.wm.unresolved = this.wm.unresolved.filter(u => {
+        const overlap = (u.keys || []).some(k => turnKeys.has(k));
+        if (!overlap) return true;
+        const entry = { ...u, resolvedAt: now, resolvedTurn: this.wm.turnCounter, resolvedByKeys: [...turnKeys].filter(k => (u.keys || []).includes(k)).slice(0, 6), resolvedBy: 'correction' };
+        this.wm.resolved.push(entry);
+        resolvedByFix.push(u.id);
+        this.wm.resolvedCount++;
+        return false;
+      });
+      if (resolvedByFix.length) lastGoal.resolvedUnresolved = [...new Set([...(lastGoal.resolvedUnresolved || []), ...resolvedByFix])];
+      if (this.wm.resolved.length > 12) this.wm.resolved = this.wm.resolved.slice(-12);
+    }
     this._rememberOutput(res.record.reply);
     void parsed;
     return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback };
@@ -634,6 +855,7 @@ export class Brain {
       selfGeneratedTurns: this.selfGeneratedTurns || 0,
       seq: this.seq,
       entityContinuity: this._entitySnapshot(),
+      workingMemory: this._workingMemorySnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -668,6 +890,7 @@ export class Brain {
     }
     brain.seq = Math.max(Number.isInteger(save.seq) ? save.seq : 1, brain.chat.length + 1);
     brain._restoreEntityState(save.entityContinuity);
+    brain._restoreWorkingMemory(save.workingMemory);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -697,6 +920,7 @@ export class Brain {
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,
       entityContinuity: this.entityContinuitySummary(),
+      workingMemory: this.workingMemorySummary(),
       editRules: (this.language.editRules || []).length,
       frames: (this.language.frames || []).length,
       contradictoryInputs,
