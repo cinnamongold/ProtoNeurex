@@ -1,5 +1,5 @@
-// Phase 4 feature study: on/off ablations, negative controls, provenance and
-// persistence checks for features 01-06, plus the Phase 3 stress summaries.
+// Phase 5 feature study: on/off ablations, negative controls, provenance and
+// persistence checks for features 01-12, plus the stress summaries.
 // Fixture text lives here only; production code in src/ contains none of it.
 // Usage: node scripts/features-study.mjs [out.json]
 
@@ -86,6 +86,7 @@ function study01() {
     })()
   };
   const auto = b.tokenizer.merges.filter(m => m.trigger === 'auto');
+  const report = b.tokenizer.subwordReport();
   return {
     status: 'integrated',
     fixture: 'invented zorflick paradigm, 4 rows',
@@ -95,7 +96,12 @@ function study01() {
       off: { lexicalSimilarity: offSim, chosenRate: off.heldOut.rate, candidateRate: offCand.rate }
     },
     negativeControl: { prompt: 'kavo bronskishly vemi', expectedCandidate: 'vemi glows softly', candidateRateOn: negOn.rate },
-    provenance: { autoMerges: auto.length, sample: auto[0] || null, observations: b.tokenizer.observations },
+    provenance: {
+      autoMerges: auto.length, sample: auto[0] || null, observations: b.tokenizer.observations,
+      rejectedMerges: report.rejected.length,
+      sampleCandidate: report.candidates.slice().sort((x, y) => y.score - x.score)[0] || null,
+      mergeEvidence: auto[0] ? { frequency: auto[0].frequency, compressionGain: auto[0].compressionGain, contexts: auto[0].contexts, contextDiversity: auto[0].contextDiversity } : null
+    },
     persistence: persist
   };
 }
@@ -139,6 +145,20 @@ function study02() {
   const offB = trained(rows, 5);
   offB.setFeature('distributionalConcepts', false);
   const off = measure(offB);
+  // Frequent unrelated term: eight documents, none sharing kavo's contexts.
+  const freqB = trained(rows, 5);
+  for (let i = 0; i < 8; i++) freqB.teach({ input: `zell wanders grom${i}`, replyText: `glim${i} waits` });
+  freqB.language.ensureConcepts();
+  const fk = [...(freqB.language.concepts.get('kavo') || new Map())].sort((a, c) => c[1] - a[1] || a[0].localeCompare(c[0]))[0]?.[0];
+  const freqUnrelated = {
+    term: 'zell', docs: freqB.language._conceptDocs.get('zell')?.size || 0,
+    kavoTop: fk,
+    kavoZellCosine: freqB.language.cosineMaps(freqB.language.conceptVector(['kavo']), freqB.language.conceptVector(['zell'])),
+    heldOutPartnerHits: pairs.filter(([agent, partner]) => {
+      const top = [...(freqB.language.concepts.get(agent) || new Map())].sort((a, c) => c[1] - a[1] || a[0].localeCompare(c[0]))[0]?.[0];
+      return top === partner;
+    }).length
+  };
   const restored = Brain.fromSave(clone(b.snapshot()));
   const before = b.language.conceptSummary(['kavo', 'ren', 'gra'], 4);
   const afterOff = (() => {
@@ -155,7 +175,8 @@ function study02() {
       unrelatedKeys: ['qorb', 'zell'],
       cosine: b.language.cosineMaps(b.language.conceptVector(['qorb']), b.language.conceptVector(['zell'])),
       qorbDocs: b.language.conceptSummary(['qorb']).keys[0].docs,
-      qorbNeighbors: b.language.conceptSummary(['qorb']).keys[0].neighbors.length
+      qorbNeighbors: b.language.conceptSummary(['qorb']).keys[0].neighbors.length,
+      frequentUnrelated: freqUnrelated
     },
     provenance: {
       summaryMode: summary.mode, keyCount: summary.keyCount, edgeCount: summary.edgeCount,
@@ -192,6 +213,7 @@ function study03() {
   };
   const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
   const onHits = runCase(b, 'we stand at dalen', 'wavo', seeds) + runCase(b, 'we wait in mirn', 'zoop', seeds);
+  const unseenHits = runCase(b, 'rest near dalen', 'wavo', seeds) + runCase(b, 'we rest near mirn', 'zoop', seeds);
   const offB = trained(rows, 13);
   offB.setFeature('senseSeparation', false);
   const offHits = runCase(offB, 'we stand at dalen', 'wavo', seeds) + runCase(offB, 'we wait in mirn', 'zoop', seeds);
@@ -227,7 +249,8 @@ function study03() {
     negativeControl: {
       unrelatedContextActive: unrelated.active,
       tiedContextActive: tieActive,
-      unrelatedPromptKind: neg.kind
+      unrelatedPromptKind: neg.kind,
+      unseenContext: { hits: unseenHits, total: seeds.length * 2, rate: +(unseenHits / (seeds.length * 2)).toFixed(4), sensesAfter: summary.keys[0].senses.length }
     },
     provenance: {
       keyCount: summary.keyCount,
@@ -287,6 +310,22 @@ function study04() {
   const restored = Brain.fromSave(clone(b.snapshot()));
   const before = b.language.abstractionSummary(['ren', 'zenn', 'luma', 'kril']);
   const after = restored.language.abstractionSummary(['ren', 'zenn', 'luma', 'kril']);
+  const exceptionProbe = (() => {
+    const x = trained(rows, 13);
+    x.teach({ input: 'ren solos', replyText: 'ren sings softly and claps' });
+    x.language.ensureAbstractions();
+    const cls = x.language.abstractClass('ren');
+    const exc = cls?.exceptions.find(e => e.key === 'ren');
+    const r = runTurn(x, 'kavo brings luma', 1);
+    return {
+      fitRenLuma: x.language.abstractionFit('ren', 'luma'),
+      memberLinks: cls?.memberLinks.length || 0,
+      renLinks: cls?.memberLinks.find(l => l.key === 'ren')?.docs || 0,
+      renExceptionNeighbors: exc ? exc.neighbors.map(n => n.key) : [],
+      lumaChosen: r.text,
+      exceptionalPropertyTransferred: r.cands.some(c => /claps|solos/.test(c.text))
+    };
+  })();
   return {
     status: 'integrated',
     fixture: 'invented singers/objects slots, 31 rows including hub-dilution fillers',
@@ -303,7 +342,8 @@ function study04() {
       sameSingerClass: byKey.ren === byKey.tavi && byKey.ren === byKey.luma,
       sameObjectClass: byKey.zenn === byKey.voss && byKey.zenn === byKey.kril,
       distinctClasses: byKey.ren !== byKey.zenn,
-      classMemberCounts: summary.keys.map(k => ({ key: k.key, classId: k.classId, docs: k.docs, members: k.members }))
+      classMemberCounts: summary.keys.map(k => ({ key: k.key, classId: k.classId, docs: k.docs, members: k.members })),
+      exceptionsProbe: exceptionProbe
     },
     persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), classCount: before.classCount }
   };
@@ -332,9 +372,11 @@ function study05() {
   const on = measure(b);
   const offB = trained(rows, 13);
   offB.setFeature('typedRelations', false);
+  // Latent roles (08) learn the same two-predicate skeleton; isolate 05.
+  offB.setFeature('latentRoles', false);
   const off = measure(offB);
   const negatives = {};
-  for (const prompt of ['kavo ziffs vemi', 'vemi passes kavo', 'luma passes kavo', 'zorp hands ren']) {
+  for (const prompt of ['kavo ziffs vemi', 'vemi passes kavo', 'luma passes kavo', 'zorp hands ren', 'ren hands kavo']) {
     const r = runTurn(b, prompt, 2);
     negatives[prompt] = {
       relationMatches: b.language.matchRelations(b.language.keyList(prompt)).length,
@@ -415,6 +457,25 @@ function study06() {
     const s = x.language.bindingSummary(x.language.keyList('sora sends kori'));
     return { multiRefFrames: s.multiRefFrames, active: s.active.length, provenanceId: s.active[0]?.experienceId };
   })();
+  const swapRows = [
+    ['kavo bestows ren', 'kavo crowns ren and ren thanks kavo'],
+    ['milo bestows tavi', 'milo crowns tavi and tavi thanks milo']
+  ];
+  const swapMeasure = (brain) => {
+    const prompts = [['zuki bestows nora', 'zuki crowns nora and nora thanks zuki'], ['nora bestows zuki', 'nora crowns zuki and zuki thanks nora']];
+    let hits = 0, total = 0;
+    for (const [prompt, expected] of prompts) {
+      for (let seed = 1; seed <= 8; seed++) {
+        total++;
+        if (runTurn(brain, prompt, seed).text === expected) hits++;
+      }
+    }
+    return { hits, total, rate: +(hits / total).toFixed(4) };
+  };
+  const swapOn = swapMeasure(trained(swapRows, 17));
+  const swapOffBrain = trained(swapRows, 17);
+  swapOffBrain.setFeature('compositionalBinding', false);
+  const swapOff = swapMeasure(swapOffBrain);
   return {
     status: 'integrated',
     fixture: 'invented sends/greets repeated-reference fixture, 3 rows',
@@ -431,14 +492,387 @@ function study06() {
       mode: summary.mode,
       multiRefFrames: summary.multiRefFrames,
       sampleBinding: summary.active[0]?.bindings?.[0] || null,
-      dynamicUpdate: dyn
+      dynamicUpdate: dyn,
+      swappedRoles: { on: swapOn, off: swapOff }
     },
     persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), mode: before.mode }
   };
 }
 
+// 07: hierarchical phrase discovery ---------------------------------------
+function study07() {
+  const rows = [
+    ['kavo hears the red gate and the blue bell', 'the red gate creaks and the blue bell rings'],
+    ['milo hears the red gate and the blue bell', 'the red gate creaks and the blue bell rings'],
+    ['sora hears the blue bell beside the red gate', 'the blue bell rings beside the red gate creaks'],
+    ['tavi hears the blue bell beside the red gate', 'the blue bell rings beside the red gate creaks'],
+    ['pico carries the gold key', 'the gold key glints'],
+    ['nora carries the gold key', 'the gold key glints'],
+    ['vemi polishes the gold key', 'the gold key glints'],
+    ['zuki polishes the gold key', 'the gold key glints']
+  ];
+  const b = trained(rows, 17);
+  const cases = [
+    ['heldOut', 'sora hears the blue bell and the gold key', 'the blue bell rings and the gold key glints'],
+    ['newPosition', 'sora carries the red gate', 'the red gate creaks']
+  ];
+  const measure = (brain) => {
+    const per = {};
+    let chosen = 0, cands = 0, total = 0;
+    for (const [name, prompt, expected] of cases) {
+      let h = 0, c = 0, n = 0;
+      for (let seed = 1; seed <= 6; seed++) {
+        const r = runTurn(brain, prompt, seed);
+        n++; total++;
+        if (r.text === expected) { h++; chosen++; }
+        if (r.cands.some(x => x.text === expected && x.origins.includes('phrase-frame'))) { c++; cands++; }
+      }
+      per[name] = { chosen: h, candidate: c, total: n, chosenRate: +(h / n).toFixed(4), candidateRate: +(c / n).toFixed(4) };
+    }
+    return { chosen, candidate: cands, total, rate: +(chosen / total).toFixed(4), candidateRate: +(cands / total).toFixed(4), per };
+  };
+  const on = measure(b);
+  const offB = Brain.fromSave(clone(b.snapshot()));
+  offB.setFeature('phraseDiscovery', false);
+  const off = measure(offB);
+  const negatives = {};
+  for (const prompt of ['sora carries the copper key', 'sora leaves the blue bell and the gold key', 'sora hears the blue bell and the silver key']) {
+    const r = runTurn(b, prompt, 3);
+    negatives[prompt] = {
+      phraseCandidates: r.cands.filter(c => c.origins.includes('phrase-frame')).length,
+      active: r.diag.phrases?.active?.length || 0
+    };
+  }
+  const keys = b.language.keyList('sora hears the blue bell and the gold key');
+  const summary = b.language.phraseSummary(keys);
+  const gold = b.language.phrases.find(p => p.text === 'the gold key');
+  const follower = gold ? b.language.phraseFollowers.get(gold.id) : null;
+  const followers = follower ? [{ key: follower.key, support: follower.support, share: follower.share }] : [];
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  const before = b.language.phraseSummary(keys);
+  const after = restored.language.phraseSummary(keys);
+  return {
+    status: 'integrated',
+    fixture: 'invented colored-object phrase corpus, 8 rows',
+    baseline: 'token templates without multi-token phrase units or nested phrase expansion',
+    ablation: { on, off },
+    negativeControl: negatives,
+    provenance: {
+      phraseCount: summary.phraseCount, frameCount: summary.frameCount,
+      segmentationReversible: summary.segmentation?.reversible,
+      goldKey: gold ? { phraseId: gold.id, support: gold.support, level: gold.level, parent: gold.parent, children: gold.children.length, docIds: gold.docIds.length, followers } : null,
+      sampleFrame: b.language.phraseFrames[0] ? { id: b.language.phraseFrames[0].id, patternText: b.language.phraseFrames[0].patternText, support: b.language.phraseFrames[0].support, docIds: b.language.phraseFrames[0].docIds.length } : null
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), mode: before.mode }
+  };
+}
+
+// 08: latent grammatical roles --------------------------------------------
+function study08() {
+  const rows = [
+    ['kavo rilds ren', 'ren polishes the glim'],
+    ['milo rilds tavi', 'tavi polishes the glim'],
+    ['sora bants luma', 'luma polishes the glim'],
+    ['pico bants nora', 'nora polishes the glim']
+  ];
+  const b = trained(rows, 23);
+  const expected = 'vemi polishes the glim';
+  const measure = (brain) => {
+    let chosen = 0, cands = 0, total = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const r = runTurn(brain, 'zuki rilds vemi', seed);
+      total++;
+      if (r.text === expected) chosen++;
+      const c = r.cands.find(x => x.origins.includes('latent-role'));
+      if (c && c.text === expected) cands++;
+    }
+    return { chosen, candidate: cands, total, rate: +(chosen / total).toFixed(4), candidateRate: +(cands / total).toFixed(4) };
+  };
+  const on = measure(b);
+  const offB = Brain.fromSave(clone(b.snapshot()));
+  offB.setFeature('latentRoles', false);
+  const off = measure(offB);
+  const negatives = {};
+  for (const prompt of ['zuki ziffs vemi', 'tavi rilds kavo', 'ren rilds kavo', 'kavo rilds kavo', 'zuki rilds']) {
+    const r = runTurn(b, prompt, 4);
+    negatives[prompt] = {
+      roleCandidates: r.cands.filter(c => c.origins.includes('latent-role')).length,
+      active: r.diag.roles?.active?.length || 0
+    };
+  }
+  const keys = b.language.keyList('zuki rilds vemi');
+  const summary = b.language.latentRoleSummary(keys);
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  const before = b.language.latentRoleSummary(keys);
+  const after = restored.language.latentRoleSummary(keys);
+  return {
+    status: 'integrated',
+    fixture: 'invented rilds/bants agent-action-patient corpus, 4 rows',
+    baseline: 'exact templates and typed relations; unseen open role keys fail closed anchors',
+    ablation: { on, off },
+    negativeControl: negatives,
+    provenance: {
+      frameCount: summary.frameCount,
+      active: summary.active.map(a => ({ frameId: a.frameId, support: a.support, docIds: a.docIds, novelPositions: a.novelPositions, roles: a.roles.map(x => ({ inputPos: x.inputPos, kind: x.kind, key: x.key })) })),
+      sampleFrame: b.language.roleFrames[0] ? { id: b.language.roleFrames[0].id, support: b.language.roleFrames[0].support, replyPattern: b.language.roleFrames[0].replyPattern, docIds: b.language.roleFrames[0].docIds } : null
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), mode: before.mode }
+  };
+}
+
+// 09: agreement and dependency induction ----------------------------------
+function study09() {
+  const rows = [
+    ['kavo brings ren with the old lantern borta', 'ren shines warm'],
+    ['milo brings tavi with the old lantern zel', 'tavi shines cool'],
+    ['kavo brings luma with the tall lantern zel', 'luma shines cool'],
+    ['milo brings tavi with the tall lantern borta', 'tavi shines warm']
+  ];
+  const b = trained(rows, 19);
+  const cases = [
+    ['heldOut', 'sora brings vemi with the tall lantern zel', 'vemi shines cool'],
+    ['longFiller', 'sora brings luma near the long bright lantern borta', 'luma shines warm']
+  ];
+  const measure = (brain) => {
+    const per = {};
+    let chosen = 0, cands = 0, total = 0;
+    for (const [name, prompt, expected] of cases) {
+      let h = 0, c = 0, n = 0;
+      for (let seed = 1; seed <= 6; seed++) {
+        const r = runTurn(brain, prompt, seed);
+        n++; total++;
+        if (r.text === expected) { h++; chosen++; }
+        if (r.cands.some(x => x.origins.includes('agreement-frame') && x.text === expected)) { c++; cands++; }
+      }
+      per[name] = { chosen: h, candidate: c, total: n, chosenRate: +(h / n).toFixed(4), candidateRate: +(c / n).toFixed(4) };
+    }
+    return { chosen, candidate: cands, total, rate: +(chosen / total).toFixed(4), candidateRate: +(cands / total).toFixed(4), per };
+  };
+  const on = measure(b);
+  const offB = Brain.fromSave(clone(b.snapshot()));
+  offB.setFeature('agreementInduction', false);
+  const off = measure(offB);
+  const negatives = {};
+  for (const prompt of [
+    'sora brings luma with the tall lantern flim',
+    'sora brings luma with the tall lantern',
+    'sora brings borta with the tall lantern luma',
+    'sora brings luma borta'
+  ]) {
+    const r = runTurn(b, prompt, 4);
+    negatives[prompt] = {
+      agreementCandidates: r.cands.filter(c => c.origins.includes('agreement-frame')).length,
+      active: r.diag.agreements?.active?.length || 0
+    };
+  }
+  const keys = b.language.keyList('sora brings vemi with the tall lantern zel');
+  const summary = b.language.agreementSummary(keys);
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  const before = b.language.agreementSummary(keys);
+  const after = restored.language.agreementSummary(keys);
+  const frame = b.language.agreementFrames[0];
+  return {
+    status: 'integrated',
+    fixture: 'invented brings/lantern cue co-variation corpus, 4 rows',
+    baseline: 'no long-distance cue table or free intervening filler',
+    ablation: { on, off },
+    negativeControl: negatives,
+    provenance: {
+      frameCount: summary.frameCount,
+      active: summary.active.map(a => ({ frameId: a.frameId, support: a.support, docIds: a.docIds, dependencies: a.dependencies, filler: a.filler })),
+      sampleFrame: frame ? { id: frame.id, support: frame.support, cueAtEnd: frame.cueAtEnd, dependencies: frame.dependencies.map(d => ({ inputPos: d.inputPos, replyPos: d.replyPos, valueByCue: d.valueByCue, purity: d.purity, distance: d.distance })), gapMin: frame.gapMin, docIds: frame.docIds } : null
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), mode: before.mode }
+  };
+}
+
+// 10: analogical mapping ---------------------------------------------------
+function study10() {
+  const rows = [
+    ['kavo brings ren the bright cup', 'ren raises the bright cup'],
+    ['milo brings tavi the bright cup', 'tavi raises the bright cup'],
+    ['sora brings luma the bright cup', 'luma raises the bright cup'],
+    ['pico brings voss the bright cup', 'voss raises the bright cup'],
+    ['toki passes bela the warm stone', 'bela guards the warm stone'],
+    ['vemi carries luko the silver orb', 'luko polishes the silver orb']
+  ];
+  const b = trained(rows, 31);
+  const cases = [
+    ['warmTarget', 'nora passes kori the warm stone', 'kori guards the warm stone'],
+    ['orbTarget', 'tavi carries miri the silver orb', 'miri polishes the silver orb']
+  ];
+  const measure = (brain) => {
+    const per = {};
+    let chosen = 0, cands = 0, total = 0;
+    for (const [name, prompt, expected] of cases) {
+      let h = 0, c = 0, n = 0;
+      for (let seed = 1; seed <= 6; seed++) {
+        const r = runTurn(brain, prompt, seed);
+        n++; total++;
+        if (r.text === expected) { h++; chosen++; }
+        if (r.cands.some(x => x.origins.includes('analogical-map') && x.text === expected)) { c++; cands++; }
+      }
+      per[name] = { chosen: h, candidate: c, total: n, chosenRate: +(h / n).toFixed(4), candidateRate: +(c / n).toFixed(4) };
+    }
+    return { chosen, candidate: cands, total, rate: +(chosen / total).toFixed(4), candidateRate: +(cands / total).toFixed(4), per };
+  };
+  const on = measure(b);
+  const offB = Brain.fromSave(clone(b.snapshot()));
+  offB.setFeature('analogyMapping', false);
+  const off = measure(offB);
+  const negatives = {};
+  for (const prompt of ['nora brings kori the warm stone', 'nora passes kori the bright cup', 'nora passes kori the warm orb', 'nora carries miri the warm stone']) {
+    const r = runTurn(b, prompt, 4);
+    negatives[prompt] = {
+      analogyCandidates: r.cands.filter(c => c.origins.includes('analogical-map')).length,
+      active: r.diag.analogies?.active?.length || 0
+    };
+  }
+  const keys = b.language.keyList('nora passes kori the warm stone');
+  const summary = b.language.analogySummary(keys);
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  const before = b.language.analogySummary(keys);
+  const after = restored.language.analogySummary(keys);
+  const schema = b.language.analogySchemas[0];
+  return {
+    status: 'integrated',
+    fixture: 'invented bring/raise source schema plus two single-example target domains, 6 rows',
+    baseline: 'templates require exact source words; no cross-domain openness transfer',
+    ablation: { on, off },
+    negativeControl: negatives,
+    provenance: {
+      schemaCount: summary.schemaCount, frameCount: summary.frameCount,
+      active: summary.active.map(a => ({ frameId: a.frameId, schemaId: a.schemaId, uncertainty: a.uncertainty, alignment: a.alignment })),
+      schema: schema ? { id: schema.id, support: schema.support, docIds: schema.docIds, mappingPairs: schema.mappingPairs, openPositions: schema.openness.filter(o => o.open).map(o => o.inputPos), replyLiterals: schema.replyLiterals } : null
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), mode: before.mode }
+  };
+}
+
+// 11: multi-hop evidence aggregation --------------------------------------
+function study11() {
+  const rows = [
+    ['kavo zefs wavo', 'wavo glints'],
+    ['wavo zenns loron', 'loron hums'],
+    ['kavo bants zenn', 'zenn sings'],
+    ['zenn taks loron', 'loron hums'],
+    ['tork zefs morn', 'morn chimes'],
+    ['kavo bants tork', 'tork rings'],
+    ['pim zenns loron', 'loron glints softly'],
+    ['pim zenns morn', 'morn shouts loudly']
+  ];
+  const b = trained(rows, 37);
+  const target = 'loron glints softly';
+  const measure = (brain) => {
+    let chosen = 0, reuse = 0, total = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const r = runTurn(brain, 'kavo pim', seed);
+      total++;
+      if (r.text === target) chosen++;
+      if (r.cands.some(c => c.text === target && c.origins.includes('reuse') && c.relevance > 0)) reuse++;
+    }
+    return { chosen, reuseCandidate: reuse, total, rate: +(chosen / total).toFixed(4), reuseRate: +(reuse / total).toFixed(4) };
+  };
+  const on = measure(b);
+  const offB = Brain.fromSave(clone(b.snapshot()));
+  offB.setFeature('multiHopAggregation', false);
+  const off = measure(offB);
+  const agg = b.language.aggregatePaths(b.language.keyList('kavo'));
+  const loron = agg.get('loron'), morn = agg.get('morn');
+  const keys = b.language.keyList('kavo');
+  const summary = b.language.multiHopSummary(keys);
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  const before = b.language.multiHopSummary(keys);
+  const after = restored.language.multiHopSummary(keys);
+  return {
+    status: 'integrated',
+    fixture: 'invented independent and shared-document concept chains, 8 rows',
+    baseline: 'single-best indirect path without provenance independence discounting',
+    ablation: { on, off },
+    negativeControl: {
+      duplicateChain: { target: 'morn', independentGroups: morn?.independentGroups, duplicatePaths: morn?.duplicatePaths, weight: morn?.weight, bestSingle: morn?.bestSingle }
+    },
+    provenance: {
+      mode: summary.mode, cyclesTerminated: summary.cyclesTerminated, maxHops: summary.maxHops,
+      loron: loron ? { hop: loron.hop, independentGroups: loron.independentGroups, weight: +loron.weight.toFixed(4), bestSingle: +loron.bestSingle.toFixed(4), sharedDocDiscount: loron.sharedDocDiscount, docIds: loron.docIds, paths: loron.paths.map(p => ({ path: p.path, hop: p.hop, docIds: p.docIds, independent: p.independent, novelty: p.novelty, effectiveWeight: +p.effectiveWeight.toFixed(4) })) } : null,
+      sampleEntry: summary.entries[0] || null
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), mode: before.mode }
+  };
+}
+
+// 12: contradiction detection ---------------------------------------------
+function study12() {
+  const taught = (counts, context = '') => {
+    const b = new Brain({ seed: 43 });
+    for (const [reply, count] of counts) for (let i = 0; i < count; i++) b.teach({ input: 'kavo signal', replyText: reply, context });
+    return b;
+  };
+  const runPrev = (brain, prev, prompt, seed) => {
+    const x = Brain.fromSave(clone(brain.snapshot()));
+    x.chat = []; x.recentOutputs = [];
+    if (prev) x.respond(prev, { seed: 1 });
+    const msg = x.respond(prompt, { seed });
+    return { text: msg.text, diag: x.lastDiagnostics, cands: x.lastDiagnostics.candidates || [] };
+  };
+  const unresolved = taught([['amber light', 2], ['cobalt bell', 1]]);
+  const off = Brain.fromSave(clone(unresolved.snapshot()));
+  off.setFeature('contradictionDetection', false);
+  const count = (brain) => {
+    const out = {};
+    for (let seed = 1; seed <= 12; seed++) {
+      const r = runTurn(brain, 'kavo signal', seed);
+      out[r.text] = (out[r.text] || 0) + 1;
+    }
+    return out;
+  };
+  const onCounts = count(unresolved), offCounts = count(off);
+  const resolvedB = taught([['amber light', 6], ['cobalt bell', 1]]);
+  let resolvedAmber = 0, resolvedRetainsMinority = 0;
+  for (let seed = 1; seed <= 8; seed++) {
+    const r = runTurn(resolvedB, 'kavo signal', seed);
+    if (r.text === 'amber light') resolvedAmber++;
+    if (r.cands.some(c => c.text === 'cobalt bell')) resolvedRetainsMinority++;
+  }
+  const ctxB = new Brain({ seed: 43 });
+  ctxB.teach({ input: 'kavo signal', replyText: 'amber light', context: 'first dawn' });
+  ctxB.teach({ input: 'kavo signal', replyText: 'cobalt bell', context: 'last dusk' });
+  const dawn = runPrev(ctxB, 'we meet at first dawn', 'kavo signal', 2);
+  const dusk = runPrev(ctxB, 'we meet at last dusk', 'kavo signal', 2);
+  const unrelated = runPrev(ctxB, 'we discuss the weather', 'kavo signal', 2);
+  const matched = taught([['amber light', 3]]);
+  matched.teach({ input: 'milo signal', replyText: 'cobalt bell' });
+  const keys = unresolved.language.keyList('kavo signal');
+  const summary = unresolved.language.contradictionSummary(keys);
+  const restored = Brain.fromSave(clone(unresolved.snapshot()));
+  const before = unresolved.language.contradictionSummary(keys);
+  const after = restored.language.contradictionSummary(keys);
+  return {
+    status: 'integrated',
+    fixture: 'invented amber/cobalt claim support and context scopes',
+    baseline: 'support-weighted selection with no conflict detection or balancing',
+    ablation: {
+      on: { chosen: onCounts, total: 12, cobaltRate: +((onCounts['cobalt bell'] || 0) / 12).toFixed(4), amberRate: +((onCounts['amber light'] || 0) / 12).toFixed(4) },
+      off: { chosen: offCounts, total: 12, cobaltRate: +((offCounts['cobalt bell'] || 0) / 12).toFixed(4), amberRate: +((offCounts['amber light'] || 0) / 12).toFixed(4) }
+    },
+    negativeControl: {
+      matchingClaims: { groupCount: matched.language.contradictionSummary(matched.language.keyList('kavo signal')).groupCount, chosen: runTurn(matched, 'kavo signal', 2).text },
+      unrelatedContext: { active: unrelated.diag.contradictions?.profile?.active || false, chosen: unrelated.text },
+      resolvedMajority: { amber: resolvedAmber, total: 8, retainsMinority: resolvedRetainsMinority }
+    },
+    provenance: {
+      mode: summary.mode, groupCount: summary.groupCount, genuineCount: summary.genuineCount, unresolvedCount: summary.unresolvedCount, resolvedCount: summary.resolvedCount,
+      groups: summary.groups.map(g => ({ id: g.id, kind: g.kind, status: g.status, comparable: g.comparable, retained: g.retained, uncertainty: g.uncertainty, docIds: g.docIds, variants: g.variants.map(v => ({ reply: v.reply, support: v.support, docIds: v.docIds, scopes: v.scopes })) }))
+    },
+    persistence: {
+      roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after),
+      contextual: { exceptionCount: ctxB.language.contradictionSummary(ctxB.language.keyList('kavo signal'), ctxB.language.keyList('we meet at first dawn')).exceptionCount, dawn: dawn.text, dusk: dusk.text, dawnKind: dawn.diag.contradictions?.active?.kind, duskScope: dusk.diag.contradictions?.active?.contextual?.scopeKey }
+    }
+  };
+}
+
 const result = {
-  study: 'phase4-features-01-06',
+  study: 'phase5-features-01-12',
   generatedAt: new Date().toISOString(),
   features: {
     '01-subword-induction': study01(),
@@ -446,7 +880,13 @@ const result = {
     '03-dynamic-sense-separation': study03(),
     '04-concept-abstraction': study04(),
     '05-typed-relationship-induction': study05(),
-    '06-compositional-concept-binding': study06()
+    '06-compositional-concept-binding': study06(),
+    '07-hierarchical-phrase-discovery': study07(),
+    '08-latent-grammatical-roles': study08(),
+    '09-agreement-dependency-induction': study09(),
+    '10-analogical-mapping': study10(),
+    '11-multihop-evidence-aggregation': study11(),
+    '12-contradiction-detection': study12()
   }
 };
 
@@ -461,13 +901,16 @@ result.stress = {
   breakAttempts: { passed: breaks.passed, scenarios: breaks.scenarios, failed: breaks.failed }
 };
 
-const outPath = process.argv[2] || 'docs/features.phase4.json';
+const outPath = process.argv[2] || 'docs/features.phase5.json';
 writeFileSync(outPath, JSON.stringify(result, null, 2) + '\n');
 console.log('wrote', outPath);
 for (const [name, f] of Object.entries(result.features)) {
   const ab = f.ablation;
   const on = ab.on.chosenRate !== undefined ? ab.on.chosenRate : ab.on.rate;
   const off = ab.off.chosenRate !== undefined ? ab.off.chosenRate : ab.off.rate;
-  console.log(name, 'on=' + on, 'off=' + off);
+  const extra = ab.on.reuseRate !== undefined ? ` reuse ${ab.on.reuseRate}/${ab.off.reuseRate}`
+    : ab.on.cobaltRate !== undefined ? ` cobalt ${ab.on.cobaltRate}/${ab.off.cobaltRate}`
+    : ab.on.candidateRate !== undefined ? ` cand ${ab.on.candidateRate}/${ab.off.candidateRate}` : '';
+  console.log(name, 'on=' + on, 'off=' + off + extra);
 }
 console.log('stress curve', result.stress.learningCurve.map(r => `${r.chosen}`).join(' -> '), 'breaks', `${result.stress.breakAttempts.passed}/${result.stress.breakAttempts.scenarios}`);

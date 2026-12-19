@@ -1,22 +1,25 @@
 # Progress
 
 Phase 1 is accepted. Phase 2 (Core Overhaul, all 13 spec items) is delivered. Phase 3 stress testing
-and hardening is delivered. Phase 4 has started: intelligence features 01–06 are delivered and
-integrated (see `docs/FEATURES.md` for the status table, per-feature contract evidence, ablations,
-negative controls and limits). See `docs/PHASE2_REPORT.md` for the Phase 2 requirement map, metrics,
-ablations and limits, and `docs/STRESS_REPORT.md` for the Phase 3 learning curve, break attempts,
-fixes, regressions and remaining weak spots.
+and hardening is delivered. Phase 4 delivered intelligence features 01–06; Phase 5 delivered
+features 07–12 (hierarchical phrase discovery, latent grammatical roles, agreement/dependency
+induction, analogical mapping, multi-hop evidence aggregation, contradiction detection) and a
+exact-wording alignment pass over 01–06. See `docs/FEATURES.md` for the 01–12 status table,
+per-feature contracts, ablations, negative controls, alignment notes and limits. See
+`docs/PHASE2_REPORT.md` for Phase 2 and `docs/STRESS_REPORT.md` for Phase 3.
 
-The attached spec file `02_ProtoNeuronz_40_Intelligence_Features_Revised.txt` was not found in the
-workspace or common temp/home paths, so features 01–06 were built from the feature names and the
-global contract in the request; exact spec wording should be re-checked if the file is re-attached.
+The attached spec is saved verbatim at
+`docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt` (commit `c9daaaf`). Features
+01–06 were re-read against its exact wording and mismatches fixed; features 07–12 were built from
+the spec one by one. Full 01–12 numbers are in `docs/features.phase5.json`; stress snapshot is
+`docs/stress.phase5.json`.
 
 ## GitHub
 
-Checked again on 2026-12-19: `GITHUB_TOKEN` / `GH_TOKEN` are still unset and there is no `gh` CLI
-or credential helper, so the repository `cinnamongold/ProtoNeurex` could not be created or pushed.
-The remote `cinnamongold/ProtoNeuronz` was not touched. Commits are local so work is not lost. To
-push later:
+Checked once at the start of this phase on 2026-12-19: `GITHUB_TOKEN` / `GH_TOKEN` are unset and
+there is no `gh` CLI or credential helper, so the repository `cinnamongold/ProtoNeurex` could not
+be created or pushed. The remote `cinnamongold/ProtoNeuronz` was not touched. Commits are local so
+work is not lost. To push later:
 
 ```bash
 git remote add origin https://github.com/cinnamongold/ProtoNeurex.git
@@ -41,10 +44,22 @@ git push -u origin HEAD
 - [x] Feature 05 typed relationship induction (`9a99e24`): typed anchors (subject/predicate) and open object slot with reply positions, support and provenance; `tests/features-05-relations.test.mjs` (5). Held-out filler 8/8 vs 0/8; four negative controls reject; dynamic support update.
 - [x] Feature 06 compositional binding (`fa2cf27`): bound variables fill repeated reply positions; repeated input variables must bind consistently; `tests/features-06-binding.test.mjs` (5). Novel filler 8/8 + repeated input 8/8 vs 0/16; inconsistent binding rejected.
 - [x] Cross-feature fixes (`629fd13`): ranked sense margin prevents arbitrary sense activation on tied/contradictory contexts; relation slot transfer respects abstract-class fit. 126/126 tests pass. `scripts/features-study.mjs` writes `docs/features.phase4.json`; `docs/FEATURES.md` status table; `docs/stress.phase4.json` curve 0.70→1.00 with 13/13 breaks; `docs/after.phase4.json` refreshed.
+- [x] Spec saved verbatim (`c9daaaf`): `docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt` (121,981 chars, 312 lines).
+- [x] Feature 01 spec alignment (`5640767`): candidate frequency/compression gain/context evidence, context-aware ranking, stem-prefix interpretation guard rejects suffix-only/suffix-dominant fragments with persisted `rejectedMerges` and `subwordReport()`; `tests/features-01-subword.test.mjs` (6).
+- [x] Feature 07 phrases (`1341c72`): repeated input/reply phrases + hierarchy + reversible segmentation + phrase frames/followers; `tests/features-07-phrases.test.mjs` (5); chosen/candidate 12/12 vs 0/12.
+- [x] Feature 08 latent roles (`69cde10`): closed anchors, open roles, mapped arguments with role/class conflict guards; `tests/features-08-roles.test.mjs` (5); 8/8 vs 0/8.
+- [x] Feature 09 agreement (`913d0b7`): purity-1 cue co-variation table, mapped slot, free intervening filler, cue-at-end; `tests/features-09-agreement.test.mjs` (5); 12/12 vs 0/12.
+- [x] Feature 10 analogy (`612f8ec`): mapping-shape source schema openness transferred to smaller/single target clusters with target literals, alignments, uncertainty; `tests/features-10-analogy.test.mjs` (5); 12/12 vs 0/12.
+- [x] Feature 11 multi-hop (`b3f79be`): provenance-aware bounded path aggregation, noisy-OR with shared-doc discount and duplicate novelty 0; `tests/features-11-multihop.test.mjs` (5); indirect reuse candidate 8/8 vs 0/8 (chosen 0/8 both — honest limit).
+- [x] Feature 12 contradictions (`42044e2`): scoped genuine conflicts, contextual exceptions, balancing/resolution factors, conflict diagnostics; `tests/features-12-contradictions.test.mjs` (5); unresolved minority cobalt 11/12 vs 1/12 off; plus feature-interaction regression fixes keeping older tests green.
+- [x] Features 02–06 exact-wording alignment (`428bb7d`): held-out concept retrieval + frequent-unrelated control; unseen-context sense test; abstraction `memberLinks` + `exceptions` provenance and non-entailment test; explicit reversed-edge relation `ren hands kavo`; swapped-role/novel-combination binding test. 35/35 focused tests pass.
+- [x] Phase 5 study and docs: `scripts/features-study.mjs` extended to 01–12 (01 evidence stats, 02/03/04/05/06 alignment metrics, 07–12 ablations/provenance/persistence); `docs/features.phase5.json`; `docs/stress.phase5.json` curve 0.6917→1.00 with 13/13 breaks; `docs/FEATURES.md`, README and ARCHITECTURE updated. Final `npm test`: 161/161 pass; anti-hardcoding 3/3.
 
 ## Next
 
-Features 01–06 are complete at a clean commit; next features 07+ from the spec remain planned
-once the spec details are re-checked. Phase 4 surfaces/packaging remain planned. Optional push of
-the local commits to `cinnamongold/ProtoNeurex` needs credentials in this environment; token check
-this turn: `GITHUB_TOKEN` / `GH_TOKEN` are unset.
+Features 01–12 are delivered and documented at a clean local commit; features 13–40 from the
+spec remain planned. Phase 4 surfaces/packaging remain planned. Weak spots are tracked in
+`docs/FEATURES.md` (notably feature 11 indirect candidate chosen rate 0/8, feature 04 one-seed
+regression, bounded heuristics and small invented fixtures). Optional push of local commits to
+`cinnamongold/ProtoNeurex` needs credentials in this environment; token check this phase:
+`GITHUB_TOKEN` / `GH_TOKEN` are unset.

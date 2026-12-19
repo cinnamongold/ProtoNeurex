@@ -9,21 +9,21 @@ Phase 1 delivered the foundations. Phase 2 delivered the Core Overhaul (all 13 s
 [docs/PHASE2_REPORT.md](PHASE2_REPORT.md) for the requirement map, metrics, ablation results and
 limits. Phase 3 delivered stress testing and hardening (learning curve, 13 break scenarios,
 regressions and weak-spot fixes); see [docs/STRESS_REPORT.md](STRESS_REPORT.md). Phase 4 has
-delivered intelligence features 01–06 (incremental subword induction, distributional PPMI concepts,
-dynamic sense separation, concept abstraction, typed relationship induction, compositional concept
-binding); see [docs/FEATURES.md](FEATURES.md) for contracts, ablations, controls and limits.
-Features 07–40 and Phase 4 surfaces/packaging remain planned work; nothing here pretends they are
-finished.
+delivered intelligence features 01–06, and Phase 5 delivered features 07–12 (hierarchical phrase
+discovery, latent grammatical roles, agreement/dependency induction, analogical mapping, multi-hop
+evidence aggregation, contradiction detection) plus an exact-wording alignment pass over 01–06;
+see [docs/FEATURES.md](FEATURES.md) for contracts, ablations, controls and limits. Features 13–40
+and Phase 4 surfaces/packaging remain planned work; nothing here pretends they are finished.
 
 ## 1. Authoritative owners of learned state
 
 | Learned state | Authoritative owner | File | Notes |
 |---|---|---|---|
-| Vocabulary, stable token ids, characters, words, subword merges, pair counts, word counts/observation counter | `Tokenizer` | `src/tokenizer.js` | IDs are append-only. `decode(encode(text)) === text` for any text whose characters are learnable. New words are added as word tokens; feature 01 induces subword merges automatically during `observe()` from observed character-pair frequencies (bounded word counts/merges, merge provenance `{id,a,b,text,count,trigger,at}`) and can be toggled with `setAutoSubwords`. Versioned serialization (`version: 3`) with idempotent v1/v2 migration that keeps old IDs. |
+| Vocabulary, stable token ids, characters, words, subword merges, pair counts, word counts/observation counter | `Tokenizer` | `src/tokenizer.js` | IDs are append-only. `decode(encode(text)) === text` for any text whose characters are learnable. New words are added as word tokens; feature 01 induces subword merges automatically during `observe()` from observed character-pair frequencies (bounded word counts/merges, merge provenance `{id,a,b,text,count,trigger,at,frequency,compressionGain,contexts,contextDiversity,wordTypes,prefixTypes,suffixTypes,interiorTypes,score,interpretation}`; a stem-prefix interpretation guard rejects suffix-only/suffix-dominant fragments and persists `rejectedMerges` with `subwordReport()`) and can be toggled with `setAutoSubwords`. Versioned serialization (`version: 3`) with idempotent v1/v2 migration that keeps old IDs. |
 | Experiences: taught examples, corrections, original replies, revision lineage, differential correction analyses, contextual scope, guidance records, confirmations/support, provenance | `ExperienceStore` | `src/experiences.js` | Single source of truth for user knowledge. Guidance is parsed out before storage. Corrections never delete the original reply; `support` counts confirmations, not edits; each real text change stores an analysis (spans with left/right context) in `corrections[]`, bounded to 32 entries per record. Equivalences are stored as records with `kind: 'equivalence'`. |
 | Synaptic weights, neuron state, eligibility traces, dopamine, learned readout weights | `NeuralNetwork` (SNN + readout) | `src/neural.js` | LIF spiking cells (160–768, 12 synapses each), reward-modulated eligibility plasticity, and a learned sparse linear readout `tokenId → weights over neurons`. `learnSequence` runs a prompt-context→reply-token association phase (`learnPromptReply`) before next-token sequence learning, using deterministic negative tokens. Code cells depend only on the stable token id. |
 | Settings, chat transcript, recent-output signatures (repetition context), sequence counter | `Brain` | `src/brain.js` | Chat is UI history, not evidence. Recent output signatures are a bounded window used only for the repetition penalty. |
-| Derived language: n-gram counts, transition table, input↔reply associations, co-occurrence concept vectors (raw counts + lazy PPMI), context-clustered senses, abstract key classes, typed relations, positional substitution templates and bound multi-slot frames, context associations, guidance evidence profiles, learned rewrite rules, canonical equivalence keys | `LanguageModel` | `src/language.js` | **Derived, never persisted.** Rebuilt from `ExperienceStore` + `Tokenizer` after corrections, deduped confirmations and equivalences. Feature state is lazily derived with dirty flags (`ensureConcepts`, `ensureSenses`, `ensureAbstractions`, `ensureRelations`) and toggled by `settings.features` via `src/features.js`; summaries expose provenance and diagnostics. `reset()` + full `rebuild()` remains the reference path. |
+| Derived language: n-gram counts, transition table, input↔reply associations, co-occurrence concept vectors (raw counts + lazy PPMI), context-clustered senses, abstract key classes with member links/exceptions, typed relations, positional substitution templates and bound multi-slot frames, phrase hierarchy/frames/followers, latent role frames, agreement frames with cue tables, analogical schemas/frames, provenance-aware multi-hop paths, scoped contradiction groups, context associations, guidance evidence profiles, learned rewrite rules, canonical equivalence keys | `LanguageModel` | `src/language.js` | **Derived, never persisted.** Rebuilt from `ExperienceStore` + `Tokenizer` after corrections, deduped confirmations and equivalences. Feature state is lazily derived with dirty flags (`ensureConcepts`, `ensureSenses`, `ensureAbstractions`, `ensureRelations`, `ensurePhrases`, `ensureLatentRoles`, `ensureAgreement`, `ensureAnalogies`, `ensureContradictions`) and toggled by `settings.features` via `src/features.js`; summaries expose provenance and diagnostics. `reset()` + full `rebuild()` remains the reference path. |
 
 Transient state: neuron activity vector during one generation, candidate list, diagnostics for the
 last turn. None of it is treated as durable evidence.
@@ -60,7 +60,11 @@ Every learned item carries the same minimal shape:
   evidence from feature 03), and a bounded correction factor that raises corrected forms in scope
   and lowers mistaken forms without banning them. Base scores for template/frame/relation
   candidates include abstraction class fit (feature 04) and relation gain (feature 05); bound
-  multi-reference frames also get a binding factor (feature 06). `assoc` is learned input→reply co-occurrence
+  multi-reference frames also get a binding factor (feature 06); phrase (07), latent role (08),
+  agreement (09), analogy (10) and contradiction (12) factors plus aggregated multi-hop retrieval
+  (11) extend the same product (`final` multiplies phrase/role/agreement/analogy/contradiction
+  factors and diagnostics expose `phrases`, `roles`, `agreements`, `analogies`, `paths`,
+  `contradictions`). `assoc` is learned input→reply co-occurrence
   evidence; `coverage` counts distinct input content keys present in the candidate reply, and the
   bonus only applies when a novel candidate covers more than any verbatim stored reply (and more than
   one key). Diagnostics also expose origins, relevance, correction evidence (applied rules, matches,
@@ -119,7 +123,11 @@ Every learned item carries the same minimal shape:
    use subword-informed lexical similarity), multi-slot frame candidates (only frames with at least
    one fixed content token; feature 06 binds repeated reply references and repeated input
    variables, rejecting inconsistent bindings), typed relation candidates with open object slots
-   (feature 05), reuse of relevant experiences, spliced/clause-recombined candidates,
+   (feature 05), phrase-frame candidates with learned phrase units/followers (07), latent-role
+   frames with open arguments and closed anchors (08), agreement frames with cue tables and free
+   intervening filler (09), analogical frames from stronger source schemas to smaller targets
+   (10), scoped contradiction balancing (12), reuse of relevant experiences (11 aggregation changes
+   indirect retrieval provenance), spliced/clause-recombined candidates,
    rule-rewritten candidates from `applyEditRules`,
    and transition-sampled chains biased by input associations, one-hop concept neighbors, context
    associations, guidance token bias and the neural readout. Unknown inputs can match templates

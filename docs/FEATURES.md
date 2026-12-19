@@ -1,149 +1,212 @@
-# Intelligence Features 01–06 — Status and Contract Evidence
+# Intelligence Features 01–12 — Status and Contract Evidence
 
-The attached spec file `02_ProtoNeuronz_40_Intelligence_Features_Revised.txt` was not present
-anywhere in the workspace, project, `/tmp` or home directory when this phase started. Features 01–06
-were therefore built from the feature names in the request and the global contract stated in the
-request (data contract, baseline, ablation, held-out tests with invented content, negative controls,
-provenance, persistence round trip, honest limitations). If the spec file is re-attached, the exact
-wording and any per-feature thresholds should be re-checked against this implementation.
+The attached spec is saved verbatim at `docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt`
+(commit `c9daaaf`). Features 01–06 were re-checked against its exact wording; mismatches and
+evidence gaps fixed in that pass are recorded below. Features 07–12 were then built from the same
+spec, one at a time, each with the full contract: data contract, baseline/ablation, invented
+held-out fixtures, negative controls, provenance, persistence round trip, honest limits, and wiring
+into the real learning and reply path. Production `src/` contains no fixture strings or answer
+tables (`tests/anti-hardcoding.test.mjs`, 3/3 pass).
 
-Full machine-readable numbers are in `docs/features.phase4.json` (produced by
-`node scripts/features-study.mjs docs/features.phase4.json`). Stress and benchmark snapshots are
-`docs/stress.phase4.json` and `docs/after.phase4.json`.
+Machine-readable numbers: `docs/features.phase5.json` (produced by
+`node scripts/features-study.mjs docs/features.phase5.json`); stress snapshot
+`docs/stress.phase5.json`. Phase 4 files remain for history: `docs/features.phase4.json`,
+`docs/stress.phase4.json`, `docs/after.phase4.json`.
 
 ## Status table
 
 | # | Feature | Status | Where it changes behaviour | Tests | Ablation (on vs off) | Limits |
 |---|---|---|---|---|---|---|
-| 01 | Incremental subword induction | Delivered, integrated | `Tokenizer.observe` auto merges; subword prefix similarity in `LanguageModel.lexicalSimilarity`; fuzzy-template eligibility; `pieces`/`subwordCoverage` in unfamiliar diagnostics | `tests/features-01-subword.test.mjs` (5) | Held-out similarity 0.7322 vs 0.6154; held-out reply candidate rate 1.00 vs 0.00; negative-control candidate 0 | Greedy pair merges, no morphology or segmentation quality metric; selected reply can lose to shorter fragments (chosen rate 0/5 both modes, expected candidate top-ranked on and absent off) |
-| 02 | Distributional concept representations | Delivered, integrated | Lazy PPMI weights in `ensureConcepts`; concept vectors/indirect paths use PPMI when on, raw counts when off; concept diagnostics and summaries | `tests/features-02-concepts.test.mjs` (5) | Partner share 0.6392 vs 0.5000; generic hub weight 0.4055 vs 1.0000; top-neighbour hit 4/4 both; negative control cosine 0, docs 0 | PPMI is corpus-size and hub sensitive; still a bag-of-neighbours representation, not semantic vectors; direct response-path effect is indirect via concept vectors/paths |
-| 03 | Dynamic sense separation | Delivered, integrated | `ensureSenses` context clustering per input key; `senseProfile`/`senseScoreForProfile`; generator sense factor and confidence; diagnostics `senses`, `senseSummary`, candidate `sense` | `tests/features-03-senses.test.mjs` (6, including tie regression) | Context-directed sense pick 16/16 (1.00) vs 4/16 (0.25); unrelated-context active 0; tied-context active 0 | Greedy cosine clustering (threshold 0.5, ≤4 senses, 180 keys); needs repeated occurrences; bag-of-words prototypes; tie/ambiguous contexts stay inactive; strong gain can surface fragments; dynamic third group 2→3 senses |
-| 04 | Concept abstraction | Delivered, integrated | `ensureAbstractions` clusters concept rows; `abstractionFit` feeds template/frame slot fit and relation slot typing; diagnostics `abstractions`, candidate `abstraction` | `tests/features-04-abstraction.test.mjs` (4) | Held-out slot transfer 16/16 (1.00) vs 8/16 (0.50); negative control unseen word fit 0/class null | Greedy clustering (threshold 0.45, ≤12 members, 32 classes, top 120 keys); needs enough co-occurrence and can merge on shared frame hubs without dilution; unseen keys stay neutral; class IDs are arbitrary |
-| 05 | Typed relationship induction | Delivered, integrated | `ensureRelations` groups exact substitution maps + reply skeletons; closed positions become typed anchors (`subject`/`predicate`), unique substituted positions become open object slots with reply positions; `matchRelations`/`applyRelation` add relation candidates | `tests/features-05-relations.test.mjs` (5) | Held-out object filler 8/8 (1.00) vs 0/8 (0.00); 4 negative prompts (unknown predicate, reversed roles, wrong-role known object, unknown subject) all 0 relation matches and 0 relation candidates | Needs ≥2 examples with the same token shape/mapping/skeleton; unique substitutions only (repeated references are feature 06); anchors bounded to 16 keys, 24 relations, 40 records/group; role names are heuristic (`predicate` when ≤3 observed keys); class fit needs feature 04 |
-| 06 | Compositional concept binding | Delivered, integrated | Frames bind input positions to all reply positions; repeated input variables bind consistently; `matchFrames`/`applyFrame` fill every occurrence; binding boost/confidence; diagnostics `bindings` and candidate `bindings` | `tests/features-06-binding.test.mjs` (5) | Novel filler 8/8 and repeated-input variable 8/8 (16/16, 1.00) vs 0/16 off; inconsistent binding frame matches 0, bound candidates 0 | Fixed content anchor required; no recursive/nested or crossing bindings; no pronouns/discourse coreference; inconsistent input falls back to other candidates (can be awkward splices); frames grow with taught examples (3→4 after one new example) |
+| 01 | Incremental subword induction | Delivered, integrated | `Tokenizer.observe` auto merges; subword prefix similarity in `lexicalSimilarity`; fuzzy-template eligibility; `pieces`/`subwordCoverage` diagnostics; merge evidence `frequency`, `compressionGain`, `contexts`, `contextDiversity`, `wordTypes`, prefix/suffix/interior counts; interpretation guard records `rejectedMerges` and `subwordReport()` | `tests/features-01-subword.test.mjs` (6) | Held-out similarity 0.7322 vs 0.6154; expected candidate rate 1.00 vs 0.00; negative-control candidate 0; chosen rate 0/0 (short fragments win selection on both) | Greedy pair merges, no morphology or segmentation-quality metric; guard rejects suffix-only/suffix-dominant fragments even when frequent; still loses selection to shorter fragments |
+| 02 | Distributional concept representations | Delivered, integrated | Lazy PPMI weights in `ensureConcepts`; vectors/paths/diagnostics use PPMI on, raw counts off | `tests/features-02-concepts.test.mjs` (6) | Partner share 0.6392 vs 0.5000; shared hub weight 0.4055 vs 1.0000; held-out partner top-1 retrieval 4/4 both; frequent unrelated `zell` (8 docs) has cosine 0 with `kavo` and is never its neighbour | PPMI is corpus-size/hub sensitive; bag of neighbours, not semantic vectors; direct reply effect is indirect through vectors/paths |
+| 03 | Dynamic sense separation | Delivered, integrated | `ensureSenses` context clustering per input key; `senseProfile`/`senseScoreForProfile`; generator sense factor/confidence/diagnostics | `tests/features-03-senses.test.mjs` (7) | Context-directed pick 16/16 vs 3/16 (0.1875); unseen-context overlap pick 16/16 with both senses retained; unrelated-context and tied-context active 0 | Greedy cosine clustering (threshold 0.5, <=4 senses, 180 keys); needs repeated occurrences; bag-of-words prototypes; tie/ambiguous contexts stay inactive |
+| 04 | Concept abstraction | Delivered, integrated | `ensureAbstractions` clusters concept rows; `abstractionFit` feeds templates/frames/relations/role checks; provenance now includes `memberLinks` and `exceptions`; summary/diagnostics expose them | `tests/features-04-abstraction.test.mjs` (5) | Held-out slot transfer 15/16 (0.9375) vs 8/16 (0.5000); unseen-key fit 0/class null; exception probe keeps `ren` in class (`fit 1`) with `solos/claps` retained, no transfer to `luma`; 9 member links | Greedy clustering (threshold 0.45, <=12 members, 32 classes, top 120 keys); needs co-occurrence; unseen keys neutral; one-seed transfer regression vs phase 4 (16/16 -> 15/16) from new-route competition |
+| 05 | Typed relationship induction | Delivered, integrated | `ensureRelations` groups substitution maps + reply skeletons; closed typed anchors (`subject`/`predicate`), open object slot; `matchRelations`/`applyRelation` add relation candidates | `tests/features-05-relations.test.mjs` (5) | Held-out object filler 8/8 vs 0/8; five negative prompts including explicit reversed edge `ren hands kavo` all 0 matches/candidates; dynamic support 4->5 | Needs >=2 examples with same shape/mapping/skeleton; unique substitutions only (repeated references are feature 06); bounded 16 anchor keys/24 relations/40 records; role labels heuristic; overlaps feature 08 on two-predicate skeletons, ablation disables `latentRoles` to isolate 05 |
+| 06 | Compositional concept binding | Delivered, integrated | Frames bind input positions to all reply positions; repeated input variables must bind consistently; `matchFrames`/`applyFrame`; binding boost/confidence/diagnostics | `tests/features-06-binding.test.mjs` (6) | Novel filler 8/8 + repeated input 8/8 (16/16) vs 0/16; swapped-role bestow test 16/16 vs 0/16; inconsistent binding 0 matches/candidates | Fixed content anchor required; no recursive/crossing bindings, pronouns or coreference; inconsistent inputs fall back to weaker splices |
+| 07 | Hierarchical phrase discovery | Delivered, integrated | Repeated 2–3 token units on input+reply sides become `phrases` with hierarchy, support, doc ids, followers; `segmentPhrases` reversible; `phraseFrames` expand `<PHRASE>` slots in `matchPhraseFrames`; 1.8x phrase factor and diagnostics | `tests/features-07-phrases.test.mjs` (5) | Held-out + new-position chosen and phrase-frame candidate 12/12 (1.00) vs 0/12 (0.00); 3 negative prompts all 0 candidates/active; 9 phrases, 4 frames, `the gold key` follower `glints` support 4 | Support floor `max(2, min(4, ceil(docs*0.4)))`; closed-fragment pruning; phrases only from repeated corpus evidence; bounded 24 frames/followers; grammar limited to observed phrase-slot layouts |
+| 08 | Latent grammatical roles | Delivered, integrated | Groups by input/reply length + identity mapping; repeated low-cardinality non-mapped roles become closed anchors, wide roles open, mapped positions mapped arguments; role-conflict and class-conflict guards; `matchLatentRoles`/`latentRoleSummary` | `tests/features-08-roles.test.mjs` (5) | Invented open-role prompt chosen and latent-role candidate 8/8 vs 0/8; 5 negative controls (unknown closed role, swaps, same-key double role, wrong length) all 0; frame support 4, docs exp_1..exp_4, novel positions [0,2] | Needs fully mapped positions and at least one non-mapped role; groups of 2+; closed/open threshold `keys > max(2, sqrt(support))`; all-mapped groups skipped; cannot invent unseen structure or handle crossing dependencies |
+| 09 | Agreement and dependency induction | Delivered, integrated | Groups by input/output length + mapping; literal vs varying reply positions; deterministic cue co-variation (purity 1) stored as `valueByCue`; mapped slot + free intervening filler (min gap, longer allowed) + cue-at-end; 1.2x agreement factor | `tests/features-09-agreement.test.mjs` (5) | Held-out unseen object and longer filler: chosen and agreement candidate 12/12 vs 0/12; 4 negative controls (unknown cue, missing cue, swapped positions, no filler) all 0; frame support 4, cue pos 7 `borta->warm` / `zel->cool`, filler length 4, purity 1 | Needs >=2 examples with deterministic cue/value table; one cue per detected dependency; filler must be non-empty; bounded 24 frames; value table only as rich as observed contrasts; multiple simultaneous cues not yet independent |
+| 10 | Analogical mapping | Delivered, integrated | Mapping-shape clusters (`inputLen|replyLen|pairs`); source schema (>=2 docs) supplies per-position openness; smaller/single-doc target clusters inherit openness + target literals; explicit alignments + uncertainty (`high` single target, `moderate` cluster); 1.12x analogy boost with literal anchors | `tests/features-10-analogy.test.mjs` (5) | Two target domains chosen and analogy candidate 12/12 vs 0/12; 4 mix/mismatch negative controls 0 candidates; schema support 4, mapping `2>0,3>2,4>3,5>4`, target support 1 uncertainty high; second target example lowers uncertainty and grows cluster | Only from a stronger source schema to a smaller/single-example target cluster; requires >=1 literal target anchor; target cluster size must be `< source.support`; uncertainty stays `high` for one target; no structure mapping beyond positional shape |
+| 11 | Multi-hop evidence aggregation | Delivered, integrated | `aggregatePaths` enumerates simple paths (maxHops 3, fanout 4, maxNodes 48, <=6 paths/key) with bounded edge doc provenance; noisy-OR weights discount repeated docs; duplicate provenance gets novelty 0/effective 0; cycles prevented; generator uses aggregated paths when on | `tests/features-11-multihop.test.mjs` (5) | Indirect reuse-candidate retrieval 8/8 vs 0/8; chosen rate 0/8 both (fused reply loses selection to direct candidates, honest limit); negative duplicate/shared-provenance paths flagged with novelty 0; cycle/depth checks pass | Candidate retrieval improves, selection does not yet choose indirect reply; maxHops 3, fanout 4, 6 paths/key; shared-doc sources only partially independent (`sharedDocDiscount` 0.712 in fixture); relationship graph is bag-of-co-occurrence, not typed semantics |
+| 12 | Contradiction detection | Delivered, integrated | Groups by normalized input keys; variants by normalized reply keys; normalized context scopes (global `''`); genuine conflicts with >=2 variants per scope; `minorityShare < 0.2` resolved else unresolved; disjoint scopes become contextual exceptions; balancing/boosting factors and conflict/uncertainty flags in selection | `tests/features-12-contradictions.test.mjs` (5) | Unresolved 2 amber vs 1 cobalt: cobalt chosen 11/12 (0.9167) on vs 1/12 (0.0833) off; amber 1/12 on vs 11/12 off; resolved 6 amber vs 1 cobalt: amber 8/8 and minority retained 8/8; contextual dawn/dusk picks amber/cobalt | Scope matching is lexical `contextSimilarity >= 0.34`; only exact normalized input groups; resolved threshold 20% minority is a heuristic; balancing caps at 1.8x; false conflict possible when context words overlap by accident; does not model negation or logical inference |
+
+## Spec verification and alignment notes (01–06)
+
+- **01**: Added candidate statistics (frequency, compression gain, distinct neighbor contexts, context
+  diversity, word types, prefix/suffix/interior counts), context-aware ranking, the stem-prefix
+  interpretation guard that rejects suffix-only and suffix-dominant fragments, and persisted
+  `rejectedMerges` with `subwordReport()`. Evidence appears in `docs/features.phase5.json`:
+  `autoMerges: 6`, sample merge frequency 7 / gain 7 / contexts 3 / interior 3, candidate sample,
+  rejected merges 0 on the main fixture; the test verifies a suffix-dominant fragment is rejected
+  with provenance. Limit: this guard also rejects fragments that merely compress well as suffixes
+  even if another corpus would treat them as valid; no full segmentation quality metric exists.
+- **02**: No representation mismatch found (PPMI + raw baseline already implemented). Exact-wording
+  verification gap fixed: added a held-out partner-retrieval test with a frequent unrelated term
+  (`zell` in 8 docs, cosine 0 with `kavo`, never a neighbour; partner retrieval 4/4), plus metrics
+  in the study. Docs now state the distinction between frequency and similarity explicitly.
+- **03**: No clustering mismatch found. Added explicit unseen-context test (`rest near dalen` /
+  `we rest near mirn`: matching sense activates with both senses retained, 16/16 study hits;
+  unrelated/tied contexts stay inactive). Docs now name unseen contexts explicitly.
+- **04**: Implementation gap fixed for "retaining links to supporting examples and exceptions":
+  each class now stores bounded `memberLinks` (`key`, `docs`, `docIds`) and `exceptions`
+  (member-specific non-majority concept neighbours with doc ids); summary exposes both. Added
+  explicit non-entailment/exception test: `ren solos -> ren sings softly and claps` keeps `ren`
+  in the singer class (`fit(ren,luma)=1`), records `solos/claps` as exceptions, and does not
+  transfer `claps` to `luma` or novel inputs. Class fit only signals membership, never private
+  properties. One-seed held-out accuracy regression (15/16 vs phase 4 16/16) is reported above.
+- **05**: No induction mismatch found. Exact-wording verification gap fixed: added explicit
+  reversed-edge literal negative `ren hands kavo` (with `vemi passes kavo`, `luma passes kavo`,
+  unknown predicate, unknown subject) to the negative-control test and study; all have 0 relation
+  matches/candidates. Documented the overlap with feature 08 latent roles on the same two-predicate
+  skeleton: the 05 ablation disables `latentRoles` so it isolates 05's contribution; both features
+  are independently tested on their own fixtures with the other enabled.
+- **06**: No binding mismatch found. Added swapped-role/novel-combination test: two repeated-reply
+  variable frames (`kavo/milo bestows ren/tavi`); novel `zuki bestows nora` vs swapped
+  `nora bestows zuki` produce distinct correct replies (`zuki crowns nora and nora thanks zuki` vs
+  `nora crowns zuki and zuki thanks nora`) 16/16 on vs 0/16 off, with two multi-position bindings
+  in diagnostics. Confirms role order is preserved, not averaged as an unordered bag.
+
+## Per-feature details for 07–12
+
+### 07 Hierarchical phrase discovery
+Data contract: `phrases` (id, text, keys, support, docIds, level, parent, children, followers) from
+repeated 2–3 token n-grams recurring on both input and reply sides; `phraseFrames` (pattern with
+literal/phrase/free slots, anchors, reply layout, support, docIds); reversible `segmentPhrases`
+keeps original spacing. Baseline: `phraseDiscovery: false` (token templates/reuse only). Fixture:
+8 invented colored-gate/bell/key rows; held-out `sora hears the blue bell and the gold key` ->
+`the blue bell rings and the gold key glints` and new position `sora carries the red gate` ->
+`the red gate creaks`. On chosen/candidate 12/12 vs 0/12. Negative controls: copper key, wrong
+connector, silver key give 0 phrase candidates/active. Provenance: 9 phrases, 4 frames,
+`the gold key` support 4, 2 children, follower `glints` support 4/share 1, segmentation reversible.
+Persistence summary equal across round trip and feature-off reload; dynamic four new examples learn
+`the warm stone` at support 4. Limits: support floor, closed-fragment pruning, bounded 24 frames,
+observed slot grammar only.
+
+### 08 Latent grammatical roles
+Data contract: `roleFrames` grouped by input length, reply length, mapping signature and reply
+skeleton; non-mapped positions are roles: low-cardinality keys `<= max(2, sqrt(support))` are
+closed anchors, wider roles open, mapped positions mapped arguments; class-conflict and role-conflict
+guards. Baseline: `latentRoles: false`. Fixture: 4 invented `kavo/milo/sora/pico rilds/bants
+ren/tavi/luma/nora` -> `<object> polishes the glim`; held-out `zuki rilds vemi` ->
+`vemi polishes the glim`. On chosen/candidate 8/8 vs 0/8; frame support 4, docs exp_1..4, novel
+positions [0,2]. Negative controls: unknown closed role, swapped roles, known object in subject
+role, same key in two roles, wrong length -> 0. Provenance roles/open positions/doc ids and summary
+persist; dynamic new example raises support 4->5. Limits: needs fully mapped position and at least
+one non-mapped anchor/role; all-mapped groups skipped (prevents generic positional spill-over);
+bounded 24 frames; no crossing dependencies or unseen structure.
+
+### 09 Agreement and dependency induction
+Data contract: `agreementFrames` grouped by input/output length, mapping and reply literal
+positions; varying reply positions become literal values, a cue input position with deterministic
+co-variation (purity 1) stores `valueByCue` with per-cue provenance; mapped slot plus free
+intervening filler (min gap observed, longer allowed), cue-at-end; bound max gap/frames. Baseline:
+`agreementInduction: false`. Fixture: 4 invented `brings ... lantern` rows with cues `borta`/`zel`
+-> `warm`/`cool`; held-out unseen object `sora brings vemi with the tall lantern zel` ->
+`vemi shines cool` and longer free filler `sora brings luma near the long bright lantern borta`
+-> `luma shines warm`. On chosen/candidate 12/12 vs 0/12; frame support 4, doc ids exp_1..4, cue
+position 7, distance 5, filler length 4, purity 1. Negative controls: unseen cue, missing cue,
+swapped cue/object positions, no filler -> 0. Persistence equal; dynamic new contrast extends
+`valueByCue`; diagnostics expose frame/cue/value/filler. Limits: deterministic cue-value table
+needed, one cue per dependency, filler required, bounded 24 frames, multiple simultaneous cues not
+yet independent.
+
+### 10 Analogical mapping
+Data contract: `analogySchemas` cluster docs by shape `inputLen|replyLen|identity mapping pairs`
+and reply skeleton; source clusters >=2 docs expose per-position openness (closed when constant);
+`analogies` map a stronger schema (`source.support`) onto a smaller/single-doc target cluster
+(`targetSupport < sourceSupport`) using target literals at closed positions and in non-mapped reply
+positions, with explicit input/reply alignments and uncertainty (`high` single-example target,
+`moderate` small cluster). Baseline: `analogyMapping: false`. Fixture: 4 invented bring/raise rows
++ single warm-stone and silver-orb targets; held-out `nora passes kori the warm stone` ->
+`kori guards the warm stone` and `tavi carries miri the silver orb` -> `miri polishes the silver
+orb`. On chosen/candidate 12/12 vs 0/12; schema support 4, mapping pairs `2>0,3>2,4>3,5>4`, target
+support 1 uncertainty high, alignments replace `brings->passes`, `bright->warm`, `cup->stone`,
+`raises->guards`; second target example lowers uncertainty and grows the target cluster. Negative
+controls: source/target word mixes, missing literal, wrong carrier verb -> 0 candidates/active.
+Limits: stronger-source-to-weaker-target only, requires >=1 literal target anchor, no structural
+recursion, positional shape only, uncertainty remains high for single target.
+
+### 11 Multi-hop evidence aggregation
+Data contract: `aggregatePaths` over bounded concept edges with first-32-doc provenance per edge;
+enumerates simple paths up to maxHops 3, fanout 4, maxNodes 48, <=6 paths/key; each path carries
+hop, docIds, independent flag, novelty and effective weight; noisy-OR combines independent paths,
+shared-provenance discount applies, duplicate provenance gets novelty 0/effective 0, cycles are
+prevented by visited-node lists. Generator uses aggregated paths when on, old single-best
+`indirectPaths` when off; diagnostics `multiHopSummary` mode `aggregated` vs `single-best`.
+Baseline: `multiHopAggregation: false`. Fixture: 8 invented zefs/zenns/bants/taks chain rows;
+prompt `kavo pim`: indirect reuse candidate `loron glints softly` retrieved 8/8 on vs 0/8 off
+with relevance >0 and provenance doc ids, `loron` independentGroups 2, weight 0.1159 > bestSingle
+0.0957, shared-doc discount 0.712. Duplicate-proof test confirms one observation cannot inflate
+confidence; cycles/depth tests pass. Persistence equal, feature-off reload returns `single-best`.
+Limits: chosen rate 0/8 in both modes — indirect evidence retrieves the candidate but selection
+still prefers direct candidates; bounded 3 hops/4 fanout/6 paths; graph is co-occurrence, not typed
+semantics; shared upstream docs are only partially independent.
+
+### 12 Contradiction detection
+Data contract: `contradictions` grouped by normalized input keys; variants by normalized reply
+keys; scopes by normalized context keys (global `''`); a scope with >=2 variants is a genuine
+conflict; minority share `minSupport/total < 0.2` resolves it, otherwise unresolved with
+uncertainty `2*minorityShare`; variant pairs in disjoint scopes become contextual exceptions.
+Unresolved conflicts balance minority candidates by `min(1.8, sqrt(maxSupport/minSupport))` while
+majority gets `0.85+0.35*ratio`; resolved favors majority `0.85+0.35*ratio` and downweights minority;
+contextual profile uses `contextSimilarity >= 0.34`, boosts matching variant `1+0.4*match` and
+downweights other-scope variant `0.55`. Generator flags `selection.conflicted`/`ambiguous`,
+reports variants in pool, keeps both claims in candidate lists. Baseline:
+`contradictionDetection: false`. Fixture invented amber-light/cobalt-bell claims: unresolved 2 amber
+vs 1 cobalt gives cobalt 11/12 and amber 1/12 on vs amber 11/12 and cobalt 1/12 off; resolved 6 vs 1
+gives amber 8/8 and retains cobalt candidate 8/8; contextual first-dawn/last-dusk picks amber after
+dawn and cobalt after dusk with scope `last dusk`/`first dawn`; same scope stays genuine conflict;
+matching claims and unrelated inputs are not conflicts. Provenance includes group/variant/scope
+doc ids and uncertainty; round trip summary equal, toggle-off persists, new evidence reopens a
+resolved conflict when minority share rises to 0.25. Limits: lexical context similarity threshold
+0.34, exact normalized input matching, 20% resolution threshold and 1.8x balance cap are heuristics;
+no negation/logical inference; accidental context overlap can produce false exceptions.
 
 ## Global contract checks
 
-- **Derived state / persistence**: all six features are derived lazily from `ExperienceStore` +
-  `Tokenizer`. `SAVE_VERSION` stays `4`; feature flags live in `settings.features`, are normalized on
-  save/migration, and survive snapshot → `Brain.fromSave` → toggle-off reload. Each feature test and
-  `docs/features.phase4.json` check that its summary/state is equal after a round trip.
-- **Real learning and response path**: no feature is a standalone demo. Each one is invoked during
-  `teach`/`respond` and changes candidates, scores, selection confidence, or diagnostics. Flags are
-  in `src/features.js` (`FEATURE_KEYS`), default on, and toggleable via `Brain.setFeature(name, bool)`.
-- **No hard-coding**: production `src/` contains no invented fixture strings, no answer tables, no
-  keyword/intent maps, and no example-specific branches. Fixtures live only in `tests/` and
-  `scripts/features-study.mjs`. `tests/anti-hardcoding.test.mjs` remains the guard.
-- **Existing work deepened**: feature 01 extends the existing tokenizer/subword merges and lexical
-  similarity; feature 02 replaces raw co-occurrence with PPMI over the existing concept model;
-  feature 03 adds context-clustered senses on top of existing template/context evidence; feature 04
-  adds abstract classes over the concept model and uses them in existing template/frame matching;
-  feature 05 adds induced typed relations beside existing templates/frames; feature 06 extends
-  existing multi-slot frames to repeated references and repeated input variables.
-- **Cross-feature bug fixed**: senses previously activated on a zero-margin tie (identical input
-  with contradictory replies), which picked sense 0 arbitrarily and broke ambiguity flagging and the
-  learning curve; `senseProfile` now requires a positive margin (`>= 0.04`). Relation slot transfer
-  now discounts known mismatched abstract classes, so feature 04 ablations stay clean.
-- **Stress scripts kept working**: learning curve is `0.70 → 0.8083 → 0.9333 → 0.9333 → 1.00`
-  (candidates 1.00 throughout, final group A/B 1.00/1.00, 0 status turns); break attempts 13/13.
-  The low-data start rose from the Phase 3 value 0.52 to 0.70 due to the feature set (ablating
-  sense/binding/relations lowers the 10-example score), so `tests/stress.test.mjs` now requires at
-  least +0.25 (final ≥ 0.95 at this start) and at least halved remaining error instead of the old
-  +0.35 absolute spread, which is arithmetically unreachable above a 0.65 start.
-- **Benchmark snapshot** (`docs/after.phase4.json` vs `docs/after.phase3.json`): suite A chosen
-  0.98→1.00; suite B one-unknown-slot 0.33→1.00, misspelling 0.67→1.00; suite C guidance score
-  delta 2.18→3.21, paired choice change 0.50→0.10 (stronger/more deterministic guidance), leaks 0;
-  suite D out-of-scope chosen 0.95→1.00, leaks 0; suite G unchanged; suite H neural-on chosen
-  0.661→0.800 (off 0.567→0.600). Performance: n=500 teach 989→1632 ms, mean respond
-  111.8→108.2 ms, rebuild 15.5→16.4 ms, heap 66.3→70.5 MB.
-
-## Per-feature details
-
-### 01 Incremental subword induction
-Data contract: tokenizer word counts (`wordFreq`, bounded 2048), observation count, auto-merge
-metadata `{id, a, b, text, count, trigger: 'auto', at}`; tokenizer version 3 with idempotent v2→v3
-migration. Baseline: manual merges and character-only similarity. Held-out fixture: four
-`* zorflick *` rows teach `<name> glows softly`; held-out `kavo zorflickishly vemi` gains
-subword similarity 0.7322 vs 0.6154 and reaches candidate `vemi glows softly` 5/5 on vs 0/5 off
-(top-ranked on). Negative control `kavo bronskishly vemi` never gains the candidate (0/5).
-Provenance in `docs/features.phase4.json` (`autoMerges: 6`, sample merge metadata); old token ids
-stay stable after new teaching; serialization round trip equal.
-
-### 02 Distributional concept representations
-Data contract: raw weighted co-occurrence rows (`_conceptRaw`), document provenance sets
-(`_conceptDocs`), lazy PPMI rows (`concepts`). Baseline: raw weights when the flag is off.
-Held-out fixture: invented `kavo/milo/sora/pico welds <partner> gra` → `<partner> polishes the
-glim`. PPMI raises mean partner share 0.50→0.6392 and lowers the shared hub `gra` weight
-1.00→0.4055; top-neighbour partner hit 4/4 in both (raw order ties but top is still the partner
-with deterministic tie-break). Negative control: unrelated unseen keys `qorb`/`zell` have cosine 0,
-zero concept docs and zero neighbours. Provenance: concept summary shows mode `ppmi`, 13 keys,
-70 edges, `kavo` docs 1, top neighbour `ren`; diagnostics report mode `ppmi`; toggle off reloads as
-`raw` with the flag persisted false.
-
-### 03 Dynamic sense separation
-Data contract: per-key occurrence context bags, ≤4 sense clusters with prototype, doc ids, doc
-count and reply-token weights; derived from documents, rebuilt on new experiences. Baseline:
-`senseSeparation: false` (no clustering, no sense factor). Held-out fixture: invented `kora` appears
-in `dalen` contexts (`kora glims on the wavo`) and `mirn` contexts (`kora brins the zoop`); prior
-context `we stand at dalen` / `we wait in mirn` with prompt `tell me about kora` picks a
-sense-consistent reply (`wavo` / `zoop`) 16/16 on vs 4/16 off. Negative controls: unrelated prior
-context activates 0 senses; a tied context (identical input, contradictory replies `amber light` /
-`cobalt bell`) activates 0 and stays flagged ambiguous; dynamic third group grows kora from 2 to 3
-senses. Persistence summary equal; provenance includes two senses with 2 doc ids each and prototype
-tokens.
-
-### 04 Concept abstraction
-Data contract: deterministic bounded clusters of lexical keys over concept rows, with member lists,
-prototype neighbours, doc ids and cohesion. Baseline: `conceptAbstraction: false` (slot matching
-neutral). Held-out fixture: invented singers `ren/tavi/luma` reply with `sings`, objects
-`zenn/voss/kril` reply with `rests`; filler experiences dilute shared frame words. `kavo brings luma`
-must pick `luma sings softly`, `kavo brings kril` must pick `kril rests quietly`: 16/16 on vs 8/16
-off. Abstraction summary puts singers in one class and objects in another (docs 10 and 9);
-negative control unseen `zorp` has class `null` and fit 0 against both classes. Round trip summary
-equal; toggle off/on restores the same classes.
-
-### 05 Typed relationship induction
-Data contract: relations grouped by input length, substitution mapping and reply skeleton; closed
-positions carry typed anchors with roles and observed key sets; mapped positions carry an open
-object slot with reply positions, observed values, support and doc ids. Baseline:
-`typedRelations: false`. Held-out fixture: `kavo/milo/… hands ren/tavi` and `sora/pico passes
-luma/voss` with shared reply skeleton `* smiles`; held-out `kavo passes vemi` gives `vemi smiles`
-8/8 on vs 0/8 off, with release flagged at slot position 4 and provenance docs exp_1..exp_4.
-Negative controls: `kavo ziffs vemi` (unknown predicate), `vemi passes kavo` (reversed roles),
-`luma passes kavo` (known object in subject role) and `zorp hands ren` (unknown subject) all have
-0 relation matches and 0 relation candidates. Dynamic update with `toki hands vemi` raises support
-4→5, adds `toki` to subject keys and includes the new doc id. Round trip summary equal.
-
-### 06 Compositional concept binding
-Data contract: frames with bound variables over repeated input/reply positions; bindings report
-`varId`, learned key, bound key, input positions, reply positions and release flag; frames require
-a fixed content token. Baseline: `compositionalBinding: false` (only single-occurrence slots).
-Held-out fixture: `kavo sends ren` → `ren greets ren warmly`, `milo sends tavi` →
-`tavi greets tavi warmly`, plus repeated-input variable `ren greets ren` → `ren bows to ren`.
-On gives `vemi greets vemi warmly` for `kavo sends vemi` (8/8) and `kavo bows to kavo` for
-`kavo greets kavo` (8/8): 16/16 on vs 0/16 off. Negative control `kavo greets vemi` has
-inconsistent bindings: 0 frame matches, 0 bound candidates, 0 active diagnostics; the fallback
-chosen reply is an unrelated splice, not a guessed binding. Provenance: 3 multi-reference frames,
-sample binding positions `[4] → [0,4]`, doc id present; dynamic new example raises multi-ref frames
-to 4 and updates provenance; round trip equal.
+- **Derived state / persistence**: all 12 features are derived lazily from `ExperienceStore` +
+  `Tokenizer` and rebuilt after corrections/confirmations/equivalences. `SAVE_VERSION` remains `4`;
+  feature flags live in `settings.features`, are normalized on save/migration, and survive snapshot
+  -> `Brain.fromSave` -> toggle-off reload. Every feature test checks summary/state equality after a
+  round trip; `persistence` blocks in `docs/features.phase5.json` confirm it for all 12.
+- **Real learning and response path**: no feature is an isolated demo. Every one is invoked during
+  `teach`/`respond` and changes candidates, scores, selection confidence, retrieval or diagnostics.
+  Flags are in `src/features.js` (`FEATURE_KEYS`), all default on, toggleable via
+  `Brain.setFeature(name, bool)`.
+- **No hard-coding**: production `src/` has no invented fixture strings, answer tables or
+  keyword/intent maps; fixtures live only in `tests/` and `scripts/features-study.mjs`.
+  `tests/anti-hardcoding.test.mjs` passes 3/3.
+- **Cross-feature regressions fixed with tests**: tokenizer alignment changes were kept compatible
+  with older fixtures; latent roles had over-broad all-mapped and class-conflicting matches pruned
+  (avoiding generic `the welcome holds neo` and wrong-class leftovers); analogical frames now skip
+  all-open patterns and equal/larger target clusters, and use a smaller score boost so they do not
+  hijack old templates or guidance exploration; pushed duplicate candidates merge correction
+  evidence but not feature metadata that would change selection confidence; agreement base boost
+  reduced and relation push order kept so template guidance choice-change tests and abstraction
+  tests stay green.
+- **Stress**: learning curve `0.6917 -> 0.8417 -> 0.95 -> 0.95 -> 1.00` (candidates 1.00
+  throughout, final group A/B 1.00/1.00, 0 status turns); break attempts 13/13 pass. Full
+  `docs/stress.phase5.json` matches `tests/stress.test.mjs`.
+- **Tests**: `npm test` passes 161/161 in ~37s at final check; targeted feature suites 01–12 all
+  pass alone; anti-hardcoding 3/3.
 
 ## Honest limitations and what remains weak
 
 - All held-out fixtures are small invented vocabularies. They show the mechanisms change behaviour
   on controlled tests, not general language understanding or open-domain intelligence.
-- The six features are mostly statistical and greedy: cosine clustering, PPMI neighbour vectors,
-  exact tokens and positional skeletons. There is no parser, morphology, semantic role labelling,
-  coreference resolution, negation/polarity model, or paraphrase robustness beyond fuzzy token
-  similarity.
-- Thresholds (`minCosine` 0.5/0.45, caps, gains) were tuned on invented fixtures; larger real
-  corpora may need calibration. Hub words can still merge classes without dilution; senses and
-  relations need repeated evidence and are bounded.
-- Feature 01 improves candidate reach but selection can still prefer short fragments; feature 03's
-  strong `senseGain` can surface fragments when a sense is active. Feature 05's role labels are
-  heuristic. Feature 06 rejects inconsistent repeated bindings cleanly but falls back to weaker
-  candidates, which can be ungrammatical.
-- Feature performance cost grew at n=500 teach (989→1632 ms) while respond time stayed similar;
-  no full latency/memory matrix across all 40 planned features exists yet.
-- The browser UI was not changed in this phase and was not re-inspected in a browser; diagnostics
-  fields are available to the UI/helpers, and the existing preview server remains usable for a
-  manual look. No public deployment was done and upstream `protoneuronz` was not touched.
+- Features remain statistical, greedy and bounded: cosine clustering, PPMI neighbour vectors, exact
+  tokens, positional skeletons and n-grams; no parser, morphology, semantic role labelling,
+  coreference, negation/polarity or paraphrase robustness beyond fuzzy token similarity.
+- Thresholds (support floors, 0.5/0.45 cosine, 0.34 context similarity, 0.2 conflict resolution,
+  gains, caps) were tuned on invented fixtures; they are documented heuristics, not subject
+  knowledge, and larger corpora will need calibration.
+- Feature 04 held-out transfer slipped one seed (16/16 -> 15/16) as new candidate routes compete;
+  feature 11 improves indirect candidate retrieval/reuse rate to 1.00 but chosen rate stays 0/8
+  because selection still prefers direct candidates. Feature 05's simple predicate skeleton overlaps
+  feature 08 latent roles, so its ablation disables `latentRoles` to isolate its contribution.
+- Feature performance cost grew with the added derived structures; no full latency/memory matrix
+  across all 40 planned features exists yet. The browser UI was not changed or re-inspected in this
+  phase; diagnostics fields are available to UI/helpers.
+- No GitHub token was available (`GITHUB_TOKEN`/`GH_TOKEN` unset), so the repository
+  `cinnamongold/ProtoNeurex` could not be created/pushed; all commits remain local and upstream
+  `ProtoNeuronz` was not touched.
