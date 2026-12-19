@@ -1,19 +1,20 @@
-# Intelligence Features 01–24 — Status and Contract Evidence
+# Intelligence Features 01–30 — Status and Contract Evidence
 
 The attached spec is saved verbatim at `docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt`
 (commit `c9daaaf`). Features 01–06 were re-checked against its exact wording; mismatches and
-evidence gaps fixed in that pass are recorded below. Features 07–18 were built from the same
+evidence gaps fixed in that pass are recorded below. Features 07–30 were built from the same
 spec, one at a time, each with the full contract: data contract, baseline/ablation, invented
 held-out fixtures, negative controls, provenance, persistence round trip, honest limits, and wiring
 into the real learning and reply path. Production `src/` contains no fixture strings or answer
 tables (`tests/anti-hardcoding.test.mjs`, 3/3 pass).
 
-Machine-readable numbers: `docs/features.phase7.json` (produced by
-`node scripts/features-study.mjs docs/features.phase7.json`); stress snapshot
-`docs/stress.phase7.json`. Earlier phase files remain for history: `docs/features.phase6.json`,
-`docs/stress.phase6.json`, `docs/features.phase5.json`, `docs/stress.phase5.json`,
-`docs/features.phase4.json`, `docs/stress.phase4.json`, `docs/after.phase4.json`.
-Features 19–24 follow the same contract and were added in separate commits after Phase 6.
+Machine-readable numbers: `docs/features.phase8.json` (produced by
+`node scripts/features-study.mjs docs/features.phase8.json`); stress snapshot
+`docs/stress.phase8.json`. Earlier phase files remain for history: `docs/features.phase7.json`,
+`docs/stress.phase7.json`, `docs/features.phase6.json`, `docs/stress.phase6.json`,
+`docs/features.phase5.json`, `docs/stress.phase5.json`, `docs/features.phase4.json`,
+`docs/stress.phase4.json`, `docs/after.phase4.json`.
+Features 19–24 followed the same contract after Phase 6; features 25–30 follow it after Phase 7.
 
 ## Status table
 
@@ -43,6 +44,13 @@ Features 19–24 follow the same contract and were added in separate commits aft
 | 22 | Novelty detection | Delivered, integrated | `_buildNoveltyStats` tracks lexical key doc frequency and unordered key-pair co-occurrence; `noveltyProfile` returns known/rare-known/paraphrase/novel/empty with score, familiarity, unknown/rare keys, unseen pairs and reason; generator discounts blind verbatim reuse only when coverage >= best non-verbatim coverage and not grounded sense/fuzzy-template reuse, novel discount requires >=25% unknown content keys, temporal dates stripped; factors normalized by largest; lowers selection confidence by 0.35*score and raises exploration | `tests/features-22-novelty-detection.test.mjs` (9) | Novel `milo glorp`: stored verbatim replies 0/20 (chosen rate 0) and variety 14 on vs 19/20 stored and variety 3 off; stored candidate novelty factor 0.64 vs off 1; known input matches off selection and factors 1; paraphrase score 0.45 factor 0.9291; summary 7 docs, 16 keys (10 known, 6 rare), 36 pairs; temporal-dated baseline matches plain query and typo-grounded reuse stays neutral | Purely distributional frequency/pair statistics, not semantic novelty or understanding; profile bounded 16 keys; score and 25% share are heuristics; singular unknown in short query can mark novel; discounts/replay interplay resolved by coverage and grounded-reuse exemptions; never bans a candidate |
 | 23 | Calibrated uncertainty | Delivered, integrated | Calibration combines weighted evidence strength `support/(support+2)`, consistency `margin/0.35`, outcome (source reliability, corrections, belief status + persisted correction/confirmation bias ±0.15), construction bonus (≤0.18 for learned fuzzy-template/template/relation/latent-role/temporal origins), novelty penalty `0.35*score` and conflict penalty `0.25*uncertainty`; confidence capped 0.95, threshold 0.35. Low confidence reports `unsure:true` and, when distinct alternatives exist, returns learned alternatives joined by ` / ` (`subtype:'hedged'`, `hedged:true`); conflicts balancing bypass hedge; `uncertainty` status is on every reply; calibration predictions/outcomes persisted | `tests/features-23-calibrated-uncertainty.test.mjs` (9) | One-row novel `zumi glorp`: confidence 0.2015, hedged `glows warm / zumi glows warm` (on) vs raw `glows warm`, confidence null (off); strong fixture confidence 0.8158 unhedged; known one-row 0.4589 moderate unhedged; novelty penalty 0.28; regression typo fixture constructionBonus 0.06, confidence clears threshold, expected wording ≥4/6, weak novel bonus 0; correction outcome bias -0.0375; conflict confidence drops; withdrawal falls and hedges; persistence round trip | Confidence is a heuristic evidence calibration, not a guaranteed error probability; hedge wording is punctuation ` / ` between existing learned candidates (no canned disclaimer words); conflict balancing path suppresses hedging; structural construction bonus can clear threshold for grounded learned structure while `uncertainty` stays honest; tiny fixtures and outcome bias persistence can drift; no semantic correctness guarantee |
 | 24 | Information-seeking behavior | Delivered, integrated | `_buildInquiries` learns inquiry frames only from taught replies containing `?` that embed >=2 distinct learned non-question answer variants from docs sharing an input key; replaces variants with `{option1}`/`{option2}` and topic input keywords with `{input}`; `inquiryCandidate` computes binary entropy, expected info gain `entropy*(1-confidence)`, checks minEntropy 0.35, minInfoGain 0.25, maxAskConfidence 0.58, helpfulness `(resolved+1)/(resolved+ignored+2) >= 0.4`, and stops if ignored>0 with resolved=0; Brain persists outcomes/pending, asks only with competing learned options, resolves next user choice by option-key overlap, returns selected learned reply, else records ignored | `tests/features-24-information-seeking.test.mjs` (8) | Held-out milo ambiguity: asks learned `Did you mean milo walks south or milo runs north?` 8/8 on vs 0/8 off; resolved by `north` -> `milo runs north` with outcome resolved and helpfulness 0.6667; ignored unrelated turn -> helpfulness 0.3333, next milo reason `asking-not-helpful`, no re-ask; learned frame `inquiry_ffb137f1` from lumo example, option docs/replies provenance; round trip restores pending/resolved; malformed inquiry rejected; kavo/lumo clue controls do not ask | Questions appear only when a clarification template was taught with two embedded learned options; new topic wording requires current learned candidates; learned question replies are returned directly; no general question generation or open-ended dialogue; bounded 16 frames/options/question length; resolution is lexical option-key overlap; ignored unrelated turn is treated as not helpful (no explicit decline detection) |
+
+| 25 | Goal inference from evidence | Delivered, integrated | `_buildGoalHypotheses` derives bounded hypotheses from learned input→reply objectives plus observed context overlap, corrections and confirmations; `goalProfile` selects only decisive, context- or outcome-supported hypotheses (temporal historical queries keep priority); generator applies normalized candidate factor with `goalGain` 0.3; Brain emits reply `goal`, diagnostics and summary | `tests/features-25-goal-inference.test.mjs` (8) | Held-out context prompts: on 11/12 (0.9167) vs off 8/12 (0.6667), goal applied 12/12 on vs 0 off; context tie without prior stays uncertain (`competing-goals-uncertain`, factor 1); corrected objective resolves `noro beta` with `outcome-supported-goal`; held-out phrasing `kavo signal now` resolves learned goal | Goals are learned reply-objective patterns only, not semantic planning; support floors, overlap thresholds and gain are heuristics; bounded 256 hypotheses/32 docs per hypothesis; no Brain-owned state; temporal historical queries override |
+| 26 | Subgoal decomposition | Delivered, integrated | `_buildSubgoalFrames` induces decomposition frames from composite replies containing complete component replies, reusing slot patterns across >=2 composites; fills held-out subgoals, dependencies from shared reply/input keys; generator `subgoalGain` 0.4 normalized factor, reply `plan`, diagnostics/summary | `tests/features-26-subgoal-decomposition.test.mjs` (8) | Held-out `sora lights lantern`: plan/candidate 6/6 (1.0) on vs 0/6 off, chosen reply 6/6 both because direct composite reply exists; frame support 2 with components exp_1/3 and exp_2/4; dependency fixture yields independent empty deps; single example frame 0; unrelated prompt no plan/factor 1 | Requires a reusable slot pattern across >=2 composites and complete component replies; lexical shared-key dependencies only; bounded 64 frames/8 subgoals; direct replies can win without the plan |
+| 27 | Constraint propagation | Delivered, integrated | `_buildConstraints` mines repeated input-pair requirements (support >=2, confidence >=0.8, two-key antecedent coverage >=0.5, echo keys skipped) and reply implications; forward-chains requirements up to depth 4; conflicts are reported not enforced; normalized candidate factors with `constraintGain` 0.6; diagnostics/reply constraints | `tests/features-27-constraint-propagation.test.mjs` (11) | Held-out `tova takes red path`: good reply 20/20 (1.0) on vs 14/20 (0.7) off; factors good 1.39 / bad 0.8635 on vs 1/1 off; mined 9 rules/8 implications, sample rule support 4/5 confidence 0.8; weak/split examples 0 rules; unrelated prompt inactive; synthetic chain propagates `q -> z` | Rules are lexical pair/implication heuristics from repeated observations, not logic; conflicts reduce neutrality rather than being enforced; bounded 512 rules/implications, maxDepth 4, maxRequired 12 |
+| 28 | Counterfactual reasoning | Delivered, integrated | Explicit `Brain.counterfactual({assumptions,prompt,seed,now})` and `cf: assumption => reply ; prompt` command (detected before equivalence): clones snapshot, replaces matching active records (withdraws only in clone), teaches temporary assumption, clears clone chat/recentOutputs, compares baseline vs counterfactual through real `respond`; returns provenance/isolation/changed/persistentUnchanged/caveat; summary stats only; no persistent learning | `tests/features-28-counterfactual-reasoning.test.mjs` (8) | Explicit cf turns and hypothetical answers 8/8 (1.0) on vs 0/8 off; baseline reply unchanged after evaluation; replaced `exp_1`, temporary `exp_6`; `persistentUnchanged` true; natural wording and malformed cf stay normal generation; feature-off API returns `feature-off` and leaves store untouched | Explicit API or exact cf syntax only; no nested counterfactuals or natural-language detection; bounded 4 assumptions/200 chars; hypothetical answers carry normal learned uncertainty and are never learned; isolated snapshot clone only |
+| 29 | Causal hypothesis learning | Delivered, integrated | `_buildCausalHypotheses` derives hypotheses from reply/input correlation, ordered sequence window (32 docs, top 64 keys) and minimal input contrast pairs (same lexical length, one varying position); statuses `possible-cause` (`contrast-supported`, confidence <=0.9), `correlation`/`weakened-correlation` (<=0.35), `observed-sequence` (<=0.4); generator `causalGain` 0.35 normalized factor only for contrast-supported `possible-cause` with correlationSupport >=3; diagnostics/summary/reply causal | `tests/features-29-causal-hypothesis-learning.test.mjs` (9) | Held-out `tova warms luma with wick at dusk`: glows 20/20 (1.0) on vs 11/20 (0.55) off (dims 9/20); `wick->glows` confidence 0.84, corr support 3, contrast support 1/against 0, seq 3; correlation-only not asserted (factor 1, reason `correlation-only-not-asserted`); sequence-only possible-cause 0; single example 0 hypotheses; thin contrast support (<3) reported but not applied regression keeps guidance choice change | Statistical evidence only, not real causality; minimal contrasts are lexical and can be confounded; confidence caps and support gate are heuristics; bounded 128 hypotheses/512 docs; no Brain-owned state |
+| 30 | Outcome prediction | Delivered, integrated | `_buildOutcomes` derives reply-delta state signatures and observed document-order transitions (window 128, <=64 states, <=128 transitions); `outcomeProfile` predicts top learned successor with support, Laplace-style confidence, entropy, uncertainty, alternatives and shared next-turn cue keys; `outcomeEvaluate` scores held-out state sequences against global frequency and previous-state recency baselines with errors; `outcomeSummary`; Brain attaches `outcomePrediction` to real replies, diagnostics/stats; abstains without evidence and sets `realWorldClaim:false` | `tests/features-30-outcome-prediction.test.mjs` (8) | Held-out cyclic sequences: model accuracy 1.0 (5/5, 0 errors) on vs 0 off; frequency baseline 0.2 (1/5, 4 errors), recency 0.0 (0/5, 5 errors); broken sequence reports predicted cobalt vs truth amber error; held-out actor `sora` predicts amber->silver with next-turn key `pauses`, confidence 0.64 moderate; single observation confidence 0.4444 high uncertainty; unknown state abstains (`no-evidence`); feature-off mode off | Predictions are learned transition counts over document order only, not real-world outcomes; state signatures are reply delta keys (lexical); next-turn output is shared learned cue keys, not a full sentence; Laplace-style confidence and minConfidence 0.45 are heuristics; abstains when no transition exists; no candidate reweighting |
 
 ## Spec verification and alignment notes (01–06)
 
@@ -381,23 +389,140 @@ with two embedded learned options; questions are frame fills from current learne
 general language generation; learned question replies return directly; resolution is lexical
 option overlap; an unrelated next turn counts as ignored (no explicit decline intent detection).
 
+## Per-feature details for 25–30
+
+### 25 Goal inference from evidence
+
+Data contract: derived only from active learned documents. For each input signature the language model
+builds default objective hypotheses from the learned reply pattern, plus context-associated
+objectives from preceding observed turns (`contextKey`/chat previous turn), corrected-doc evidence
+from revisions and confirmation support. `goalSummary()` exposes ids, input/reply keys, support,
+context keys, corrected docs, base score, bounds `{maxHypotheses:256, goalGain:0.3}` and mode;
+`goalProfile(keys, {contextKeys})` returns active/decisive/applied/reason/confidence/uncertainty and
+top hypotheses; `goalCandidate(keys, replyText, profile)` returns factor/reason. The generator
+normalizes goal factors by the maximum active goal factor before applying the gain, so shared
+factors do not shift temperature. Brain exposes reply `goal`, diagnostics `goals`/`goalState`, stats
+`goals`; all text-bearing goal fields are removed in diagnostics redaction. Provenance: hypothesis
+ids, doc ids, context keys, corrected doc ids. Persistence: derived from store/docs/chat, no Brain
+owner state; snapshot round trip reproduces summary/profile. Limits: objectives are learned reply
+patterns only; lexical context overlap; no semantic goal planner; temporal historical date queries
+retain temporal priority (`temporal-historical-query`).
+
+### 26 Subgoal decomposition
+
+Data contract: `_buildSubgoalFrames` mines composite examples whose reply contains complete learned
+component replies from at least two experiences and whose input skeleton repeats a reusable slot
+pattern across >=2 composites; frames store pattern keys, slot position, support, composite doc
+ids, components (skeleton, reply key, doc ids), and dependency edges derived from shared learned
+reply/input keys; bounded `{maxFrames:64, maxSubgoals:8, subgoalGain:0.4}`. `subgoalSummary`,
+`subgoalProfile(keys)` and `subgoalCandidate(keys, replyText, profile)` feed the generator and the
+real reply `plan` (goal pattern, subgoals, dependencies, support/confidence, fixed anchors) plus
+diagnostics `subgoals`/`subgoalState`. Provenance: frame/component doc ids; tests verify novel actor
+`sora` fills learned components and dependency order while independent fixture yields empty deps.
+Persistence: derived only, round trip identical. Limits: requires repeated composites and complete
+component replies; dependencies are lexical key sharing, not causal planning; direct composite
+replies may be selected without needing the plan.
+
+### 27 Constraint propagation
+
+Data contract: `_buildConstraints` mines specific input-key pair antecedents from repeated docs
+(support >=2, confidence >=0.8, two-key antecedent coverage >=0.5 of learned input keys, echoed
+input keys skipped as consequents) and reply-key implications; rules/implications carry ids, support,
+total, confidence and doc ids, bounded `{maxRules:512, maxImplications:512, maxDepth:4,
+maxRequired:12, constraintGain:0.6}`. `constraintProfile(keys)` forward-chains requirements to
+depth 4 with provenance steps and reports conflicts rather than enforcing them;
+`constraintCandidate` returns compatible/violated, required/missing keys and bounded factor;
+generator normalizes constraint factors by the maximum so shared factor cannot alter seeded
+selection. Brain exposes reply `constraints`, diagnostics/summary/stats and redaction. Persistence:
+derived only. Limits: lexical statistical rules, not a logic engine; agreement/conflict rules tested
+with regression cases where conflicting directly matched requirements become neutral; constraints
+never ban candidates.
+
+### 28 Counterfactual reasoning
+
+Data contract: explicit `Brain.counterfactual({assumptions:[{input,replyText}],prompt,seed,now})`
+and `respond` command `cf: assumption => reply ; prompt`; bounds `{maxAssumptions:4,
+maxTextLength:200}`. The implementation clones the snapshot, replaces matching active records
+(withdrawing them only in the clone), teaches temporary assumptions in the clone, clears clone
+chat/recentOutputs, runs baseline and counterfactual through the real `respond` path, and returns
+`mode`, `active`, `ok`, `reason`, `changed`, `persistentUnchanged`, `assumptions` with replaced and
+temporary doc ids, provenance, isolation (`strategy:'snapshot-clone'`, replaced/temporary/temp store
+counts), `baseline`, `answer`, bounds and caveat. `counterfactualSummary()` reports mode, invocation,
+isolation, `persisted:false`, bounds; stats and diagnostics expose it and redact all hypothetical
+and answer text. Persistence: no counterfactual state is stored; original store/chat/hypotheses
+fingerprint is unchanged. Negative controls: missing prompt, no assumptions, >4 assumptions, empty
+assumption, >200 chars, feature off, malformed/natural wording fall back safely; nested
+counterfactuals are not supported. Limits: explicit syntax/API only; answers carry normal learned
+uncertainty; hypothetical assumption is never learned; evaluation is isolated snapshot clone.
+
+### 29 Causal hypothesis learning
+
+Data contract: `_buildCausalHypotheses` uses active docs bounded `{maxHypotheses:128, maxDocs:512,
+sequenceWindow:32, causalGain:0.35}`. It separates evidence: correlation from input-key/reply-key
+co-occurrence; ordered sequence from later-document reply keys after an earlier input key inside the
+bounded suffix window; minimal input contrast pairs with equal lexical length differing in one
+position. Hypotheses carry id, cause/effect keys, status (`possible-cause`,
+`weakened-correlation`, `correlation`, `observed-sequence`), evidenceLevel, confidence caps
+(possible-cause <=0.9; correlation/weakened <=0.35; sequence <=0.4), correlation support/total/ratio,
+contrast support/against pair ids, sequence count, doc ids and evidence tags. `causalProfile(keys)`
+matching query keys returns applied only for contrast-supported `possible-cause` with
+`correlationSupport >= 3`; thin contrast support is reported (`contrast-supported-below-selection-
+support`) but factor 1. `causalCandidate` returns factor/reason (matching effect >1, other effect
+between 0.7 and 1). Generator normalizes causal factors by max and applies gain 0.35. Brain reply
+`causal`, diagnostics/summary/stats, redaction. Persistence: derived only; round trip summary/profile
+identical. Negative controls: correlation-only factor 1, sequence-only possible-cause 0, single
+example hypotheses 0, unrelated prompt inactive. Limitations: statistical contrast/correlation
+hypotheses, never real causality claims; lexical minimal pairs can be confounded; support >=3 gate
+is a heuristic tuned with guidance regression.
+
+### 30 Outcome prediction
+
+Data contract: `_buildOutcomes` builds state signatures from each active doc's reply delta keys
+(reply lexical keys not echoed from input; fallback reply keys), then learns ordered transitions
+over the last 128 active docs, bounded `{maxDocs:128, maxStates:64, maxTransitions:128,
+minConfidence:0.45}`. Transitions store count, lastSeen, doc id pairs, next-input key sets and shared
+next-turn keys; summary lists states/transitions, provenance, bounds, baseline and notes.
+`outcomeProfile(inputText, replyText)` derives state from reply delta (or latest learned input doc),
+`outcomeProfileForKey` resolves direct state; `outcomeEvaluate(heldOut)` accepts state sequences or
+pairs and reports top-1 accuracy/errors/abstentions for the model plus overall-frequency and
+previous-state recency baselines; `outcomeSummary()`/Brain `outcome` expose counts. Predictions
+include state keys/text, next state, shared next-turn keys/hint, probability, Laplace-style
+confidence, support, total, entropy, alternatives, uncertainty (`high/moderate/low/unknown`,
+`uncertain`), provenance doc ids, `evidenceBased:true`, `realWorldClaim:false` and a note. Without a
+learned transition it returns `status:'no-evidence'`, `abstain:true`, `predicted:false`,
+`nextStateKey:null`, confidence 0; single observed transitions are `weak-transition` with high
+uncertainty. Brain attaches `outcomePrediction` to generated and status replies, diagnostics
+`outcome`/`outcomeState`, stats and redacts state/turn text while keeping counts/confidence/
+provenance sizes. Persistence: derived from docs/order; round trip summary/profile equal; feature
+off returns mode off. Negative controls: unknown state abstains, single transition weak/high
+uncertainty, held-out broken cycle reports concrete error, all `realWorldClaim:false`. Limitations:
+document-order correlations, lexical reply-delta signatures, no real-world predictions, not full
+sentence generation of next turn (only learned shared cue keys), heuristic confidence and bounds.
+
 ## Global contract checks
 
-- **Derived state / persistence**: all 24 features are derived lazily from `ExperienceStore` +
+- **Derived state / persistence**: all 30 features are derived lazily from `ExperienceStore` +
   `Tokenizer` and rebuilt after corrections/confirmations/equivalences. `SAVE_VERSION` remains `4`;
-  feature flags live in `settings.features`, are normalized on save/migration, and survive snapshot
-  -> `Brain.fromSave` -> toggle-off reload. Optional persisted conversation state `entityContinuity`,
-  `workingMemory`, `replay`, `calibration` and `inquiry` is validated on save load. Every feature
-  test checks summary/state equality after a round trip; `persistence` blocks in
-  `docs/features.phase7.json` confirm it for all 24 (feature 23 records and restores calibration
+  feature flags live in `settings.features` (`FEATURE_KEYS` includes 25–30), are normalized on
+  save/migration, and survive snapshot -> `Brain.fromSave` -> toggle-off reload. Optional persisted
+  conversation state `entityContinuity`, `workingMemory`, `replay`, `calibration` and `inquiry` is
+  validated on save load; features 25–30 add no persisted Brain-owned state (28 is temporary only,
+  30 is rebuilt from document order, and 25–27/29 are derived). Every feature test checks
+  summary/state equality after a round trip; `persistence` blocks in
+  `docs/features.phase8.json` confirm it for all 30 (feature 23 records and restores calibration
   predictions after a reply). Diagnostics redaction strips all new text-bearing state
   (belief/dependent ids, source labels, temporal history, entity/WM keys and prompts, index tags,
   consolidation/interference/replay/novelty ids, calibration alternatives, inquiry templates,
-  option text, question/selected-option/example texts) while keeping counts, hashes/ids and modes.
+  option text, question/selected-option/example texts, goal/subgoal/constraint ids and context
+  keys, causal hypothesis keys/doc ids, counterfactual assumptions/answers/provenance text,
+  outcome state keys/turn hints/doc ids) while keeping counts, hashes/ids, confidence, modes and
+  isolation flags.
 - **Real learning and response path**: no feature is an isolated demo. Every one is invoked during
-  `teach`/`respond` and changes candidates, scores, selection confidence, retrieval or diagnostics.
-  Flags are in `src/features.js` (`FEATURE_KEYS`), all default on, toggleable via
-  `Brain.setFeature(name, bool)`.
+  `teach`/`respond` and changes candidates, scores, selection confidence, retrieval, diagnostics,
+  plans or predictions. Flags are in `src/features.js` (`FEATURE_KEYS`), all default on, toggleable
+  via `Brain.setFeature(name, bool)`. Features 25–27/29 change candidate scores; 26/25 return plans/
+  goals; 28 answers explicit counterfactual turns; 30 attaches real reply predictions without
+  reweighting selection.
 - **No hard-coding**: production `src/` has no invented fixture strings, answer tables or
   keyword/intent maps; fixtures live only in `tests/` and `scripts/features-study.mjs`.
   `tests/anti-hardcoding.test.mjs` passes 3/3.
@@ -408,16 +533,21 @@ option overlap; an unrelated next turn counts as ignored (no explicit decline in
   hijack old templates or guidance exploration; pushed duplicate candidates merge correction
   evidence but not feature metadata that would change selection confidence; agreement base boost
   reduced and relation push order kept so template guidance choice-change tests and abstraction
-  tests stay green.
-- **Stress**: phase7 learning curve `0.6583 -> 0.825 -> 0.8583 -> 0.9417 -> 1.00` (candidates
-  1.00 throughout, final group A/B 1.00/1.00, 0 status turns); break attempts 13/13 pass. Full
-  `docs/stress.phase7.json` matches `tests/stress.test.mjs`.
-- **Tests**: `npm test` passes 257/257 at final check; targeted feature suites 01–24 all pass
-  alone; anti-hardcoding 3/3. Phase 7 fixed cross-feature regressions with tests: grounded
-  typo-template/sense reuse is exempt from novelty discounting, temporal date annotations are
-  stripped for novelty and baseline query equivalence, calibration records a construction bonus so
-  grounded learned wording does not get replaced by a hedge, and belief-factor score comparisons
-  keep sufficient precision.
+  tests stay green. Phase 8 regressions: feature 27 constraints skip echoed input consequents and
+  require 2-key antecedent coverage >=0.5, normalize factors by max so temporal-baseline counts
+  stay equal, and report conflicting directly matched requirements without changing neutral
+  factors in agreement cases; feature 29 applies a causal factor only with >=3 correlation
+  support, so thin contrast evidence stays reported without erasing guidance paired-choice change
+  or stress paired-choice variation (explicit regression test); feature 28 clears clone chat/
+  recentOutputs and never persists assumptions; feature 30 never reweights candidates so reply
+  selection is unchanged when outcome prediction is toggled.
+- **Stress**: phase8 learning curve `0.6583 -> 0.875 -> 0.9583 -> 1.00 -> 1.00` (candidates
+  `0.9167 -> 1.00` from 50 docs onward, final group A/B 1.00/1.00, 0 status turns); break
+  attempts 13/13 pass. Full `docs/stress.phase8.json` matches `tests/stress.test.mjs`.
+- **Tests**: `npm test` passes 309/309 at final check; targeted feature suites 01–30 all pass
+  alone; anti-hardcoding 3/3. Phase 8 added 52 focused tests across features 25–30 (8/8/11/8/9/8)
+  including regressions for conflicting constraints, temporal-baseline preservation, guidance
+  paired-choice preservation, clone isolation and outcome abstention/bounds.
 
 ## Honest limitations and what remains weak
 
@@ -448,6 +578,16 @@ option overlap; an unrelated next turn counts as ignored (no explicit decline in
   overlap, treats an unrelated next turn as ignored, and does not generate arbitrary questions.
   Small invented fixtures saturate some choice rates (e.g. consolidation 10/10 on both sides), so
   score factors, controls and negative cases are reported alongside choice counts.
+- Features 25–30 use bounded heuristics: goals are learned reply-objective patterns plus lexical
+  context/correction evidence; subgoals need repeated composites with complete components and reuse
+  slot patterns; constraints are statistical input-pair/reply-implication rules with forward
+  chaining, not logic; counterfactuals require explicit API/cf syntax (no nested or natural-language
+  detection) and are snapshot-isolated; causal hypotheses distinguish correlation/sequence/contrast
+  evidence but are not real causal claims and thin support is gated; outcome predictions use
+  document-order reply-delta states, shared learned cue keys and heuristic Laplace-style confidence,
+  and explicitly abstain without learned transitions or make real-world claims. Small invented
+  fixtures saturate some choice rates (e.g. feature 26 chosen 6/6 on both sides while candidate/plan
+  coverage is 6/6 vs 0/6), so factors, candidates, plans and controls are reported alongside choices.
 - Feature performance cost grew with the added derived structures; no full latency/memory matrix
   across all 40 planned features exists yet. The browser UI was not changed or re-inspected in this
   phase; diagnostics fields are available to UI/helpers (and redacted by default).

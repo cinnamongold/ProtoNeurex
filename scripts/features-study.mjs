@@ -1594,8 +1594,354 @@ function study24() {
   };
 }
 
+// 25: goal inference from evidence ----------------------------------------
+function study25() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = () => {
+    const b = new Brain({ seed: 25 });
+    b.teach({ input: 'milo waits north', replyText: 'milo ready north', now: T0 });
+    b.teach({ input: 'milo waits south', replyText: 'milo ready south', now: T0 });
+    b.teach({ input: 'kavo signal', replyText: 'amber light', context: 'milo waits north', now: T0 });
+    b.teach({ input: 'kavo signal', replyText: 'cobalt bell', context: 'milo waits south', now: T0 });
+    b.teach({ input: 'noro task', replyText: 'noro alpha', now: T0 });
+    b.respond('noro task', { seed: 1, now: T0 });
+    const answer = b.chat[b.chat.length - 1];
+    b.fixAnswer({ messageId: answer.id, text: 'noro beta', now: T0 });
+    return b;
+  };
+  const withPrior = (brain, priorText) => {
+    const x = Brain.fromSave(clone(brain.snapshot()));
+    x.chat = []; x.recentOutputs = [];
+    x.chat.push({ id: 'seed_' + x.seq++, role: 'user', text: priorText, at: T0 });
+    x.chat.push({ id: 'seed_' + x.seq++, role: 'brain', text: 'seen', at: T0 });
+    return x;
+  };
+  const measure = brain => {
+    const cases = [
+      ['milo waits north', 'kavo signal', 'amber light'],
+      ['milo waits south', 'kavo signal', 'cobalt bell'],
+      ['milo waits south calmly', 'kavo signal now', 'cobalt bell']
+    ];
+    let hits = 0, total = 0, applied = 0;
+    for (const [priorText, prompt, expected] of cases) {
+      for (let seed = 1; seed <= 4; seed++) {
+        const x = withPrior(brain, priorText);
+        const m = x.respond(prompt, { seed, now: T0 });
+        total++;
+        if (m.text === expected) hits++;
+        if (m.goal && m.goal.applied) applied++;
+      }
+    }
+    return { hits, total, applied, chosenRate: +(hits / total).toFixed(4) };
+  };
+  const on = build(), off = build();
+  off.setFeature('goalInference', false);
+  const onM = measure(on), offM = measure(off);
+  const tie = build();
+  const tieMsg = tie.respond('kavo signal', { seed: 1, now: T0 });
+  const corrected = withPrior(on, 'unrelated prior').respond('noro task', { seed: 1, now: T0 });
+  const summary = on.language.goalSummary();
+  const restored = Brain.fromSave(clone(on.snapshot()));
+  return {
+    status: 'integrated',
+    fixture: 'invented milo-waits-north/south context goals plus corrected noro outcome, 5 rows',
+    baseline: 'support-weighted selection without context or correction goal evidence',
+    ablation: { on: onM, off: offM },
+    negativeControl: {
+      contextFreeTie: { decisive: tie.lastDiagnostics.goals.decisive, applied: tie.lastDiagnostics.goals.applied, reason: tie.lastDiagnostics.goals.reason, chosen: tieMsg.text },
+      correctedOutcome: corrected.goal ? { replyText: corrected.goal.replyText, applied: corrected.goal.applied, reason: corrected.goal.reason } : null,
+      unknownInputGoals: tie.language.goalProfile(tie.language.keyList('zebo sleeps')).active
+    },
+    provenance: {
+      mode: summary.mode, hypothesisCount: summary.hypothesisCount, bounds: summary.bounds,
+      sample: summary.hypotheses.slice(0, 2).map(h => ({ id: h.id, inputKey: h.inputKey, replyText: h.replyText, contextKeys: h.contextKeys, support: h.support, correctedDocs: h.correctedDocs }))
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.language.goalSummary()) },
+    limits: { bounds: summary.bounds, note: 'goals come only from learned input/reply objectives plus context or correction evidence' }
+  };
+}
+
+// 26: subgoal decomposition ------------------------------------------------
+function study26() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = () => {
+    const b = new Brain({ seed: 26 });
+    for (const [input, replyText] of [
+      ['kavo gathers wick', 'wick ready'], ['kavo fits wick', 'glass ready'],
+      ['milo gathers wick', 'wick ready'], ['milo fits wick', 'glass ready'],
+      ['kavo lights lantern', 'wick ready glass ready lantern shines'],
+      ['milo lights lantern', 'wick ready glass ready lantern shines']
+    ]) b.teach({ input, replyText, now: T0 });
+    return b;
+  };
+  const expected = 'wick ready glass ready lantern shines';
+  const measure = brain => {
+    let hits = 0, planned = 0, total = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const r = runTurn(brain, 'sora lights lantern', seed);
+      total++;
+      if (r.text === expected) hits++;
+      if (r.diag.subgoals?.matched) planned++;
+    }
+    return { hits, total, planned, chosenRate: +(hits / total).toFixed(4), candidateRate: +(planned / total).toFixed(4) };
+  };
+  const on = build(), off = build();
+  off.setFeature('subgoalDecomposition', false);
+  const onM = measure(on), offM = measure(off);
+  const summary = on.language.subgoalSummary();
+  const f = summary.frames[0];
+  const unrelated = on.respond('sora mends fence', { seed: 1, now: T0 });
+  const plan = runTurn(on, 'sora lights lantern', 1).diag;
+  const restored = Brain.fromSave(clone(on.snapshot()));
+  return {
+    status: 'integrated',
+    fixture: 'invented gather/fit wick-glass components composed into lights lantern, 6 rows',
+    baseline: 'direct reply selection without learned subgoal plans or dependencies',
+    ablation: { on: onM, off: offM },
+    negativeControl: {
+      unrelatedInput: { plan: unrelated.plan, matched: on.language.subgoalProfile(on.language.keyList('sora mends fence')).matched, reason: on.language.subgoalProfile(on.language.keyList('sora mends fence')).reason },
+      singleExample: (() => { const s = new Brain({ seed: 27 }); s.teach({ input: 'kavo gathers wick', replyText: 'wick ready' }); s.teach({ input: 'kavo fits wick', replyText: 'glass ready' }); s.teach({ input: 'kavo lights lantern', replyText: 'wick ready glass ready lantern shines' }); return s.language.subgoalSummary().frameCount; })()
+    },
+    provenance: {
+      mode: summary.mode, frameCount: summary.frameCount, frameId: f?.id, support: f?.support,
+      compositeDocIds: f?.compositeDocIds, components: f?.components.map(c => ({ skeleton: c.skeleton, replyKey: c.replyKey, docIds: c.docIds })),
+      plannedSubgoals: plan.subgoals?.subgoalCount, fixedAnchors: plan.subgoals?.fixedAnchors
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.language.subgoalSummary()) },
+    limits: { bounds: summary.bounds, note: 'decomposition requires a reusable slot pattern across at least two composites and complete component replies' }
+  };
+}
+
+// 27: constraint propagation ----------------------------------------------
+function study27() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = () => {
+    const b = new Brain({ seed: 27 });
+    for (const [input, replyText] of [
+      ['kavo takes red path', 'red light shines warm'], ['milo takes red path', 'red light shines warm'],
+      ['sora takes red path', 'red light shines warm'], ['tavi takes red path', 'red light shines warm']
+    ]) b.teach({ input, replyText, now: T0 });
+    for (let i = 0; i < 4; i++) b.teach({ input: 'tova takes red path', replyText: 'red light dims cold', now: T0 });
+    return b;
+  };
+  const measure = brain => {
+    let hits = 0, total = 0, factors = null;
+    for (let seed = 1; seed <= 20; seed++) {
+      const fresh = Brain.fromSave(clone(brain.snapshot())); fresh.chat = []; fresh.recentOutputs = [];
+      const m = fresh.respond('tova takes red path', { seed, now: T0 });
+      total++;
+      if (m.text === 'red light shines warm') hits++;
+      if (seed === 1) factors = {
+        good: fresh.lastDiagnostics.candidates.find(c => c.text === 'red light shines warm')?.constraintFactor,
+        bad: fresh.lastDiagnostics.candidates.find(c => c.text === 'red light dims cold')?.constraintFactor
+      };
+    }
+    return { hits, total, chosenRate: +(hits / total).toFixed(4), factors };
+  };
+  const on = build(), off = build();
+  off.setFeature('constraintPropagation', false);
+  const onM = measure(on), offM = measure(off);
+  const summary = on.language.constraintSummary();
+  const p = on.language.constraintProfile(on.language.keyList('tova takes red path'));
+  const weak = new Brain({ seed: 28 });
+  weak.teach({ input: 'kavo alpha beta', replyText: 'q', now: T0 });
+  const restored = Brain.fromSave(clone(on.snapshot()));
+  return {
+    status: 'integrated',
+    fixture: 'invented takes-red-path repeated pair plus minority conflicting actor, 8 rows',
+    baseline: 'support-weighted selection without input-pair or reply-implication constraints',
+    ablation: { on: onM, off: offM },
+    negativeControl: {
+      weakSupportRules: weak.language.constraintSummary().ruleCount,
+      splitEvidence: (() => { const s = new Brain({ seed: 31 }); s.teach({ input: 'kavo alpha beta', replyText: 'q', now: T0 }); s.teach({ input: 'milo alpha beta', replyText: 'q', now: T0 }); s.teach({ input: 'sora alpha beta', replyText: 'r', now: T0 }); s.teach({ input: 'tavi alpha beta', replyText: 'r', now: T0 }); return s.language.constraintSummary().rules.filter(r => r.antecedent.join(' ') === 'alpha beta').length; })(),
+      unrelatedProfile: { active: on.language.constraintProfile(on.language.keyList('zebo sleeps quiet')).active, reason: on.language.constraintProfile(on.language.keyList('zebo sleeps quiet')).reason }
+    },
+    provenance: {
+      mode: summary.mode, ruleCount: summary.ruleCount, implicationCount: summary.implicationCount, bounds: summary.bounds,
+      requiredKeys: p.requiredKeys,
+      sampleRule: summary.rules.find(r => r.consequent === 'shines' && r.antecedent.join(' ') === 'path red') || null
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.language.constraintSummary()) },
+    limits: { bounds: summary.bounds, note: 'constraints come only from repeated learned input pairs and reply implications; conflicts are reported, not enforced' }
+  };
+}
+
+// 28: counterfactual reasoning -------------------------------------------
+function study28() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = () => {
+    const b = new Brain({ seed: 28 });
+    for (const [input, replyText] of [
+      ['tavi moves north', 'tavi strides north'], ['tavi moves south', 'tavi strides south'],
+      ['tavi waits', 'tavi rests quiet'], ['milo moves north', 'milo strides north'], ['milo moves south', 'milo strides south']
+    ]) b.teach({ input, replyText, now: T0 });
+    return b;
+  };
+  const commands = [
+    ['cf: tavi moves north => tavi leaps north ; tavi moves north', 'tavi leaps north'],
+    ['cf: milo moves south => milo drifts south ; milo moves south', 'milo drifts south']
+  ];
+  const measure = brain => {
+    let hits = 0, total = 0, cfTurns = 0;
+    for (const [prompt, expected] of commands) {
+      for (let seed = 1; seed <= 4; seed++) {
+        const x = Brain.fromSave(clone(brain.snapshot())); x.chat = []; x.recentOutputs = [];
+        const m = x.respond(prompt, { seed, now: T0 });
+        total++;
+        if (m.text === expected) hits++;
+        if (m.subtype === 'counterfactual') cfTurns++;
+      }
+    }
+    return { hits, total, cfTurns, chosenRate: +(hits / total).toFixed(4) };
+  };
+  const on = build(), off = build();
+  off.setFeature('counterfactualReasoning', false);
+  const onM = measure(on), offM = measure(off);
+  const beforeExp = JSON.stringify(on.store.snapshot());
+  const cf = on.counterfactual({ assumptions: [{ input: 'tavi moves north', replyText: 'tavi leaps north' }], prompt: 'tavi moves north', seed: 1, now: T0 });
+  const unchanged = JSON.stringify(on.store.snapshot()) === beforeExp;
+  const summary = on.counterfactualSummary();
+  const malformed = on.respond('cf: tavi moves north => tavi leaps north', { seed: 2, now: T0 });
+  const restored = Brain.fromSave(clone(on.snapshot()));
+  return {
+    status: 'integrated',
+    fixture: 'invented tavi/milo movement replies with temporary replacement assumptions',
+    baseline: 'normal learned reply only; no isolated replacement evaluation',
+    ablation: { on: onM, off: offM },
+    negativeControl: {
+      naturalWordingSubtype: on.respond('tavi moves north if the sky were green', { seed: 4, now: T0 }).subtype,
+      malformedSubtype: malformed.subtype,
+      originalReplyStill: on.respond('tavi moves north', { seed: 1, now: T0 }).text,
+      persistentUnchanged: unchanged
+    },
+    provenance: {
+      mode: summary.mode, persisted: summary.persisted, bounds: summary.bounds,
+      replacedDocIds: cf.provenance.replacedDocIds, temporaryDocIds: cf.provenance.temporaryDocIds,
+      baseline: cf.baseline?.text, answer: cf.answer?.text, changed: cf.changed, isolation: cf.isolation.strategy
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.counterfactualSummary()), persisted: restored.counterfactualSummary().persisted },
+    limits: { bounds: summary.bounds, note: 'explicit API or cf command only; assumptions are never learned and no real-world claim is made' }
+  };
+}
+
+// 29: causal hypothesis learning -----------------------------------------
+function study29() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = () => {
+    const b = new Brain({ seed: 29 });
+    for (const [input, replyText] of [
+      ['kavo warms luma with wick at dawn', 'luma glows'],
+      ['kavo warms luma with wick at dusk', 'luma glows'],
+      ['kavo warms luma with stone at dawn', 'luma dims'],
+      ['milo warms luma with wick at dawn', 'luma glows'],
+      ['tova warms luma with stone at dusk', 'luma dims'],
+      ['tova warms luma with stone at dawn', 'luma dims']
+    ]) b.teach({ input, replyText, now: T0 });
+    return b;
+  };
+  const prompt = 'tova warms luma with wick at dusk';
+  const measure = brain => {
+    const counts = {};
+    for (let seed = 1; seed <= 20; seed++) {
+      const x = Brain.fromSave(clone(brain.snapshot())); x.chat = []; x.recentOutputs = [];
+      const m = x.respond(prompt, { seed, now: T0 });
+      counts[m.text] = (counts[m.text] || 0) + 1;
+    }
+    return { hits: counts['luma glows'] || 0, total: 20, counts, chosenRate: +((counts['luma glows'] || 0) / 20).toFixed(4) };
+  };
+  const on = build(), off = build();
+  off.setFeature('causalHypothesisLearning', false);
+  const onM = measure(on), offM = measure(off);
+  const summary = on.language.causalSummary();
+  const profile = on.language.causalProfile(on.language.keyList(prompt));
+  const corr = new Brain({ seed: 30 });
+  corr.teach({ input: 'kavo alpha one', replyText: 'luma glows', now: T0 });
+  corr.teach({ input: 'kavo beta two', replyText: 'luma glows', now: T0 });
+  const corrProfile = corr.language.causalProfile(corr.language.keyList('kavo alpha one'));
+  const seq = new Brain({ seed: 31 });
+  seq.teach({ input: 'kavo arrives', replyText: 'milo hums', now: T0 });
+  seq.teach({ input: 'sora waits', replyText: 'milo glows', now: T0 });
+  seq.teach({ input: 'tavi rests', replyText: 'milo glows', now: T0 });
+  const seqSummary = seq.language.causalSummary();
+  const single = new Brain({ seed: 33 });
+  single.teach({ input: 'kavo alpha beta', replyText: 'luma glows', now: T0 });
+  const restored = Brain.fromSave(clone(on.snapshot()));
+  return {
+    status: 'integrated',
+    fixture: 'invented wick/stone minimal-pair and confounded actor observations, 6 rows',
+    baseline: 'correlation and verbatim support only; no contrast or sequence separation',
+    ablation: { on: onM, off: offM },
+    negativeControl: {
+      correlationOnly: { status: corrProfile.status, applied: corrProfile.applied, reason: corrProfile.reason, statuses: corr.language.causalSummary().hypotheses.map(h => h.status) },
+      sequenceOnly: { statuses: seqSummary.hypotheses.map(h => h.status), possibleCauseCount: seqSummary.hypotheses.filter(h => h.status === 'possible-cause').length, profileApplied: seq.language.causalProfile(seq.language.keyList('kavo arrives')).applied },
+      singleExampleHypotheses: single.language.causalSummary().hypothesisCount,
+      unrelatedProfileActive: on.language.causalProfile(on.language.keyList('zebo sleeps quiet')).active
+    },
+    provenance: {
+      mode: summary.mode, hypothesisCount: summary.hypothesisCount, bounds: summary.bounds,
+      profile: { causeKey: profile.causeKey, effectKey: profile.effectKey, status: profile.status, evidenceLevel: profile.evidenceLevel, confidence: profile.confidence, correlationSupport: profile.correlationSupport, contrastSupport: profile.contrastSupport, contrastAgainst: profile.contrastAgainst, sequenceCount: profile.sequenceCount, applied: profile.applied },
+      wick: summary.hypotheses.find(h => h.cause === 'wick' && h.effect === 'glows') || null
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.language.causalSummary()), profileEqual: JSON.stringify(profile) === JSON.stringify(restored.language.causalProfile(restored.language.keyList(prompt))) },
+    limits: { bounds: summary.bounds, note: 'hypotheses use observed sequence, correlation and minimal contrast evidence only; not real causality claims' }
+  };
+}
+
+// 30: outcome prediction ---------------------------------------------------
+function study30() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const build = () => {
+    const b = new Brain({ seed: 30 });
+    for (const actor of ['kavo', 'milo', 'tavi']) {
+      b.teach({ input: actor + ' begins', replyText: actor + ' amber', now: T0 });
+      b.teach({ input: actor + ' pauses', replyText: actor + ' silver', now: T0 });
+      b.teach({ input: actor + ' resumes', replyText: actor + ' cobalt', now: T0 });
+    }
+    return b;
+  };
+  const heldOut = [['amber', 'silver', 'cobalt', 'amber'], ['cobalt', 'amber', 'silver']];
+  const on = build(), off = build();
+  off.setFeature('outcomePrediction', false);
+  const ev = on.language.outcomeEvaluate(heldOut);
+  const evOff = off.language.outcomeEvaluate(heldOut);
+  const broken = on.language.outcomeEvaluate([['silver', 'amber']]);
+  const weak = new Brain({ seed: 34 });
+  weak.teach({ input: 'noro begins', replyText: 'noro amber', now: T0 });
+  weak.teach({ input: 'noro pauses', replyText: 'noro silver', now: T0 });
+  const weakP = weak.language.outcomeProfile('noro begins', 'noro amber');
+  const none = on.language.outcomeProfile('zebo glows', 'zebo violet');
+  const unknownActor = on.language.outcomeProfile('sora begins', 'sora amber');
+  const replyRun = (() => { const x = Brain.fromSave(clone(on.snapshot())); x.chat = []; x.recentOutputs = []; const m = x.respond('milo pauses', { seed: 1, now: T0 }); return { text: m.text, prediction: m.outcomePrediction, reply: x.respond('milo pauses', { seed: 1, now: T0 }).text }; })();
+  const summary = on.language.outcomeSummary();
+  const restored = Brain.fromSave(clone(on.snapshot()));
+  return {
+    status: 'integrated',
+    fixture: 'invented three-actor cyclic state transitions amber->silver->cobalt->amber, 9 rows',
+    baseline: 'global frequency baseline and previous-state recency baseline',
+    ablation: {
+      on: { chosenRate: ev.model.accuracy, modelAccuracy: ev.model.accuracy, frequencyAccuracy: ev.frequency.accuracy, recencyAccuracy: ev.recency.accuracy, correct: ev.model.correct, errors: ev.model.errors, total: ev.totalPairs },
+      off: { chosenRate: evOff.model.accuracy, modelAccuracy: evOff.model.accuracy, total: evOff.totalPairs }
+    },
+    negativeControl: {
+      unknownState: { predicted: none.predicted, abstain: none.abstain, status: none.status, reason: none.reason, nextStateKey: none.nextStateKey, realWorldClaim: none.realWorldClaim },
+      weakSingleObservation: { status: weakP.status, reason: weakP.reason, confidence: weakP.confidence, uncertainty: weakP.uncertainty, realWorldClaim: weakP.realWorldClaim },
+      brokenHeldOut: { errorCount: broken.errorCount, errors: broken.errors },
+      noRealWorldClaim: { profile: unknownActor.realWorldClaim, summaryNote: summary.note, evaluationNote: ev.note }
+    },
+    provenance: {
+      mode: summary.mode, docCount: summary.docCount, stateCount: summary.stateCount, transitionCount: summary.transitionCount, totalTransitions: summary.totalTransitions, bounds: summary.bounds,
+      baseline: summary.baseline,
+      transitions: summary.transitions.map(t => ({ id: t.id, from: t.from, to: t.to, count: t.count, docIds: t.docIds, sharedNextTurnKeys: t.sharedNextTurnKeys })),
+      heldOutActor: { source: unknownActor.source, stateKey: unknownActor.stateKey, nextStateKey: unknownActor.nextStateKey, nextTurnKeys: unknownActor.nextTurnKeys, confidence: unknownActor.confidence, uncertainty: unknownActor.uncertainty, evidenceBased: unknownActor.evidenceBased, realWorldClaim: unknownActor.realWorldClaim },
+      realReply: { text: replyRun.text, predicted: replyRun.prediction.predicted, stateKey: replyRun.prediction.stateKey, nextStateKey: replyRun.prediction.nextStateKey, nextTurnKeys: replyRun.prediction.nextTurnKeys, evidenceBased: replyRun.prediction.evidenceBased, realWorldClaim: replyRun.prediction.realWorldClaim }
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(summary) === JSON.stringify(restored.language.outcomeSummary()), roundTripProfileEqual: JSON.stringify(unknownActor) === JSON.stringify(restored.language.outcomeProfile('sora begins', 'sora amber')) },
+    limits: { bounds: summary.bounds, note: 'learned transition counts over document order only; no real-world outcome claims; abstains without evidence' }
+  };
+}
+
 const result = {
-  study: 'phase7-features-01-24',
+  study: 'phase8-features-01-30',
   generatedAt: new Date().toISOString(),
   features: {
     '01-subword-induction': study01(),
@@ -1621,7 +1967,13 @@ const result = {
     '21-spaced-internal-replay': study21(),
     '22-novelty-detection': study22(),
     '23-calibrated-uncertainty': study23(),
-    '24-information-seeking': study24()
+    '24-information-seeking': study24(),
+    '25-goal-inference': study25(),
+    '26-subgoal-decomposition': study26(),
+    '27-constraint-propagation': study27(),
+    '28-counterfactual-reasoning': study28(),
+    '29-causal-hypothesis-learning': study29(),
+    '30-outcome-prediction': study30()
   }
 };
 
@@ -1636,7 +1988,7 @@ result.stress = {
   breakAttempts: { passed: breaks.passed, scenarios: breaks.scenarios, failed: breaks.failed }
 };
 
-const outPath = process.argv[2] || 'docs/features.phase7.json';
+const outPath = process.argv[2] || 'docs/features.phase8.json';
 writeFileSync(outPath, JSON.stringify(result, null, 2) + '\n');
 console.log('wrote', outPath);
 for (const [name, f] of Object.entries(result.features)) {

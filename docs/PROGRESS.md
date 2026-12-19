@@ -9,16 +9,18 @@ reliability learning, temporal knowledge, entity continuity, working memory, epi
 indexing) and restored feature 04 to 16/16 plus feature 11 indirect selection. Phase 7 delivered
 features 19–24 (semantic consolidation, interference management, spaced internal replay, novelty
 detection, calibrated uncertainty, information-seeking behavior) with cross-feature regression
-fixes. See `docs/FEATURES.md` for the 01–24 status table, per-feature contracts, ablations,
-negative controls, alignment notes and limits. See `docs/PHASE2_REPORT.md` for Phase 2 and
-`docs/STRESS_REPORT.md` for Phase 3.
+fixes. Phase 8 delivered features 25–30 (goal inference from evidence, subgoal decomposition,
+constraint propagation, counterfactual reasoning, causal hypothesis learning, bounded outcome
+prediction) with guidance/temporal-baseline regressions fixed. See `docs/FEATURES.md` for the
+01–30 status table, per-feature contracts, ablations, negative controls, alignment notes and limits.
+See `docs/PHASE2_REPORT.md` for Phase 2 and `docs/STRESS_REPORT.md` for Phase 3.
 
 The attached spec is saved verbatim at
 `docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt` (commit `c9daaaf`). Features
-01–06 were re-read against its exact wording and mismatches fixed; features 07–24 were built from
-the spec one by one. Full 01–24 numbers are in `docs/features.phase7.json`; stress snapshot is
-`docs/stress.phase7.json`. Earlier snapshots remain in `docs/features.phase6.json` and
-`docs/stress.phase6.json`.
+01–06 were re-read against its exact wording and mismatches fixed; features 07–30 were built from
+the spec one by one. Full 01–30 numbers are in `docs/features.phase8.json`; stress snapshot is
+`docs/stress.phase8.json`. Earlier snapshots remain in `docs/features.phase7.json`,
+`docs/stress.phase7.json`, `docs/features.phase6.json` and `docs/stress.phase6.json`.
 
 ## GitHub
 
@@ -74,14 +76,22 @@ git push -u origin HEAD
 - [x] Feature 23 calibrated uncertainty (`1cd23f6`): evidence strength, distinct-candidate consistency, outcome/reliability/correction/belief history plus persisted feedback bias, novelty/conflict penalties, confidence cap 0.95 threshold 0.35, learned-alternative ` / ` hedges with conflict bypass, persisted predictions/outcomes; `tests/features-23-calibrated-uncertainty.test.mjs` (8; later +1 regression); strong 0.8158 unhedged, novel 0.2015 hedged, withdrawal lowers confidence and hedges.
 - [x] Feature 24 information-seeking (`103b515`): inquiry frames learned only from taught clarification questions embedding ≥2 learned answer variants, entropy/expected-info-gain/confidence/helpfulness gates, persisted asked/resolved/ignored outcomes and pending question, resolution via option-key overlap, redacted diagnostics; `tests/features-24-information-seeking.test.mjs` (8); held-out milo asks 8/8 on vs 0/8 off; resolution returns chosen learned reply, ignored lowers helpfulness to 0.3333 and stops asking.
 - [x] Phase 7 cross-feature regressions and docs (`9e04601` plus docs commit): fixed novelty grounding/date annotation handling, calibration construction bonus and belief-score precision with explicit regression tests (features 22 and 23 now 9 tests each); study script extended to 01–24 and `docs/features.phase7.json` written; `docs/stress.phase7.json` curve 0.6583→0.825→0.8583→0.9417→1.00 with 13/13 breaks; `docs/FEATURES.md`, README and ARCHITECTURE updated.
+- [x] Feature 25 goal inference (`987f5ba`): derived bounded goal hypotheses (max 256, gain 0.3) from learned input→reply objectives plus context overlap, corrections and confirmations; decisive context/outcome support only; temporal historical priority preserved; `tests/features-25-goal-inference.test.mjs` (8); study on 11/12 vs off 8/12, tie stays uncertain, corrected outcome `noro beta`.
+- [x] Feature 26 subgoal decomposition (`54db4c4`): learned decomposition frames from composite replies containing complete component replies and reusable slot patterns across >=2 composites (max 64 frames/8 subgoals, gain 0.4), shared-key dependencies, plan/diagnostics; `tests/features-26-subgoal-decomposition.test.mjs` (8); plan/candidate 6/6 vs 0/6, chosen 6/6 both, unrelated/single controls none.
+- [x] Feature 27 constraint propagation (`f68474c`): mined specific input-pair requirements and reply implications (512 rules/implications, depth 4, maxRequired 12, gain 0.6); forward chaining, conflicts reported not enforced, normalized factors; `tests/features-27-constraint-propagation.test.mjs` (11, 3 regressions); good reply 20/20 on vs 14/20 off; negative weak/split/unrelated none.
+- [x] Feature 28 counterfactual reasoning (`bd760ed`): explicit `Brain.counterfactual` API and `cf:` command, snapshot-clone isolation replacing/teaching temporary assumptions without persistence, real reply-path comparison, provenance/isolation/caveat/redacted diagnostics; `tests/features-28-counterfactual-reasoning.test.mjs` (8); cf turns and hypothetical hits 8/8 on vs 0/8 off, persistent state unchanged.
+- [x] Feature 29 causal hypothesis learning (`0941322`): contrast/sequence/correlation-separated hypotheses (128 cap, correlation <=0.35, sequence <=0.4, possible-cause <=0.9, gain 0.35), minimal-pair contrasts, selection factor gated on >=3 correlation support; `tests/features-29-causal-hypothesis-learning.test.mjs` (9, including thin-support guidance regression); glows 20/20 on vs 11/20 off; correlation-only unasserted, sequence-only no possible-cause.
+- [x] Feature 30 outcome prediction (`98911f4`): reply-delta state signatures and document-order transitions (128 docs/64 states/128 transitions/minConfidence 0.45), `outcomeProfile`/`outcomeProfileForKey`/`outcomeEvaluate`/`outcomeSummary`, frequency and recency baseline evaluation with errors, abstention and weak-transition uncertainty, `realWorldClaim:false`, real reply `outcomePrediction`, redaction; `tests/features-30-outcome-prediction.test.mjs` (8); held-out model 5/5 (1.0) vs frequency 0.2/recency 0.0/off 0, broken-cycle error reported.
+- [x] Phase 8 study and docs: `scripts/features-study.mjs` extended to 01–30 and `docs/features.phase8.json` written; `docs/stress.phase8.json` curve 0.6583→0.875→0.9583→1.00→1.00 with 13/13 breaks; `docs/FEATURES.md`, README and ARCHITECTURE updated; final `npm test` 309/309 pass, anti-hardcoding 3/3.
 
 ## Next
 
-Features 01–24 are delivered and documented at a clean local commit; features 25–40 from the
+Features 01–30 are delivered and documented at a clean local commit; features 31–40 from the
 spec remain planned. Phase 4 surfaces/packaging remain planned. Weak spots are tracked in
 `docs/FEATURES.md` (bounded heuristics for consolidation/interference/replay/novelty/calibration/
-inquiry, small invented fixtures, soft belief/source/temporal penalties, lazy concept postings,
-one-fixture index timing, learned-clarification-frame limits). Optional push of local commits to
-`cinnamongold/ProtoNeurex` needs credentials in this environment; token check at phase start on
-2026-12-19: `GITHUB_TOKEN` / `GH_TOKEN` are unset (`TOKEN_MISSING`), so no push was made and the
-remote `ProtoNeuronz` was not touched.
+inquiry and goal/subgoal/constraint/causal/outcome reasoning, small invented fixtures, soft
+belief/source/temporal penalties, lazy concept postings, one-fixture index timing,
+learned-clarification-frame limits, explicit-only counterfactuals, and no real-world outcome
+claims). Optional push of local commits to `cinnamongold/ProtoNeurex` needs credentials in this
+environment; token check at phase start on 2026-12-19: `GITHUB_TOKEN` / `GH_TOKEN` are unset
+(`TOKEN_MISSING`), so no push was made and the remote `ProtoNeuronz` was not touched.
