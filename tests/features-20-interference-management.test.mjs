@@ -102,6 +102,8 @@ test('sequential conflicting training retains older capability with interference
 
 test('strong repeated new evidence still adapts and unrelated old capabilities stay intact', () => {
   const b = fixture(6);
+  // Isolate interference control from the newer exploration budget.
+  b.setFeature('adaptiveExploration', false);
   const off = Brain.fromSave(clone(b.snapshot()));
   off.setFeature('interferenceManagement', false);
   const summary = b.language.interferenceSummary();

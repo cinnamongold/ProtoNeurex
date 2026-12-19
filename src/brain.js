@@ -24,6 +24,9 @@ import {
 import {
   STRATEGY_BOUNDS, emptyStrategyState, recordStrategyOutcome, strategySummary as summarizeStrategy
 } from './strategies.js';
+import {
+  EXPLORATION_BOUNDS, emptyExplorationState, recordExplorationOutcome, explorationSummary as summarizeExploration
+} from './exploration.js';
 
 const MAX_CHAT = 150;
 const MAX_RECENT = 12;
@@ -133,6 +136,7 @@ export class Brain {
     this.attributionState = this._emptyAttributionState();
     this.creditState = emptyCreditState();
     this.strategyState = emptyStrategyState();
+    this.explorationState = emptyExplorationState();
   }
 
   // --- feature 24: information-seeking behavior ----------------------------
@@ -962,6 +966,103 @@ export class Brain {
     return summarizeStrategy(this.strategyState, { mode: on ? 'learned' : 'off', active: on });
   }
 
+  // --- feature 36: adaptive exploration ------------------------------------
+  _cleanExplorationEvent(a) {
+    const e = a && typeof a === 'object' ? a : {};
+    const str = (v, max = 80) => typeof v === 'string' ? v.slice(0, max) : null;
+    const num = v => Number.isFinite(v) ? v : null;
+    const int = v => Number.isInteger(v) && v >= 0 ? v : 0;
+    const outcome = e.outcome === 'success' || e.outcome === 'failure' ? e.outcome : null;
+    return {
+      mode: e.mode === 'off' ? 'off' : 'adaptive', active: !!e.active, applied: !!e.applied,
+      reason: str(e.reason, 80), eventId: str(e.eventId, 60), at: str(e.at, 40),
+      turn: num(e.turn), source: str(e.source, 30) || 'correction', messageId: str(e.messageId, 60),
+      outcome,
+      confidence: Number.isFinite(e.confidence) ? +Math.max(0, Math.min(1, e.confidence)).toFixed(4) : 0,
+      previousSuccess: int(e.previousSuccess), previousFailure: int(e.previousFailure),
+      totalSuccess: int(e.totalSuccess), totalFailure: int(e.totalFailure),
+      bounds: { ...EXPLORATION_BOUNDS }
+    };
+  }
+
+  // Real corrections and confirmations are the only writers of observed
+  // exploration outcomes. No turn text is stored.
+  _recordExplorationOutcome({ msg, outcome = 'failure', source = 'correction', now = this._now() } = {}) {
+    const bounds = { ...EXPLORATION_BOUNDS };
+    const off = {
+      mode: 'off', active: false, applied: false, reason: 'feature-off', eventId: null, at: now,
+      turn: this.seq, source, messageId: msg?.id || null, outcome: null,
+      confidence: 0, previousSuccess: 0, previousFailure: 0, totalSuccess: 0, totalFailure: 0, bounds
+    };
+    if (!this.settings.features.adaptiveExploration) return off;
+    const state = this.explorationState || emptyExplorationState();
+    const count = (state.totals?.corrections || 0) + (state.totals?.confirmations || 0) + (state.totals?.noReliable || 0);
+    const eventId = 'ex_' + this.seq + '_' + (count + 1);
+    const next = recordExplorationOutcome(state, {
+      outcome, source, turn: this.seq, at: now, messageId: msg?.id || null,
+      confidence: msg?.hedged ? 0.5 : 1, eventId, bounds
+    });
+    this.explorationState = next;
+    return this._cleanExplorationEvent(next.last);
+  }
+
+  _confirmExplorationFromTeach({ input = '', replyText = '', now = this._now() } = {}) {
+    const bounds = { ...EXPLORATION_BOUNDS };
+    const off = {
+      mode: this.settings.features.adaptiveExploration ? 'adaptive' : 'off',
+      active: !!this.settings.features.adaptiveExploration, applied: false,
+      reason: this.settings.features.adaptiveExploration ? 'no-matching-generated-decision' : 'feature-off',
+      eventId: null, at: now, turn: this.seq, source: 'confirmation', messageId: null,
+      outcome: null, confidence: 0, previousSuccess: 0, previousFailure: 0, totalSuccess: 0, totalFailure: 0, bounds
+    };
+    if (!this.settings.features.adaptiveExploration) return off;
+    const inSig = signature(input), replySig = signature(replyText);
+    if (!inSig || !replySig) return off;
+    for (let i = this.chat.length - 1; i >= 0; i--) {
+      const m = this.chat[i];
+      if (!m || m.role !== 'brain' || m.kind !== 'generated') continue;
+      let prompt = '';
+      for (let j = i - 1; j >= 0; j--) {
+        if (this.chat[j] && this.chat[j].role === 'user') { prompt = this.chat[j].text; break; }
+      }
+      if (signature(prompt) !== inSig || signature(m.text) !== replySig) continue;
+      const state = this.explorationState || emptyExplorationState();
+      const count = (state.totals?.corrections || 0) + (state.totals?.confirmations || 0) + (state.totals?.noReliable || 0);
+      const eventId = 'ex_' + this.seq + '_' + (count + 1);
+      const next = recordExplorationOutcome(state, {
+        outcome: 'success', source: 'confirmation', turn: Number.isFinite(m.decisionTrace?.turn) ? m.decisionTrace.turn : this.seq,
+        at: now, messageId: m.id || null, confidence: m.hedged ? 0.5 : 1, eventId, bounds
+      });
+      this.explorationState = next;
+      return this._cleanExplorationEvent(next.last);
+    }
+    return off;
+  }
+
+  _explorationSnapshot() {
+    const s = this.explorationState || emptyExplorationState();
+    return {
+      events: (s.events || []).map(e => this._cleanExplorationEvent(e)),
+      totals: { ...emptyExplorationState().totals, ...(s.totals || {}) },
+      last: s.last ? this._cleanExplorationEvent(s.last) : null
+    };
+  }
+
+  _restoreExploration(raw) {
+    const clean = emptyExplorationState();
+    if (!raw || typeof raw !== 'object') { this.explorationState = clean; return; }
+    const nonNeg = v => Number.isInteger(v) && v >= 0 ? v : 0;
+    for (const k of Object.keys(clean.totals)) clean.totals[k] = nonNeg(raw.totals?.[k]);
+    if (Array.isArray(raw.events)) clean.events = raw.events.filter(e => e && typeof e === 'object').slice(-clean.bounds.maxEvents).map(e => this._cleanExplorationEvent(e));
+    clean.last = raw.last && typeof raw.last === 'object' ? this._cleanExplorationEvent(raw.last) : null;
+    this.explorationState = clean;
+  }
+
+  explorationSummary() {
+    const on = !!this.settings.features.adaptiveExploration;
+    return summarizeExploration(this.explorationState, { mode: on ? 'adaptive' : 'off', active: on });
+  }
+
   // --- feature 21: spaced internal replay ---------------------------------
   // Brain-owned bounded schedule of replayed documents. Replay only produces
   // a transient candidate boost for the turn; it never edits support,
@@ -1592,7 +1693,9 @@ export class Brain {
     this._resolveCalibrationTeach({ inputKey: this._calibrationKey(input), replySig: signature(res.record.reply), now });
     const strategy = this._confirmStrategyFromTeach({ input, replyText: res.record.reply, now });
     if (strategy?.applied && this.lastDiagnostics) this.lastDiagnostics.strategySelection = this.strategySelectionSummary();
-    return { ...res, neural: this.lastNeuralFeedback, strategy };
+    const exploration = this._confirmExplorationFromTeach({ input, replyText: res.record.reply, now });
+    if (exploration?.applied && this.lastDiagnostics) this.lastDiagnostics.adaptiveExploration = this.explorationSummary();
+    return { ...res, neural: this.lastNeuralFeedback, strategy, exploration };
   }
 
   learnEquivalence(a, b, now = this._now()) {
@@ -1810,7 +1913,7 @@ export class Brain {
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
       neuralMode: this.settings.neuralMode, entityProfile, wmProfile, replayProfile,
-      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, calibrationOutcome: this._calibrationOutcome(), attributionState: this.attributionState, creditState: this.creditState, strategyState: this.strategyState }
+      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, calibrationOutcome: this._calibrationOutcome(), attributionState: this.attributionState, creditState: this.creditState, strategyState: this.strategyState, explorationState: this.explorationState }
     });
     const calibration = result.calibration || null;
     const inquiry = resolvedInquiry
@@ -1905,6 +2008,8 @@ export class Brain {
       attribution: this.attributionSummary(),
       creditAssignment: this.creditAssignmentSummary(),
       strategySelection: this.strategySelectionSummary(),
+      exploration: result.exploration || null,
+      adaptiveExploration: this.explorationSummary(),
       senseSummary: result.senseSummary || null,
       abstractions: result.abstractions || null,
       relations: result.relations || null,
@@ -2008,6 +2113,15 @@ export class Brain {
         strategySelectedFamily: chosen.strategySelectedFamily || chosen.strategyFamily || (chosen.kind || null),
         strategyFactor: chosen.strategyFactor ?? 1,
         strategyBucket: result.strategyBucket || chosen.strategyBucket || null,
+        exploration: result.exploration ? {
+          mode: result.exploration.mode, active: !!result.exploration.active, applied: !!result.exploration.applied,
+          poolSize: result.exploration.poolSize, effectivePoolSize: result.exploration.effectivePoolSize,
+          temperatureMultiplier: result.exploration.temperatureMultiplier, effectiveTemperature: result.exploration.effectiveTemperature,
+          composite: result.exploration.composite, observedSuccess: result.exploration.observedSuccess,
+          observedConfidence: result.exploration.observedConfidence, outcomeSource: result.exploration.outcomeSource,
+          outcomeEvidence: result.exploration.outcomeEvidence, noveltyScore: result.exploration.noveltyScore,
+          confidence: result.exploration.confidence
+        } : null,
         docIds: (chosen.experienceIds || []).slice(0, 8),
         constraintRuleIds: result.constraints?.active && Array.isArray(result.constraints.matchedRules)
           ? result.constraints.matchedRules.map(r => r.id).filter(Boolean).slice(0, 8) : [],
@@ -2088,6 +2202,7 @@ export class Brain {
       analysis: res.analysis, recordId: res.record.id, now
     });
     const strategy = this._recordStrategyOutcome({ msg, outcome: 'failure', source: 'correction', now });
+    const exploration = this._recordExplorationOutcome({ msg, outcome: 'failure', source: 'correction', now });
     msg.originalText = msg.originalText || msg.text;
     msg.text = res.record.reply;
     msg.kind = 'corrected';
@@ -2127,8 +2242,9 @@ export class Brain {
       this.lastDiagnostics.attribution = this.attributionSummary();
       this.lastDiagnostics.creditAssignment = this.creditAssignmentSummary();
       this.lastDiagnostics.strategySelection = this.strategySelectionSummary();
+      this.lastDiagnostics.adaptiveExploration = this.explorationSummary();
     }
-    return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback, attribution, credit, strategy };
+    return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback, attribution, credit, strategy, exploration };
   }
 
   // --- persistence --------------------------------------------------------
@@ -2155,6 +2271,7 @@ export class Brain {
       attribution: this._attributionSnapshot(),
       creditAssignment: this._creditSnapshot(),
       strategySelection: this._strategySnapshot(),
+      adaptiveExploration: this._explorationSnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -2196,6 +2313,7 @@ export class Brain {
     brain._restoreAttribution(save.attribution);
     brain._restoreCredit(save.creditAssignment);
     brain._restoreStrategy(save.strategySelection);
+    brain._restoreExploration(save.adaptiveExploration);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -2237,6 +2355,7 @@ export class Brain {
       attribution: this.attributionSummary(),
       creditAssignment: this.creditAssignmentSummary(),
       strategySelection: this.strategySelectionSummary(),
+      adaptiveExploration: this.explorationSummary(),
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,
       entityContinuity: this.entityContinuitySummary(),

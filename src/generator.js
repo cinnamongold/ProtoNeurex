@@ -6,6 +6,7 @@ import { BOS_ID, EOS_ID, UNK_ID } from './tokenizer.js';
 import { makeRng } from './prng.js';
 import { parseTemporalQuery } from './features.js';
 import { STRATEGY_BOUNDS, strategyBucketFor, strategyCandidateFactor } from './strategies.js';
+import { adaptiveExploration } from './exploration.js';
 
 export const GENERATOR_DEFAULTS = Object.freeze({
   neuralGain: 0.6,
@@ -57,6 +58,10 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   strategyGain: 0.5,
   strategyMinFactor: 0.70,
   strategyMaxFactor: 1.30,
+  explorationMinPool: 3,
+  explorationMaxPool: 8,
+  explorationMinTempMultiplier: 0.55,
+  explorationMaxTempMultiplier: 1.75,
   selectionTemperature: 0.48
 });
 
@@ -1321,43 +1326,67 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   });
   candidates.sort((a, b) => b.final - a.final || a.text.localeCompare(b.text));
 
+  // Evidence confidence lowers exploration temperature: strong guidance or
+  // neural alignment makes the preferred candidate steadier, while a weak
+  // or neutral profile keeps seeded variety. Adaptive exploration uses this
+  // pre-pool confidence plus novelty and observed outcomes to choose a
+  // bounded pool size and temperature multiplier before seeded selection.
+  const evidenceConfidenceFor = (c, conflictedFlag) => {
+    const guideMag = Math.min(1, Math.abs(c.guidance || 0) / 2);
+    const alignMag = neuralMode === 'off' ? 0 : Math.max(0, Math.min(1, (c.neuralAlignment || 0) * cfg.neuralGain));
+    const senseStrength = senseProfile && senseProfile.active
+      ? Math.max(0, Math.min(1, senseProfile.active.reduce((n, a) => n + a.match * a.weight, 0)))
+      : 0;
+    const goalStrength = c.goal?.applied && c.goal?.matched ? Math.min(1, c.goal.confidence || 0) : 0;
+    const relationStrength = c.relation ? 1 : 0;
+    const bindingStrength = (language.features?.compositionalBinding && (c.bindings || []).length) ? 1 : 0;
+    const phraseStrength = c.phrase ? Math.min(1, (c.phrase.followers || []).reduce((n, f) => n + (f.support || 0), 0) / 8) : 0;
+    const roleStrength = c.role ? 1 : 0;
+    const agreementStrength = c.agreement ? 1 : 0;
+    const analogyStrength = c.analogy ? 1 : 0;
+    const indirectStrength = c.indirectBoosted ? Math.min(1, c.indirectExplain || 0) : 0;
+    const entityStrength = c.entityContinuity?.matched ? Math.min(1, c.entityContinuity.confidence || 0) : 0;
+    const wmStrength = c.wm?.strength || 0;
+    const temporalStrength = c.temporal && c.temporalFactor > 1 ? Math.min(1, c.temporalFactor - 1) : 0;
+    let conf = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.5 * goalStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength + 0.5 * indirectStrength + 0.4 * entityStrength + 0.35 * wmStrength + 0.4 * temporalStrength));
+    if (conflictedFlag) conf = Math.max(0, conf - 0.5 * Math.max(0.2, contradictionProfile.uncertainty || 0.5));
+    else if (unresolvedConflict) conf = Math.max(0, conf - 0.15);
+    const novPenalty = noveltyProfile?.active ? cfg.noveltyUncertainty * (noveltyProfile.score || 0) : 0;
+    return Math.max(0, conf - novPenalty);
+  };
+  const unresolvedConflict = !!(contradictionProfile?.active && contradictionProfile.unresolved);
+  const preConfidence = evidenceConfidenceFor(candidates[0], false);
+  const exploration = adaptiveExploration({
+    featureOn: !!language.features?.adaptiveExploration,
+    noveltyScore: noveltyProfile?.active ? (noveltyProfile.score || 0) : 0,
+    noveltyStatus: noveltyProfile?.status || 'off',
+    confidence: preConfidence,
+    state: options.explorationState || null,
+    bounds: {
+      minPool: cfg.explorationMinPool, basePool: cfg.selectionPool, maxPool: cfg.explorationMaxPool,
+      minTempMultiplier: cfg.explorationMinTempMultiplier, maxTempMultiplier: cfg.explorationMaxTempMultiplier
+    }
+  });
   // 7. Seeded exploration among the strongest supported candidates. The
   // temperature is low relative to score gaps, so a learned preference is
   // usually kept while near-equal supported candidates still vary by seed.
-  const pool = candidates.slice(0, cfg.selectionPool);
+  const pool = candidates.slice(0, exploration.poolSize);
   const top = pool[0].final;
   const topMargin = pool.length > 1 ? (top - pool[1].final) / (top || 1) : 1;
-  const unresolvedConflict = !!(contradictionProfile?.active && contradictionProfile.unresolved);
   const poolVariantKeys = new Set(pool.map(c => c.contradiction?.matched ? c.contradiction.replyKey : null).filter(Boolean));
   const conflicted = unresolvedConflict && poolVariantKeys.size >= 2;
   const ambiguous = (pool.length > 1 && topMargin < 0.12 && signature(pool[0].text) !== signature(pool[1].text)) || conflicted;
   let chosen = pool[0];
   let chosenIndex = 0, chosenProbability = 1;
-  // Evidence confidence lowers exploration temperature: strong guidance or
-  // neural alignment makes the preferred candidate steadier, while a weak
-  // or neutral profile keeps seeded variety.
-  const guideMag = Math.min(1, Math.abs(pool[0].guidance || 0) / 2);
-  const alignMag = neuralMode === 'off' ? 0 : Math.max(0, Math.min(1, (pool[0].neuralAlignment || 0) * cfg.neuralGain));
-  const senseStrength = senseProfile && senseProfile.active
-    ? Math.max(0, Math.min(1, senseProfile.active.reduce((n, a) => n + a.match * a.weight, 0)))
-    : 0;
-  const goalStrength = pool[0].goal?.applied && pool[0].goal?.matched ? Math.min(1, pool[0].goal.confidence || 0) : 0;
-  const relationStrength = pool[0].relation ? 1 : 0;
-  const bindingStrength = (language.features?.compositionalBinding && (pool[0].bindings || []).length) ? 1 : 0;
-  const phraseStrength = pool[0].phrase ? Math.min(1, (pool[0].phrase.followers || []).reduce((n, f) => n + (f.support || 0), 0) / 8) : 0;
-  const roleStrength = pool[0].role ? 1 : 0;
-  const agreementStrength = pool[0].agreement ? 1 : 0;
-  const analogyStrength = pool[0].analogy ? 1 : 0;
-  const indirectStrength = pool[0].indirectBoosted ? Math.min(1, pool[0].indirectExplain || 0) : 0;
-  const entityStrength = pool[0].entityContinuity?.matched ? Math.min(1, pool[0].entityContinuity.confidence || 0) : 0;
-  const wmStrength = pool[0].wm?.strength || 0;
-  const temporalStrength = pool[0].temporal && pool[0].temporalFactor > 1 ? Math.min(1, pool[0].temporalFactor - 1) : 0;
-  let confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.5 * goalStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength + 0.5 * indirectStrength + 0.4 * entityStrength + 0.35 * wmStrength + 0.4 * temporalStrength));
-  if (conflicted) confidence = Math.max(0, confidence - 0.5 * Math.max(0.2, contradictionProfile.uncertainty || 0.5));
-  else if (unresolvedConflict) confidence = Math.max(0, confidence - 0.15);
+  const confidence = evidenceConfidenceFor(pool[0], conflicted);
   const noveltyPenalty = noveltyProfile?.active ? cfg.noveltyUncertainty * (noveltyProfile.score || 0) : 0;
-  confidence = Math.max(0, confidence - noveltyPenalty);
-  const temp = Math.max(0.07, cfg.selectionTemperature * Math.exp(-3 * confidence));
+  const temp = Math.max(0.07, cfg.selectionTemperature * exploration.temperatureMultiplier * Math.exp(-3 * confidence));
+  const explorationProfile = {
+    ...exploration,
+    availableCandidates: candidates.length, effectivePoolSize: pool.length,
+    effectiveTemperature: +temp.toFixed(4), confidence: +confidence.toFixed(4),
+    reason: exploration.reason === 'feature-off' ? 'feature-off' : (exploration.applied ? exploration.reason : 'neutral-exploration')
+  };
   if (pool.length > 1) {
     const weights = pool.map((c, i) => Math.exp((c.final - top) / temp) / (1 + i * 0.08));
     const total = weights.reduce((a, b) => a + b, 0);
@@ -1457,7 +1486,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     selection: {
       chosenText: chosen.text,
       poolSize: pool.length, chosenIndex, chosenProbability: +chosenProbability.toFixed(4),
-      temperature: +temp.toFixed(4), confidence: +confidence.toFixed(4), ambiguous, topMargin: +topMargin.toFixed(4),
+      temperature: +temp.toFixed(4), temperatureBase: +cfg.selectionTemperature.toFixed(4),
+      temperatureMultiplier: +exploration.temperatureMultiplier.toFixed(4),
+      confidence: +confidence.toFixed(4), ambiguous, topMargin: +topMargin.toFixed(4),
       calibratedConfidence: calibration.confidence, uncertaintyLevel, unsure, hedged,
       conflicted, variantsInPool: poolVariantKeys.size,
       competition: competition ? {
@@ -1492,6 +1523,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
         discountedCandidates: candidates.filter(c => (c.strategyFactor ?? 1) < 1).length,
         selectedFamily: chosen.strategySelectedFamily || chosen.strategyFamily || null
       },
+      exploration: explorationProfile,
       novelty: { mode: noveltyProfile?.mode || 'off', status: noveltyProfile?.status || 'off', score: noveltyProfile?.score || 0, confidencePenalty: +noveltyPenalty.toFixed(4) },
       contradiction: contradictionProfile && contradictionProfile.active ? {
         groupId: contradictionProfile.groupId, kind: contradictionProfile.kind,
@@ -1542,6 +1574,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       refinement,
       hedge: hedged ? { style: 'learned-alternatives', alternativeCount: 2 } : null,
     strategyBucket,
+    exploration: explorationProfile,
     hedgeText: hedged ? hedgeText : null,
     guidanceKeys,
     guidance: profile ? {

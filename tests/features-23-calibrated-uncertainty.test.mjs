@@ -279,6 +279,8 @@ test('regression: structural construction evidence is recorded and raises confid
   // the input entity. The candidate is still novel, so novelty penalty stays,
   // but grounded construction evidence is recorded and keeps the reply direct.
   const b = new Brain({ seed: 2025 });
+  // Isolate calibrated confidence from adaptive exploration's budget.
+  b.setFeature('adaptiveExploration', false);
   for (const [input, replyText] of [
     ['welcome ivy', 'glad to see ivy!'], ['welcome zora', 'glad to see zora!'],
     ['fen qal', 'the fen holds qal'], ['fen mor', 'the fen holds mor'],

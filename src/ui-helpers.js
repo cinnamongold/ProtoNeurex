@@ -121,6 +121,34 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     rules: (cs.rules || []).map(r => ({ id: r.id, antecedentCount: (r.antecedent || []).length, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length })),
     implications: (cs.implications || []).map(r => ({ id: r.id, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length }))
   });
+  const redactExplorationProfile = p => p ? ({
+    mode: p.mode, active: !!p.active, applied: !!p.applied, reason: p.reason,
+    basePool: p.basePool, minPool: p.minPool, maxPool: p.maxPool, poolSize: p.poolSize,
+    availableCandidates: p.availableCandidates, effectivePoolSize: p.effectivePoolSize,
+    temperatureMultiplier: p.temperatureMultiplier, minTempMultiplier: p.minTempMultiplier,
+    maxTempMultiplier: p.maxTempMultiplier, effectiveTemperature: p.effectiveTemperature,
+    noveltyStatus: p.noveltyStatus, noveltyScore: p.noveltyScore, confidence: p.confidence,
+    observedSuccess: p.observedSuccess, observedConfidence: p.observedConfidence,
+    outcomeSource: p.outcomeSource, outcomeEvidence: p.outcomeEvidence,
+    observedOutcomeUncertainty: p.observedOutcomeUncertainty,
+    noveltyPressure: p.noveltyPressure, uncertaintyPressure: p.uncertaintyPressure,
+    confidencePressure: p.confidencePressure, outcomePressure: p.outcomePressure,
+    failurePressure: p.failurePressure, successPressure: p.successPressure,
+    expand: p.expand, exploit: p.exploit, composite: p.composite, bounds: p.bounds ? { ...p.bounds } : null
+  }) : null;
+  const redactExplorationSummary = st => st ? ({
+    mode: st.mode, active: !!st.active, eventCount: st.eventCount ?? 0,
+    totals: st.totals ? { ...st.totals } : null, observedSuccess: st.observedSuccess,
+    observedConfidence: st.observedConfidence, outcomeSource: st.outcomeSource,
+    outcomeEvidence: st.outcomeEvidence, outcomeUncertainty: st.outcomeUncertainty,
+    bounds: st.bounds ? { ...st.bounds } : null,
+    last: st.last ? {
+      applied: !!st.last.applied, reason: st.last.reason, eventId: st.last.eventId, at: st.last.at,
+      turn: st.last.turn, source: st.last.source, messageId: st.last.messageId, outcome: st.last.outcome,
+      confidence: st.last.confidence, previousSuccess: st.last.previousSuccess, previousFailure: st.last.previousFailure,
+      totalSuccess: st.last.totalSuccess, totalFailure: st.last.totalFailure
+    } : null
+  }) : null;
   const redactStrategySummary = st => st ? ({
     mode: st.mode, active: !!st.active, eventCount: st.eventCount ?? 0,
     contextCount: st.contextCount ?? 0, familyCount: st.familyCount ?? 0,
@@ -595,10 +623,13 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
         };
       }
       if (copy.selection.refinement) copy.selection.refinement = redactRefinement(copy.selection.refinement);
+      if (copy.selection.exploration) copy.selection.exploration = redactExplorationProfile(copy.selection.exploration);
     }
     if (copy.attribution) copy.attribution = redactAttribution(copy.attribution);
     if (copy.creditAssignment) copy.creditAssignment = redactCreditAssignment(copy.creditAssignment);
     if (copy.strategySelection) copy.strategySelection = redactStrategySummary(copy.strategySelection);
+    if (copy.exploration) copy.exploration = redactExplorationProfile(copy.exploration);
+    if (copy.adaptiveExploration) copy.adaptiveExploration = redactExplorationSummary(copy.adaptiveExploration);
     return copy;
   };
   const redactStats = stats => {
@@ -626,6 +657,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (s.attribution) s.attribution = redactAttribution(s.attribution);
     if (s.creditAssignment) s.creditAssignment = redactCreditAssignment(s.creditAssignment);
     if (s.strategySelection) s.strategySelection = redactStrategySummary(s.strategySelection);
+    if (s.adaptiveExploration) s.adaptiveExploration = redactExplorationSummary(s.adaptiveExploration);
     if (s.novelty) {
       const n = s.novelty;
       s.novelty = {

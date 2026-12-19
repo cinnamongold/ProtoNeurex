@@ -357,6 +357,22 @@ export function validateSave(save) {
       return { ok: false, error: 'Strategy selection state is invalid' };
     }
   }
+  if (save.adaptiveExploration !== undefined) {
+    const ex = save.adaptiveExploration;
+    const nonNegInt = v => Number.isInteger(v) && v >= 0;
+    const totals = ex && ex.totals;
+    const totalsOk = totals && typeof totals === 'object' && !Array.isArray(totals) &&
+      ['successes', 'failures', 'corrections', 'confirmations', 'noReliable'].every(k => nonNegInt(totals[k]));
+    const eventOk = e => e && typeof e === 'object' && !Array.isArray(e) &&
+      (e.mode === 'off' || e.mode === 'adaptive') && typeof e.reason === 'string' &&
+      (e.outcome === null || e.outcome === undefined || e.outcome === 'success' || e.outcome === 'failure') &&
+      Number.isFinite(e.confidence);
+    const eventsOk = ex && Array.isArray(ex.events) && ex.events.length <= 24 && ex.events.every(eventOk) &&
+      (ex.last === null || ex.last === undefined || eventOk(ex.last));
+    if (!ex || typeof ex !== 'object' || Array.isArray(ex) || !totalsOk || !eventsOk) {
+      return { ok: false, error: 'Adaptive exploration state is invalid' };
+    }
+  }
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];
   if (!modes.includes(save.settings.neuralMode)) save.settings.neuralMode = 'on';

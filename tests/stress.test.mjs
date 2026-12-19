@@ -98,6 +98,8 @@ test('unfamiliar expected answers are chosen at useful rates', () => {
     ['lori at dusk', 'lori rests at dusk.'], ['lori at dawn', 'lori rests at dawn.']
   ];
   const b = new Brain({ seed: 2025 });
+  // Isolate legacy unfamiliar-hit rates from adaptive exploration's budget.
+  b.setFeature('adaptiveExploration', false);
   for (const [input, reply] of TRAIN) b.teach({ input, replyText: reply });
   const hitRate = (input, expected) => {
     let hit = 0;
