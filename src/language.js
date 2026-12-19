@@ -430,7 +430,10 @@ export class LanguageModel {
         if (!ik[i].trim()) continue;
         const hits = [];
         for (let j = 0; j < ok.length; j++) if (ok[j] === ik[i]) hits.push(j);
-        if (hits.length && hits.length <= 2) mapped.push([i, hits]);
+        // Unique substitution only: repeated reply references belong to
+        // compositional binding (feature 06), not relation induction.
+        if (hits.length !== 1) continue;
+        mapped.push([i, hits]);
       }
       if (!mapped.length) continue;
       const replyOwner = new Map();
@@ -1143,19 +1146,37 @@ export class LanguageModel {
     for (const k of inKeys) if (/[\p{L}\p{N}]/u.test(k)) inCounts.set(k, (inCounts.get(k) || 0) + 1);
     for (const k of outKeys) if (/[\p{L}\p{N}]/u.test(k)) outCounts.set(k, (outCounts.get(k) || 0) + 1);
     const slots = [];
+    const inPositions = new Map();
     for (let j = 0; j < inKeys.length; j++) {
       const k = inKeys[j];
       if (!/[\p{L}\p{N}]/u.test(k)) continue;
-      if (inCounts.get(k) !== 1 || outCounts.get(k) !== 1) continue;
-      const replyIndex = outKeys.indexOf(k);
-      if (replyIndex < 0) continue;
-      slots.push({ inputPos: j, key: k, replyIndex });
+      if (!inPositions.has(k)) inPositions.set(k, []);
+      inPositions.get(k).push(j);
     }
-    if (slots.length >= 2) {
-      const pattern = inKeys.map((k, i) => (slots.some(s => s.inputPos === i) ? '*' : k));
+    for (const [k, positions] of inPositions) {
+      const outPositions = [];
+      for (let r = 0; r < outKeys.length; r++) if (outKeys[r] === k) outPositions.push(r);
+      if (!outPositions.length) continue;
+      if (this.features.compositionalBinding) {
+        // A variable binds all input occurrences of a key to all reply
+        // occurrences of that key. Frames are only kept when there are two
+        // slots or at least one repeated reference (input or reply).
+        slots.push({
+          varId: 'v' + slots.length, inputPos: positions[0], key: k,
+          inputPositions: positions.slice(), replyIndex: outPositions[0], replyPositions: outPositions.slice()
+        });
+      } else if (positions.length === 1 && outPositions.length === 1) {
+        slots.push({ inputPos: positions[0], key: k, replyIndex: outPositions[0] });
+      }
+    }
+    const multiRef = slots.some(s => (s.inputPositions?.length || 1) > 1 || (s.replyPositions?.length || 1) > 1);
+    if (slots.length >= 2 || (this.features.compositionalBinding && multiRef)) {
+      const slotPositions = new Set();
+      for (const s of slots) for (const p of (s.inputPositions || [s.inputPos])) slotPositions.add(p);
+      const pattern = inKeys.map((k, i) => (slotPositions.has(i) ? '*' : k));
       // A frame with no fixed content token (only spaces or punctuation stay
       // fixed) would match any input of that length, so it is not a structure.
-      const fixedContent = pattern.some((k, i) => !slots.some(s => s.inputPos === i) && /[\p{L}\p{N}]/u.test(k));
+      const fixedContent = pattern.some((k, i) => !slotPositions.has(i) && /[\p{L}\p{N}]/u.test(k));
       if (fixedContent) {
         this.frames.push({
           experienceId: rec.id,
@@ -1557,16 +1578,24 @@ export class LanguageModel {
     for (const frame of this.frames) {
       if (frame.patternKeys.length !== inputKeys.length) continue;
       if (frame.contextKeys?.length && this.contextSimilarity(prevKeys, frame.contextKeys) < 0.34) continue;
-      const slotAt = new Map(frame.slots.map(s => [s.inputPos, s]));
+      const slotAt = new Map();
+      for (const slot of frame.slots) {
+        for (const pos of (slot.inputPositions || [slot.inputPos])) slotAt.set(pos, slot);
+      }
       let ok = true, anyNovel = false;
       const approximations = [];
       const replacements = new Map();
       for (let i = 0; i < inputKeys.length; i++) {
         const slot = slotAt.get(i);
         if (slot) {
-          const inp = inputKeys[i];
-          if (!inp || !/[\p{L}\p{N}]/u.test(inp)) { ok = false; break; }
-          replacements.set(i, surfaceByKey.get(inp) || inp);
+          const positions = slot.inputPositions || [slot.inputPos];
+          const vals = positions.map(p => inputKeys[p]);
+          if (vals.some(v => !v || !/[\p{L}\p{N}]/u.test(v))) { ok = false; break; }
+          // A repeated input variable must bind the same surface key at every
+          // one of its positions; inconsistent bindings reject the frame.
+          if (vals.some(v => v !== vals[0])) { ok = false; break; }
+          const inp = vals[0];
+          replacements.set(slot.inputPos, surfaceByKey.get(inp) || inp);
           if (inp !== slot.key) anyNovel = true;
           continue;
         }
@@ -1595,7 +1624,18 @@ export class LanguageModel {
         }
         classFit = Math.max(-1, Math.min(1, classFit));
       }
-      results.push({ frame, replacements, approx: approximations, minSim, classFit });
+      const bindings = this.features.compositionalBinding ? frame.slots.map(slot => {
+        const bound = inputKeys[slot.inputPos];
+        return {
+          varId: slot.varId || `v${slot.inputPos}`,
+          key: slot.key,
+          boundKey: bound,
+          inputPositions: (slot.inputPositions || [slot.inputPos]).slice(),
+          replyPositions: (slot.replyPositions || [slot.replyIndex]).slice(),
+          released: bound !== slot.key
+        };
+      }) : [];
+      results.push({ frame, replacements, approx: approximations, minSim, classFit, bindings });
     }
     results.sort((a, b) => (b.classFit - a.classFit) || b.minSim - a.minSim || b.frame.weight - a.frame.weight);
     return results;
@@ -1606,12 +1646,34 @@ export class LanguageModel {
     for (const slot of frame.slots) {
       const rep = replacements.get(slot.inputPos);
       if (rep === undefined) continue;
-      let text = rep;
-      const original = tokens[slot.replyIndex] || '';
-      if (original && /^\p{Lu}/u.test(original) && text && /^\p{Ll}/u.test(text)) text = text[0].toUpperCase() + text.slice(1);
-      tokens[slot.replyIndex] = text;
+      for (const pos of (slot.replyPositions || [slot.replyIndex])) {
+        let text = rep;
+        const original = tokens[pos] || '';
+        if (original && /^\p{Lu}/u.test(original) && text && /^\p{Ll}/u.test(text)) text = text[0].toUpperCase() + text.slice(1);
+        tokens[pos] = text;
+      }
     }
     return tokens.join('');
+  }
+
+  // Summary of multi-reference binding frames and their matches on an input.
+  // Frames are learned only when an input key is reused in the reply; no
+  // coreference rules or word lists are involved.
+  bindingSummary(keys = []) {
+    const multiFrames = this.frames.filter(f => f.slots.some(s => (s.replyPositions?.length || 1) > 1 || (s.inputPositions?.length || 1) > 1));
+    if (!this.features.compositionalBinding) return { mode: 'off', multiRefFrames: 0, active: [] };
+    const matches = this.matchFrames(keys);
+    return {
+      mode: 'bound',
+      multiRefFrames: multiFrames.length,
+      active: matches.slice(0, 3).map(m => ({
+        experienceId: m.frame.experienceId,
+        inputPattern: m.frame.pattern,
+        bindings: m.bindings,
+        repeatedSlots: m.bindings.filter(b => b.replyPositions.length > 1 || b.inputPositions.length > 1).length,
+        consistency: 'consistent'
+      }))
+    };
   }
 
   applyTemplate(tpl, replacementText) {

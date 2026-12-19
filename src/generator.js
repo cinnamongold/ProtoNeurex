@@ -15,6 +15,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   compositionGain: 0.6,
   abstractionGain: 0.65,
   relationGain: 0.8,
+  bindingGain: 1.0,
   senseGain: 2.0,
   selectionTemperature: 0.48
 });
@@ -236,7 +237,11 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
         return n + (inp !== s.key && !language.docs.some(d => d.inputKeys.includes(inp)) ? 1 : 0);
       }, 0);
       const classFactor = classFit > 0 ? 1 + cfg.abstractionGain * classFit : (classFit < 0 ? Math.max(0.35, 1 - cfg.abstractionGain * 0.5) : 1);
-      const base = (0.92 + 0.1 * Math.log1p(frame.support) + structural + 0.45 * topRel + 0.08 * novelSlots) * approxFactor * classFactor;
+      const multiBindings = (language.features?.compositionalBinding && bindings.length)
+        ? bindings.filter(b => b.replyPositions.length > 1 || b.inputPositions.length > 1).length
+        : 0;
+      const bindingFactor = 1 + cfg.bindingGain * Math.min(1, multiBindings);
+      const base = (0.92 + 0.1 * Math.log1p(frame.support) + structural + 0.45 * topRel + 0.08 * novelSlots) * approxFactor * classFactor * bindingFactor;
       push(text, 'analogy', base, [frame.experienceId], {
         origin: approx.length ? 'fuzzy-frame' : 'frame', approximations: approx.slice(), baseRelevance: topRel, abstractionFit: classFit, bindings
       });
@@ -513,7 +518,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     ? Math.max(0, Math.min(1, senseProfile.active.reduce((n, a) => n + a.match * a.weight, 0)))
     : 0;
   const relationStrength = pool[0].relation ? 1 : 0;
-  const confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength));
+  const bindingStrength = (language.features?.compositionalBinding && (pool[0].bindings || []).length) ? 1 : 0;
+  const confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength));
   const temp = Math.max(0.07, cfg.selectionTemperature * Math.exp(-3 * confidence));
   if (pool.length > 1) {
     const weights = pool.map((c, i) => Math.exp((c.final - top) / temp) / (1 + i * 0.08));
@@ -540,6 +546,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     senseSummary: typeof language.senseSummary === 'function' ? language.senseSummary(inputKeys) : null,
     abstractions: typeof language.abstractionSummary === 'function' ? language.abstractionSummary(inputKeys) : null,
     relations: typeof language.relationSummary === 'function' ? language.relationSummary(inputKeys) : null,
+    bindings: typeof language.bindingSummary === 'function' ? language.bindingSummary(inputKeys) : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),
