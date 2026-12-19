@@ -34,25 +34,16 @@ export function repetitionFactor(sig, recentSignatures = [], options = {}) {
   return Math.max(1 - maxPenalty, 1 - worst);
 }
 
-function permuteActivity(activity, seed) {
-  const out = Float32Array.from(activity);
-  const rng = makeRng((seed ^ 0x5f3759df) >>> 0);
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = rng.int(i + 1);
-    const t = out[i]; out[i] = out[j]; out[j] = t;
-  }
-  return out;
-}
-
-// Neural activity for this input. In 'shuffled' ablation mode the activity is
-// permuted before the readout sees it. In 'off' mode no readout is used.
-export function neuralContext(neural, inputIds, { mode = 'on', seed = 1 } = {}) {
+// Neural activity for this input. In 'off' mode no activity and no readout
+// are used. The 'shuffled' control keeps the same activity and readout
+// weights but permutes the token-to-readout pairing with the turn seed, so
+// learned token associations cannot line up with the prompt activity.
+export function neuralContext(neural, inputIds, { mode = 'on' } = {}) {
   if (!neural || mode === 'off') return { activity: null, mode, energyBefore: neural ? neural.activityEnergy() : 0 };
   const energyBefore = neural.activityEnergy();
   neural.stimulateIds(inputIds, 1);
   neural.step(4, { plastic: false });
-  let activity = neural.activity();
-  if (mode === 'shuffled') activity = permuteActivity(activity, seed);
+  const activity = neural.activity();
   return { activity, mode, energyBefore, energyAfter: neural.activityEnergy() };
 }
 
@@ -64,7 +55,7 @@ function clipTokens(ids, max = 16) {
 export function buildCandidates({ language, tokenizer, neural, inputText, prevText = '', prevPrevText = '', seed = 1, recentOutputs = [], neuralMode = 'on', options = {} }) {
   const cfg = { ...GENERATOR_DEFAULTS, ...options };
   const inputSeg = tokenizer.segment(inputText, { learn: false });
-  const inputIds = inputSeg.filter(t => t.id !== UNK_ID).map(t => t.id);
+  const inputIds = inputSeg.filter(t => t.id !== UNK_ID && t.text.trim()).map(t => t.id);
   const inputKeys = language.keyList(inputText);
   const inputConcept = language.conceptVector(inputKeys);
   // Preceding context: the last one or two user turns, so contextual evidence
@@ -87,12 +78,33 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     };
   }
 
+  // Shuffled control: same readout weights and activity, but the token ->
+  // readout row pairing is permuted with the turn seed. Tokens without a
+  // readout row borrow a deterministic random row so the control is complete.
+  let shuffleRows = null;
+  if (activity && neural && neuralMode === 'shuffled' && neural.readout.size > 1) {
+    const ids = [...neural.readout.keys()].sort((a, b) => a - b);
+    const rngS = makeRng((seed ^ 0x9e3779b9) >>> 0);
+    const perm = ids.slice();
+    for (let i = perm.length - 1; i > 0; i--) {
+      const j = rngS.int(i + 1);
+      const t = perm[i]; perm[i] = perm[j]; perm[j] = t;
+    }
+    shuffleRows = new Map();
+    ids.forEach((id, i) => shuffleRows.set(id, perm[i]));
+    shuffleRows.fallback = perm;
+  }
+  const readoutRowId = id => {
+    if (!shuffleRows) return id;
+    if (shuffleRows.has(id)) return shuffleRows.get(id);
+    return shuffleRows.fallback[id % shuffleRows.fallback.length];
+  };
   const neuralAlignIds = ids => {
     if (!activity || !neural || !ids.length) return 0;
     let sum = 0, n = 0;
     for (const id of ids) {
       if (id === UNK_ID || id === BOS_ID || id === EOS_ID) continue;
-      sum += neural.readoutScore(id, activity);
+      sum += neural.readoutScore(readoutRowId(id), activity);
       n++;
     }
     return n ? sum / n : 0;
@@ -161,7 +173,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     }
     const entry = {
       text: clean, kind, base, experienceIds: [...new Set(experienceIds.filter(Boolean))],
-      origins: [extra.origin || kind], verbatim: storedSigs.has(sig), tokenIds: clipTokens(tokenizer.segment(clean, { learn: false }).map(t => t.id)),
+      origins: [extra.origin || kind], verbatim: storedSigs.has(sig),
+      tokenIds: clipTokens(tokenizer.segment(clean, { learn: false }).map(t => t.id)),
+      contentIds: clipTokens(tokenizer.segment(clean, { learn: false }).filter(t => t.id !== UNK_ID && t.text.trim()).map(t => t.id)),
       appliedCorrections: extra.applied || [], correctionRuleIds: extra.correctionRuleIds || [],
       approximations: extra.approximations || [], paths: extra.paths || [], baseRelevance: extra.baseRelevance ?? 0
     };
@@ -395,7 +409,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   for (const c of candidates) {
     const keys = language.keyList(c.text);
     c.relevanceScore = c.baseRelevance || 0;
-    c.neuralAlignment = neuralAlignIds(c.tokenIds);
+    c.neuralAlignment = neuralAlignIds(c.contentIds || c.tokenIds);
     c.guidance = language.guidanceScore(keys, guidanceKeys, profile);
     // Correction evidence: boosts corrected forms that match learned scope
     // and discourages the mistaken form in the same scope (never a ban).

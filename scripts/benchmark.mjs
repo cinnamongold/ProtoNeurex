@@ -6,6 +6,7 @@
 import { writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { Brain } from '../src/brain.js';
+import { runNeuralAblation, MODES } from './ablation-study.mjs';
 
 const outPath = process.argv[2] || null;
 const clone = x => JSON.parse(JSON.stringify(x));
@@ -189,7 +190,8 @@ function evalSuiteD() {
     ['mira nol', 'mira zup nol'],
     ['tavi nol', 'tavi zup nol'],
     ['kora lim', 'kora zup lim'],
-    ['sena lim', 'sena zup lim']
+    ['sena lim', 'sena zup lim'],
+    ['bela dax', 'bela zup dax']
   ];
   for (const [input, reply] of wrongs) b.teach({ input, replyText: reply });
   for (const input of ['mira nol', 'tavi nol']) {
@@ -198,8 +200,9 @@ function evalSuiteD() {
     const current = msg.kind === 'status' ? null : msg;
     if (current) b.fixAnswer({ messageId: current.id, text: current.text.replace('zup', 'zub') });
   }
-  // Teach explicit correction for two experiences whose wrong form is stored.
-  const recs = b.store.all().filter(r => r.reply.includes('zup') && r.input !== 'kora lim' && r.input !== 'sena lim');
+  // Apply the correction through the same store path as fixAnswer: corrected
+  // surface is learned by the tokenizer, then derived state rebuilds.
+  const recs = b.store.all().filter(r => r.input === 'mira nol' || r.input === 'tavi nol');
   for (const rec of recs) {
     const res = b.store.correct({
       experienceId: rec.id, input: rec.input, displayedReply: rec.reply,
@@ -212,36 +215,117 @@ function evalSuiteD() {
     }
   }
   b.rebuild();
-  // Held-out inputs sharing the learned structural context.
+  // Corrections covered only the right context 'nol'. Held-out transfer must
+  // work inside that scope and must not leak to 'lim' or 'dax'.
   const held = [
-    ['vemi nol', 'vemi zub nol'],
-    ['juna lim', 'juna zub lim']
+    ['vemi nol', 'vemi zub nol', 'in'],
+    ['juna lim', 'juna zup lim', 'out'],
+    ['juna dax', 'juna zup dax', 'out']
   ];
-  let turns = 0, candHit = 0, chosenHit = 0, taughtHit = 0;
+  let turns = 0, candHit = 0, chosenHit = 0, outTurns = 0, outCandidate = 0, outChosen = 0, outLeak = 0;
+  const details = [];
+  for (const [input, expected, scope] of held) {
+    let ch = 0, kh = 0, leak = 0;
+    const wrongText = expected.replace('zub', 'zup');
+    const rewritten = expected.replace('zup', 'zub');
+    for (let seed = 1; seed <= 10; seed++) {
+      const { msg, diag } = freshRun(b, input, seed, { mode: 'off' });
+      const texts = (diag?.candidates || []).map(c => c.text);
+      if (texts.includes(expected)) ch++;
+      if (msg.text === expected) kh++;
+      // A leak is the corrected form showing up where the scope gives no support.
+      if (scope === 'out' && texts.includes(rewritten)) leak++;
+    }
+    if (scope === 'in') { turns += 10; candHit += ch; chosenHit += kh; }
+    else { outTurns += 10; outCandidate += ch; outChosen += kh; outLeak += leak; }
+    details.push({ input, expected, scope, candidateRate: ch / 10, chosenRate: kh / 10, leakRate: leak / 10 });
+  }
+  // Taught pairs: corrected scope stays corrected; untouched scope is unchanged.
+  const taught = (input, want) => {
+    const { msg } = freshRun(b, input, 5, { mode: 'off' });
+    return msg.kind !== 'status' && msg.text.includes(want);
+  };
+  const taughtCorrected = ['mira nol', 'tavi nol'].filter(i => taught(i, 'zub')).length / 2;
+  const taughtUntouched = ['kora lim', 'sena lim', 'bela dax'].filter(i => taught(i, 'zup')).length / 3;
+  return {
+    inScopeCandidateRate: +(candHit / Math.max(1, turns)).toFixed(4),
+    inScopeChosenRate: +(chosenHit / Math.max(1, turns)).toFixed(4),
+    outScopeCandidateRate: +(outCandidate / Math.max(1, outTurns)).toFixed(4),
+    outScopeChosenRate: +(outChosen / Math.max(1, outTurns)).toFixed(4),
+    outScopeLeakRate: +(outLeak / Math.max(1, outTurns)).toFixed(4),
+    taughtCorrectedRate: +taughtCorrected.toFixed(2),
+    taughtUntouchedRate: +taughtUntouched.toFixed(2),
+    rule: b.language.editRules.map(r => ({ old: r.oldKeys.join(''), next: r.newKeys.join(''), left: r.left, right: r.right, count: r.count })),
+    details
+  };
+}
+
+// --- suite G: clean rewrite-rule transfer to uncorrected held-out input ---
+// Corrections cover the right contexts nol and lim; the uncorrected example
+// 'bela dax' supplies a template with the mistaken word 'zup'. Held-out
+// 'juna dax' and 'vemi dax' can only be right through a learned rewrite rule.
+function evalSuiteG() {
+  const b = new Brain({ seed: 707 });
+  const pairs = [
+    ['mira nol', 'mira zup nol', 'mira zub nol'],
+    ['tavi nol', 'tavi zup nol', 'tavi zub nol'],
+    ['kora lim', 'kora zup lim', 'kora zub lim'],
+    ['sena lim', 'sena zup lim', 'sena zub lim']
+  ];
+  for (const [input, wrong] of pairs) b.teach({ input, replyText: wrong });
+  b.teach({ input: 'bela dax', replyText: 'bela zup dax' });
+  for (const [input, wrong, right] of pairs) {
+    const rec = b.store.all().find(r => r.input === input && r.reply === wrong);
+    if (!rec) continue;
+    const res = b.store.correct({
+      experienceId: rec.id, input, displayedReply: wrong, correctionText: right,
+      tokenize: t => b.language.tokensWithOffsets(t)
+    });
+    if (res.changed) {
+      b.tokenizer.observe(input);
+      b.tokenizer.observe(res.record.reply);
+      b.rebuild();
+    }
+  }
+  b.rebuild();
+  const held = [['juna dax', 'juna zub dax'], ['vemi dax', 'vemi zub dax']];
+  let turns = 0, candHit = 0, topHit = 0, chosenHit = 0, wrongCandidate = 0, wrongChosen = 0;
   const details = [];
   for (const [input, expected] of held) {
-    let ch = 0, kh = 0;
+    let ch = 0, th = 0, kh = 0, wc = 0, wk = 0;
+    const mistake = expected.replace('zub', 'zup');
     for (let seed = 1; seed <= 10; seed++) {
       const { msg, diag } = freshRun(b, input, seed, { mode: 'off' });
       turns++;
       const texts = (diag?.candidates || []).map(c => c.text);
       if (texts.includes(expected)) { candHit++; ch++; }
+      if (texts[0] === expected) { topHit++; th++; }
       if (msg.text === expected) { chosenHit++; kh++; }
+      if (texts.includes(mistake)) { wrongCandidate++; wc++; }
+      if (msg.text === mistake) { wrongChosen++; wk++; }
     }
-    details.push({ input, expected, candidateRate: ch / 10, chosenRate: kh / 10 });
-  }
-  // Also check the taught pairs after correction.
-  for (const input of ['kora lim', 'sena lim']) {
-    const { msg } = freshRun(b, input, 5, { mode: 'off' });
-    if (msg.text.includes('zub')) taughtHit++;
+    details.push({ input, expected, candidateRate: ch / 10, topRankRate: th / 10, chosenRate: kh / 10, mistakeCandidateRate: wc / 10, mistakeChosenRate: wk / 10 });
   }
   return {
     heldOutCandidateRate: +(candHit / turns).toFixed(4),
+    heldOutTopRankRate: +(topHit / turns).toFixed(4),
     heldOutChosenRate: +(chosenHit / turns).toFixed(4),
-    uncorrectedPatternRate: +(1 - candHit / turns).toFixed(4),
-    taughtCorrectedRate: +(taughtHit / 2).toFixed(4),
+    mistakeStillCandidateRate: +(wrongCandidate / turns).toFixed(4),
+    mistakeChosenRate: +(wrongChosen / turns).toFixed(4),
+    rule: b.language.editRules.map(r => ({ old: r.oldKeys.join(''), next: r.newKeys.join(''), left: r.left, right: r.right, count: r.count })),
     details
   };
+}
+
+// --- suite H: matched-state neural ablation summary ---------------------
+function evalSuiteH() {
+  const result = runNeuralAblation({ seeds: 20 });
+  const out = { baseSeed: result.baseSeed, seeds: result.seeds, turnsPerMode: result.turnsPerMode, modes: {} };
+  for (const m of MODES) {
+    const { perInput, teachReports, ...rest } = result.modes[m];
+    out.modes[m] = rest;
+  }
+  return out;
 }
 
 // --- suite E: punctuation-only correction & revision dedupe -------------
@@ -315,5 +399,7 @@ if (want('C')) report.suiteC_guidance = evalSuiteC();
 if (want('D')) report.suiteD_correctionTransfer = evalSuiteD();
 if (want('E')) report.suiteE_correctionBasics = evalSuiteE();
 if (want('F')) report.suiteF_performance = evalSuiteF();
+if (want('G')) report.suiteG_ruleTransfer = evalSuiteG();
+if (want('H')) report.suiteH_neuralAblation = evalSuiteH();
 if (outPath) writeFileSync(outPath, JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report, null, 2));

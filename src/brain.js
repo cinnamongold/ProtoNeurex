@@ -169,8 +169,12 @@ export class Brain {
     return this;
   }
 
+  // Content token ids only: spaces carry no token identity, so they are left
+  // out of neural prompt and reply codes and out of readout alignment.
   _tokenIds(text) {
-    return this.tokenizer.segment(text, { learn: false }).map(t => t.id).filter(id => id !== UNK_ID);
+    return this.tokenizer.segment(text, { learn: false })
+      .filter(t => t.id !== UNK_ID && t.text.trim())
+      .map(t => t.id);
   }
 
   // Send confirmed learning back into the spiking network and readout.
@@ -184,7 +188,12 @@ export class Brain {
       this.neural.step(4, { plastic: false });
       return { mode, trained: false, energy: this.neural.activityEnergy() };
     }
-    return { mode, trained: true, ...this.neural.learnSequence(promptIds, replyIds, { rewardValue: reward }) };
+    // Confirmed vocabulary tokens serve as a deterministic negative pool for
+    // the prompt-to-reply readout, keeping unrelated readouts from drifting up.
+    const negativeIds = this.tokenizer.tokens
+      .filter(t => t.kind !== 'special' && t.text.trim() && Number.isInteger(t.id))
+      .map(t => t.id).slice(0, 2048);
+    return { mode, trained: true, ...this.neural.learnSequence(promptIds, replyIds, { rewardValue: reward, negativeIds }) };
   }
 
   // Learn one taught experience (Teach panel, seeds, teach: command).

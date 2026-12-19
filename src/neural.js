@@ -233,14 +233,52 @@ export class NeuralNetwork {
     return Math.abs(err);
   }
 
+  // Learn an association from prompt-context activity to the reply tokens a
+  // confirmed example used. The generator reads the same readout weights, so
+  // this is the causal interface between learning and inference.
+  learnPromptReply(promptIds, replyIds, { lr = 0.12, negativesPerPositive = 2, negativePool = [], epochs = 2 } = {}) {
+    const positives = [...new Set((replyIds || []).filter(id => id >= 0))];
+    const prompts = (promptIds || []).filter(id => id >= 0);
+    const report = { trained: [], positives: positives.length, negatives: 0, error: 0 };
+    if (!positives.length || !prompts.length) return report;
+    const pool = (negativePool || []).filter(id => id >= 0 && !positives.includes(id));
+    const trained = new Set();
+    for (let epoch = 0; epoch < epochs; epoch++) {
+      for (const id of prompts) this.stimulateToken(id, 1);
+      this.step(4, { plastic: false });
+      const act = this.activity();
+      for (const pos of positives) {
+        report.error += this.trainReadout(pos, act, 1, lr);
+        trained.add(pos);
+        for (let n = 0; n < negativesPerPositive && pool.length; n++) {
+          const neg = pool[this.rng.int(pool.length)];
+          if (!Number.isInteger(neg) || positives.includes(neg)) continue;
+          this.trainReadout(neg, act, 0, lr * 0.45);
+          trained.add(neg);
+          report.negatives++;
+        }
+      }
+    }
+    report.trained = [...trained];
+    return report;
+  }
+
   // Send confirmed learning into the network and the readout.
   // Returns a report used by diagnostics and tests.
-  learnSequence(promptIds, replyIds, { rewardValue = 0.8, trainReadout: doReadout = true } = {}) {
+  learnSequence(promptIds, replyIds, { rewardValue = 0.8, trainReadout: doReadout = true, negativeIds = [] } = {}) {
     const beforeWeights = this.weights.slice(0, this.n * SNN.K);
     const beforeReadout = new Map();
     for (const [id, w] of this.readout) beforeReadout.set(id, w.slice(0, this.n));
     const trained = new Set();
     let readoutError = 0;
+    // Phase A: prompt context -> reply tokens. This lets inference score a
+    // candidate reply from neural activity after the input prompt alone.
+    let association = { trained: [], positives: 0, negatives: 0, error: 0 };
+    if (doReadout) {
+      association = this.learnPromptReply(promptIds, replyIds, { negativePool: negativeIds });
+      for (const id of association.trained) trained.add(id);
+      readoutError += association.error;
+    }
     const sequence = [...promptIds.filter(id => id >= 0), ...replyIds.filter(id => id >= 0)];
     let lastNext = null;
     for (let step = 0; step < sequence.length; step++) {
@@ -278,7 +316,8 @@ export class NeuralNetwork {
       synapseDelta,
       readoutDelta,
       readoutTokens: [...trained],
-      readoutError
+      readoutError,
+      association: { positives: association.positives, negatives: association.negatives, tokens: association.trained.length }
     };
   }
 

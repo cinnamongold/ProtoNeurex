@@ -1,0 +1,62 @@
+{
+  "on": {
+    "turns": 120,
+    "statusTurns": 0,
+    "expectedCandidateRate": 1,
+    "chosenHitRate": 0.7,
+    "mrr": 1,
+    "meanRank": 1,
+    "expectedBeatsCompetingRate": 1,
+    "meanExpectedAlignment": 0.4355,
+    "meanCompetingAlignment": 0.3245,
+    "meanExpectedFinal": 1.9631,
+    "meanCompetingFinal": 1.8953,
+    "readoutAbsSumForNewWord": 1.5178,
+    "synapseWeightsChanged": true
+  },
+  "off": {
+    "turns": 120,
+    "statusTurns": 0,
+    "expectedCandidateRate": 1,
+    "chosenHitRate": 0.6,
+    "mrr": 1,
+    "meanRank": 1,
+    "expectedBeatsCompetingRate": 0,
+    "meanExpectedAlignment": 0,
+    "meanCompetingAlignment": 0,
+    "meanExpectedFinal": 1.697,
+    "meanCompetingFinal": 1.697,
+    "readoutAbsSumForNewWord": 0,
+    "synapseWeightsChanged": false
+  },
+  "frozen": {
+    "turns": 120,
+    "statusTurns": 0,
+    "expectedCandidateRate": 1,
+    "chosenHitRate": 0.15,
+    "mrr": 0.5,
+    "meanRank": 2,
+    "expectedBeatsCompetingRate": 0,
+    "meanExpectedAlignment": 0.174,
+    "meanCompetingAlignment": 0.4567,
+    "meanExpectedFinal": 1.8034,
+    "meanCompetingFinal": 1.9761,
+    "readoutAbsSumForNewWord": 0,
+    "synapseWeightsChanged": false
+  },
+  "shuffled": {
+    "turns": 120,
+    "statusTurns": 0,
+    "expectedCandidateRate": 1,
+    "chosenHitRate": 0.575,
+    "mrr": 0.7292,
+    "meanRank": 1.5417,
+    "expectedBeatsCompetingRate": 0.4583,
+    "meanExpectedAlignment": 0.4069,
+    "meanCompetingAlignment": 0.4154,
+    "meanExpectedFinal": 1.9456,
+    "meanCompetingFinal": 1.9508,
+    "readoutAbsSumForNewWord": 1.5178,
+    "synapseWeightsChanged": true
+  }
+}
