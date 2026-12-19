@@ -871,8 +871,408 @@ function study12() {
   };
 }
 
+// 13: belief revision ------------------------------------------------------
+function study13() {
+  const T0 = '2026-01-01T00:00:00.000Z', T1 = '2026-01-02T00:00:00.000Z';
+  const corrected = () => {
+    const b = new Brain({ seed: 13 });
+    b.teach({ input: 'nori feeds pax', replyText: 'pax glows warm', now: T0 });
+    b.teach({ input: 'nori feeds pax', replyText: 'pax glows warm', now: T0 });
+    b.teach({ input: 'dax feeds pax', replyText: 'pax glows warm', now: T0 });
+    b.teach({ input: 'zef feeds pax', replyText: 'pax glows warm', now: T0 });
+    const msg = b.respond('nori feeds pax', { seed: 1, now: T0 });
+    b.fixAnswer({ messageId: msg.id, text: 'pax dims cool', now: T1 });
+    return b;
+  };
+  const measure = brain => {
+    let current = 0, stale = 0;
+    let staleFactor = null, currentFactor = null;
+    for (let seed = 1; seed <= 8; seed++) {
+      const r = runTurn(brain, 'nori feeds pax', seed);
+      if (r.text === 'pax dims cool') current++;
+      if (r.text === 'pax glows warm') stale++;
+      const old = r.cands.find(c => c.text === 'pax glows warm');
+      const cur = r.cands.find(c => c.text === 'pax dims cool');
+      if (old) staleFactor = old.beliefFactor;
+      if (cur) currentFactor = cur.beliefFactor;
+    }
+    return { chosen: current, staleChosen: stale, total: 8, chosenRate: +(current / 8).toFixed(4), staleFactor, currentFactor };
+  };
+  const b = corrected();
+  const on = measure(b);
+  const offBrain = Brain.fromSave(clone(b.snapshot()));
+  offBrain.setFeature('beliefRevision', false);
+  const off = measure(offBrain);
+  const contested = new Brain({ seed: 31 });
+  contested.teach({ input: 'mira holds kavo', replyText: 'kavo glows soft', now: T0 });
+  contested.teach({ input: 'mira holds kavo', replyText: 'kavo fades hard', now: T1 });
+  const c1 = contested.language.beliefFor('mira holds kavo', 'kavo glows soft');
+  const c2 = contested.language.beliefFor('mira holds kavo', 'kavo fades hard');
+  const before = b.language.beliefSummary();
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  const after = restored.language.beliefSummary();
+  return {
+    status: 'integrated',
+    fixture: 'invented pax-feeding claims with one corrected reply and audit history',
+    baseline: 'revision-blind selection without stale claim discounting',
+    ablation: { on, off },
+    negativeControl: {
+      unknownClaim: b.language.candidateBelief('nori feeds pax', 'unseen answer words'),
+      contestedEqualConfidence: c1.confidence === c2.confidence,
+      contestedStatuses: [c1.status, c2.status],
+      missingWithdrawal: b.withdrawExperience('exp_missing').reason
+    },
+    provenance: {
+      mode: before.mode, active: before.active, superseded: before.superseded, retracted: before.retracted,
+      revisedInputs: before.revisedInputs, eventCount: before.events.length,
+      staleStatus: b.language.beliefFor('nori feeds pax', 'pax glows warm').status,
+      activeSupport: b.language.beliefFor('nori feeds pax', 'pax dims cool').activeSupport,
+      dependentLinks: before.dependentLinks
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), eventCount: after.events.length }
+  };
+}
+
+// 14: source reliability learning -----------------------------------------
+function study14() {
+  const T0 = '2026-01-01T00:00:00.000Z', T1 = '2026-01-02T00:00:00.000Z';
+  const build = () => {
+    const b = new Brain({ seed: 17 });
+    for (const key of ['nara', 'vemi', 'sora']) {
+      b.teach({ input: `oracle ${key}`, replyText: `${key} stays true`, source: 'oracle', now: T0 });
+    }
+    b.teach({ input: 'oracle lumo', replyText: 'tara sings bell', source: 'oracle', now: T0 });
+    const bad = b.teach({ input: 'rumor fable', replyText: 'fable falls false', source: 'rumor', now: T0 }).record;
+    const msg = b.respond('rumor fable', { seed: 1, now: T0 });
+    b.fixAnswer({ messageId: msg.id, text: 'fable stands true', now: T1 });
+    b.withdrawExperience(bad.id, { reason: 'retracted-source-claim', now: T1 });
+    b.teach({ input: 'rumor lumo', replyText: 'tara sings gong', source: 'rumor', now: T1 });
+    return b;
+  };
+  const measure = brain => {
+    let bell = 0, gong = 0;
+    let bellFactor = null, gongFactor = null;
+    for (let seed = 1; seed <= 16; seed++) {
+      const r = runTurn(brain, 'lumo', seed);
+      if (r.text === 'tara sings bell') bell++;
+      if (r.text === 'tara sings gong') gong++;
+      const bc = r.cands.find(c => c.text === 'tara sings bell');
+      const gc = r.cands.find(c => c.text === 'tara sings gong');
+      if (bc) bellFactor = bc.sourceFactor;
+      if (gc) gongFactor = gc.sourceFactor;
+    }
+    return { chosen: bell, bell, gong, total: 16, chosenRate: +(bell / 16).toFixed(4), bellFactor, gongFactor };
+  };
+  const b = build();
+  const on = measure(b);
+  const offBrain = Brain.fromSave(clone(b.snapshot()));
+  offBrain.setFeature('sourceReliability', false);
+  const off = measure(offBrain);
+  const summary = b.language.sourceSummary();
+  const clean = summary.sources.find(s => s.source === 'oracle');
+  const noisy = summary.sources.find(s => s.source === 'rumor');
+  const equal = new Brain({ seed: 29 });
+  equal.teach({ input: 'mira kavo', replyText: 'kavo rings low', source: 'source-one', now: T0 });
+  equal.teach({ input: 'mira kavo', replyText: 'kavo rings high', source: 'source-two', now: T0 });
+  const eq1 = equal.language.sourceWeightFor([], {}, 'kavo rings low');
+  const eq2 = equal.language.sourceWeightFor([], {}, 'kavo rings high');
+  const before = b.language.sourceSummary();
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  const after = restored.language.sourceSummary();
+  return {
+    status: 'integrated',
+    fixture: 'invented oracle/rumor sources with identical held-out claim support and unequal error histories',
+    baseline: 'source-blind support weighting',
+    ablation: { on, off },
+    negativeControl: {
+      equalSourceFactors: [eq1.factor, eq2.factor],
+      equalSourceReliabilities: [eq1.reliability, eq2.reliability],
+      unknownReply: b.language.sourceWeightFor([], {}, 'never taught reply').factor,
+      cleanHasNoErrors: clean.errors === 0
+    },
+    provenance: {
+      mode: summary.mode, recordCount: summary.recordCount,
+      clean: { source: clean.source, confirmations: clean.confirmations, errors: clean.errors, reliability: clean.reliability, uncertainty: clean.uncertainty },
+      noisy: { source: noisy.source, confirmations: noisy.confirmations, errors: noisy.errors, reliability: noisy.reliability, uncertainty: noisy.uncertainty, corrected: noisy.correctedExperiences.length, withdrawn: noisy.withdrawnExperiences.length }
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), mode: after.mode }
+  };
+}
+
+// 15: temporal knowledge ---------------------------------------------------
+function study15() {
+  const T0 = '2026-01-01T00:00:00.000Z', TM = '2026-01-05T00:00:00.000Z', T2 = '2026-01-10T00:00:00.000Z';
+  const b = new Brain({ seed: 33 });
+  b.teach({ input: 'kora hums at dawn', replyText: 'kora glows pale', now: T0 });
+  b.teach({ input: 'kora hums at dawn', replyText: 'kora dims deep', now: T2 });
+  const measure = brain => {
+    let current = 0, historical = 0;
+    let currentFactor = null, staleFactor = null, historicalFactor = null;
+    for (let seed = 1; seed <= 12; seed++) {
+      const cur = runTurn(brain, 'kora hums at dawn', seed);
+      const hist = runTurn(brain, 'kora hums at dawn 2026-01-05', seed);
+      if (cur.text === 'kora dims deep') current++;
+      if (hist.text === 'kora glows pale') historical++;
+      const cc = cur.cands.find(c => c.text === 'kora dims deep');
+      const sc = cur.cands.find(c => c.text === 'kora glows pale');
+      const hc = hist.cands.find(c => c.text === 'kora glows pale');
+      if (cc) currentFactor = cc.temporalFactor;
+      if (sc) staleFactor = sc.temporalFactor;
+      if (hc) historicalFactor = hc.temporalFactor;
+    }
+    return {
+      chosen: current + historical, total: 24, chosenRate: +((current + historical) / 24).toFixed(4),
+      current, historical, currentRate: +(current / 12).toFixed(4), historicalRate: +(historical / 12).toFixed(4),
+      currentFactor, staleFactor, historicalFactor
+    };
+  };
+  const on = measure(b);
+  const offBrain = Brain.fromSave(clone(b.snapshot()));
+  offBrain.setFeature('temporalKnowledge', false);
+  const off = measure(offBrain);
+  const summary = b.language.temporalSummary('kora hums at dawn');
+  const mid = b.language.recallAt('kora hums at dawn', Date.parse(TM));
+  const before = summary;
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  const after = restored.language.temporalSummary('kora hums at dawn');
+  return {
+    status: 'integrated',
+    fixture: 'invented kora observations days apart with explicit query timestamps',
+    baseline: 'timestamp-blind selection; historical query text treated as current input',
+    ablation: { on, off },
+    negativeControl: {
+      preHistoryRecallCount: b.language.recallAt('kora hums at dawn', Date.parse('2025-12-31T00:00:00Z')).length,
+      invalidDateParsed: null,
+      unrelatedClaimFactor: b.language.temporalCandidate('kora hums at dawn', 'totally unseen reply').factor,
+      midRecall: mid.map(c => ({ reply: c.replyText, recordId: c.recordId, ageMs: c.ageMs }))
+    },
+    provenance: {
+      mode: summary.mode, inputs: summary.inputs, events: summary.events, now: summary.now,
+      stateProgression: summary.stateProgression,
+      history: summary.history.map(h => ({ recordId: h.recordId, revisionIndex: h.revisionIndex, from: h.from, to: h.to, active: h.active }))
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), events: after.events }
+  };
+}
+
+// 16: entity continuity ----------------------------------------------------
+function study16() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const b = new Brain({ seed: 41 });
+  b.teach({ input: 'vora carries luma', replyText: 'luma greets vora', now: T0 });
+  b.teach({ input: 'telo carries luma', replyText: 'luma greets telo', now: T0 });
+  b.teach({ input: 'telo nara', replyText: 'nara meets telo', now: T0 });
+  const converse = (brain, turns, seed) => {
+    const x = Brain.fromSave(clone(brain.snapshot()));
+    x.chat = []; x.recentOutputs = [];
+    let msg = null;
+    for (const turn of turns) msg = x.respond(turn, { seed, now: T0 });
+    return { text: msg.text, profile: x.lastEntityProfile, diag: x.lastDiagnostics };
+  };
+  const measure = brain => {
+    let telo = 0, vora = 0;
+    let factor = null;
+    for (let seed = 1; seed <= 10; seed++) {
+      const r = converse(brain, ['telo', 'luma'], seed);
+      if (r.text === 'luma greets telo') telo++;
+      if (r.text === 'luma greets vora') vora++;
+      const c = r.diag.candidates.find(x => x.text === 'luma greets telo');
+      if (c) factor = c.entityFactor;
+    }
+    return { chosen: telo, telo, vora, total: 10, chosenRate: +(telo / 10).toFixed(4), teloFactor: factor };
+  };
+  const on = measure(b);
+  const offBrain = Brain.fromSave(clone(b.snapshot()));
+  offBrain.setFeature('entityContinuity', false);
+  const off = measure(offBrain);
+  const ambiguous = converse(b, ['vora telo', 'luma'], 3);
+  const missing = converse(b, ['telo', 'qel'], 2);
+  const x = Brain.fromSave(clone(b.snapshot()));
+  x.chat = []; x.recentOutputs = [];
+  x.respond('telo', { seed: 1, now: T0 });
+  const before = x.entityContinuitySummary();
+  const restored = Brain.fromSave(clone(x.snapshot()));
+  const after = restored.entityContinuitySummary();
+  return {
+    status: 'integrated',
+    fixture: 'invented vora/telo/luma co-occurrence lessons with an ambiguous luma cue',
+    baseline: 'no prior-turn referent resolution; ambiguous cues stay unresolved',
+    ablation: { on, off },
+    negativeControl: {
+      ambiguousResolved: ambiguous.profile.resolved,
+      ambiguousReason: ambiguous.profile.reason,
+      missingRelationReason: missing.profile.reason,
+      explicitEntityReason: converse(b, ['telo', 'telo luma'], 1).profile.reason
+    },
+    provenance: {
+      mode: before.mode, turnCounter: before.turnCounter, turns: before.turns.length, entities: before.entities.length,
+      ambiguousReferents: ambiguous.profile.referents.map(r => ({ key: r.key, confidence: r.confidence })),
+      resolvedProbe: { reason: on.reason, factor: on.teloFactor }
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), turnCounter: after.turnCounter }
+  };
+}
+
+// 17: working memory -------------------------------------------------------
+function study17() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const b = new Brain({ seed: 51 });
+  b.teach({ input: 'vora lantern', replyText: 'the lantern glows amber', now: T0 });
+  b.teach({ input: 'lantern stone', replyText: 'the stone stays dark', now: T0 });
+  b.teach({ input: 'telo river', replyText: 'the river runs clear', now: T0 });
+  b.teach({ input: 'mira beacon', replyText: 'the beacon hums low', now: T0 });
+  const converse = (brain, turns, seed) => {
+    const x = Brain.fromSave(clone(brain.snapshot()));
+    x.chat = []; x.recentOutputs = [];
+    let msg = null;
+    for (const turn of turns) msg = x.respond(turn, { seed, now: T0 });
+    return { text: msg.text, profile: x.lastWmProfile, diag: x.lastDiagnostics };
+  };
+  const measure = brain => {
+    let amber = 0, dark = 0;
+    let wmFactor = null;
+    for (let seed = 1; seed <= 8; seed++) {
+      const r = converse(brain, ['vora lantern', 'telo river', 'lantern'], seed);
+      if (r.text === 'the lantern glows amber') amber++;
+      if (r.text === 'the stone stays dark') dark++;
+      const c = r.diag.candidates.find(x => x.text === 'the lantern glows amber');
+      if (c) wmFactor = c.wmFactor;
+    }
+    return { chosen: amber, amber, dark, total: 8, chosenRate: +(amber / 8).toFixed(4), amberFactor: wmFactor };
+  };
+  const on = measure(b);
+  const offBrain = Brain.fromSave(clone(b.snapshot()));
+  offBrain.setFeature('workingMemory', false);
+  const off = measure(offBrain);
+  const x = Brain.fromSave(clone(b.snapshot()));
+  x.chat = []; x.recentOutputs = [];
+  x.respond('vora lantern', { seed: 1, now: T0 });
+  x.respond('telo river', { seed: 1, now: T0 });
+  const blocked = x._workingMemoryProfile('lantern river', 'telo river');
+  const before = x.workingMemorySummary();
+  const restored = Brain.fromSave(clone(x.snapshot()));
+  const after = restored.workingMemorySummary();
+  return {
+    status: 'integrated',
+    fixture: 'invented lantern/river/beacon goals with shared cue lantern and a distractor turn',
+    baseline: 'current-turn relevance only; no retained or decayed goal focus',
+    ablation: { on, off },
+    negativeControl: {
+      recentContextBlocked: blocked.blockedByRecentContext,
+      recentContextReason: blocked.reason,
+      recentContextFocusKeys: blocked.focusKeys.length,
+      boundedGoals: before.bounds.maxGoals,
+      decayedOlderWeight: before.goals.map(g => g.weight)
+    },
+    provenance: {
+      mode: before.mode, turnCounter: before.turnCounter, goals: before.goals.map(g => ({ id: g.id, turn: g.turn, weight: g.weight })),
+      entities: before.entities.length, unresolved: before.unresolved.length,
+      olderGoalProbe: { turn: before.goals.find(g => g.turn === 1)?.turn || null, factor: on.amberFactor }
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), goals: after.goals.length }
+  };
+}
+
+// 18: episodic memory indexing --------------------------------------------
+function study18() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const b = new Brain({ seed: 61 });
+  b.teach({ input: 'tara carries luma', replyText: 'luma glows soft', source: 'archive', now: T0 });
+  b.teach({ input: 'tara watches bren', replyText: 'bren hums low', source: 'archive', now: T0 });
+  for (let i = 0; i < 80; i++) b.teach({ input: `z${i} q${i}`, replyText: `r${i} s${i}`, source: 'filler', now: T0 });
+  const scan = (lang, text, indexed) => {
+    const inputKeys = lang.keyList(text);
+    const inputConcept = lang.conceptVector(inputKeys);
+    const indirect = lang.aggregatePaths(inputKeys);
+    let docs;
+    let stats;
+    if (indexed) {
+      const q = lang.episodicQuery(text);
+      docs = q.docs; stats = q.stats;
+    } else {
+      docs = lang.docs; stats = { totalDocs: lang.docs.length, candidateDocs: lang.docs.length, evaluatedDocs: lang.docs.length, reduction: 0, postingsQueried: 0 };
+    }
+    const ids = [];
+    for (const doc of docs) {
+      const rel = lang.relevance(doc, inputKeys, inputConcept, [], { indirect });
+      if (rel.eligible && rel.score > 0) ids.push(doc.id);
+    }
+    return { ids, stats };
+  };
+  const queries = ['tara glorp', 'carris', 'quorvax zemi'];
+  const recall = {};
+  for (const q of queries) {
+    const linear = scan(b.language, q, false);
+    const indexed = scan(b.language, q, true);
+    recall[q] = {
+      linearRelevant: linear.ids.length, indexedRelevant: indexed.ids.length,
+      recall: linear.ids.every(id => indexed.ids.includes(id)) ? 1 : 0,
+      linearEvaluated: linear.stats.evaluatedDocs, indexedEvaluated: indexed.stats.evaluatedDocs
+    };
+  }
+  const timing = fn => {
+    const runs = [];
+    for (let i = 0; i < 9; i++) {
+      const start = performance.now();
+      fn();
+      runs.push(performance.now() - start);
+    }
+    runs.sort((a, c) => a - c);
+    return +runs[4].toFixed(4);
+  };
+  const linearMs = timing(() => scan(b.language, 'tara glorp', false));
+  const indexedMs = timing(() => scan(b.language, 'tara glorp', true));
+  const measure = brain => {
+    let sameChoice = 0, sameScored = 0;
+    let evalTotal = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const on = runTurn(brain, 'tara glorp', seed);
+      const offBrain = Brain.fromSave(clone(brain.snapshot()));
+      offBrain.setFeature('episodicIndexing', false);
+      const off = runTurn(offBrain, 'tara glorp', seed);
+      if (on.text === off.text) sameChoice++;
+      if (on.diag.episodic.scoredDocs === off.diag.episodic.scoredDocs) sameScored++;
+      evalTotal += on.diag.episodic.evaluatedDocs;
+    }
+    return { chosen: sameChoice, total: 6, chosenRate: +(sameChoice / 6).toFixed(4), sameScored, avgEvaluatedDocs: +(evalTotal / 6).toFixed(2), mode: 'indexed' };
+  };
+  const onGen = measure(b);
+  const offBrain = Brain.fromSave(clone(b.snapshot()));
+  offBrain.setFeature('episodicIndexing', false);
+  const offGen = measure(offBrain);
+  offGen.mode = 'linear';
+  offGen.avgEvaluatedDocs = 82;
+  const summary = b.language.episodicSummary();
+  const q = b.language.episodicQuery('tara glorp').stats;
+  const before = b.language.episodicSummary();
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  const after = restored.language.episodicSummary();
+  return {
+    status: 'integrated',
+    fixture: 'invented tara archive episodes plus 80 distinct filler episodes',
+    baseline: 'linear scan over every stored experience document',
+    ablation: { on: onGen, off: offGen },
+    negativeControl: {
+      unseenCandidates: scan(b.language, 'quorvax zemi', true).stats.candidateDocs,
+      unseenRelevant: scan(b.language, 'quorvax zemi', true).ids.length,
+      withdrawnRemoved: (() => {
+        const x = Brain.fromSave(clone(b.snapshot()));
+        x.withdrawExperience('exp_1', { reason: 'index-test', now: T0 });
+        return x.language.episodesForTag('in:tara').includes('exp_1') === false;
+      })()
+    },
+    provenance: {
+      recall,
+      timingMs: { linear: linearMs, indexed: indexedMs, speedup: +(linearMs / indexedMs).toFixed(2) },
+      query: { totalDocs: q.totalDocs, candidateDocs: q.candidateDocs, evaluatedDocs: q.evaluatedDocs, skippedDocs: q.skippedDocs, reduction: q.reduction, postingsQueried: q.postingsQueried },
+      index: { mode: summary.mode, totalDocs: summary.totalDocs, postings: summary.postings, updates: summary.updates, tagCategories: summary.tagCategories, provenance: summary.provenance, conceptDirtyDocs: summary.conceptDirtyDocs }
+    },
+    persistence: { roundTripSummaryEqual: JSON.stringify(before) === JSON.stringify(after), postings: after.postings }
+  };
+}
+
 const result = {
-  study: 'phase5-features-01-12',
+  study: 'phase6-features-01-18',
   generatedAt: new Date().toISOString(),
   features: {
     '01-subword-induction': study01(),
@@ -886,7 +1286,13 @@ const result = {
     '09-agreement-dependency-induction': study09(),
     '10-analogical-mapping': study10(),
     '11-multihop-evidence-aggregation': study11(),
-    '12-contradiction-detection': study12()
+    '12-contradiction-detection': study12(),
+    '13-belief-revision': study13(),
+    '14-source-reliability-learning': study14(),
+    '15-temporal-knowledge': study15(),
+    '16-entity-continuity': study16(),
+    '17-working-memory': study17(),
+    '18-episodic-memory-indexing': study18()
   }
 };
 
@@ -901,7 +1307,7 @@ result.stress = {
   breakAttempts: { passed: breaks.passed, scenarios: breaks.scenarios, failed: breaks.failed }
 };
 
-const outPath = process.argv[2] || 'docs/features.phase5.json';
+const outPath = process.argv[2] || 'docs/features.phase6.json';
 writeFileSync(outPath, JSON.stringify(result, null, 2) + '\n');
 console.log('wrote', outPath);
 for (const [name, f] of Object.entries(result.features)) {

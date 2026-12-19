@@ -4,15 +4,18 @@ Phase 1 is accepted. Phase 2 (Core Overhaul, all 13 spec items) is delivered. Ph
 and hardening is delivered. Phase 4 delivered intelligence features 01–06; Phase 5 delivered
 features 07–12 (hierarchical phrase discovery, latent grammatical roles, agreement/dependency
 induction, analogical mapping, multi-hop evidence aggregation, contradiction detection) and a
-exact-wording alignment pass over 01–06. See `docs/FEATURES.md` for the 01–12 status table,
-per-feature contracts, ablations, negative controls, alignment notes and limits. See
-`docs/PHASE2_REPORT.md` for Phase 2 and `docs/STRESS_REPORT.md` for Phase 3.
+exact-wording alignment pass over 01–06. Phase 6 delivered features 13–18 (belief revision, source
+reliability learning, temporal knowledge, entity continuity, working memory, episodic memory
+indexing) and restored feature 04 to 16/16 plus feature 11 indirect selection. See
+`docs/FEATURES.md` for the 01–18 status table, per-feature contracts, ablations, negative controls,
+alignment notes and limits. See `docs/PHASE2_REPORT.md` for Phase 2 and `docs/STRESS_REPORT.md`
+for Phase 3.
 
 The attached spec is saved verbatim at
 `docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt` (commit `c9daaaf`). Features
-01–06 were re-read against its exact wording and mismatches fixed; features 07–12 were built from
-the spec one by one. Full 01–12 numbers are in `docs/features.phase5.json`; stress snapshot is
-`docs/stress.phase5.json`.
+01–06 were re-read against its exact wording and mismatches fixed; features 07–18 were built from
+the spec one by one. Full 01–18 numbers are in `docs/features.phase6.json`; stress snapshot is
+`docs/stress.phase6.json`.
 
 ## GitHub
 
@@ -53,13 +56,20 @@ git push -u origin HEAD
 - [x] Feature 11 multi-hop (`b3f79be`): provenance-aware bounded path aggregation, noisy-OR with shared-doc discount and duplicate novelty 0; `tests/features-11-multihop.test.mjs` (5); indirect reuse candidate 8/8 vs 0/8 (chosen 0/8 both — honest limit).
 - [x] Feature 12 contradictions (`42044e2`): scoped genuine conflicts, contextual exceptions, balancing/resolution factors, conflict diagnostics; `tests/features-12-contradictions.test.mjs` (5); unresolved minority cobalt 11/12 vs 1/12 off; plus feature-interaction regression fixes keeping older tests green.
 - [x] Features 02–06 exact-wording alignment (`428bb7d`): held-out concept retrieval + frequent-unrelated control; unseen-context sense test; abstraction `memberLinks` + `exceptions` provenance and non-entailment test; explicit reversed-edge relation `ren hands kavo`; swapped-role/novel-combination binding test. 35/35 focused tests pass.
-- [x] Phase 5 study and docs: `scripts/features-study.mjs` extended to 01–12 (01 evidence stats, 02/03/04/05/06 alignment metrics, 07–12 ablations/provenance/persistence); `docs/features.phase5.json`; `docs/stress.phase5.json` curve 0.6917→1.00 with 13/13 breaks; `docs/FEATURES.md`, README and ARCHITECTURE updated. Final `npm test`: 161/161 pass; anti-hardcoding 3/3.
+- [x] Feature 04/11 fixes (`257fc52`): relation distinctiveness gate restores feature 04 held-out transfer to 16/16; multi-hop distinctiveness gate lets indirect evidence win when it explains the input better (chosen and reuse 8/8 on vs 0/8 off), with regression tests; full suite 162/162 at that point.
+- [x] Feature 13 belief revision (`7c1bb38`): withdrawn audit fields and `Brain.withdrawExperience`; active/superseded/retracted belief claims with confidence, history and dependents; generator stale discount (0.35) and revised-active gain (1.1225); `tests/features-13-belief-revision.test.mjs` (7); stale factor 0.35 vs 1, contested claims stay equal.
+- [x] Feature 14 source reliability learning (`a9fdda5`): Laplace reliability from confirmations/errors (corrections and withdrawals), explicit uncertainty, conservative below-neutral factors (clean 1, noisy 0.8); `tests/features-14-source-reliability.test.mjs` (7); held-out reliable claim 15/16 on vs 6/16 off; label swap follows history.
+- [x] Feature 15 temporal knowledge (`fb0e05c`): ISO query parsing, half-open validity intervals from revisions/withdrawals, `recallAt`/temporal claims/candidates/summary, factors 1.5/valid and 0.25/stale, historical candidate injection; `tests/features-15-temporal-knowledge.test.mjs` (7); current+historical 24/24 on vs 14/24 off; pre-history no recall.
+- [x] Feature 16 entity continuity (`e1b88a4`): bounded recent-turn entity state (4 turns, 12 entities, decay 0.65), distributional relation resolution with distinctiveness margin, generator factor `1+confidence`; `tests/features-16-entity-continuity.test.mjs` (8); cue telo 10/10 on vs 3/10 off; ambiguous stays unboosted.
+- [x] Feature 17 working memory (`0e2b70c`): bounded goals/entities/unresolved/resolved state, older-goal focus boost, recent-context block, unresolved persistence and correction resolution; snapshot/validation restore; `tests/features-17-working-memory.test.mjs` (8); retained goal 8/8 on vs 0/8 off; bounded and decays.
+- [x] Feature 18 episodic memory indexing (`ccfd8cf`): incremental postings for keys, bigrams, contexts, concepts, guidance, shape, scope and provenance; lazy concept refresh; indexed vs linear retrieval in generator with matched choices; redaction of all new diagnostics/state for `.pnz` reports; `tests/features-18-episodic-indexing.test.mjs` (8); evaluated docs 2 vs 82 (reduction 0.9756), recall 1.0 across novel/typo/context/unseen, phase6 timing 0.3591 ms vs 0.0756 ms (4.75x).
+- [x] Phase 6 study and docs: `scripts/features-study.mjs` extended to 01–18; `docs/features.phase6.json`; `docs/stress.phase6.json` curve 0.6917→0.8083→0.8667→0.9333→1.00 with 13/13 breaks; `docs/FEATURES.md`, README and ARCHITECTURE updated. Final `npm test`: 207/207 pass; anti-hardcoding 3/3.
 
 ## Next
 
-Features 01–12 are delivered and documented at a clean local commit; features 13–40 from the
+Features 01–18 are delivered and documented at a clean local commit; features 19–40 from the
 spec remain planned. Phase 4 surfaces/packaging remain planned. Weak spots are tracked in
-`docs/FEATURES.md` (notably feature 11 indirect candidate chosen rate 0/8, feature 04 one-seed
-regression, bounded heuristics and small invented fixtures). Optional push of local commits to
+`docs/FEATURES.md` (bounded heuristics, small invented fixtures, soft belief/source/temporal
+penalties, lazy concept postings, one-fixture index timing). Optional push of local commits to
 `cinnamongold/ProtoNeurex` needs credentials in this environment; token check this phase:
-`GITHUB_TOKEN` / `GH_TOKEN` are unset.
+`GITHUB_TOKEN` / `GH_TOKEN` are unset. The remote `ProtoNeuronz` was not touched.

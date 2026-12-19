@@ -1,4 +1,4 @@
-# Protoneuronz Next — Stress-Tested Core + Intelligence Features 01–12
+# Protoneuronz Next — Stress-Tested Core + Intelligence Features 01–18
 
 A from-scratch, fully client-side learned brain. No external model, no API, no build step.
 See [docs/INVENTORY.md](docs/INVENTORY.md) for the upstream study,
@@ -6,7 +6,7 @@ See [docs/INVENTORY.md](docs/INVENTORY.md) for the upstream study,
 [docs/PHASE2_REPORT.md](docs/PHASE2_REPORT.md) for the Phase 2 requirement map, metrics, ablation
 results and limits, [docs/STRESS_REPORT.md](docs/STRESS_REPORT.md) for the Phase 3 learning
 curve, break attempts, fixes and remaining weak spots, and [docs/FEATURES.md](docs/FEATURES.md) for
-the delivered intelligence features 01–12 (status table, contract evidence, ablations, limits).
+the delivered intelligence features 01–18 (status table, contract evidence, ablations, limits).
 The attached spec is saved at
 [docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt](docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt).
 
@@ -14,11 +14,11 @@ The attached spec is saved at
 
 ```bash
 npm start        # serves the app at http://localhost:3000
-npm test         # runs the Node test suite (161 tests)
+npm test         # runs the Node test suite (207 tests)
 node scripts/stress.mjs             # learning curve + 13 break scenarios
 node scripts/stress.mjs learning    # learning curve only
 node scripts/stress.mjs breaks      # break attempts only
-node scripts/features-study.mjs docs/features.phase5.json   # features 01–12 ablations + controls
+node scripts/features-study.mjs docs/features.phase6.json   # features 01–18 ablations + controls
 ```
 
 No dependencies are needed. `PORT=8080 npm start` changes the port. Opening `index.html` from a file
@@ -59,18 +59,18 @@ src/neural.js               spiking network + learned readout + prompt→reply a
 src/guidance.js             # comment parsing, \# escape, line mask for highlighting
 src/differential.js         correction alignment, spans, contexts, rewrite-rule evidence
 src/experiences.js          experience store: taught, corrected, revisions, corrections[], scope, guidance
-src/features.js             feature flags, normalization, sparse cosine and top-entry helpers
-src/language.js             derived n-grams, PPMI concepts, senses, abstractions, relations, bound frames, templates, phrases, roles, agreement, analogies, multi-hop paths, contradictions, context, guidance, edit rules
-src/generator.js            candidate construction, scoring, feature factors/conflict handling, bounded repetition, seeded selection
-src/brain.js                orchestrator, commands, correction, hypotheses, snapshots
+src/features.js             feature flags (01–18), temporal query parsing, normalization, sparse cosine and top-entry helpers
+src/language.js             derived n-grams, PPMI concepts, senses, abstractions, relations, bound frames, templates, phrases, roles, agreement, analogies, multi-hop paths, contradictions, beliefs, source reliability, temporal intervals, entity relations, episodic index, context, guidance, edit rules
+src/generator.js            candidate construction, scoring, feature factors/conflict handling, indexed/linear retrieval, bounded repetition, seeded selection
+src/brain.js                orchestrator, commands, correction, withdrawal, entity continuity, working memory, hypotheses, snapshots
 src/persistence.js          v1→v2→v3→v4 migrations, upstream .pnb adapter, storage guard/rollback
 src/ui.js                   browser UI, guidance editor, dialogs, neuron map, memory, lab
 src/ui-helpers.js           pure UI helpers (seed parser, diagnostics report and redaction)
 scripts/benchmark.mjs       before/after measurement suites A–H (fixture text only in scripts)
 scripts/ablation-study.mjs  matched-state neural ablation study (on / off / frozen / shuffled)
 scripts/stress.mjs          Phase 3 learning-curve and 13 break-attempt stress harness
-scripts/features-study.mjs  features 01–12 on/off ablations, negative controls, provenance, persistence
-tests/*.test.mjs            Node test suite (161 tests; includes features 01–12 and stress regressions)
+scripts/features-study.mjs  features 01–18 on/off ablations, negative controls, provenance, persistence
+tests/*.test.mjs            Node test suite (207 tests; includes features 01–18 and stress regressions)
 docs/                       INVENTORY, ARCHITECTURE, PROGRESS, PHASE2_REPORT, STRESS_REPORT, baseline/after JSON
 reference/upstream/         read-only clone of upstream ProtoNeuronz v0.8.14 (never modified)
 ```
@@ -82,10 +82,12 @@ Versioned format `PNZNextBrain` v4 in `localStorage`; migrations from v1, v2, v3
 analyses from revision lineage and adds the unfamiliar-term log and self-generated turn counter.
 A less-developed save cannot overwrite a richer one. Nothing is sent off the device.
 
-Phases 1–2, the Phase 3 stress hardening and intelligence features 01–12 (subword induction,
+Phases 1–2, the Phase 3 stress hardening and intelligence features 01–18 (subword induction,
 distributional concepts, sense separation, concept abstraction, typed relations, compositional
 binding, hierarchical phrases, latent roles, agreement/dependency induction, analogical mapping,
-multi-hop evidence aggregation, contradiction detection) are complete. Features 13–40 and Phase 4
-surfaces/packaging remain planned in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The attached
+multi-hop evidence aggregation, contradiction detection, belief revision, source reliability,
+temporal knowledge, entity continuity, working memory, episodic memory indexing) are complete.
+Features 19–40 and Phase 4 surfaces/packaging remain planned in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The attached
 spec is saved at `docs/specs/02_ProtoNeuronz_40_Intelligence_Features_Revised.txt`; see
 [docs/FEATURES.md](docs/FEATURES.md) for contracts, ablations, spec-alignment notes and limits.
