@@ -20,6 +20,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   phraseGain: 1.0,
   roleGain: 1.0,
   agreementGain: 1.0,
+  analogyGain: 1.0,
   selectionTemperature: 0.48
 });
 
@@ -203,7 +204,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       appliedCorrections: extra.applied || [], correctionRuleIds: extra.correctionRuleIds || [],
       approximations: extra.approximations || [], paths: extra.paths || [], baseRelevance: extra.baseRelevance ?? 0,
       abstractionFit: extra.abstractionFit ?? 0, bindings: extra.bindings || [], relation: extra.relation || null,
-      phrase: extra.phrase || null, role: extra.role || null, agreement: extra.agreement || null
+      phrase: extra.phrase || null, role: extra.role || null, agreement: extra.agreement || null, analogy: extra.analogy || null
     };
     seenText.set(sig, entry);
     candidates.push(entry);
@@ -300,6 +301,24 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
           frameId: m.frame.id, support: m.frame.support, docIds: m.frame.docIds.slice(0, 6),
           inputPattern: m.frame.inputPattern, replyPattern: m.frame.replyPattern,
           mapped: m.mapped, dependencies: m.dependencies, filler: m.filler, cueIndex: m.cueIndex, cueKey: m.cueKey
+        }
+      });
+    }
+  }
+
+  // 2b5. Analogical mapping: a source schema supplies position openness and a
+  // target-domain example supplies its own literal words for a novel analogy.
+  if (typeof language.matchAnalogies === 'function') {
+    for (const m of language.matchAnalogies(inputKeys, { surfaceByKey: segByKey })) {
+      const topRel = focus[0]?.score || 0;
+      const base = (1.05 + 0.15 * Math.log1p(m.frame.sourceSupport) + 0.08 * m.alignment.openPositions.length) * (1 + cfg.analogyGain);
+      push(m.text, 'analogy', base, [...m.frame.sourceDocIds, ...m.frame.targetDocIds], {
+        origin: 'analogical-map', baseRelevance: topRel,
+        analogy: {
+          frameId: m.frame.id, schemaId: m.frame.schemaId, sourceDocIds: m.frame.sourceDocIds.slice(0, 8),
+          targetDocIds: m.frame.targetDocIds.slice(0, 6), sourceSupport: m.frame.sourceSupport, targetSupport: m.frame.targetSupport,
+          patternText: m.frame.patternText, replyText: m.frame.replyText, mappingPairs: m.frame.mappingPairs,
+          alignment: m.alignment, uncertainty: m.uncertainty, matched: m.matched
         }
       });
     }
@@ -556,6 +575,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       * (1 + cfg.phraseGain * (c.phrase ? 1.8 : 0))
       * (1 + cfg.roleGain * (c.role ? 0.3 : 0))
       * (1 + cfg.agreementGain * (c.agreement ? 0.35 : 0))
+      * (1 + cfg.analogyGain * (c.analogy ? 0.35 : 0))
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
   }
@@ -583,7 +603,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   const phraseStrength = pool[0].phrase ? Math.min(1, (pool[0].phrase.followers || []).reduce((n, f) => n + (f.support || 0), 0) / 8) : 0;
   const roleStrength = pool[0].role ? 1 : 0;
   const agreementStrength = pool[0].agreement ? 1 : 0;
-  const confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength));
+  const analogyStrength = pool[0].analogy ? 1 : 0;
+  const confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength));
   const temp = Math.max(0.07, cfg.selectionTemperature * Math.exp(-3 * confidence));
   if (pool.length > 1) {
     const weights = pool.map((c, i) => Math.exp((c.final - top) / temp) / (1 + i * 0.08));
@@ -614,6 +635,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     phrases: typeof language.phraseSummary === 'function' ? language.phraseSummary(inputKeys) : null,
     roles: typeof language.latentRoleSummary === 'function' ? language.latentRoleSummary(inputKeys) : null,
     agreements: typeof language.agreementSummary === 'function' ? language.agreementSummary(inputKeys) : null,
+    analogies: typeof language.analogySummary === 'function' ? language.analogySummary(inputKeys) : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),

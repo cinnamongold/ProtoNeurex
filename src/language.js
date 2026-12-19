@@ -66,6 +66,7 @@ export class LanguageModel {
     this.roleFrames = [];
     this.agreementFrames = [];
     this.analogies = [];
+    this.analogySchemas = [];
     this.contradictions = [];
     this._contradictionByInput = new Map();
     this.senses = new Map();
@@ -594,6 +595,239 @@ export class LanguageModel {
         docIds: m.relation.docIds.slice(0, 6),
         inputPattern: m.relation.inputPattern,
         replyPattern: m.relation.replyPattern
+      }))
+    };
+  }
+
+  // --- feature 10: analogical mapping ------------------------------------
+  // Documents with the same input/output lengths and surface-identity mapping
+  // shape are aligned even when their reply literal words differ. A schema
+  // with at least two supporting examples supplies openness per input
+  // position; smaller target clusters (including single examples) inherit that
+  // openness but use their own literal words. Alignments and uncertainty are
+  // reported explicitly.
+  _analogyDocView(doc) {
+    const inLex = this.tokensWithOffsets(doc.rec.input).filter(t => this._isLexicalKey(t.key));
+    const outLex = this.tokensWithOffsets(doc.rec.reply).filter(t => this._isLexicalKey(t.key));
+    const ik = inLex.map(t => t.key), ok = outLex.map(t => t.key);
+    if (!ik.length || !ok.length) return null;
+    if (new Set(ik).size !== ik.length) return null;
+    const mapped = [];
+    const replyOwner = new Map();
+    for (let i = 0; i < ik.length; i++) {
+      const hits = [];
+      for (let j = 0; j < ok.length; j++) if (ok[j] === ik[i]) hits.push(j);
+      if (hits.length !== 1) continue;
+      mapped.push({ inputPos: i, replyPos: hits[0], key: ik[i] });
+      replyOwner.set(hits[0], i);
+    }
+    if (!mapped.length) return null;
+    const replySkeletonKeys = ok.map((k, j) => replyOwner.has(j) ? '*' : k);
+    if (!replySkeletonKeys.some(k => k !== '*')) return null;
+    const mappingPairs = mapped.map(m => m.inputPos + '>' + m.replyPos).join(',');
+    const shapeKey = [ik.length, ok.length, mappingPairs].join('|');
+    const replySkeletonKey = [ik.length, ok.length, mappingPairs, replySkeletonKeys.join('\u0001')].join('|');
+    return {
+      doc, inLex, outLex, ik, ok, mapped, replyOwner, replySkeletonKeys, mappingPairs,
+      shapeKey, replySkeletonKey, replyLiteralPositions: replySkeletonKeys.map((k, j) => k === '*' ? -1 : j).filter(j => j >= 0)
+    };
+  }
+
+  ensureAnalogies() {
+    if (!this._analogiesDirty) return this.analogies;
+    this._analogiesDirty = false;
+    this.analogies = [];
+    this.analogySchemas = [];
+    if (!this.features.analogyMapping) return this.analogies;
+    const docs = this.docs.slice(0, 400);
+    const shapeGroups = new Map();
+    for (const doc of docs) {
+      const view = this._analogyDocView(doc);
+      if (!view) continue;
+      if (!shapeGroups.has(view.shapeKey)) shapeGroups.set(view.shapeKey, []);
+      shapeGroups.get(view.shapeKey).push(view);
+    }
+    const schemas = [];
+    for (const [shapeKey, views] of shapeGroups) {
+      if (views.length < 3) continue;
+      const clusters = new Map();
+      for (const v of views) {
+        if (!clusters.has(v.replySkeletonKey)) clusters.set(v.replySkeletonKey, []);
+        clusters.get(v.replySkeletonKey).push(v);
+      }
+      const builtSchemas = [];
+      for (const [clusterKey, cviews] of clusters) {
+        if (cviews.length < 2) continue;
+        const first = cviews[0];
+        const openness = [];
+        for (let i = 0; i < first.ik.length; i++) {
+          const counts = new Map();
+          for (const v of cviews) counts.set(v.ik[i], (counts.get(v.ik[i]) || 0) + 1);
+          const keys = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b));
+          const mapped = first.mapped.find(m => m.inputPos === i) || null;
+          openness.push({
+            inputPos: i, open: keys.length > 1, keyCount: keys.length, keys: keys.slice(0, 24),
+            sourceKey: keys.length === 1 ? keys[0] : null, mapped: !!mapped,
+            replyPositions: mapped ? [mapped.replyPos] : [], counts: Object.fromEntries(keys.map(k => [k, counts.get(k)]))
+          });
+        }
+        const replyLiterals = [];
+        for (const j of first.replyLiteralPositions) replyLiterals.push({ replyPos: j, key: first.replySkeletonKeys[j] });
+        const schema = {
+          id: '', shapeKey, replySkeletonKey: clusterKey, support: cviews.length,
+          docIds: cviews.map(v => v.doc.id).slice(0, 12), mappingPairs: first.mappingPairs,
+          inputLen: first.ik.length, replyLen: first.ok.length, mapped: first.mapped,
+          openness, replyLiterals
+        };
+        builtSchemas.push(schema);
+      }
+      builtSchemas.sort((a, b) => b.support - a.support || a.docIds[0].localeCompare(b.docIds[0]));
+      for (const s of builtSchemas) schemas.push(s);
+    }
+    this.analogySchemas = schemas;
+    schemas.slice(0, 24).forEach((s, i) => { s.id = 'schema_' + (i + 1); });
+    const frames = [];
+    for (const schema of this.analogySchemas.slice(0, 24)) {
+      const group = shapeGroups.get(schema.shapeKey) || [];
+      for (const target of group) {
+        if (schema.docIds.includes(target.doc.id)) continue;
+        // Target clusters use their own literal words at closed source positions
+        // and in non-mapped reply positions; open positions keep source openness.
+        const pattern = [];
+        const alignments = [];
+        for (let i = 0; i < target.ik.length; i++) {
+          const op = schema.openness[i];
+          const targetKey = target.ik[i];
+          if (op.open) {
+            pattern.push({ type: 'open', sourceKey: null, keyCount: op.keyCount, sourceKeys: op.keys.slice(0, 8), mapped: op.mapped });
+          } else {
+            pattern.push({ type: 'literal', key: targetKey, sourceKey: op.sourceKey, mapped: op.mapped });
+            if (targetKey !== op.sourceKey) {
+              alignments.push({ side: 'input', position: i, role: op.mapped ? 'mapped-literal' : 'structure-literal', source: op.sourceKey, target: targetKey });
+            }
+          }
+        }
+        const replyText = target.doc.rec.reply;
+        const parts = [];
+        let cursor = 0;
+        for (let j = 0; j < target.outLex.length; j++) {
+          const span = target.outLex[j];
+          if (span.start > cursor) parts.push({ literal: replyText.slice(cursor, span.start) });
+          if (target.replyOwner.has(j)) parts.push({ slot: target.replyOwner.get(j) });
+          else parts.push({ literal: span.text });
+          cursor = span.end;
+        }
+        if (cursor < replyText.length) parts.push({ literal: replyText.slice(cursor) });
+        const schemaLiteralByPos = new Map(schema.replyLiterals.map(x => [x.replyPos, x.key]));
+        for (let j = 0; j < target.replySkeletonKeys.length; j++) {
+          if (target.replySkeletonKeys[j] === '*') continue;
+          const sourceKey = schemaLiteralByPos.get(j);
+          const targetKey = target.replySkeletonKeys[j];
+          if (sourceKey !== undefined && sourceKey !== targetKey) {
+            alignments.push({ side: 'reply', position: j, role: 'reply-literal', source: sourceKey, target: targetKey });
+          }
+        }
+        const openPositions = pattern.map((p, i) => p.type === 'open' ? i : -1).filter(i => i >= 0);
+        const targetClusterSize = group.filter(v => v.replySkeletonKey === target.replySkeletonKey).length;
+        const uncertainty = {
+          level: targetClusterSize < 2 ? 'high' : 'moderate',
+          reason: targetClusterSize < 2 ? 'single-example-target-cluster' : 'smaller-target-cluster',
+          targetSupport: targetClusterSize, sourceSupport: schema.support
+        };
+        const frame = {
+          id: '', schemaId: schema.id, sourceSchemaId: schema.id,
+          sourceDocIds: schema.docIds.slice(), sourceSupport: schema.support,
+          targetDocIds: [target.doc.id], targetSupport: targetClusterSize, targetDocId: target.doc.id,
+          shapeKey: schema.shapeKey, pattern, replyParts: parts, openPositions, alignments, uncertainty,
+          mappingPairs: schema.mappingPairs, inputLen: schema.inputLen, replyLen: schema.replyLen,
+          patternText: pattern.map(p => p.type === 'literal' ? p.key : '_').join(' '),
+          replyText: target.replySkeletonKeys.map(k => k === '*' ? '*' : k).join(' ')
+        };
+        frames.push(frame);
+      }
+    }
+    // Deduplicate generalized frames with the same target-side literals.
+    const seen = new Map();
+    for (const f of frames) {
+      const key = f.schemaId + '|' + f.pattern.map(p => p.type === 'literal' ? p.key : '_').join(' ') + '|' + f.replyParts.map(p => p.slot !== undefined ? '<S' + p.slot + '>' : p.literal).join('');
+      if (!seen.has(key)) seen.set(key, f);
+    }
+    const unique = [...seen.values()].sort((a, b) => b.sourceSupport - a.sourceSupport || a.targetSupport - b.targetSupport || a.patternText.localeCompare(b.patternText));
+    unique.slice(0, 24).forEach((f, i) => { f.id = 'ana_' + (i + 1); });
+    this.analogies = unique.slice(0, 24);
+    return this.analogies;
+  }
+
+  matchAnalogies(inputOrKeys, { surfaceByKey = new Map() } = {}) {
+    if (!this.features.analogyMapping) return [];
+    this.ensureAnalogies();
+    const text = Array.isArray(inputOrKeys) ? inputOrKeys.join('') : String(inputOrKeys ?? '');
+    const inLex = this.tokensWithOffsets(text).filter(t => this._isLexicalKey(t.key));
+    const keys = inLex.map(t => t.key);
+    const matches = [];
+    for (const frame of this.analogies) {
+      if (keys.length !== frame.inputLen) continue;
+      let ok = true;
+      let novelOpen = 0;
+      const matched = [];
+      for (let i = 0; i < frame.pattern.length; i++) {
+        const p = frame.pattern[i], k = keys[i];
+        if (p.type === 'literal') {
+          if (k !== p.key) { ok = false; break; }
+          matched.push({ inputPos: i, type: 'literal', key: k, sourceKey: p.sourceKey, targetKey: p.key });
+        } else {
+          if (!k) { ok = false; break; }
+          const novel = !(p.sourceKeys || []).includes(k);
+          if (novel) novelOpen++;
+          matched.push({ inputPos: i, type: 'open', key: k, novel, sourceKeyCount: p.keyCount, mapped: p.mapped });
+        }
+      }
+      if (!ok) continue;
+      const replacements = new Map();
+      for (const m of matched) {
+        const surface = surfaceByKey.get(m.key) || inLex[m.inputPos].text || m.key;
+        replacements.set(m.inputPos, surface);
+      }
+      const outText = frame.replyParts.map(p => p.slot !== undefined ? (replacements.get(p.slot) || keys[p.slot] || '') : p.literal).join('').trim();
+      if (!outText) continue;
+      matches.push({
+        frame, text: outText, matched, novelOpen,
+        alignment: {
+          shapeKey: frame.shapeKey, mappingPairs: frame.mappingPairs, openPositions: frame.openPositions.slice(),
+          alignments: frame.alignments.map(a => ({ ...a })), novelOpenPositions: matched.filter(m => m.type === 'open' && m.novel).map(m => m.inputPos)
+        },
+        uncertainty: { ...frame.uncertainty }
+      });
+    }
+    matches.sort((a, b) => b.frame.sourceSupport - a.frame.sourceSupport || b.novelOpen - a.novelOpen || a.frame.id.localeCompare(b.frame.id));
+    return matches;
+  }
+
+  analogySummary(keys = []) {
+    if (!this.features.analogyMapping) {
+      return { mode: 'off', schemaCount: 0, frameCount: 0, schemas: [], active: [] };
+    }
+    this.ensureAnalogies();
+    const text = Array.isArray(keys) ? keys.join('') : String(keys ?? '');
+    const matches = this.matchAnalogies(text);
+    return {
+      mode: 'analogical-schemas',
+      schemaCount: this.analogySchemas.length,
+      frameCount: this.analogies.length,
+      schemas: this.analogySchemas.slice(0, 8).map(s => ({
+        id: s.id, support: s.support, docIds: s.docIds.slice(), mappingPairs: s.mappingPairs,
+        inputLen: s.inputLen, replyLen: s.replyLen, replyLiterals: s.replyLiterals.map(x => ({ ...x })),
+        openness: s.openness.map(o => ({ inputPos: o.inputPos, open: o.open, keyCount: o.keyCount, keys: o.keys.slice(), sourceKey: o.sourceKey, mapped: o.mapped, counts: o.counts }))
+      })),
+      frames: this.analogies.slice(0, 12).map(f => ({
+        id: f.id, schemaId: f.schemaId, sourceDocIds: f.sourceDocIds.slice(), targetDocIds: f.targetDocIds.slice(),
+        sourceSupport: f.sourceSupport, targetSupport: f.targetSupport, patternText: f.patternText, replyText: f.replyText,
+        openPositions: f.openPositions.slice(), alignments: f.alignments.map(a => ({ ...a })), uncertainty: { ...f.uncertainty }
+      })),
+      active: matches.slice(0, 4).map(m => ({
+        frameId: m.frame.id, sourceSchemaId: m.frame.schemaId, sourceDocIds: m.frame.sourceDocIds.slice(),
+        targetDocIds: m.frame.targetDocIds.slice(), sourceSupport: m.frame.sourceSupport, targetSupport: m.frame.targetSupport,
+        text: m.text, alignment: m.alignment, uncertainty: m.uncertainty, matched: m.matched
       }))
     };
   }

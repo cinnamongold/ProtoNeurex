@@ -317,7 +317,7 @@ export class Brain {
         neural: +c.neuralAlignment.toFixed(4), guidance: +c.guidance.toFixed(4),
         assoc: +(c.assoc ?? 0).toFixed(4), coverage: c.coverage ?? 0, sense: +(c.sense ?? 0).toFixed(4),
         abstraction: +(c.abstractionFit ?? 0).toFixed(2), bindings: c.bindings || [],
-        relation: c.relation || null, phrase: c.phrase || null, role: c.role || null, agreement: c.agreement || null,
+        relation: c.relation || null, phrase: c.phrase || null, role: c.role || null, agreement: c.agreement || null, analogy: c.analogy || null,
         correction: +(c.correction ?? 0).toFixed(4), context: +(c.context ?? 0).toFixed(4),
         correctionEvidence: c.correctionEvidence ? {
           applied: (c.correctionEvidence.applied || []).map(a => ({ id: a.id, kind: a.kind, from: a.oldText, to: a.newText, count: a.count, confidence: a.confidence })),
@@ -340,6 +340,7 @@ export class Brain {
       phrases: result.phrases || null,
       roles: result.roles || null,
       agreements: result.agreements || null,
+      analogies: result.analogies || null,
       correctionRules: (this.language.editRules || []).map(r => ({
         id: r.id, kind: r.kind, from: r.oldText, to: r.newText, left: r.left, right: r.right,
         count: r.count, confidence: +r.confidence.toFixed(3), conflicted: r.conflicted, experiences: r.experiences
