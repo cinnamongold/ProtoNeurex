@@ -598,6 +598,210 @@ export class LanguageModel {
     };
   }
 
+  // --- feature 09: agreement and dependency induction --------------------
+  // Group expressions by input/output lengths and surface-identity mappings.
+  // Reply positions that stay constant are literals; varying reply positions
+  // are explained by the input position that co-varies most purely with them
+  // across examples. No English agreement rule or feature list is built in:
+  // the cue value -> reply value table comes only from observed contrasts.
+  ensureAgreement() {
+    if (!this._agreementDirty) return this.agreementFrames;
+    this._agreementDirty = false;
+    this.agreementFrames = [];
+    if (!this.features.agreementInduction) return this.agreementFrames;
+    const docs = this.docs.slice(0, 400);
+    const groups = new Map();
+    for (const doc of docs) {
+      const inLex = this.tokensWithOffsets(doc.rec.input).filter(t => this._isLexicalKey(t.key));
+      const outLex = this.tokensWithOffsets(doc.rec.reply).filter(t => this._isLexicalKey(t.key));
+      const ik = inLex.map(t => t.key), ok = outLex.map(t => t.key);
+      if (ik.length < 2 || ok.length < 2) continue;
+      const mapped = [];
+      const replyOwner = new Map();
+      for (let i = 0; i < ik.length; i++) {
+        const hits = [];
+        for (let j = 0; j < ok.length; j++) if (ok[j] === ik[i]) hits.push(j);
+        if (hits.length !== 1) continue;
+        mapped.push({ inputPos: i, replyPos: hits[0], key: ik[i] });
+        replyOwner.set(hits[0], i);
+      }
+      if (!mapped.length) continue;
+      const sig = [ik.length, ok.length, mapped.map(m => m.inputPos + '>' + m.replyPos).join(';')].join('|');
+      let g = groups.get(sig);
+      if (!g) { g = { ikLen: ik.length, okLen: ok.length, mapped, replyOwner, records: [], docIds: new Set() }; groups.set(sig, g); }
+      if (g.records.length >= 60) continue;
+      g.records.push({ doc, ik, ok, inLex, outLex });
+      g.docIds.add(doc.id);
+    }
+    const built = [];
+    for (const g of groups.values()) {
+      if (g.records.length < 2) continue;
+      const support = g.records.length;
+      const mappedInput = new Set(g.mapped.map(m => m.inputPos));
+      const mappedReply = new Set(g.mapped.map(m => m.replyPos));
+      const literalAt = new Map();
+      const variableReply = [];
+      for (let j = 0; j < g.okLen; j++) {
+        if (mappedReply.has(j)) continue;
+        const vals = [...new Set(g.records.map(r => r.ok[j]))];
+        if (vals.length === 1) literalAt.set(j, vals[0]);
+        else variableReply.push(j);
+      }
+      if (!variableReply.length) continue;
+      const deps = [];
+      let explained = true;
+      for (const replyPos of variableReply) {
+        let best = null;
+        for (let inputPos = 0; inputPos < g.ikLen; inputPos++) {
+          if (mappedInput.has(inputPos)) continue;
+          const perCue = new Map();
+          for (const r of g.records) {
+            const cue = r.ik[inputPos], val = r.ok[replyPos];
+            if (!perCue.has(cue)) perCue.set(cue, new Map());
+            const row = perCue.get(cue);
+            row.set(val, (row.get(val) || 0) + 1);
+          }
+          const cueValues = [...perCue.keys()];
+          if (cueValues.length < 2) continue;
+          const replyValues = new Set();
+          let pure = true;
+          for (const row of perCue.values()) {
+            if (row.size !== 1) { pure = false; break; }
+            replyValues.add([...row.keys()][0]);
+          }
+          if (!pure || replyValues.size < 2) continue;
+          const valueByCue = {};
+          const cueDocIds = {};
+          for (const [cue, row] of perCue) {
+            valueByCue[cue] = [...row.keys()][0];
+            cueDocIds[cue] = g.records.filter(r => r.ik[inputPos] === cue).map(r => r.doc.id).slice(0, 8);
+          }
+          const distance = Math.min(...g.mapped.map(m => Math.abs(inputPos - m.inputPos)));
+          const cand = { inputPos, replyPos, cueValues, valueByCue, cueDocIds, purity: 1, distance, docIds: [...g.docIds].slice(0, 12) };
+          if (!best || cand.purity > best.purity || (cand.purity === best.purity && cand.distance > best.distance) || (cand.purity === best.purity && cand.distance === best.distance && cand.cueValues.length < best.cueValues.length)) best = cand;
+        }
+        if (!best) { explained = false; break; }
+        deps.push(best);
+      }
+      if (!explained || !deps.length) continue;
+      const depAtReply = new Map(deps.map((d, i) => [d.replyPos, i]));
+      const rep = g.records[0];
+      const replyText = rep.doc.rec.reply;
+      const parts = [];
+      let cursor = 0;
+      for (let j = 0; j < rep.outLex.length; j++) {
+        const span = rep.outLex[j];
+        if (span.start > cursor) parts.push({ literal: replyText.slice(cursor, span.start) });
+        if (g.replyOwner.has(j)) parts.push({ slot: g.replyOwner.get(j) });
+        else if (depAtReply.has(j)) parts.push({ dep: depAtReply.get(j) });
+        else parts.push({ literal: span.text });
+        cursor = span.end;
+      }
+      if (cursor < replyText.length) parts.push({ literal: replyText.slice(cursor) });
+      const cueAtEnd = deps.every(d => d.inputPos === g.ikLen - 1);
+      const cuePos = cueAtEnd ? -1 : deps[0].inputPos;
+      const firstSlot = Math.min(...g.mapped.map(m => m.inputPos));
+      const gapLens = g.records.map(r => r.ik.length - 1 - firstSlot - 1).filter(n => n >= 0);
+      const gapMin = gapLens.length ? Math.min(...gapLens) : 0;
+      const mappedValues = {};
+      for (const m of g.mapped) {
+        const vals = [...new Set(g.records.map(r => r.ik[m.inputPos]))];
+        mappedValues[m.inputPos] = vals.slice(0, 24);
+      }
+      built.push({
+        id: '', inputLen: g.ikLen, replyLen: g.okLen,
+        mapped: g.mapped.map(m => ({ inputPos: m.inputPos, replyPos: m.replyPos, values: mappedValues[m.inputPos], open: true })),
+        dependencies: deps, replyParts: parts, cueAtEnd, cuePos, firstSlot, gapMin,
+        literalPositions: [...literalAt.entries()].map(([pos, key]) => ({ pos, key })),
+        support, docIds: [...g.docIds].slice(0, 12),
+        inputPattern: rep.ik.map((k, i) => mappedInput.has(i) ? '*' : deps.some(d => d.inputPos === i) ? '[' + k + ']' : '_').join(' '),
+        replyPattern: rep.ok.map((k, j) => g.replyOwner.has(j) ? '*' : depAtReply.has(j) ? '<DEP' + depAtReply.get(j) + '>' : k).join(' ')
+      });
+    }
+    built.sort((a, b) => b.support - a.support || a.replyPattern.localeCompare(b.replyPattern));
+    built.slice(0, 24).forEach((f, i) => { f.id = 'agr_' + (i + 1); });
+    this.agreementFrames = built.slice(0, 24);
+    return this.agreementFrames;
+  }
+
+  matchAgreement(inputOrKeys, { surfaceByKey = new Map() } = {}) {
+    if (!this.features.agreementInduction) return [];
+    this.ensureAgreement();
+    const text = Array.isArray(inputOrKeys) ? inputOrKeys.join('') : String(inputOrKeys ?? '');
+    const inLex = this.tokensWithOffsets(text).filter(t => this._isLexicalKey(t.key));
+    const keys = inLex.map(t => t.key);
+    const matches = [];
+    for (const frame of this.agreementFrames) {
+      if (keys.length < frame.firstSlot + 2) continue;
+      if (!frame.cueAtEnd && keys.length !== frame.inputLen) continue;
+      const cueIndex = frame.cueAtEnd ? keys.length - 1 : frame.cuePos;
+      if (cueIndex <= frame.firstSlot) continue;
+      const gapLen = cueIndex - frame.firstSlot - 1;
+      if (gapLen < frame.gapMin) continue;
+      let ok = true;
+      const mapped = [];
+      for (const m of frame.mapped) {
+        const k = keys[m.inputPos];
+        if (!k) { ok = false; break; }
+        mapped.push({ inputPos: m.inputPos, replyPos: m.replyPos, key: k, novel: !m.values.includes(k), known: m.values.includes(k) });
+      }
+      if (!ok) continue;
+      const cueKey = keys[cueIndex];
+      const dependencies = [];
+      for (const dep of frame.dependencies) {
+        const cuePos = frame.cueAtEnd ? cueIndex : dep.inputPos;
+        if (cuePos < 0 || cuePos >= keys.length) { ok = false; break; }
+        const cue = keys[cuePos];
+        if (!Object.prototype.hasOwnProperty.call(dep.valueByCue, cue)) { ok = false; break; }
+        dependencies.push({
+          inputPos: cuePos, replyPos: dep.replyPos, cue, value: dep.valueByCue[cue],
+          purity: dep.purity, distance: cuePos - frame.firstSlot, cueValues: dep.cueValues.slice(),
+          cueDocIds: dep.cueDocIds[cue] || [], docIds: dep.docIds.slice(0, 6)
+        });
+      }
+      if (!ok) continue;
+      const replacements = new Map();
+      for (const m of mapped) replacements.set(m.inputPos, surfaceByKey.get(m.key) || inLex[m.inputPos].text || m.key);
+      const outText = frame.replyParts.map(p => {
+        if (p.slot !== undefined) return replacements.get(p.slot) || keys[p.slot] || '';
+        if (p.dep !== undefined) return dependencies[p.dep]?.value || '';
+        return p.literal;
+      }).join('').trim();
+      if (!outText) continue;
+      matches.push({
+        frame, text: outText, mapped, dependencies, cueIndex, cueKey,
+        filler: { from: frame.firstSlot + 1, to: cueIndex - 1, length: gapLen },
+        novelPositions: mapped.filter(m => m.novel).map(m => m.inputPos)
+      });
+    }
+    matches.sort((a, b) => b.frame.support - a.frame.support || a.frame.id.localeCompare(b.frame.id));
+    return matches;
+  }
+
+  agreementSummary(keys = []) {
+    if (!this.features.agreementInduction) {
+      return { mode: 'off', frameCount: 0, active: [], frames: [] };
+    }
+    this.ensureAgreement();
+    const text = Array.isArray(keys) ? keys.join('') : String(keys ?? '');
+    const matches = this.matchAgreement(text);
+    return {
+      mode: 'dependencies',
+      frameCount: this.agreementFrames.length,
+      frames: this.agreementFrames.slice(0, 8).map(f => ({
+        id: f.id, inputPattern: f.inputPattern, replyPattern: f.replyPattern, support: f.support, docIds: f.docIds.slice(),
+        mapped: f.mapped.map(m => ({ inputPos: m.inputPos, replyPos: m.replyPos, values: m.values.slice(), open: m.open })),
+        dependencies: f.dependencies.map(d => ({ inputPos: d.inputPos, replyPos: d.replyPos, cueValues: d.cueValues.slice(), valueByCue: { ...d.valueByCue }, purity: d.purity, distance: d.distance, docIds: d.docIds.slice(0, 4), cueDocIds: d.cueDocIds })),
+        cueAtEnd: f.cueAtEnd, gapMin: f.gapMin, literalPositions: f.literalPositions.map(x => ({ ...x }))
+      })),
+      active: matches.slice(0, 4).map(m => ({
+        frameId: m.frame.id, support: m.frame.support, docIds: m.frame.docIds.slice(0, 6),
+        inputPattern: m.frame.inputPattern, replyPattern: m.frame.replyPattern, text: m.text,
+        mapped: m.mapped, dependencies: m.dependencies, filler: m.filler
+      }))
+    };
+  }
+
   // --- feature 08: latent grammatical roles ------------------------------
   // Group expressions by how input positions map to the reply skeleton.
   // Non-mapped positions become latent roles. Low-cardinality roles with

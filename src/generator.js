@@ -19,6 +19,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   senseGain: 2.0,
   phraseGain: 1.0,
   roleGain: 1.0,
+  agreementGain: 1.0,
   selectionTemperature: 0.48
 });
 
@@ -202,7 +203,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       appliedCorrections: extra.applied || [], correctionRuleIds: extra.correctionRuleIds || [],
       approximations: extra.approximations || [], paths: extra.paths || [], baseRelevance: extra.baseRelevance ?? 0,
       abstractionFit: extra.abstractionFit ?? 0, bindings: extra.bindings || [], relation: extra.relation || null,
-      phrase: extra.phrase || null, role: extra.role || null
+      phrase: extra.phrase || null, role: extra.role || null, agreement: extra.agreement || null
     };
     seenText.set(sig, entry);
     candidates.push(entry);
@@ -281,6 +282,24 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
           inputPattern: m.frame.inputPattern, replyPattern: m.frame.replyPattern,
           mapping: m.frame.mapping.map(x => ({ inputPos: x.inputPos, replyPositions: x.replyPositions.slice() })),
           roles: m.roles, openPositions: m.openPositions, novelPositions: m.novelPositions, prediction: m.prediction
+        }
+      });
+    }
+  }
+
+  // 2b4. Long-distance agreement/dependency frames: mapped slots fill shared
+  // elements and purity-learned cue values fill distant reply positions while
+  // intervening filler tokens stay free.
+  if (typeof language.matchAgreement === 'function') {
+    for (const m of language.matchAgreement(inputKeys, { surfaceByKey: segByKey })) {
+      const topRel = focus[0]?.score || 0;
+      const base = (1.05 + 0.15 * Math.log1p(m.frame.support) + 0.1 * m.dependencies.length) * (1 + cfg.agreementGain);
+      push(m.text, 'analogy', base, m.frame.docIds, {
+        origin: 'agreement-frame', baseRelevance: topRel,
+        agreement: {
+          frameId: m.frame.id, support: m.frame.support, docIds: m.frame.docIds.slice(0, 6),
+          inputPattern: m.frame.inputPattern, replyPattern: m.frame.replyPattern,
+          mapped: m.mapped, dependencies: m.dependencies, filler: m.filler, cueIndex: m.cueIndex, cueKey: m.cueKey
         }
       });
     }
@@ -536,6 +555,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       * (1 + cfg.senseGain * c.sense)
       * (1 + cfg.phraseGain * (c.phrase ? 1.8 : 0))
       * (1 + cfg.roleGain * (c.role ? 0.3 : 0))
+      * (1 + cfg.agreementGain * (c.agreement ? 0.35 : 0))
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
   }
@@ -562,7 +582,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   const bindingStrength = (language.features?.compositionalBinding && (pool[0].bindings || []).length) ? 1 : 0;
   const phraseStrength = pool[0].phrase ? Math.min(1, (pool[0].phrase.followers || []).reduce((n, f) => n + (f.support || 0), 0) / 8) : 0;
   const roleStrength = pool[0].role ? 1 : 0;
-  const confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength));
+  const agreementStrength = pool[0].agreement ? 1 : 0;
+  const confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength));
   const temp = Math.max(0.07, cfg.selectionTemperature * Math.exp(-3 * confidence));
   if (pool.length > 1) {
     const weights = pool.map((c, i) => Math.exp((c.final - top) / temp) / (1 + i * 0.08));
@@ -592,6 +613,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     bindings: typeof language.bindingSummary === 'function' ? language.bindingSummary(inputKeys) : null,
     phrases: typeof language.phraseSummary === 'function' ? language.phraseSummary(inputKeys) : null,
     roles: typeof language.latentRoleSummary === 'function' ? language.latentRoleSummary(inputKeys) : null,
+    agreements: typeof language.agreementSummary === 'function' ? language.agreementSummary(inputKeys) : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),
