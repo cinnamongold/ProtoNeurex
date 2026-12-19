@@ -293,6 +293,23 @@ export function validateSave(save) {
       return { ok: false, error: 'Inquiry state is invalid' };
     }
   }
+  if (save.attribution !== undefined) {
+    const at = save.attribution;
+    const nonNegInt = v => Number.isInteger(v) && v >= 0;
+    const mapOk = (m, max) => m && typeof m === 'object' && !Array.isArray(m) && Object.keys(m).length <= max &&
+      Object.values(m).every(v => v && typeof v === 'object' && !Array.isArray(v) && Number.isInteger(v.wrong) && v.wrong > 0);
+    if (!at || typeof at !== 'object' || Array.isArray(at) ||
+      !at.totals || typeof at.totals !== 'object' ||
+      ['corrections', 'attributed', 'keyAttributions', 'originAttributions', 'noReliable'].some(k => !nonNegInt(at.totals[k])) ||
+      !mapOk(at.keys, 64) || !mapOk(at.origins, 16) ||
+      !Array.isArray(at.events) || at.events.length > 24 ||
+      at.events.some(e => !e || typeof e !== 'object' || !e.provenance || typeof e.provenance !== 'object' ||
+        (e.provenance.eventId !== null && typeof e.provenance.eventId !== 'string') ||
+        !Array.isArray(e.wrongKeys) || e.wrongKeys.length > 8 || !Array.isArray(e.rightKeys) || e.rightKeys.length > 8) ||
+      (at.last !== null && at.last !== undefined && (typeof at.last !== 'object' || !Array.isArray(at.last.wrongKeys) || !Array.isArray(at.last.rightKeys)))) {
+      return { ok: false, error: 'Attribution state is invalid' };
+    }
+  }
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];
   if (!modes.includes(save.settings.neuralMode)) save.settings.neuralMode = 'on';

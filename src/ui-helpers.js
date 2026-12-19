@@ -121,6 +121,22 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     rules: (cs.rules || []).map(r => ({ id: r.id, antecedentCount: (r.antecedent || []).length, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length })),
     implications: (cs.implications || []).map(r => ({ id: r.id, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length }))
   });
+  const redactAttribution = a => a ? ({
+    mode: a.mode, active: !!a.active, eventCount: a.eventCount, keyCount: a.keyCount, originCount: a.originCount,
+    totals: a.totals, bounds: a.bounds,
+    keys: (a.keys || []).map(k => ({ wrongKeyLength: k.wrongKeyLength ?? k.wrongKeyCount ?? 0, wrong: k.wrong, lastTurn: k.lastTurn })),
+    origins: (a.origins || []).map(o => ({ origin: o.origin, wrong: o.wrong, lastTurn: o.lastTurn })),
+    last: a.last ? {
+      target: a.last.target, reason: a.last.reason, origin: a.last.origin, strategy: a.last.strategy,
+      wrongKeyCount: a.last.wrongKeyCount ?? (a.last.wrongKeys || []).length,
+      rightKeyCount: a.last.rightKeyCount ?? (a.last.rightKeys || []).length,
+      wrongKeys: undefined, rightKeys: undefined,
+      spanTypes: (a.last.spanTypes || []).slice(), originCount: a.last.originCount ?? 0,
+      docIdCount: a.last.docIdCount ?? 0, constraintIdCount: a.last.constraintIdCount ?? 0,
+      subgoalIdCount: a.last.subgoalIdCount ?? 0, causalId: a.last.causalId,
+      confidence: a.last.confidence, uncertainty: a.last.uncertainty
+    } : null
+  }) : null;
   const redactRefinement = r => ({
     mode: r.mode, active: !!r.active, rounds: r.rounds, maxRounds: r.maxRounds, stopReason: r.stopReason,
     changed: !!r.changed, penalizedCount: r.penalizedCount,
@@ -207,6 +223,10 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     copy.candidates = (copy.candidates || []).map(c => {
       const out = { ...c };
       delete out.text;
+      if (Array.isArray(c.attributionWrongKeys)) {
+        out.attributionWrongKeyCount = c.attributionWrongKeys.length;
+        delete out.attributionWrongKeys;
+      }
       out.approximations = (c.approximations || []).map(a => ({ position: a.position, similarity: a.similarity }));
       out.pathCount = (c.paths || []).length;
       delete out.paths;
@@ -219,6 +239,10 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       }
       // Newer evidence blocks contain text-bearing keys, beliefs and history;
       // redacted reports keep only their numeric/status shape.
+      if (c.contradiction) {
+        const { replyKey, reply, ...rest } = c.contradiction;
+        out.contradiction = { ...rest, replyKeyCount: replyKey ? 1 : 0, replyLength: String(reply || '').length };
+      }
       if (c.belief) {
         out.belief = {
           status: c.belief.status, confidence: c.belief.confidence, support: c.belief.support,
@@ -524,6 +548,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       }
       if (copy.selection.refinement) copy.selection.refinement = redactRefinement(copy.selection.refinement);
     }
+    if (copy.attribution) copy.attribution = redactAttribution(copy.attribution);
     return copy;
   };
   const redactStats = stats => {
@@ -548,6 +573,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (s.constraints) s.constraints = redactConstraintState(s.constraints);
     if (s.causal) s.causal = redactCausalState(s.causal);
     if (s.outcome) s.outcome = redactOutcomeState(s.outcome);
+    if (s.attribution) s.attribution = redactAttribution(s.attribution);
     if (s.novelty) {
       const n = s.novelty;
       s.novelty = {

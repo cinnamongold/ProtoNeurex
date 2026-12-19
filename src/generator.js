@@ -48,6 +48,9 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   refinementPenalty: 0.18,
   refinementMaxRounds: 3,
   refinementMinFactor: 0.45,
+  attributionPenalty: 0.18,
+  attributionOriginPenalty: 0.10,
+  attributionMinFactor: 0.55,
   selectionTemperature: 0.48
 });
 
@@ -280,6 +283,59 @@ export function refineCandidatePool(candidates, { language, inputKeys = [], prev
 }
 
 function candidateText(c) { return String(c?.text ?? ''); }
+
+// Feature 33: error attribution. Candidate replies that reuse a key removed by
+// a real correction are discounted in proportion to the observed wrong-key
+// count; when a correction had no removable old key (insertion/reordering or
+// formatting), the traced generation origin is discounted with lower
+// confidence instead. Unrelated components and unrelated origins stay neutral.
+const ATTRIBUTION_OFF = Object.freeze({
+  mode: 'off', active: false, applied: false, factor: 1, matchedKeys: [], matchedKeyCount: 0,
+  origin: null, originWrong: 0, keyPenalty: 0, originPenalty: 0, minFactor: 0.55, reason: 'feature-off'
+});
+
+export function attributionFactorFor(c, { language, attributionState = null, options = {} } = {}) {
+  const minFactor = options.attributionMinFactor ?? 0.55;
+  if (!language?.features?.errorAttribution) return { ...ATTRIBUTION_OFF, minFactor };
+  const origin = (c.origins && c.origins[0]) || c.kind || null;
+  if (!attributionState || typeof attributionState !== 'object' || (!attributionState.keys && !attributionState.origins)) {
+    return { ...ATTRIBUTION_OFF, mode: 'learned', active: true, reason: 'no-attribution-state', minFactor, origin };
+  }
+  // A claim explicitly valid at a historical query time is not an error just
+  // because a later correction replaced its key for current use.
+  if ((c.temporalFactor ?? 1) > 1.0001 || c.temporal?.reason === 'valid-at-query-time') {
+    return { ...ATTRIBUTION_OFF, mode: 'learned', active: true, reason: 'temporally-valid-claim', minFactor, origin };
+  }
+  const rawKeys = typeof language.keyList === 'function' ? language.keyList(candidateText(c)) : [];
+  const replyKeys = [...new Set(rawKeys.filter(k => typeof language._isLexicalKey !== 'function' || language._isLexicalKey(k)))];
+  const keysState = attributionState.keys || {};
+  const matchedKeys = replyKeys.filter(k => keysState[k] && keysState[k].wrong > 0).slice(0, 8);
+  if (matchedKeys.length) {
+    const weight = matchedKeys.reduce((n, k) => n + Math.min(2, keysState[k].wrong || 1), 0);
+    const keyPenalty = Math.min(1 - minFactor, (options.attributionPenalty ?? 0.18) * weight);
+    const factor = Math.max(minFactor, 1 - keyPenalty);
+    return {
+      mode: 'learned', active: true, applied: factor < 1, factor: +factor.toFixed(4),
+      matchedKeys, matchedKeyCount: matchedKeys.length, origin, originWrong: 0,
+      keyPenalty: +keyPenalty.toFixed(4), originPenalty: 0, minFactor, reason: 'wrong-key-attribution'
+    };
+  }
+  const originWrong = origin && attributionState.origins?.[origin]?.wrong > 0 ? attributionState.origins[origin].wrong : 0;
+  if (originWrong) {
+    const originPenalty = Math.min(1 - minFactor, (options.attributionOriginPenalty ?? 0.10) * Math.min(3, originWrong));
+    const factor = Math.max(minFactor, 1 - originPenalty);
+    return {
+      mode: 'learned', active: true, applied: factor < 1, factor: +factor.toFixed(4),
+      matchedKeys: [], matchedKeyCount: 0, origin, originWrong,
+      keyPenalty: 0, originPenalty: +originPenalty.toFixed(4), minFactor, reason: 'origin-attribution'
+    };
+  }
+  return {
+    mode: 'learned', active: true, applied: false, factor: 1, matchedKeys: [], matchedKeyCount: 0,
+    origin, originWrong: 0, keyPenalty: 0, originPenalty: 0, minFactor,
+    reason: origin ? 'no-matching-attribution' : 'no-candidate-origin'
+  };
+}
 
 // Neural activity for this input. In 'off' mode no activity and no readout
 // are used. The 'shuffled' control keeps the same activity and readout
@@ -1056,6 +1112,13 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     c.sourceFactor = source.factor;
     c.sourceReliability = source.reliability;
     c.sources = source.sources;
+    // Error attribution: apply learned wrong-key or traced origin discounts
+    // from real corrections to candidate scoring (normalized below).
+    const attribution = attributionFactorFor(c, { language, attributionState: options.attributionState, options: cfg });
+    c.attributionFactor = attribution.factor;
+    c.attributionReason = attribution.reason;
+    c.attributionMatchedKeys = attribution.matchedKeys;
+    c.attributionOrigin = attribution.origin;
     // Bound frame variables are role substitutions, not class slots; do not
     // apply the mismatch penalty to repeated-variable binding frames.
     const abstractionFactor = c.abstractionFit < 0 && language.features?.conceptAbstraction && !(c.bindings && c.bindings.length)
@@ -1103,6 +1166,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   // cannot act as a global temperature shift.
   const maxConstraint = candidates.reduce((m, c) => Math.max(m, c.constraintFactor ?? 1), 0);
   const maxCausal = candidates.reduce((m, c) => Math.max(m, c.causalFactor ?? 1), 0);
+  const maxAttribution = candidates.reduce((m, c) => Math.max(m, c.attributionFactor ?? 1), 0);
   for (const c of candidates) {
     const raw = c.consolidationFactor ?? 1;
     const normalized = minConsolidation > 0 ? raw / minConsolidation : 1;
@@ -1116,7 +1180,10 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     const rawCausal = c.causalFactor ?? 1;
     const causalNorm = maxCausal > 0 ? rawCausal / maxCausal : 1;
     c.causalFactorNormalized = +causalNorm.toFixed(4);
-    c.final *= normalized * novNorm * constraintNorm * causalNorm;
+    const rawAttribution = c.attributionFactor ?? 1;
+    const attributionNorm = maxAttribution > 0 ? rawAttribution / maxAttribution : 1;
+    c.attributionFactorNormalized = +attributionNorm.toFixed(4);
+    c.final *= normalized * novNorm * constraintNorm * causalNorm * attributionNorm;
   }
   // Indirect evidence changes selection only when one retrieved candidate
   // explains the input distinctly better than every other retrieved candidate.
@@ -1306,6 +1373,11 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
         trace: (refinement.trace || []).map(t => ({ ...t, issues: t.issues.slice() })), bounds: refinement.bounds,
         reason: refinement.reason
       } : null,
+      attribution: {
+        mode: language.features?.errorAttribution ? 'learned' : 'off', active: !!language.features?.errorAttribution,
+        penalizedCandidates: candidates.filter(c => (c.attributionFactor ?? 1) < 1).length,
+        minFactor: candidates.reduce((m, c) => Math.min(m, c.attributionFactor ?? 1), 1)
+      },
       novelty: { mode: noveltyProfile?.mode || 'off', status: noveltyProfile?.status || 'off', score: noveltyProfile?.score || 0, confidencePenalty: +noveltyPenalty.toFixed(4) },
       contradiction: contradictionProfile && contradictionProfile.active ? {
         groupId: contradictionProfile.groupId, kind: contradictionProfile.kind,

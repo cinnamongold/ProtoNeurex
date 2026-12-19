@@ -123,6 +123,7 @@ export class Brain {
     this.replay = this._emptyReplay();
     this.calibrationState = this._emptyCalibrationState();
     this.inquiryState = this._emptyInquiryState();
+    this.attributionState = this._emptyAttributionState();
   }
 
   // --- feature 24: information-seeking behavior ----------------------------
@@ -421,6 +422,197 @@ export class Brain {
       outcomeBias: this._calibrationOutcome(),
       lastConfidence: s.lastConfidence, lastUncertaintyLevel: s.lastUncertaintyLevel,
       lastUnsure: s.lastUnsure, lastHedged: s.lastHedged
+    };
+  }
+
+  // --- feature 33: error attribution ---------------------------------------
+  // Brain-owned bounded state learned only from real corrections. A correction
+  // analysis supplies token spans; the generation trace on the corrected
+  // reply supplies origin, strategy, document, constraint, subgoal and causal
+  // ids. Removed old keys become wrong-key evidence; if no removable key exists
+  // (insertion, reorder, formatting) the traced origin receives lower-
+  // confidence negative attribution instead. No raw correction text is ever
+  // synthesized into dialogue.
+  _emptyAttributionState() {
+    return {
+      events: [], keys: {}, origins: {},
+      totals: { corrections: 0, attributed: 0, keyAttributions: 0, originAttributions: 0, noReliable: 0 },
+      last: null,
+      bounds: { maxEvents: 24, maxKeys: 64, maxOrigins: 16, penaltyPerKey: 0.18, originPenalty: 0.10, minFactor: 0.55 }
+    };
+  }
+
+  _attributionBounds() {
+    return { maxEvents: 24, maxKeys: 64, maxOrigins: 16, penaltyPerKey: 0.18, originPenalty: 0.10, minFactor: 0.55 };
+  }
+
+  _cleanAttribution(raw) {
+    const clamp01 = v => Number.isFinite(v) ? +Math.max(0, Math.min(1, v)).toFixed(4) : 0;
+    const str = (v, max = 80) => typeof v === 'string' ? v.slice(0, max) : null;
+    const strList = (v, max = 8, len = 80) => Array.isArray(v) ? v.filter(x => typeof x === 'string' && x).slice(0, max).map(x => x.slice(0, len)) : [];
+    const a = raw && typeof raw === 'object' ? raw : {};
+    const nd = n => Number.isInteger(n) ? n : null;
+    const prov = a.provenance && typeof a.provenance === 'object' ? a.provenance : {};
+    const bounds = a.bounds && typeof a.bounds === 'object' ? a.bounds : this._attributionBounds();
+    return {
+      mode: a.mode === 'off' ? 'off' : 'learned', active: !!a.active, applied: !!a.applied,
+      target: str(a.target, 20), reason: str(a.reason, 80),
+      wrongKeys: strList(a.wrongKeys, 8), rightKeys: strList(a.rightKeys, 8), spanTypes: strList(a.spanTypes, 8, 30),
+      origin: str(a.origin, 40), strategy: str(a.strategy, 40),
+      docIds: strList(a.docIds, 8), constraintIds: strList(a.constraintIds, 8), subgoalIds: strList(a.subgoalIds, 8),
+      causalId: str(a.causalId, 60), confidence: clamp01(a.confidence),
+      uncertainty: ['low', 'moderate', 'high', 'off'].includes(a.uncertainty) ? a.uncertainty : 'off',
+      provenance: {
+        eventId: str(prov.eventId, 60), source: str(prov.source, 40), messageId: str(prov.messageId, 60), recordId: str(prov.recordId, 60),
+        traceTurn: nd(prov.traceTurn), magnitude: str(prov.magnitude, 20), spanCount: Number.isInteger(prov.spanCount) ? prov.spanCount : 0,
+        hedged: !!prov.hedged, tracePresent: !!prov.tracePresent, at: str(prov.at, 40)
+      },
+      bounds: {
+        maxEvents: Number.isInteger(bounds.maxEvents) ? bounds.maxEvents : 24,
+        maxKeys: Number.isInteger(bounds.maxKeys) ? bounds.maxKeys : 64,
+        maxOrigins: Number.isInteger(bounds.maxOrigins) ? bounds.maxOrigins : 16,
+        penaltyPerKey: Number.isFinite(bounds.penaltyPerKey) ? bounds.penaltyPerKey : 0.18,
+        originPenalty: Number.isFinite(bounds.originPenalty) ? bounds.originPenalty : 0.10,
+        minFactor: Number.isFinite(bounds.minFactor) ? bounds.minFactor : 0.55
+      }
+    };
+  }
+
+  _attributionSnapshot() {
+    const s = this.attributionState;
+    return {
+      events: s.events.map(e => this._cleanAttribution(e)),
+      keys: Object.fromEntries(Object.entries(s.keys).map(([k, v]) => [k, { wrong: v.wrong, lastTurn: v.lastTurn ?? null, lastAt: v.lastAt ?? null, lastEvent: v.lastEvent ?? null }])),
+      origins: Object.fromEntries(Object.entries(s.origins).map(([k, v]) => [k, { wrong: v.wrong, lastTurn: v.lastTurn ?? null, lastAt: v.lastAt ?? null, lastEvent: v.lastEvent ?? null }])),
+      totals: { ...s.totals },
+      last: s.last ? this._cleanAttribution(s.last) : null,
+      bounds: this._attributionBounds()
+    };
+  }
+
+  _restoreAttribution(raw) {
+    const clean = this._emptyAttributionState();
+    if (!raw || typeof raw !== 'object') { this.attributionState = clean; return; }
+    const nonNeg = v => Number.isInteger(v) && v >= 0 ? v : 0;
+    for (const k of Object.keys(clean.totals)) clean.totals[k] = nonNeg(raw.totals?.[k]);
+    const fixMap = (obj, max) => {
+      const out = {};
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
+      for (const [k, v] of Object.entries(obj)) {
+        if (typeof k !== 'string' || !k || k.length > 80 || !v || typeof v !== 'object' || !Number.isInteger(v.wrong) || v.wrong <= 0) continue;
+        out[k] = { wrong: v.wrong, lastTurn: Number.isFinite(v.lastTurn) ? v.lastTurn : null, lastAt: typeof v.lastAt === 'string' ? v.lastAt.slice(0, 40) : null, lastEvent: Number.isFinite(v.lastEvent) ? v.lastEvent : null };
+      }
+      return Object.fromEntries(Object.entries(out).sort((a, b) => b[1].wrong - a[1].wrong || (b[1].lastEvent ?? -1) - (a[1].lastEvent ?? -1) || (b[1].lastTurn ?? -1) - (a[1].lastTurn ?? -1) || a[0].localeCompare(b[0])).slice(0, max));
+    };
+    clean.keys = fixMap(raw.keys, clean.bounds.maxKeys);
+    clean.origins = fixMap(raw.origins, clean.bounds.maxOrigins);
+    if (Array.isArray(raw.events)) clean.events = raw.events.filter(e => e && typeof e === 'object').slice(-clean.bounds.maxEvents).map(e => this._cleanAttribution(e));
+    clean.last = raw.last && typeof raw.last === 'object' ? this._cleanAttribution(raw.last) : null;
+    this.attributionState = clean;
+  }
+
+  _recordErrorAttribution({ msg, input = '', originalText = '', correctedText = '', analysis = null, recordId = null, now = this._now() } = {}) {
+    const bounds = this._attributionBounds();
+    const trace = msg && msg.decisionTrace && typeof msg.decisionTrace === 'object' ? msg.decisionTrace : null;
+    const provenanceBase = {
+      eventId: null, source: 'real-correction', messageId: msg?.id || null, recordId: recordId || null,
+      traceTurn: Number.isFinite(trace?.turn) ? trace.turn : null, magnitude: analysis?.magnitude || null,
+      spanCount: Array.isArray(analysis?.spans) ? analysis.spans.length : 0,
+      hedged: !!msg?.hedged, tracePresent: !!trace, at: now
+    };
+    const make = (fields, prov = provenanceBase) => this._cleanAttribution({ ...fields, provenance: prov, bounds });
+    if (!this.settings.features.errorAttribution) {
+      return make({ mode: 'off', active: false, applied: false, target: null, reason: 'feature-off', uncertainty: 'off' });
+    }
+    const s = this.attributionState;
+    s.totals.corrections++;
+    const noReliable = reason => {
+      s.totals.noReliable++;
+      const out = make({ mode: 'learned', active: true, applied: false, target: null, reason, uncertainty: 'high' });
+      s.last = this._cleanAttribution(out);
+      return out;
+    };
+    if (!analysis || !analysis.changed || !Array.isArray(analysis.spans)) return noReliable('no-reply-analysis');
+    const spans = analysis.spans.filter(sp => sp && ((sp.oldKeys || []).length || (sp.newKeys || []).length));
+    if (!spans.length) return noReliable('no-changed-span');
+    const isLex = k => this.language._isLexicalKey(k);
+    const unique = arr => [...new Set(arr)];
+    const originalSet = new Set(this.language.keyList(originalText).filter(isLex));
+    const correctedSet = new Set(this.language.keyList(correctedText).filter(isLex));
+    const spanOld = unique(spans.flatMap(sp => (sp.oldKeys || []).filter(isLex)));
+    const spanNew = unique(spans.flatMap(sp => (sp.newKeys || []).filter(isLex)));
+    const wrongKeys = spanOld.filter(k => !correctedSet.has(k)).slice(0, 8);
+    const rightKeys = spanNew.filter(k => !originalSet.has(k)).slice(0, 8);
+    const spanTypes = unique(spans.map(sp => sp.type).filter(Boolean)).slice(0, 8);
+    const origin = trace?.origin || trace?.origins?.[0] || trace?.strategy || msg?.replyKind || null;
+    const strategy = trace?.strategy || msg?.replyKind || null;
+    const docIds = (trace?.docIds || msg?.provenance || []).filter(x => typeof x === 'string').slice(0, 8);
+    const constraintIds = (trace?.constraintRuleIds || []).filter(x => typeof x === 'string').slice(0, 8);
+    const subgoalIds = (trace?.subgoalIds || []).filter(x => typeof x === 'string').slice(0, 8);
+    const causalId = typeof trace?.causalId === 'string' ? trace.causalId.slice(0, 60) : null;
+    const traceLower = msg?.hedged ? 0.15 : 0;
+    const magnitudePenalty = analysis.magnitude === 'major' ? 0.20 : (analysis.magnitude === 'punctuation' ? 0.10 : 0);
+    const spanPenalty = Math.min(0.25, 0.04 * Math.max(0, spans.length - 1));
+    const base = { mode: 'learned', active: true, applied: true, origin, strategy, docIds, constraintIds, subgoalIds, causalId, spanTypes };
+    const eventId = 'at_' + this.seq + '_' + s.totals.corrections;
+    const prov = { ...provenanceBase, eventId };
+    if (wrongKeys.length) {
+      const confidence = Math.max(0.20, Math.min(0.90, 0.82 - magnitudePenalty - spanPenalty - traceLower));
+      const uncertainty = confidence >= 0.70 ? 'low' : (confidence >= 0.45 ? 'moderate' : 'high');
+      for (const k of wrongKeys) {
+        const prev = s.keys[k];
+        s.keys[k] = { wrong: (prev?.wrong || 0) + 1, lastTurn: this.seq, lastAt: now, lastEvent: s.totals.corrections };
+      }
+      const entries = Object.entries(s.keys);
+      if (entries.length > bounds.maxKeys) {
+        s.keys = Object.fromEntries(entries.sort((a, b) => b[1].wrong - a[1].wrong || (b[1].lastEvent ?? -1) - (a[1].lastEvent ?? -1) || (b[1].lastTurn ?? -1) - (a[1].lastTurn ?? -1) || a[0].localeCompare(b[0])).slice(0, bounds.maxKeys));
+      }
+      const out = make({ ...base, target: 'keys', reason: 'key-localized-attribution', wrongKeys, rightKeys, confidence, uncertainty }, prov);
+      s.totals.attributed++;
+      s.totals.keyAttributions++;
+      s.events.push(this._cleanAttribution(out));
+      while (s.events.length > bounds.maxEvents) s.events.shift();
+      s.last = this._cleanAttribution(out);
+      return out;
+    }
+    if (origin) {
+      const confidence = Math.max(0.15, Math.min(0.70, 0.45 - magnitudePenalty - spanPenalty - traceLower));
+      const uncertainty = confidence >= 0.45 ? 'moderate' : 'high';
+      const prev = s.origins[origin];
+      s.origins[origin] = { wrong: (prev?.wrong || 0) + 1, lastTurn: this.seq, lastAt: now, lastEvent: s.totals.corrections };
+      const entries = Object.entries(s.origins);
+      if (entries.length > bounds.maxOrigins) {
+        s.origins = Object.fromEntries(entries.sort((a, b) => b[1].wrong - a[1].wrong || (b[1].lastEvent ?? -1) - (a[1].lastEvent ?? -1) || (b[1].lastTurn ?? -1) - (a[1].lastTurn ?? -1) || a[0].localeCompare(b[0])).slice(0, bounds.maxOrigins));
+      }
+      const out = make({ ...base, target: 'origin', reason: 'origin-fallback-attribution', wrongKeys: [], rightKeys, confidence, uncertainty }, prov);
+      s.totals.attributed++;
+      s.totals.originAttributions++;
+      s.events.push(this._cleanAttribution(out));
+      while (s.events.length > bounds.maxEvents) s.events.shift();
+      s.last = this._cleanAttribution(out);
+      return out;
+    }
+    return noReliable('no-wrong-key-or-origin');
+  }
+
+  attributionSummary() {
+    const on = !!this.settings.features.errorAttribution;
+    const s = this.attributionState;
+    const last = s.last ? {
+      target: s.last.target, reason: s.last.reason, origin: s.last.origin, strategy: s.last.strategy,
+      wrongKeyCount: s.last.wrongKeys.length, rightKeyCount: s.last.rightKeys.length,
+      spanTypes: s.last.spanTypes.slice(), originCount: s.last.origin ? 1 : 0,
+      docIdCount: s.last.docIds.length, constraintIdCount: s.last.constraintIds.length,
+      subgoalIdCount: s.last.subgoalIds.length, causalId: s.last.causalId,
+      confidence: s.last.confidence, uncertainty: s.last.uncertainty
+    } : null;
+    return {
+      mode: on ? 'learned' : 'off', active: on,
+      eventCount: s.events.length, keyCount: Object.keys(s.keys).length, originCount: Object.keys(s.origins).length,
+      totals: { ...s.totals }, bounds: this._attributionBounds(),
+      keys: on ? Object.entries(s.keys).sort((a, b) => b[1].wrong - a[1].wrong || a[0].localeCompare(b[0])).slice(0, 8).map(([wrongKey, v]) => ({ wrongKeyLength: wrongKey.length, wrong: v.wrong, lastTurn: v.lastTurn ?? null })) : [],
+      origins: on ? Object.entries(s.origins).sort((a, b) => b[1].wrong - a[1].wrong || a[0].localeCompare(b[0])).slice(0, 8).map(([origin, v]) => ({ origin, wrong: v.wrong, lastTurn: v.lastTurn ?? null })) : [],
+      last
     };
   }
 
@@ -1270,7 +1462,7 @@ export class Brain {
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
       neuralMode: this.settings.neuralMode, entityProfile, wmProfile, replayProfile,
-      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, calibrationOutcome: this._calibrationOutcome() }
+      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, calibrationOutcome: this._calibrationOutcome(), attributionState: this.attributionState }
     });
     const calibration = result.calibration || null;
     const inquiry = resolvedInquiry
@@ -1309,6 +1501,9 @@ export class Brain {
         constraints: c.constraint || null, constraintFactor: c.constraintFactor ?? 1,         constraintFactorNormalized: c.constraintFactorNormalized ?? 1,
         causal: c.causal || null, causalFactor: c.causalFactor ?? 1, causalFactorNormalized: c.causalFactorNormalized ?? 1,
         competitionFactor: c.competitionFactor ?? 1,
+        attributionFactor: c.attributionFactor ?? 1, attributionFactorNormalized: c.attributionFactorNormalized ?? 1,
+        attributionReason: c.attributionReason || null, attributionOrigin: c.attributionOrigin || null,
+        attributionWrongKeys: (c.attributionMatchedKeys || []).slice(),
         refinementFactor: c.refinementFactor ?? 1, refinementIssues: (c.refinementIssues || []).slice(),
         abstraction: +(c.abstractionFit ?? 0).toFixed(2), bindings: c.bindings || [],
         relation: c.relation || null, phrase: c.phrase || null, role: c.role || null, agreement: c.agreement || null, analogy: c.analogy || null, contradiction: c.contradiction || null,
@@ -1349,6 +1544,7 @@ export class Brain {
       outcome: outcomePrediction,
       outcomeState: this.language.outcomeSummary ? this.language.outcomeSummary() : null,
       refinement: result.refinement || null,
+      attribution: this.attributionSummary(),
       senseSummary: result.senseSummary || null,
       abstractions: result.abstractions || null,
       relations: result.relations || null,
@@ -1443,6 +1639,18 @@ export class Brain {
         sequenceCount: result.causal.sequenceCount, reason: result.causal.reason
       } : null,
       outcomePrediction,
+      decisionTrace: {
+        turn: this.seq, seed: useSeed,
+        origin: (chosen.origins && chosen.origins[0]) || chosen.kind || null,
+        origins: (chosen.origins || []).slice(0, 5), strategy: chosen.kind || null,
+        docIds: (chosen.experienceIds || []).slice(0, 8),
+        constraintRuleIds: result.constraints?.active && Array.isArray(result.constraints.matchedRules)
+          ? result.constraints.matchedRules.map(r => r.id).filter(Boolean).slice(0, 8) : [],
+        subgoalIds: result.subgoals?.active && result.subgoals.frameId ? [result.subgoals.frameId].slice(0, 8) : [],
+        causalId: result.causal?.active ? (result.causal.top?.id || result.causal.hypothesisId || null) : null,
+        refinementIssues: (chosen.refinementIssues || []).slice(),
+        competitionApplied: !!(result.competition?.applied && result.competition?.winner === chosen.text)
+      },
       refinement: result.refinement?.active ? {
         rounds: result.refinement.rounds, changed: !!result.refinement.changed,
         stopReason: result.refinement.stopReason, penalizedCount: result.refinement.penalizedCount
@@ -1504,6 +1712,10 @@ export class Brain {
     for (const g of res.record.guidance) this.tokenizer.learn(g.text);
     this.rebuild();
     this.lastNeuralFeedback = this._feedback(prompt, res.record.reply, { reward: 1.0 });
+    const attribution = this._recordErrorAttribution({
+      msg, input: prompt, originalText: msg.text, correctedText: res.record.reply,
+      analysis: res.analysis, recordId: res.record.id, now
+    });
     msg.originalText = msg.originalText || msg.text;
     msg.text = res.record.reply;
     msg.kind = 'corrected';
@@ -1539,7 +1751,8 @@ export class Brain {
     this._rememberOutput(res.record.reply);
     this._markCalibrationMistake({ inputKey: this._calibrationKey(prompt), now, reason: 'correction' });
     void parsed;
-    return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback };
+    if (this.lastDiagnostics) this.lastDiagnostics.attribution = this.attributionSummary();
+    return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback, attribution };
   }
 
   // --- persistence --------------------------------------------------------
@@ -1563,6 +1776,7 @@ export class Brain {
       replay: this._replaySnapshot(),
       calibration: this._calibrationSnapshot(),
       inquiry: this._inquirySnapshot(),
+      attribution: this._attributionSnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -1601,6 +1815,7 @@ export class Brain {
     brain._restoreReplay(save.replay);
     brain._restoreCalibration(save.calibration);
     brain._restoreInquiry(save.inquiry);
+    brain._restoreAttribution(save.attribution);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -1639,6 +1854,7 @@ export class Brain {
       novelty: this.language.noveltySummary ? this.language.noveltySummary() : null,
       calibration: this.calibrationSummary(),
       inquiry: this.inquirySummary(),
+      attribution: this.attributionSummary(),
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,
       entityContinuity: this.entityContinuitySummary(),
