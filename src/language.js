@@ -89,6 +89,12 @@ export class LanguageModel {
     this.timeline = new Map();       // canonical input key -> validity-interval claims
     this.temporalNowMs = null;
     this.temporalEventCount = 0;
+    this.consolidations = [];
+    this.consolidationByInput = new Map();
+    this.interference = [];
+    this.interferenceByInput = new Map();
+    this.keyDocCounts = new Map();
+    this.inquiryFrames = [];
     this.episodic = {
       postings: new Map(), docById: new Map(), docTags: new Map(), docConceptTags: new Map(),
       docOrder: new Map(), dirtyConcept: new Set(), updates: 0, conceptUpdates: 0, lastQuery: null
@@ -2222,6 +2228,7 @@ export class LanguageModel {
     this._buildBeliefs();
     this._buildSources();
     this._buildTemporal();
+    this._buildConsolidations();
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
     this.totals.guidanceRecords = this.docs.filter(d => d.guidanceKeys.length).length;
@@ -2852,6 +2859,113 @@ export class LanguageModel {
       }
     }
     return best;
+  }
+
+  // Feature 19: semantic consolidation. Repeated cross-episode input→reply
+  // key associations are derived with distinct-experience support, purity,
+  // confidence and recoverable document provenance. Raw guidance is never an
+  // input or reply key here; corrections and withdrawals rebuild the result.
+  _buildConsolidations() {
+    this.consolidations = [];
+    this.consolidationByInput = new Map();
+    if (!this.features.semanticConsolidation) return;
+    const stats = new Map();
+    for (const doc of this.docs) {
+      const inKeys = [...new Set((doc.inputKeys || []).filter(k => this._isLexicalKey(k)))].slice(0, 12);
+      const outKeys = [...new Set((doc.replyKeys || []).filter(k => this._isLexicalKey(k)))].slice(0, 16);
+      if (!inKeys.length || !outKeys.length) continue;
+      for (const ik of inKeys) {
+        let g = stats.get(ik);
+        if (!g) { g = { inputKey: ik, inputDocs: new Set(), variants: new Map() }; stats.set(ik, g); }
+        g.inputDocs.add(doc.id);
+        for (const rk of outKeys) {
+          // Identity copies are not cross-episode associations and would make
+          // every reply containing a query word look consolidated.
+          if (rk === ik) continue;
+          let v = g.variants.get(rk);
+          if (!v) { v = { replyKey: rk, docs: new Set(), guided: 0, replies: new Set() }; g.variants.set(rk, v); }
+          v.docs.add(doc.id);
+          if (doc.guidanceKeys?.length) v.guided++;
+          if (v.replies.size < 4) v.replies.add(String(doc.rec.reply || '').slice(0, 120));
+        }
+      }
+    }
+    const entries = [];
+    for (const g of stats.values()) {
+      const total = g.inputDocs.size;
+      if (total < 2) continue;
+      for (const v of g.variants.values()) {
+        const support = v.docs.size;
+        if (support < 2) continue;
+        const exceptionsCount = Math.max(0, total - support);
+        const otherDocs = [...g.inputDocs].filter(id => !v.docs.has(id));
+        const confidence = (support + 1) / (support + exceptionsCount + 2);
+        entries.push({
+          id: g.inputKey + '=>' + v.replyKey, inputKey: g.inputKey, replyKey: v.replyKey,
+          support, totalDocs: total, exceptionsCount, exceptionDocIds: otherDocs.slice(0, 6),
+          purity: +(support / total).toFixed(4), confidence: +confidence.toFixed(4),
+          docIds: [...v.docs].slice(0, 8), guidedDocs: v.guided, replyExamples: [...v.replies]
+        });
+      }
+    }
+    entries.sort((a, b) => b.support - a.support || b.confidence - a.confidence || a.inputKey.localeCompare(b.inputKey) || a.replyKey.localeCompare(b.replyKey));
+    this.consolidations = entries.slice(0, 400);
+    for (const e of this.consolidations) {
+      if (!this.consolidationByInput.has(e.inputKey)) this.consolidationByInput.set(e.inputKey, []);
+      this.consolidationByInput.get(e.inputKey).push(e);
+    }
+  }
+
+  consolidationProfile(inputKeys = []) {
+    const keys = [...new Set((inputKeys || []).filter(k => this._isLexicalKey(k)))].slice(0, 16);
+    if (!this.features.semanticConsolidation) {
+      return { mode: 'off', keys: [], entryCount: 0, reason: 'feature-off' };
+    }
+    const found = [];
+    for (const k of keys) {
+      for (const e of (this.consolidationByInput.get(k) || []).slice(0, 4)) {
+        found.push({ inputKey: k, replyKey: e.replyKey, support: e.support, confidence: e.confidence, purity: e.purity, exceptionsCount: e.exceptionsCount, docIds: e.docIds.slice() });
+      }
+    }
+    found.sort((a, b) => b.confidence - a.confidence || b.support - a.support || a.inputKey.localeCompare(b.inputKey) || a.replyKey.localeCompare(b.replyKey));
+    return { mode: 'consolidated', keys: found.slice(0, 12), entryCount: found.length, reason: found.length ? 'consolidated-links' : 'no-consolidated-links' };
+  }
+
+  consolidationCandidate(inputKeys = [], replyText = '', { gain = 0.5 } = {}) {
+    if (!this.features.semanticConsolidation) return { mode: 'off', factor: 1, score: 0, coverage: 0, matched: [], reason: 'feature-off' };
+    const qKeys = [...new Set((inputKeys || []).filter(k => this._isLexicalKey(k)))].slice(0, 12);
+    const rKeys = new Set(this.keyList(replyText).filter(k => this._isLexicalKey(k)));
+    if (!qKeys.length || !rKeys.size) return { mode: 'consolidated', factor: 1, score: 0, coverage: 0, matched: [], reason: 'no-content-keys' };
+    const matched = [];
+    for (const k of qKeys) {
+      const entries = this.consolidationByInput.get(k) || [];
+      let best = null;
+      for (const e of entries) {
+        if (!rKeys.has(e.replyKey)) continue;
+        if (!best || e.support > best.support || (e.support === best.support && e.confidence > best.confidence)) best = e;
+      }
+      if (best) matched.push({ inputKey: k, replyKey: best.replyKey, support: best.support, confidence: best.confidence, purity: best.purity, exceptionsCount: best.exceptionsCount, docIds: best.docIds.slice() });
+    }
+    if (!matched.length) return { mode: 'consolidated', factor: 1, score: 0, coverage: 0, matched: [], reason: 'no-consolidated-links' };
+    const coverage = matched.length / qKeys.length;
+    const meanConfidence = matched.reduce((n, m) => n + m.confidence, 0) / matched.length;
+    const score = Math.max(0, Math.min(1, coverage * meanConfidence));
+    return { mode: 'consolidated', factor: +(1 + gain * score).toFixed(4), score: +score.toFixed(4), coverage: +coverage.toFixed(4), matched: matched.slice(0, 6), reason: 'consolidated-support' };
+  }
+
+  consolidationSummary(inputKeys = null) {
+    if (!this.features.semanticConsolidation) return { mode: 'off', entryCount: 0, keyCount: 0, entries: [], profile: null };
+    const keys = new Set();
+    for (const e of this.consolidations) keys.add(e.inputKey);
+    return {
+      mode: 'consolidated', entryCount: this.consolidations.length, keyCount: keys.size,
+      entries: this.consolidations.slice(0, 12).map(e => ({
+        id: e.id, inputKey: e.inputKey, replyKey: e.replyKey, support: e.support, totalDocs: e.totalDocs,
+        purity: e.purity, confidence: e.confidence, exceptionsCount: e.exceptionsCount,
+        exceptionDocIds: e.exceptionDocIds.slice(), docIds: e.docIds.slice(), guidedDocs: e.guidedDocs
+      })),
+      profile: inputKeys ? this.consolidationProfile(inputKeys) : null
+    };
   }
 
   sourceSummary() {

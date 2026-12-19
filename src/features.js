@@ -20,7 +20,13 @@ export const FEATURE_KEYS = Object.freeze([
   'temporalKnowledge',
   'entityContinuity',
   'workingMemory',
-  'episodicIndexing'
+  'episodicIndexing',
+  'semanticConsolidation',
+  'interferenceManagement',
+  'spacedReplay',
+  'noveltyDetection',
+  'calibratedUncertainty',
+  'informationSeeking'
 ]);
 
 export const FEATURE_DEFAULTS = Object.freeze({
@@ -41,7 +47,13 @@ export const FEATURE_DEFAULTS = Object.freeze({
   temporalKnowledge: true,
   entityContinuity: true,
   workingMemory: true,
-  episodicIndexing: true
+  episodicIndexing: true,
+  semanticConsolidation: true,
+  interferenceManagement: true,
+  spacedReplay: true,
+  noveltyDetection: true,
+  calibratedUncertainty: true,
+  informationSeeking: true
 });
 
 export function normalizeFeatureFlags(raw) {

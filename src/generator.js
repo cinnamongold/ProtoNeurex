@@ -30,6 +30,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   sourceNeutral: 0.65,
   entityGain: 1.0,
   wmGain: 0.8,
+  consolidationGain: 0.5,
   temporalGain: 0.5,
   temporalStalePenalty: 0.75,
   selectionTemperature: 0.48
@@ -721,6 +722,14 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       if (strength > 0) wmFactor = 1 + cfg.wmGain * strength;
     }
     c.wmFactor = +wmFactor.toFixed(4);
+    // Semantic consolidation: repeated cross-episode input→reply associations
+    // boost replies that agree with consolidated links; rare exceptions and
+    // missing evidence stay neutral or lower-confidence, never erased.
+    const consolidation = typeof language.consolidationCandidate === 'function'
+      ? language.consolidationCandidate(inputKeys, c.text, { gain: cfg.consolidationGain })
+      : { mode: 'off', factor: 1, score: 0, coverage: 0, matched: [], reason: 'unavailable' };
+    c.consolidation = consolidation;
+    c.consolidationFactor = consolidation.factor;
     // Source reliability weights supporting citations by their observed
     // confirmation/correction history. Unknown or uncited sources stay 1.
     const source = language.features?.sourceReliability && typeof language.sourceWeightFor === 'function'
@@ -754,6 +763,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       * temporalFactor
       * entityFactor
       * wmFactor
+      * c.consolidationFactor
       * source.factor
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
@@ -860,6 +870,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     paths: typeof language.multiHopSummary === 'function' ? language.multiHopSummary(inputKeys) : null,
     contradictions: typeof language.contradictionSummary === 'function' ? language.contradictionSummary(inputKeys, prevKeys) : null,
     beliefs: typeof language.beliefSummary === 'function' ? language.beliefSummary() : null,
+    consolidation: typeof language.consolidationSummary === 'function' ? language.consolidationSummary(inputKeys) : null,
     sources: typeof language.sourceSummary === 'function' ? language.sourceSummary() : null,
     temporal: typeof language.temporalSummary === 'function' ? language.temporalSummary(inputText, temporalQuery.queryTime) : null,
     entities: entityProfile || null,

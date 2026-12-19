@@ -98,6 +98,9 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       if (c.wm) {
         out.wm = { mode: c.wm.mode, overlap: c.wm.overlap, strength: c.wm.strength, matchedKeyCount: (c.wm.matchedKeys || []).length, matchedInputCount: (c.wm.matchedInput || []).length, olderGoalTurns: (c.wm.olderGoalTurns || []).slice(), unresolved: c.wm.unresolved };
       }
+      if (c.consolidation) {
+        out.consolidation = { mode: c.consolidation.mode, factor: c.consolidation.factor, score: c.consolidation.score, coverage: c.consolidation.coverage, matchedCount: (c.consolidation.matched || []).length, reason: c.consolidation.reason };
+      }
       if (Array.isArray(out.sources)) out.sources = out.sources.map(() => 'redacted');
       return out;
     });
@@ -166,6 +169,15 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
         priorTurns: copy.entities.priorTurns, currentTurn: copy.entities.currentTurn, minConfidence: copy.entities.minConfidence
       };
     }
+    if (copy.consolidation) {
+      copy.consolidation = {
+        mode: copy.consolidation.mode, entryCount: copy.consolidation.entryCount, keyCount: copy.consolidation.keyCount,
+        profile: copy.consolidation.profile ? {
+          mode: copy.consolidation.profile.mode, entryCount: copy.consolidation.profile.entryCount,
+          keyCount: (copy.consolidation.profile.keys || []).length, reason: copy.consolidation.profile.reason
+        } : null
+      };
+    }
     if (copy.workingMemory) {
       copy.workingMemory = {
         mode: copy.workingMemory.mode, active: !!copy.workingMemory.active,
@@ -232,6 +244,15 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
   const redactStats = stats => {
     if (!stats || typeof stats !== 'object') return stats;
     const s = JSON.parse(JSON.stringify(stats));
+    if (s.consolidation) {
+      s.consolidation = {
+        mode: s.consolidation.mode, entryCount: s.consolidation.entryCount, keyCount: s.consolidation.keyCount,
+        profile: s.consolidation.profile ? {
+          mode: s.consolidation.profile.mode, entryCount: s.consolidation.profile.entryCount,
+          keyCount: (s.consolidation.profile.keys || []).length, reason: s.consolidation.profile.reason
+        } : null
+      };
+    }
     if (s.beliefs) {
       s.beliefs = {
         mode: s.beliefs.mode, inputs: s.beliefs.inputs, claims: s.beliefs.claims,
