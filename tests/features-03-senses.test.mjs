@@ -109,6 +109,22 @@ test('senses update dynamically as new experiences arrive and stay bounded', () 
   assert.ok(bounded.length >= 3);
 });
 
+test('regression: identical input with contradictory replies does not activate a tied sense', () => {
+  const b = new Brain({ seed: 41 });
+  b.teach({ input: 'kavo signal', replyText: 'amber light' });
+  b.teach({ input: 'kavo signal', replyText: 'cobalt bell' });
+  const profile = b.language.senseProfile(b.language.keyList('kavo signal'), []);
+  assert.deepEqual(profile.active, [], 'ambiguous context must not pick a sense arbitrarily');
+  for (let seed = 1; seed <= 4; seed++) {
+    b.recentOutputs = [];
+    b.chat = [];
+    b.respond('kavo signal', { seed });
+    const texts = (b.lastDiagnostics.candidates || []).map(c => c.text);
+    assert.ok(texts.includes('amber light') && texts.includes('cobalt bell'));
+    assert.equal(b.lastDiagnostics.selection.ambiguous, true);
+  }
+});
+
 test('sense state survives a save round trip and feature off persists', () => {
   const b = trained();
   const before = b.language.senseSummary(['kora']);

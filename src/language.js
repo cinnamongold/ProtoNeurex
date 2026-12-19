@@ -254,7 +254,10 @@ export class LanguageModel {
       const scored = list.map(s => ({ sense: s, match: sparseCosine(ctx, s.prototype) }));
       scored.sort((a, b) => b.match - a.match || a.sense.id.localeCompare(b.sense.id));
       const best = scored[0], second = scored[1] || { match: 0 };
-      if (best.match < 0.05) continue;
+      // A sense is active only when the context actually distinguishes it from
+      // the alternatives. Equal matches (for example an identical input with
+      // contradictory replies) must not pick a sense arbitrarily.
+      if (best.match < 0.05 || best.match - second.match < 0.04) continue;
       const sum = scored.reduce((n, x) => n + x.match, 0) || 1;
       active.push({
         key, senseId: best.sense.id, match: +best.match.toFixed(4), margin: +(best.match - second.match).toFixed(4),
@@ -522,15 +525,25 @@ export class LanguageModel {
       }
       if (!ok) continue;
       const released = [];
+      const fits = [];
       for (const slot of relation.slots) {
         const k = inputKeys[slot.inputPos];
         if (!k || !k.trim()) { ok = false; break; }
         if (!slot.values.includes(k)) released.push(slot.inputPos);
+        if (this.features.conceptAbstraction) {
+          let sum = 0, n = 0;
+          for (const v of slot.values.slice(0, 12)) {
+            const f = this.abstractionFit(v, k);
+            if (f !== 0) { sum += f; n++; }
+          }
+          if (n) fits.push(sum / n);
+        }
       }
       if (!ok) continue;
-      matches.push({ relation, closed, released });
+      const classFit = fits.length ? Math.max(-1, Math.min(1, fits.reduce((a, b) => a + b, 0) / fits.length)) : 0;
+      matches.push({ relation, closed, released, classFit });
     }
-    matches.sort((a, b) => b.relation.support - a.relation.support || b.closed - a.closed || a.relation.id.localeCompare(b.relation.id));
+    matches.sort((a, b) => b.classFit - a.classFit || b.relation.support - a.relation.support || b.closed - a.closed || a.relation.id.localeCompare(b.relation.id));
     return matches;
   }
 
@@ -558,6 +571,7 @@ export class LanguageModel {
         anchors: m.relation.anchors.map(a => ({ inputPos: a.inputPos, role: a.role, keys: a.keys.slice(0, 8) })),
         slots: m.relation.slots.map(s => ({ inputPos: s.inputPos, role: s.role, replyPositions: s.replyPositions.slice(), open: s.open, known: s.values.includes(keys[s.inputPos]) || s.values.slice(0, 4) })),
         released: m.released.slice(),
+        abstractionFit: +m.classFit.toFixed(2),
         support: m.relation.support,
         docIds: m.relation.docIds.slice(0, 6),
         inputPattern: m.relation.inputPattern,

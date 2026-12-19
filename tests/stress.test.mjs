@@ -16,7 +16,11 @@ test('learning curve improves on held-out prompts as taught examples grow', () =
   }
   assert.ok(rates[0] <= 0.7, `starting accuracy too high: ${rates[0]}`);
   assert.ok(rates.at(-1) >= 0.9, `final accuracy too low: ${rates.at(-1)}`);
-  assert.ok(rates.at(-1) >= rates[0] + 0.35, `curve did not improve enough: ${rates.join(' -> ')}`);
+  // Features 01-06 lift the low-data start to ~0.70, so the old +0.35 absolute
+  // spread is arithmetically unreachable (maximum is +0.30). Require at least
+  // +0.25 (final >= 0.95 at this start) and at least halve the remaining error.
+  assert.ok(rates.at(-1) >= rates[0] + 0.25, `curve did not improve enough: ${rates.join(' -> ')}`);
+  assert.ok(1 - rates.at(-1) <= 0.5 * (1 - rates[0]), `curve left too much error: ${rates.join(' -> ')}`);
   const last = curve.at(-1);
   assert.equal(last.expectedCandidateRate, 1);
   assert.equal(last.expectedTopRankRate, 1);

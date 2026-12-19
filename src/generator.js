@@ -252,14 +252,15 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   // substitution map, closed input positions are typed anchors and the open
   // object slot can be filled by a new member.
   if (typeof language.matchRelations === 'function') {
-    for (const { relation, closed, released } of language.matchRelations(inputKeys)) {
+    for (const { relation, closed, released, classFit = 0 } of language.matchRelations(inputKeys)) {
       const text = language.applyRelation(relation, inputKeys, segByKey);
       const topRel = focus[0]?.score || 0;
-      const base = (1.05 + 0.15 * Math.log1p(relation.support) + 0.1 * closed) * (1 + cfg.relationGain);
+      const relClassFactor = classFit > 0 ? 1 + cfg.abstractionGain * classFit : (classFit < 0 ? Math.max(0.35, 1 - cfg.abstractionGain * 0.5 * Math.abs(classFit)) : 1);
+      const base = (1.05 + 0.15 * Math.log1p(relation.support) + 0.1 * closed) * (1 + cfg.relationGain) * relClassFactor;
       push(text, 'analogy', base, relation.docIds, {
-        origin: 'relation', baseRelevance: topRel,
+        origin: 'relation', baseRelevance: topRel, abstractionFit: classFit,
         relation: {
-          id: relation.id, anchors: closed, support: relation.support,
+          id: relation.id, anchors: closed, support: relation.support, abstractionFit: +classFit.toFixed(2),
           slots: relation.slots.map(s => ({ inputPos: s.inputPos, role: s.role, replyPositions: s.replyPositions.slice(), released: released.includes(s.inputPos) })),
           docIds: relation.docIds.slice(0, 6), inputPattern: relation.inputPattern, replyPattern: relation.replyPattern
         }
