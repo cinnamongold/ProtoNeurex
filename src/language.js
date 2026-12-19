@@ -97,6 +97,9 @@ export class LanguageModel {
     this.inquiryFrames = [];
     this.goalHypotheses = [];
     this.subgoalFrames = [];
+    this.constraintRules = [];
+    this.constraintImplications = [];
+    this.constraintCooc = new Map();
     this.episodic = {
       postings: new Map(), docById: new Map(), docTags: new Map(), docConceptTags: new Map(),
       docOrder: new Map(), dirtyConcept: new Set(), updates: 0, conceptUpdates: 0, lastQuery: null
@@ -2236,6 +2239,7 @@ export class LanguageModel {
     this._buildInquiries();
     this._buildGoalHypotheses();
     this._buildSubgoalFrames();
+    this._buildConstraints();
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
     this.totals.guidanceRecords = this.docs.filter(d => d.guidanceKeys.length).length;
@@ -3717,6 +3721,200 @@ export class LanguageModel {
         components: f.components.map(c => ({ skeleton: c.skeleton.slice(), sig: c.sig, replyKey: c.replyKey, replyText: c.replyText, support: c.support, docIds: c.docIds.slice() }))
       })),
       bounds: { maxFrames: 64, maxSubgoals: 8, subgoalGain: 0.4 }
+    };
+  }
+
+  // Feature 27: constraint propagation. Constraints are mined from repeated
+  // observed input-key pairs that reliably require a learned reply key, and
+  // from reply-key co-occurrence implications. Consequences propagate by
+  // bounded forward chaining across required keys. Rules with weak support
+  // are not invented; conflicting learned requirements are reported instead
+  // of enforced.
+  _constraintLexical(keys) {
+    return (keys || []).filter(k => this._isLexicalKey(k));
+  }
+
+  _buildConstraints() {
+    this.constraintRules = [];
+    this.constraintImplications = [];
+    this.constraintCooc = new Map();
+    if (!this.features.constraintPropagation) return;
+    const docs = this.docs.slice(0, 512);
+    const pairStats = new Map();
+    const replySingle = new Map();
+    const replyCooc = new Map();
+    for (const d of docs) {
+      const inKeys = [...new Set(this._constraintLexical(d.inputKeys))];
+      const inSet = new Set(inKeys);
+      const repKeys = [...new Set(this._constraintLexical(d.replyKeys))];
+      for (const k of repKeys) replySingle.set(k, (replySingle.get(k) || 0) + 1);
+      for (let i = 0; i < repKeys.length; i++) {
+        for (let j = i + 1; j < repKeys.length; j++) {
+          const pk = repKeys[i] < repKeys[j] ? repKeys[i] + '||' + repKeys[j] : repKeys[j] + '||' + repKeys[i];
+          let c = replyCooc.get(pk);
+          if (!c) { c = { a: repKeys[i], b: repKeys[j], support: 0, docIds: [] }; replyCooc.set(pk, c); }
+          c.support++;
+          if (c.docIds.length < 8) c.docIds.push(d.id);
+        }
+      }
+      // Input-key pair observations (unordered, distinct lexical keys).
+      for (let i = 0; i < inKeys.length; i++) {
+        for (let j = i + 1; j < inKeys.length; j++) {
+          const a = inKeys[i], b = inKeys[j];
+          const pk = a < b ? a + '||' + b : b + '||' + a;
+          let st = pairStats.get(pk);
+          if (!st) { st = { a, b, total: 0, maxKeys: 0, replies: new Map() }; pairStats.set(pk, st); }
+          st.total++;
+          st.maxKeys = Math.max(st.maxKeys, inKeys.length);
+          for (const r of repKeys) {
+            // Echoed input keys are not learned consequences of a constraint.
+            if (r === a || r === b || inSet.has(r)) continue;
+            let rv = st.replies.get(r);
+            if (!rv) { rv = { support: 0, docIds: [] }; st.replies.set(r, rv); }
+            rv.support++;
+            if (rv.docIds.length < 8) rv.docIds.push(d.id);
+          }
+        }
+      }
+    }
+    this.constraintCooc = replyCooc;
+    const rules = [];
+    for (const st of pairStats.values()) {
+      if (st.total < 2) continue;
+      // A two-key antecedent must cover at least half of the observed input
+      // key set; short cue phrases qualify, incidental pairs inside long
+      // sentences are not treated as constraints.
+      if (2 / Math.max(1, st.maxKeys) < 0.5) continue;
+      for (const [consequent, rv] of st.replies) {
+        const confidence = rv.support / st.total;
+        if (rv.support < 2 || confidence < 0.8) continue;
+        rules.push({
+          kind: 'require', antecedent: [st.a, st.b].sort(), consequent,
+          support: rv.support, total: st.total, confidence: +confidence.toFixed(4),
+          docIds: rv.docIds.slice(0, 8)
+        });
+      }
+    }
+    // More specific antecedents (fewer total observations) come first so a
+    // bounded rule table keeps discriminative cue constraints over generic
+    // word-pair associations.
+    rules.sort((a, b) => b.confidence - a.confidence || a.total - b.total || b.support - a.support || a.antecedent.join('|').localeCompare(b.antecedent.join('|')) || a.consequent.localeCompare(b.consequent));
+    this.constraintRules = rules.slice(0, 512).map((r, i) => ({ ...r, id: 'cr_' + i }));
+    // Reply-key implications: whenever x occurred in learned replies, y also
+    // occurred with high observed confidence. These are consistency rules, not
+    // claims about the world; propagation uses them only to check candidates.
+    const implications = [];
+    for (const c of replyCooc.values()) {
+      const totalA = replySingle.get(c.a) || 0;
+      const totalB = replySingle.get(c.b) || 0;
+      if (totalA >= 2 && c.support >= 2 && c.support / totalA >= 0.85) {
+        implications.push({ from: c.a, to: c.b, support: c.support, total: totalA, confidence: +(c.support / totalA).toFixed(4), docIds: c.docIds.slice(0, 8) });
+      }
+      if (totalB >= 2 && c.support >= 2 && c.support / totalB >= 0.85) {
+        implications.push({ from: c.b, to: c.a, support: c.support, total: totalB, confidence: +(c.support / totalB).toFixed(4), docIds: c.docIds.slice(0, 8) });
+      }
+    }
+    implications.sort((a, b) => b.confidence - a.confidence || b.support - a.support || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+    this.constraintImplications = implications.slice(0, 512).map((r, i) => ({ ...r, id: 'ci_' + i }));
+  }
+
+  constraintProfile(inputKeys = []) {
+    const bounds = { maxRules: 512, maxImplications: 512, maxDepth: 4, maxRequired: 12, constraintGain: 0.6 };
+    const off = { mode: 'off', active: false, reason: 'feature-off', ruleCount: 0, implicationCount: 0, matchedRules: [], requiredKeys: [], propagated: [], conflicts: [], conflict: false, decisive: false, applied: false, confidence: 0, uncertainty: 'off', bounds };
+    if (!this.features.constraintPropagation) return off;
+    const q = new Set(this._constraintLexical(inputKeys));
+    const matched = this.constraintRules.filter(r => r.antecedent.every(k => q.has(k)));
+    const base = { ...off, mode: 'constraints', ruleCount: this.constraintRules.length, implicationCount: this.constraintImplications.length };
+    if (!this.constraintRules.length && !this.constraintImplications.length) return { ...base, reason: 'no-learned-constraints', uncertainty: 'none' };
+    if (!matched.length) return { ...base, reason: 'no-matching-constraints', uncertainty: 'none' };
+    const required = new Map();
+    const matchedRules = matched.slice(0, 12).map(r => {
+      required.set(r.consequent, { key: r.consequent, confidence: r.confidence, support: r.support, ruleId: r.id, origin: 'require', docIds: r.docIds.slice(0, 4) });
+      return { id: r.id, antecedent: r.antecedent.slice(), consequent: r.consequent, support: r.support, total: r.total, confidence: r.confidence, docIds: r.docIds.slice(0, 6) };
+    });
+    const propagated = [];
+    let frontier = [...required.keys()];
+    for (let depth = 1; depth <= 4 && frontier.length && required.size < 12; depth++) {
+      const next = [];
+      const closed = new Set([...q, ...required.keys()]);
+      // Forward-chain learned requirements: a rule whose antecedents are now
+      // all present in the query plus derived keys derives a new required key.
+      for (const r of this.constraintRules) {
+        if (required.has(r.consequent) || required.size >= 12) continue;
+        if (!r.antecedent.every(k => closed.has(k))) continue;
+        if (r.antecedent.every(k => q.has(k))) continue;
+        const via = r.antecedent.filter(k => required.has(k));
+        required.set(r.consequent, { key: r.consequent, confidence: r.confidence, support: r.support, ruleId: r.id, origin: 'propagated-rule', via: via.slice(), depth, docIds: r.docIds.slice(0, 4) });
+        propagated.push({ kind: 'rule', from: via[0] || null, via, antecedent: r.antecedent.slice(), to: r.consequent, ruleId: r.id, support: r.support, confidence: r.confidence, depth });
+        next.push(r.consequent);
+      }
+      for (const from of frontier) {
+        const imps = this.constraintImplications.filter(im => im.from === from).slice(0, 4);
+        for (const im of imps) {
+          if (required.has(im.to) || required.size >= 12) continue;
+          required.set(im.to, { key: im.to, confidence: im.confidence, support: im.support, ruleId: im.id, origin: 'implication', from, depth, docIds: im.docIds.slice(0, 4) });
+          propagated.push({ kind: 'implication', from, to: im.to, ruleId: im.id, support: im.support, confidence: im.confidence, depth });
+          next.push(im.to);
+        }
+      }
+      frontier = next;
+    }
+    const requiredKeys = [...required.keys()];
+    // Conflicting constraints: two directly matched rules require reply keys
+    // that never co-occur in any learned reply. Propagated consequences are
+    // not treated as contradictions with the requirement that produced them.
+    const conflicts = [];
+    for (let i = 0; i < matchedRules.length; i++) {
+      for (let j = i + 1; j < matchedRules.length; j++) {
+        const ra = matchedRules[i], rb = matchedRules[j];
+        const a = ra.consequent, b = rb.consequent;
+        if (a === b) continue;
+        const pk = a < b ? a + '||' + b : b + '||' + a;
+        const co = this.constraintCooc.get(pk);
+        if (!co || co.support === 0) conflicts.push({ a, b, ruleIds: [ra.id, rb.id], reason: 'matched-requirements-never-co-occur-in-learned-replies' });
+      }
+    }
+    const conflict = conflicts.length > 0;
+    const avgConf = matchedRules.length ? matched.reduce((n, r) => n + r.confidence, 0) / matched.length : 0;
+    const propagationFactor = propagated.length ? Math.min(1, propagated.reduce((n, p) => n + p.confidence, 0) / propagated.length) : 1;
+    const confidence = +Math.max(0, Math.min(1, 0.75 * avgConf * propagationFactor * (conflict ? 0.4 : 1))).toFixed(4);
+    const decisive = !conflict && requiredKeys.length > 0 && confidence >= 0.35;
+    return {
+      mode: 'constraints', active: true,
+      reason: conflict ? 'conflicting-learned-constraints' : (decisive ? 'learned-constraints-propagated' : 'constraints-not-decisive'),
+      ruleCount: this.constraintRules.length, implicationCount: this.constraintImplications.length,
+      matchedRules, requiredKeys, requiredDetail: requiredKeys.map(k => ({ ...required.get(k), docIds: required.get(k).docIds.slice() })),
+      propagated, conflicts, conflict, decisive, applied: decisive, confidence,
+      uncertainty: conflict ? 'high' : (decisive ? 'low' : 'moderate'), bounds
+    };
+  }
+
+  constraintCandidate(inputKeys, candidateText, profile = null, { gain = 0.6 } = {}) {
+    const base = { mode: 'constraints', active: true, applied: false, compatible: null, factor: 1, gain, requiredCount: 0, satisfiedCount: 0, missingKeys: [], missingCount: 0, confidence: 0, reason: null, conflict: false, ruleIds: [] };
+    if (!this.features.constraintPropagation) return { ...base, mode: 'off', active: false, reason: 'feature-off' };
+    const p = profile && profile.mode === 'constraints' ? profile : this.constraintProfile(inputKeys);
+    if (!p.active) return { ...base, active: false, reason: p.reason || 'no-matching-constraints' };
+    const out = { ...base, active: true, applied: !!p.applied, requiredCount: p.requiredKeys.length, confidence: p.confidence, conflict: !!p.conflict, ruleIds: p.matchedRules.map(r => r.id) };
+    if (p.conflict) return { ...out, compatible: null, reason: 'conflicting-learned-constraints' };
+    if (!p.decisive || !p.requiredKeys.length) return { ...out, reason: 'constraints-not-decisive' };
+    const replySet = new Set(this._constraintLexical(this.keyList(String(candidateText ?? ''))));
+    const missing = p.requiredKeys.filter(k => !replySet.has(k));
+    const satisfied = p.requiredKeys.length - missing.length;
+    if (!missing.length) {
+      return { ...out, compatible: true, satisfiedCount: satisfied, factor: +(1 + gain * p.confidence).toFixed(4), reason: 'satisfies-propagated-constraints' };
+    }
+    const penalty = gain * 0.7 * p.confidence * (missing.length / p.requiredKeys.length);
+    return { ...out, compatible: false, satisfiedCount: satisfied, missingKeys: missing.slice(0, 8), missingCount: missing.length, factor: +Math.max(0.5, 1 - penalty).toFixed(4), reason: 'violates-propagated-constraints' };
+  }
+
+  constraintSummary() {
+    const bounds = { maxRules: 512, maxImplications: 512, maxDepth: 4, maxRequired: 12, constraintGain: 0.6 };
+    if (!this.features.constraintPropagation) return { mode: 'off', active: false, ruleCount: 0, implicationCount: 0, rules: [], implications: [], bounds };
+    return {
+      mode: 'constraints', active: true, ruleCount: this.constraintRules.length, implicationCount: this.constraintImplications.length,
+      rules: this.constraintRules.slice(0, 16).map(r => ({ id: r.id, antecedent: r.antecedent.slice(), consequent: r.consequent, support: r.support, total: r.total, confidence: r.confidence, docIds: r.docIds.slice() })),
+      implications: this.constraintImplications.slice(0, 16).map(r => ({ id: r.id, from: r.from, to: r.to, support: r.support, total: r.total, confidence: r.confidence, docIds: r.docIds.slice() })),
+      bounds
     };
   }
 

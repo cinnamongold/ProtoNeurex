@@ -1172,6 +1172,7 @@ export class Brain {
         assoc: +(c.assoc ?? 0).toFixed(4), coverage: c.coverage ?? 0, sense: +(c.sense ?? 0).toFixed(4),
         goal: c.goal || null, goalFactor: c.goalFactor ?? 1,
         subgoals: c.subgoals || null, subgoalFactor: c.subgoalFactor ?? 1,
+        constraints: c.constraint || null, constraintFactor: c.constraintFactor ?? 1, constraintFactorNormalized: c.constraintFactorNormalized ?? 1,
         abstraction: +(c.abstractionFit ?? 0).toFixed(2), bindings: c.bindings || [],
         relation: c.relation || null, phrase: c.phrase || null, role: c.role || null, agreement: c.agreement || null, analogy: c.analogy || null, contradiction: c.contradiction || null,
         belief: c.belief || null, beliefFactor: c.beliefFactor ?? 1,
@@ -1204,6 +1205,8 @@ export class Brain {
       goalState: this.language.goalSummary ? this.language.goalSummary() : null,
       subgoals: result.subgoals || null,
       subgoalState: this.language.subgoalSummary ? this.language.subgoalSummary() : null,
+      constraints: result.constraints || null,
+      constraintState: this.language.constraintSummary ? this.language.constraintSummary() : null,
       senseSummary: result.senseSummary || null,
       abstractions: result.abstractions || null,
       relations: result.relations || null,
@@ -1283,6 +1286,12 @@ export class Brain {
         frameId: result.subgoals.frameId, goalPattern: result.subgoals.goalPattern,
         subgoals: result.subgoals.subgoals.map(s => ({ index: s.index, inputKey: s.inputKey, inputText: s.inputText, replyKey: s.replyKey, replyText: s.replyText, dependsOn: s.dependsOn.slice(), docIds: s.docIds.slice() })),
         dependencies: result.subgoals.dependencies, support: result.subgoals.support, confidence: result.subgoals.confidence
+      } : null,
+      constraints: result.constraints?.active ? {
+        requiredKeys: result.constraints.requiredKeys.slice(), propagatedCount: result.constraints.propagated.length,
+        matchedRuleIds: result.constraints.matchedRules.map(r => r.id), conflict: result.constraints.conflict,
+        decisive: result.constraints.decisive, confidence: result.constraints.confidence,
+        reason: result.constraints.reason
       } : null,
       inquiry: inquiryAsked ? { frameId: inquiry.frameId, optionCount: inquiry.optionCount, expectedInfoGain: inquiry.expectedInfoGain, entropy: inquiry.entropy, helpfulness: inquiry.helpfulness } : null,
       inquiryOutcome: resolvedInquiry ? { frameId: resolvedInquiry.frameId, outcome: resolvedInquiry.outcome, selectedOption: resolvedInquiry.selectedOption || null } : null,
@@ -1469,6 +1478,7 @@ export class Brain {
       replay: this.replaySummary(),
       goals: this.language.goalSummary ? this.language.goalSummary() : null,
       subgoals: this.language.subgoalSummary ? this.language.subgoalSummary() : null,
+      constraints: this.language.constraintSummary ? this.language.constraintSummary() : null,
       novelty: this.language.noveltySummary ? this.language.noveltySummary() : null,
       calibration: this.calibrationSummary(),
       inquiry: this.inquirySummary(),

@@ -108,6 +108,19 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       }))
     }))
   });
+  const redactConstraintProfile = p => ({
+    mode: p.mode, active: !!p.active, reason: p.reason, ruleCount: p.ruleCount || 0, implicationCount: p.implicationCount || 0,
+    matchedRuleCount: (p.matchedRules || []).length, requiredKeyCount: (p.requiredKeys || []).length,
+    propagatedCount: (p.propagated || []).length, conflictCount: (p.conflicts || []).length, conflict: !!p.conflict,
+    decisive: !!p.decisive, applied: !!p.applied, confidence: p.confidence, uncertainty: p.uncertainty, bounds: p.bounds,
+    matchedRules: (p.matchedRules || []).map(r => ({ id: r.id, antecedentCount: (r.antecedent || []).length, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length })),
+    propagated: (p.propagated || []).map(x => ({ ruleId: x.ruleId, support: x.support, confidence: x.confidence, depth: x.depth }))
+  });
+  const redactConstraintState = cs => ({
+    mode: cs.mode, active: !!cs.active, ruleCount: cs.ruleCount || 0, implicationCount: cs.implicationCount || 0, bounds: cs.bounds,
+    rules: (cs.rules || []).map(r => ({ id: r.id, antecedentCount: (r.antecedent || []).length, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length })),
+    implications: (cs.implications || []).map(r => ({ id: r.id, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length }))
+  });
   const redactTurn = turn => {
     if (!turn || includeChat) return JSON.parse(JSON.stringify(turn));
     const copy = JSON.parse(JSON.stringify(turn));
@@ -168,6 +181,16 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
           coverage: c.subgoals.coverage, matchedSubgoals: c.subgoals.matchedSubgoals || 0,
           subgoalCount: c.subgoals.subgoalCount || 0, confidence: c.subgoals.confidence,
           reason: c.subgoals.reason, dependencyCount: (c.subgoals.dependsOn || []).length
+        };
+      }
+      if (c.constraints) {
+        out.constraints = {
+          mode: c.constraints.mode, active: !!c.constraints.active, applied: !!c.constraints.applied,
+          compatible: c.constraints.compatible, factor: c.constraints.factor, gain: c.constraints.gain,
+          normalizedFactor: c.constraintFactorNormalized ?? 1,
+          requiredCount: c.constraints.requiredCount || 0, satisfiedCount: c.constraints.satisfiedCount || 0,
+          missingCount: c.constraints.missingCount || 0, confidence: c.constraints.confidence,
+          conflict: !!c.constraints.conflict, reason: c.constraints.reason, ruleCount: (c.constraints.ruleIds || []).length
         };
       }
       if (Array.isArray(out.sources)) out.sources = out.sources.map(() => 'redacted');
@@ -273,6 +296,8 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (copy.goalState) copy.goalState = redactGoalState(copy.goalState);
     if (copy.subgoals) copy.subgoals = redactSubgoalProfile(copy.subgoals);
     if (copy.subgoalState) copy.subgoalState = redactSubgoalState(copy.subgoalState);
+    if (copy.constraints) copy.constraints = redactConstraintProfile(copy.constraints);
+    if (copy.constraintState) copy.constraintState = redactConstraintState(copy.constraintState);
     if (copy.inquiry) {
       const iq = copy.inquiry;
       copy.inquiry = {
@@ -418,6 +443,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     }
     if (s.goals) s.goals = redactGoalState(s.goals);
     if (s.subgoals) s.subgoals = redactSubgoalState(s.subgoals);
+    if (s.constraints) s.constraints = redactConstraintState(s.constraints);
     if (s.novelty) {
       const n = s.novelty;
       s.novelty = {
