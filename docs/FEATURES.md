@@ -663,7 +663,44 @@ factors; bounded/NaN/long-run checks pass (6,000 mixed updates/tick + 6,000 tick
 baseline). Limits: bounded proxy, hand-set constants, invented fixture, repeated duplicate teaches
 used as confirmations, coarse coverage gate, no continuous time, support counts stored examples
 not truth, no biological/clinical claim. `tests/chemistry.test.mjs` has 8 tests; full `npm test`
-is 397 tests.
+is 408 tests (including the 10 web-search tests).
+
+## Owner extra — Internet search for the brain
+
+A 42nd flag, `websearch` (default on), lets the brain look up a short derived query when stored
+knowledge does not cover the message, learn fetched facts into the experience store with
+provenance, and show source links in the UI. Module: `src/web.js` (zero dependency, all remote
+URLs/fetch confined here); full endpoint evidence, bounds, privacy and weak points are in
+`docs/SEARCH.md`. Providers: keyless **Wikipedia** Action search + REST summary, then **Open
+Library** search; optional runtime-only proxy endpoint/key.
+
+Real-path wiring: `Brain.respondWithSearch` (used by the browser composer) checks the flag,
+commands and stored-knowledge coverage, calls `Brain.lookupWeb` → `searchWeb` with the bounded
+memory cache, then `Brain._learnWebFacts` → `ExperienceStore.teach({ literalText: true,
+provenance })`. Literal teaching skips guidance parsing, so page text cannot become a rule;
+provenance records `web:<host>`, source URL/title, fetch time, published date, `treatedAsData`,
+`untrusted`, `instructionLike`. Facts feed tokenizer/neural feedback and `rebuild()`, go through
+the normal generator and calibration (`webBacked` keeps calibrated uncertainty without blending
+in guessed alternatives), and map the reply to the web record so `fixAnswer` trains the web
+source's reliability history. Failures/offline/no-results/storage-full return honest
+"I could not look that up ... I will not guess" statuses and store nothing. UI: Settings → Web
+search toggle (persisted flag) and optional memory-only proxy fields; replies with web facts show
+a `Web` badge and safe source links. Persistence validates the bounded `websearch` state
+(`Web search state is invalid`); runtime proxy config is never saved/exported/logged; diagnostics
+redact web text/URLs/query/config.
+
+Controlled test evidence (`tests/websearch.test.mjs`, 10 tests): Wikipedia search+summary and
+Open Library 429 fallback, cache expiry/eviction/48 KiB cap, timeout/no-results/unavailable, hard
+32 KiB/64-fact storage cap and storage-full honesty, runtime proxy secrecy + persistence
+validation, injection page stored as literal text with no guidance/settings/script effect.
+On-vs-off number: grounded fetched-fact replies **1.0 (1/1) on vs 0.0 (0/1) off** on the invented
+fixture (off makes zero fetches and stores zero experiences). Fresh stress snapshot
+`docs/stress.web.json` passes **13/13** break scenarios (learning curve unchanged
+0.6417→0.8833→0.9583→1.00→1.00). Live endpoint probes (2026-12-19)
+are recorded in `docs/SEARCH.md`, including observed 429 rate limits on repeated Wikimedia calls.
+Limits: heuristics for query/coverage, single-source extracts, English Wikipedia, Open Library
+books-only fallback, truncation, whole-host reliability attribution, CORS/rate limits controlled
+by remote services, small controlled fixture rather than general accuracy.
 
 ## Honest limitations and what remains weak
 
