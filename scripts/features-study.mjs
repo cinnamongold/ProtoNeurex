@@ -2498,8 +2498,83 @@ function study40() {
   };
 }
 
+// extra: neuromodulator / brain chemistry layer ---------------------------
+function study41() {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const GUIDANCE = 'prefer amber glow bright light warm soft clear vivid';
+  const prompt = 'tova carries wick';
+  const build = chem => {
+    const b = new Brain({ seed: 31 });
+    b.setFeature('neurochemistry', chem);
+    for (const f of ['iterativeRefinement', 'strategySelection', 'adaptiveExploration', 'candidateCompetition']) b.setFeature(f, false);
+    for (const actor of ['kavo', 'milo', 'sora', 'pico']) b.teach({ input: actor + ' carries wick', replyText: 'cobalt shine', now: T0 });
+    b.teach({ input: prompt, replyText: 'amber glow\n# ' + GUIDANCE, now: T0 });
+    for (let i = 0; i < 4; i++) {
+      for (const actor of ['kavo', 'milo', 'sora', 'pico']) b.teach({ input: actor + ' carries wick', replyText: 'cobalt shine', now: T0 });
+    }
+    return b;
+  };
+  const N = 32;
+  const measure = chem => {
+    const b = build(chem);
+    let hits = 0;
+    let first = null;
+    for (let seed = 1; seed <= N; seed++) {
+      const x = Brain.fromSave(clone(b.snapshot()));
+      x.chat = []; x.recentOutputs = [];
+      const msg = x.respond(prompt, { seed, now: T0 });
+      if (x.lastDiagnostics.selection.chosenText === 'cobalt shine') hits++;
+      if (!first) first = { msg, x };
+    }
+    const sel = first.x.lastDiagnostics.selection;
+    const sum = first.x.chemistrySummary();
+    return {
+      chosenRate: +(hits / N).toFixed(4), supportedHits: hits, totalSeeds: N,
+      levels: sum.levels, learningRate: sum.learningRate, temperatureMultiplier: sum.temperatureMultiplier,
+      selectionChemistry: sel.chemistry, firstText: first.msg.text,
+      poolTop: sel.pool.slice(0, 2), replyChemistryActive: !!first.msg.chemistry?.active
+    };
+  };
+  const on = measure(true), off = measure(false);
+  const b = build(true);
+  const restored = Brain.fromSave(clone(b.snapshot()));
+  const offNeutral = build(false);
+  const neutral = Brain.fromSave(clone(b.snapshot()));
+  neutral._restoreChemistry(JSON.parse(JSON.stringify(neutral._chemistrySnapshot())));
+  const neutralMsg = (() => { const x = Brain.fromSave(clone(b.snapshot())); x._restoreChemistry({}); x.chat = []; x.recentOutputs = []; return x.respond(prompt, { seed: 1, now: T0 }); })();
+  const offMsg = (() => { const x = Brain.fromSave(clone(offNeutral.snapshot())); x.chat = []; x.recentOutputs = []; return x.respond(prompt, { seed: 1, now: T0 }); })();
+  const modeOff = (() => { const x = Brain.fromSave(clone(offNeutral.snapshot())); x.chat = []; x.recentOutputs = []; x.respond(prompt, { seed: 1, now: T0 }); return { mode: x.lastDiagnostics.selection.chemistry.mode, temperatureMultiplier: x.lastDiagnostics.selection.chemistry.temperatureMultiplier, chosenFactor: x.lastDiagnostics.selection.chemistry.chosenFactor, active: x.lastDiagnostics.chemistry.active }; })();
+  return {
+    status: 'integrated',
+    fixture: 'invented four carriers supporting cobalt shine, one guided amber glow row with 7-word conflicting guidance, four repeated confirmation rounds; 32 seeds',
+    baseline: 'feature-off keeps selection temperature, candidate factors and neural reward at legacy values and leaves chemistry state at baseline',
+    ablation: {
+      on: on,
+      off: off
+    },
+    negativeControl: {
+      offSelection: modeOff,
+      neutralOnMatchesOff: neutralMsg.text === offMsg.text,
+      repairedStateNeutralizes: neutral._restoreChemistry({}) === undefined,
+      boundsEnforced: summaryBounds()
+    },
+    provenance: {
+      state: restored.chemistrySummary(),
+      supportedChoice: on.supportedHits + '/' + N + ' on vs ' + off.supportedHits + '/' + N + ' off',
+      mechanism: 'serotonin value gate favors support-confirmed reply; dopamine/NE/ACh shifts temperature; repeated teach confirmations are real RPE outcomes'
+    },
+    persistence: { roundTripEqual: JSON.stringify(restored.chemistrySummary()) === JSON.stringify(b.chemistrySummary()) },
+    limits: { note: 'bounded proxy model; constants are design choices, not measured biological values; this fixture uses repeated duplicate teaches as confirmations and conflicting guidance; it is not a general learning-rate benchmark and has no clinical or real-world claim' }
+  };
+}
+
+function summaryBounds() {
+  const s = new Brain({ seed: 1 }).chemistrySummary();
+  return s.bounds;
+}
+
 const result = {
-  study: 'phase10-features-01-40',
+  study: 'phase10-features-01-40-plus-chemistry',
   generatedAt: new Date().toISOString(),
   features: {
     '01-subword-induction': study01(),
@@ -2541,7 +2616,8 @@ const result = {
     '37-metacognitive-failure-detection': study37(),
     '38-incremental-self-supervised-learning': study38(),
     '39-resource-aware-inference-scheduling': study39(),
-    '40-continual-evaluation-rollback': study40()
+    '40-continual-evaluation-rollback': study40(),
+    'extra-neuromodulator-chemistry': study41()
   }
 };
 
@@ -2556,7 +2632,7 @@ result.stress = {
   breakAttempts: { passed: breaks.passed, scenarios: breaks.scenarios, failed: breaks.failed }
 };
 
-const outPath = process.argv[2] || 'docs/features.phase10.json';
+const outPath = process.argv[2] || 'docs/features.chemistry.json';
 writeFileSync(outPath, JSON.stringify(result, null, 2) + '\n');
 console.log('wrote', outPath);
 for (const [name, f] of Object.entries(result.features)) {

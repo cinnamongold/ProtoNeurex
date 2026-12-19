@@ -19,6 +19,9 @@ failure detection, incremental self-supervised learning, resource-aware inferenc
 continual evaluation and rollback) with real-path wiring, checkpoints/rollback, cancellation,
 ablations, controls, persistence and redaction. See `docs/FEATURES.md` for the
 01–40 status table, per-feature contracts, ablations, negative controls, alignment notes and limits.
+An owner-extra bounded neuromodulator/chemistry layer (flag `neurochemistry`) is documented in
+`docs/CHEMISTRY.md`, grounded in 14 sources in `docs/CHEMISTRY_RESEARCH.md`; evidence is in
+`docs/features.chemistry.json` and `docs/stress.chemistry.json`.
 See `docs/PHASE2_REPORT.md` for Phase 2 and `docs/STRESS_REPORT.md` for Phase 3.
 
 The attached spec is saved verbatim at
@@ -33,12 +36,12 @@ the spec one by one. Full 01–40 numbers are in `docs/features.phase10.json`; s
 ## GitHub
 
 Checked once on 2026-12-19: `GITHUB_TOKEN` was present (read-only verification via GitHub API
-showed auth user `cinnamongold`, id 144080127; no `gh` CLI). The PRIVATE repository
-`https://github.com/cinnamongold/ProtoNeurex` was created under the authenticated account,
-`origin` was set to it, and branch `freebuff/ae209b63ba3ba8ecbb39ef78` plus tags were pushed with
-the remote head and tree verified. Upstream `cinnamongold/protoneuronz` was not touched. Token
-values stay out of files, logs and replies. Phase 10 commits were pushed to the same private
-repository and the remote head was verified against local HEAD.
+showed auth user `cinnamongold`, id 144080127; no `gh` CLI). The repository
+`https://github.com/cinnamongold/ProtoNeurex` was created under the authenticated account and
+later made PUBLIC on 2026-12-19 after a clean secret scan of the tree and full history;
+unauthenticated API/page/README and the remote head/tree were verified. Default branch is
+`freebuff/ae209b63ba3ba8ecbb39ef78`. Upstream `cinnamongold/protoneuronz` was not touched. Token
+values stay out of files, logs and replies.
 
 ## Milestones
 
@@ -102,11 +105,14 @@ repository and the remote head was verified against local HEAD.
 - [x] Feature 39 resource-aware inference scheduling: `src/scheduler.js` pure bounded plan (constrained 4/balanced 8/generous 12 units, clamp 4–24) caps docs/pool/refinement/consolidation from budget and measured real correction/confirmation utility; default generous preserves old behaviour; cancellation via `cancelInference:true` before mutation; bounded 24-event state/redaction; `tests/features-39-resource-aware-scheduling.test.mjs` (8); constrained retrieves 4/10 docs vs off 10/10, refinement rounds 0 vs generous 2, store unchanged, cancelled snapshot unchanged.
 - [x] Feature 40 continual evaluation and rollback: `src/continual.js` plus Brain checkpoints/evaluate/rollback with payload excluding continual state, deterministic held-out probes, tolerance 0.15 reliable-baseline guard, auto checkpoint every 16 updates and auto evaluation at next cycle, rollback exact fingerprint and preserved continual history, bounded 3 checkpoints/16 evaluations/6 tasks, validation/redaction; `tests/features-40-continual-evaluation-rollback.test.mjs` (8); baseline 1.0/harmful 0.5 delta -0.50 regression true (rate 1.00 vs 0 off), rollback exact/unrelated preserved, auto cycle detects poisoned probe.
 - [x] Phase 10 study and docs: `scripts/features-study.mjs` extended to 01–40 and `docs/features.phase10.json` written; `docs/stress.phase10.json` curve 0.6417→0.8833→0.9583→1.00→1.00 with 13/13 breaks; `docs/FEATURES.md`, README and ARCHITECTURE updated; final `npm test` 389/389 pass, anti-hardcoding 3/3; legacy exact-baseline fixtures isolate new features off where needed.
+- [x] Owner extra chemistry layer: `src/chemistry.js` bounded neuromodulator proxy (14 sources, `docs/CHEMISTRY_RESEARCH.md`, `docs/CHEMISTRY.md`), flag `neurochemistry` default on, wired into teach/fix/respond/generator/neural reward, persistence validation, diagnostics redaction and off switch; `tests/chemistry.test.mjs` (8); ablation supported-choice 0.9688 on vs 0.1563 off (32 seeds, negative controls); study entry writes `docs/features.chemistry.json`; fresh stress `docs/stress.chemistry.json` 13/13; legacy fixtures 14/20 isolate `neurochemistry` off.
+- [x] Part A2 public publish: scanned tracked tree and `git log -p` for secret patterns and key/env filenames with no findings; PATCHed `private=false`; verified unauthenticated API `private:false`, public page/README, default branch and untouched upstream.
 
 ## Next
 
-Features 01–40 are delivered, documented, committed locally and pushed to the private repository
-`cinnamongold/ProtoNeurex` (remote head verified). Phase 4 surfaces/packaging remain planned. Weak
+Features 01–40 plus the owner-extra chemistry layer are delivered, documented, committed locally
+and pushed to the public repository `cinnamongold/ProtoNeurex` (remote head verified). Phase 4
+surfaces/packaging remain planned. Weak
 spots are tracked in `docs/FEATURES.md` (bounded heuristics for consolidation/interference/replay/
 novelty/calibration/inquiry, goal/subgoal/constraint/causal/outcome reasoning, competition/
 refinement/attribution/credit/strategy/exploration, metacognitive flags/self-supervised adjacent

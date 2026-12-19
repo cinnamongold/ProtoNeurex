@@ -10,9 +10,11 @@ metacognitive failure detection, incremental self-supervised learning, resource-
 scheduling, and continual evaluation plus rollback. Production `src/` contains no fixture strings or
 answer tables (`tests/anti-hardcoding.test.mjs`, 3/3 pass).
 
-Machine-readable numbers: `docs/features.phase10.json` (produced by
-`node scripts/features-study.mjs docs/features.phase10.json`); stress snapshot
-`docs/stress.phase10.json`. Earlier phase files remain for history: `docs/features.phase9.json`,
+Machine-readable numbers: `docs/features.chemistry.json` (produced by
+`node scripts/features-study.mjs docs/features.chemistry.json`; it contains the full 01–40 study
+plus the owner-extra chemistry entry); stress snapshot `docs/stress.chemistry.json` (13/13).
+Earlier snapshots remain: `docs/features.phase10.json`, `docs/stress.phase10.json`,
+`docs/features.phase9.json`,
 `docs/stress.phase9.json`, `docs/features.phase8.json`, `docs/stress.phase8.json`,
 `docs/features.phase7.json`, `docs/stress.phase7.json`, `docs/features.phase6.json`,
 `docs/stress.phase6.json`, `docs/features.phase5.json`, `docs/stress.phase5.json`,
@@ -641,6 +643,28 @@ auto probes can miss changes outside probe set; rollback restores internal snaps
 (not external logs or caller-held objects); fingerprint is a stable non-cryptographic hash;
 continual history intentionally preserves rollback/regression events.
 
+## Owner extra — Neuromodulator / chemistry layer
+
+An optional 41st flag, `neurochemistry` (default on), adds a bounded brain-chemistry proxy beyond
+features 01–40. Sources are in `docs/CHEMISTRY_RESEARCH.md` (14 real papers with DOIs); design,
+wiring, parameter table, controls and limits are in `docs/CHEMISTRY.md`. Module: `src/chemistry.js`.
+Real-path wiring: `Brain.teach` (novelty encoding + duplicate confirmation outcome +
+chemistry-modulated neural reward), `Brain.fixAnswer` (failure outcome with NE reset + ACh boost +
+chemistry-modulated reward), `Brain.respond`/`src/generator.js` (per-reply decay tick, bounded
+serotonin support + ACh coverage candidate factors normalized by the maximum, and chemistry
+temperature multiplier), persistence validation (`Neurochemistry state is invalid`), diagnostics
+with text-redacting whitelist, and `stats().neurochemistry`.
+Ablation (`extra-neuromodulator-chemistry` in `scripts/features-study.mjs`, 32 seeds): invented
+four-carrier `cobalt shine` support with repeated confirmations versus one guided `amber glow` row
+with conflicting guidance; supported-choice rate **0.9688 on vs 0.1563 off** (31/32 vs 5/32).
+Controls: off gives identity factors/temperature and zero state updates; neutral on matches off
+choices; no confirmations manufactures no support preference; equal-support candidates get equal
+factors; bounded/NaN/long-run checks pass (6,000 mixed updates/tick + 6,000 ticks settle to
+baseline). Limits: bounded proxy, hand-set constants, invented fixture, repeated duplicate teaches
+used as confirmations, coarse coverage gate, no continuous time, support counts stored examples
+not truth, no biological/clinical claim. `tests/chemistry.test.mjs` has 8 tests; full `npm test`
+is 397 tests.
+
 ## Honest limitations and what remains weak
 
 - All held-out fixtures are small invented vocabularies. They show the mechanisms change behaviour
@@ -702,8 +726,12 @@ continual history intentionally preserves rollback/regression events.
   that need exact old scoring isolate `selfSupervisedLearning` (and related new features) off.
   None of 37–40 makes semantic, real-world outcome, or causal claims.
 - Feature performance cost grew with the added derived structures; no full latency/memory matrix
-  across all 40 features exists yet. The browser UI was not changed or re-inspected in this
-  phase; diagnostics fields are available to UI/helpers (and redacted by default).
-- Repository `https://github.com/cinnamongold/ProtoNeurex` was created PRIVATE on 2026-12-19 after
-  checking the token once; branch `freebuff/ae209b63ba3ba8ecbb39ef78` and tags were pushed and the
-  remote head/tree were verified. Upstream `cinnamongold/protoneuronz` was not touched.
+  across all 40 features plus chemistry exists yet. The browser UI was not changed or re-inspected
+  in this phase; diagnostics fields are available to UI/helpers (and redacted by default).
+- The owner-extra chemistry layer uses hand-set bounded constants and an invented conflicting-
+  guidance fixture; its 0.9688 vs 0.1563 choice-rate gap shows the gates act on the real selection
+  path, not general learning gains. Details and honest weak points are in `docs/CHEMISTRY.md`.
+- Repository `https://github.com/cinnamongold/ProtoNeurex` is PUBLIC (visibility set and verified
+  on 2026-12-19 after a clean secret scan of tree and history); default branch
+  `freebuff/ae209b63ba3ba8ecbb39ef78`, branch and tags pushed. Upstream `cinnamongold/protoneuronz`
+  was not touched.

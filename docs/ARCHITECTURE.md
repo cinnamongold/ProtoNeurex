@@ -21,8 +21,12 @@ counterfactual reasoning, causal hypothesis learning, bounded outcome prediction
 features 31–36 (internal candidate competition, iterative response refinement, error attribution,
 credit assignment across turns, learned strategy selection, adaptive exploration); Phase 10
 delivered features 37–40 (metacognitive failure detection, incremental self-supervised learning,
-resource-aware inference scheduling, continual evaluation and rollback). See
-[docs/FEATURES.md](FEATURES.md) for contracts, ablations, controls and limits. Phase 4
+resource-aware inference scheduling, continual evaluation and rollback). An owner-extra
+neuromodulator/chemistry layer (`src/chemistry.js`, flag `neurochemistry`) sits beside these
+features and modifies real selection temperature, candidate support/attention factors and neural
+feedback reward. See [docs/FEATURES.md](FEATURES.md) for contracts, ablations, controls and limits,
+and [docs/CHEMISTRY.md](CHEMISTRY.md) with [docs/CHEMISTRY_RESEARCH.md](CHEMISTRY_RESEARCH.md) for
+the chemistry design and sources. Phase 4
 surfaces/packaging remains planned work; nothing here pretends it is finished.
 
 ## 1. Authoritative owners of learned state
@@ -253,7 +257,7 @@ Dependency order (all items delivered, with limits recorded in the report):
    enabled/disabled/frozen/shuffled; measure held-out response quality and transfer, not firing
    counts. Extend readout to phrase transition decisions; never fake contribution.
 
-### Background intelligence systems (Spec 02 features 01–40; planned; separate from the Phase 3 stress pass)
+### Background intelligence systems (Spec 02 features 01–40 plus owner-extra chemistry; separate from the Phase 3 stress pass)
 Foundations map to features as follows: tokenizer (01 incremental subword induction — **delivered**),
 concepts (02 distributional representations, 03 sense separation, 04 abstraction — **delivered**),
 templates/transitions (05 typed relationships, 06 binding, 07 phrases, 08 latent roles, 09 agreement,
@@ -271,7 +275,9 @@ evaluation/rollback (40 continual evaluation and rollback, extends Phase 1 persi
 **delivered**). Each feature adds: explicit data contract, integration into the real path, ablation
 or controlled comparison, invented-content held-out test, persistence round trip, bounds and
 failure reporting. Features 01–40 evidence is in `docs/FEATURES.md`, `docs/features.phase10.json`
-and `docs/stress.phase10.json`.
+and `docs/stress.phase10.json`. The owner-extra chemistry layer is owned by `Brain.chemistryState`
+with pure helpers in `src/chemistry.js`; evidence is in `docs/CHEMISTRY.md`,
+`docs/CHEMISTRY_RESEARCH.md`, `docs/features.chemistry.json` and `docs/stress.chemistry.json`.
 
 ### Phase 4 — Surfaces, performance and evidence
 PWA/offline packaging, optional compact single-file build, mobile device verification, latency and
@@ -316,7 +322,14 @@ memory measurements across brain sizes, complete 40-feature metric matrix and au
   bounded inference scheduling where only retrieval timing is measured in ms and constrained
   budgets may skip refinement/consolidation, and small held-out continual evaluation probes with
   snapshot-only rollback and heuristic tolerance/interval. None makes semantic or real-world
-  causal claims. Details and ablation numbers are in `docs/FEATURES.md`; stress snapshot is
-  `docs/stress.phase10.json` (curve 0.6417→0.8833→0.9583→1.00→1.00, 13/13 breaks).
+  causal claims. Details and ablation numbers are in `docs/FEATURES.md`; chemistry evidence is in
+  `docs/CHEMISTRY.md`; stress snapshot is `docs/stress.chemistry.json` (curve
+  0.6417→0.8833→0.9583→1.00→1.00, 13/13 breaks).
+- The owner-extra chemistry layer is a bounded proxy grounded in 14 cited sources, not a biological
+  or clinical model. All constants are design choices; state is clamped and exponentially relaxed,
+  the event log is capped at 24, and it can be switched off with `neurochemistry: false`. Its
+  ablation (0.9688 supported-choice rate on vs 0.1563 off over 32 seeds) uses an invented
+  conflicting-guidance fixture with repeated duplicate teaches as confirmations, so it shows the
+  gates act on the real selection path, not general learning gains.
 - Full Phase 2 limits and unproven claims are listed in `docs/PHASE2_REPORT.md`; Phase 3 stress
   coverage, fixes and remaining weak spots are listed in `docs/STRESS_REPORT.md`.
