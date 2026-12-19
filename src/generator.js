@@ -499,6 +499,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     },
     retrieval: { broadened, indirect: indirectEvidence.slice(0, 6), scoredDocs: scoredDocs.length },
     unfamiliar,
+    concepts: typeof language.conceptSummary === 'function' ? language.conceptSummary(inputKeys, 3) : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),

@@ -329,6 +329,7 @@ export class Brain {
       guidanceKeys: result.guidanceKeys || [],
       guidance: result.guidance || null,
       retrieval: result.retrieval || { broadened: 0, indirect: [], scoredDocs: 0 },
+      concepts: result.concepts || null,
       correctionRules: (this.language.editRules || []).map(r => ({
         id: r.id, kind: r.kind, from: r.oldText, to: r.newText, left: r.left, right: r.right,
         count: r.count, confidence: +r.confidence.toFixed(3), conflicted: r.conflicted, experiences: r.experiences
