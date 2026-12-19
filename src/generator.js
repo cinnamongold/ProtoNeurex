@@ -32,6 +32,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   wmGain: 0.8,
   consolidationGain: 0.5,
   interferenceGain: 0.8,
+  replayGain: 0.25,
   temporalGain: 0.5,
   temporalStalePenalty: 0.75,
   selectionTemperature: 0.48
@@ -81,7 +82,7 @@ function clipTokens(ids, max = 16) {
 }
 
 // Build and score candidates. Returns { status, chosen, candidates, ... }.
-export function buildCandidates({ language, tokenizer, neural, inputText: rawInputText, prevText = '', prevPrevText = '', seed = 1, recentOutputs = [], neuralMode = 'on', entityProfile = null, wmProfile = null, options = {} }) {
+export function buildCandidates({ language, tokenizer, neural, inputText: rawInputText, prevText = '', prevPrevText = '', seed = 1, recentOutputs = [], neuralMode = 'on', entityProfile = null, wmProfile = null, replayProfile = null, options = {} }) {
   const cfg = { ...GENERATOR_DEFAULTS, ...options };
   // Temporal knowledge: an explicit ISO-like timestamp selects a historical
   // query time and is stripped from content matching. Without one the query
@@ -738,6 +739,25 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       : { mode: 'off', factor: 1, risk: 0, reason: 'unavailable' };
     c.interference = interference;
     c.interferenceFactor = interference.factor;
+    // Spaced internal replay: a due replayed document gives a bounded,
+    // transient boost to replies citing it; store counts stay untouched.
+    let replayFactor = 1;
+    c.replay = null;
+    if (language.features?.spacedReplay && replayProfile?.mode === 'spaced' && Array.isArray(replayProfile.entries) && c.experienceIds?.length) {
+      const candidateKey = [...new Set(keys.filter(k => language._isLexicalKey(k)))].join(' ');
+      const matched = replayProfile.entries.filter(e => e.strength > 0 && e.replyKey && e.replyKey === candidateKey && c.experienceIds.includes(e.docId))
+        .sort((a, b) => b.strength - a.strength || a.docId.localeCompare(b.docId));
+      if (matched.length) {
+        const strength = Math.min(1, matched.reduce((n, e) => n + e.strength, 0));
+        const reps = Math.max(...matched.map(e => e.reps || 0));
+        c.replay = {
+          mode: 'spaced', matchedDocIds: matched.map(e => e.docId).slice(0, 4), strength: +strength.toFixed(4), reps,
+          boost: +(cfg.replayGain * strength).toFixed(4)
+        };
+        replayFactor = 1 + cfg.replayGain * strength;
+      }
+    }
+    c.replayFactor = +replayFactor.toFixed(4);
     // Source reliability weights supporting citations by their observed
     // confirmation/correction history. Unknown or uncited sources stay 1.
     const source = language.features?.sourceReliability && typeof language.sourceWeightFor === 'function'
@@ -771,11 +791,21 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       * temporalFactor
       * entityFactor
       * wmFactor
-      * c.consolidationFactor
       * c.interferenceFactor
+      * c.replayFactor
       * source.factor
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
+  }
+  // Consolidation is a relative association preference: normalize by the
+  // weakest candidate factor so a boost shared by every candidate (which
+  // carries no choice signal) cannot act as a global temperature shift.
+  const minConsolidation = candidates.reduce((m, c) => Math.min(m, c.consolidationFactor ?? 1), Infinity);
+  for (const c of candidates) {
+    const raw = c.consolidationFactor ?? 1;
+    const normalized = minConsolidation > 0 ? raw / minConsolidation : 1;
+    c.consolidationFactorNormalized = +normalized.toFixed(4);
+    c.final *= normalized;
   }
   // Indirect evidence changes selection only when one retrieved candidate
   // explains the input distinctly better than every other retrieved candidate.
@@ -881,6 +911,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     beliefs: typeof language.beliefSummary === 'function' ? language.beliefSummary() : null,
     consolidation: typeof language.consolidationSummary === 'function' ? language.consolidationSummary(inputKeys) : null,
     interference: typeof language.interferenceSummary === 'function' ? language.interferenceSummary(inputKeys) : null,
+    replay: replayProfile || null,
     sources: typeof language.sourceSummary === 'function' ? language.sourceSummary() : null,
     temporal: typeof language.temporalSummary === 'function' ? language.temporalSummary(inputText, temporalQuery.queryTime) : null,
     entities: entityProfile || null,

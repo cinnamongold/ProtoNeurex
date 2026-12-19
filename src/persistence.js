@@ -259,6 +259,16 @@ export function validateSave(save) {
       return { ok: false, error: 'Working memory state is invalid' };
     }
   }
+  if (save.replay !== undefined) {
+    const rp = save.replay;
+    if (!rp || typeof rp !== 'object' || !Number.isInteger(rp.turnCounter) || rp.turnCounter < 0 ||
+      !Array.isArray(rp.entries) || rp.entries.length > 64 ||
+      rp.entries.some(e => !e || typeof e !== 'object' || typeof e.docId !== 'string' || !e.docId ||
+        !Number.isFinite(e.reps) || e.reps < 0 || e.reps > 4 || !Number.isFinite(e.interval) || e.interval < 1 ||
+        !Number.isFinite(e.nextTurn) || e.nextTurn < 0 || !Number.isFinite(e.strength) || e.strength < 0 || e.strength > 1)) {
+      return { ok: false, error: 'Spaced replay state is invalid' };
+    }
+  }
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];
   if (!modes.includes(save.settings.neuralMode)) save.settings.neuralMode = 'on';

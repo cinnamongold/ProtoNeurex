@@ -104,6 +104,9 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       if (c.interference) {
         out.interference = { mode: c.interference.mode, factor: c.interference.factor, risk: c.interference.risk, reason: c.interference.reason, priorSupport: c.interference.priorSupport, newSupport: c.interference.newSupport, priorDocCount: (c.interference.priorDocIds || []).length };
       }
+      if (c.replay) {
+        out.replay = { mode: c.replay.mode, strength: c.replay.strength, reps: c.replay.reps, boost: c.replay.boost, matchedDocCount: (c.replay.matchedDocIds || []).length };
+      }
       if (Array.isArray(out.sources)) out.sources = out.sources.map(() => 'redacted');
       return out;
     });
@@ -184,6 +187,23 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
         profile: copy.interference.profile ? { mode: copy.interference.profile.mode, factor: copy.interference.profile.factor, risk: copy.interference.profile.risk, reason: copy.interference.profile.reason } : null
       };
     }
+    if (copy.replay) {
+      const rp = copy.replay;
+      copy.replay = {
+        mode: rp.mode, turnCounter: rp.turnCounter, totalReplays: rp.totalReplays,
+        entries: (rp.entries || []).map(e => ({ strength: e.strength, reps: e.reps, interval: e.interval, nextTurn: e.nextTurn, lastTurn: e.lastTurn, priority: e.priority })),
+        batch: rp.batch ? { mode: rp.batch.mode, turn: rp.batch.turn, processedCount: (rp.batch.processed || []).length, processed: (rp.batch.processed || []).map(p => ({ reps: p.reps, interval: p.interval, nextTurn: p.nextTurn, strength: p.strength, priority: p.priority, reasonCount: (p.reasons || []).length })) } : null
+      };
+    }
+    if (copy.replayState) {
+      const rs = copy.replayState;
+      copy.replayState = {
+        mode: rs.mode, turnCounter: rs.turnCounter, totalReplays: rs.totalReplays,
+        lastBatch: rs.lastBatch ? { mode: rs.lastBatch.mode, turn: rs.lastBatch.turn, processedCount: (rs.lastBatch.processed || []).length } : null,
+        entries: (rs.entries || []).map(e => ({ reps: e.reps, interval: e.interval, nextTurn: e.nextTurn, lastTurn: e.lastTurn, strength: e.strength, priority: e.priority, reasonCount: (e.reasons || []).length })),
+        bounds: rs.bounds
+      };
+    }
     if (copy.consolidation) {
       copy.consolidation = {
         mode: copy.consolidation.mode, entryCount: copy.consolidation.entryCount, keyCount: copy.consolidation.keyCount,
@@ -259,6 +279,15 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
   const redactStats = stats => {
     if (!stats || typeof stats !== 'object') return stats;
     const s = JSON.parse(JSON.stringify(stats));
+    if (s.replay) {
+      const rp = s.replay;
+      s.replay = {
+        mode: rp.mode, turnCounter: rp.turnCounter, totalReplays: rp.totalReplays,
+        lastBatch: rp.lastBatch ? { mode: rp.lastBatch.mode, turn: rp.lastBatch.turn, processedCount: (rp.lastBatch.processed || []).length } : null,
+        entries: (rp.entries || []).map(e => ({ reps: e.reps, interval: e.interval, nextTurn: e.nextTurn, lastTurn: e.lastTurn, strength: e.strength, priority: e.priority, reasonCount: (e.reasons || []).length })),
+        bounds: rp.bounds
+      };
+    }
     if (s.interference) {
       s.interference = {
         mode: s.interference.mode, groupCount: s.interference.groupCount, anchorCount: s.interference.anchorCount,

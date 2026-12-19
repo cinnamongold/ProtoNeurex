@@ -120,6 +120,175 @@ export class Brain {
     this.lastEntityProfile = null;
     this.wm = this._emptyWorkingMemory();
     this.lastWmProfile = null;
+    this.replay = this._emptyReplay();
+  }
+
+  // --- feature 21: spaced internal replay ---------------------------------
+  // Brain-owned bounded schedule of replayed documents. Replay only produces
+  // a transient candidate boost for the turn; it never edits support,
+  // confirmations, revisions or the store.
+  _emptyReplay() {
+    return {
+      turnCounter: 0, entries: [], totalReplays: 0, lastBatch: null,
+      maxEntries: 64, maxPerTurn: 2, maxReps: 4, baseInterval: 4, maxInterval: 16,
+      gain: 0.25, decay: 0.75, minStrength: 0.05
+    };
+  }
+
+  _syncReplay() {
+    const r = this.replay;
+    const prior = new Map(r.entries.map(e => [e.docId, e]));
+    const groups = new Map();
+    for (const doc of this.language.docs) {
+      const key = doc.inputKeys.join('|') + '||' + (doc.contextKey || '');
+      if (!groups.has(key)) groups.set(key, { replies: new Set(), docs: [] });
+      const g = groups.get(key);
+      g.replies.add((doc.replyKeys || []).join(' '));
+      g.docs.push(doc.id);
+    }
+    const conflictDocs = new Set();
+    for (const g of groups.values()) if (g.replies.size > 1) for (const id of g.docs) conflictDocs.add(id);
+    const revised = (doc, field) => Array.isArray(doc.rec?.[field]) && doc.rec[field].length > 1;
+    const next = [];
+    let added = 0;
+    for (const doc of this.language.docs) {
+      const reasons = [];
+      let priority = 0.2; // underrepresented single-evidence doc
+      reasons.push('underrepresented');
+      if (revised(doc, 'revisions') || revised(doc, 'corrections')) { priority += 0.5; reasons.push('corrected'); }
+      if (conflictDocs.has(doc.id)) { priority += 0.4; reasons.push('conflict'); }
+      const replyKeyCount = new Set((doc.replyKeys || []).filter(k => this.language._isLexicalKey(k))).size;
+      if (replyKeyCount >= 2) { priority += Math.min(0.2, replyKeyCount * 0.05); reasons.push('informative'); }
+      const freshPriority = +Math.min(1, priority).toFixed(4);
+      const existing = prior.get(doc.id);
+      if (existing) {
+        // Keep schedule timing and strength, but let priority/reasons reflect
+        // corrections or newly discovered conflicts on the active doc.
+        existing.priority = freshPriority;
+        existing.reasons = reasons;
+        next.push(existing);
+        continue;
+      }
+      next.push({
+        docId: doc.id, reps: 0, interval: r.baseInterval,
+        nextTurn: r.turnCounter + r.baseInterval + Math.min(8, added),
+        lastTurn: null, lastAt: null, strength: 0, priority: freshPriority,
+        reasons, lastReason: 'scheduled'
+      });
+      added++;
+    }
+    // Drop withdrawn docs; keep active entries bounded, strongest first.
+    next.sort((a, b) => b.priority - a.priority || a.nextTurn - b.nextTurn || a.docId.localeCompare(b.docId));
+    r.entries = next.slice(0, r.maxEntries);
+    return r;
+  }
+
+  _advanceReplay(now) {
+    const r = this.replay;
+    if (!this.settings.features.spacedReplay) {
+      r.lastBatch = { mode: 'off', turn: r.turnCounter, processed: [] };
+      return r.lastBatch;
+    }
+    this._syncReplay();
+    r.turnCounter++;
+    const turn = r.turnCounter;
+    for (const e of r.entries) {
+      e.strength = +(e.strength * r.decay).toFixed(4);
+      if (e.strength < r.minStrength) e.strength = 0;
+    }
+    const due = r.entries
+      .filter(e => e.reps < r.maxReps && e.nextTurn <= turn)
+      .sort((a, b) => b.priority - a.priority || a.nextTurn - b.nextTurn || a.docId.localeCompare(b.docId))
+      .slice(0, r.maxPerTurn);
+    for (const e of due) {
+      e.reps++;
+      e.lastTurn = turn;
+      e.lastAt = now;
+      e.strength = +Math.min(1, 0.5 + 0.15 * (e.reps - 1)).toFixed(4);
+      e.interval = Math.min(r.maxInterval, e.interval * 2);
+      e.nextTurn = turn + e.interval;
+      e.lastReason = 'spaced-due';
+      r.totalReplays++;
+    }
+    r.lastBatch = { mode: 'spaced', turn, processed: due.map(e => ({ docId: e.docId, reps: e.reps, interval: e.interval, nextTurn: e.nextTurn, strength: e.strength, priority: e.priority, reasons: e.reasons.slice() })) };
+    return r.lastBatch;
+  }
+
+  _replayProfile(batch = null) {
+    const r = this.replay;
+    if (!this.settings.features.spacedReplay) {
+      return { mode: 'off', turnCounter: r.turnCounter, totalReplays: r.totalReplays, entries: [], batch: batch || r.lastBatch };
+    }
+    const byDoc = new Map(this.language.docs.map(doc => [doc.id, doc]));
+    return {
+      mode: 'spaced', turnCounter: r.turnCounter, totalReplays: r.totalReplays,
+      entries: r.entries.filter(e => e.strength > 0).map(e => ({
+        docId: e.docId, strength: e.strength, reps: e.reps, interval: e.interval,
+        nextTurn: e.nextTurn, lastTurn: e.lastTurn, priority: e.priority,
+        replyKey: [...new Set(((byDoc.get(e.docId)?.replyKeys) || []).filter(k => this.language._isLexicalKey(k)))].join(' ')
+      })),
+      batch: batch || r.lastBatch
+    };
+  }
+
+  _replaySnapshot() {
+    if (this.settings.features.spacedReplay) this._syncReplay();
+    const r = this.replay;
+    return {
+      turnCounter: r.turnCounter, totalReplays: r.totalReplays,
+      lastBatch: r.lastBatch ? { mode: r.lastBatch.mode, turn: r.lastBatch.turn, processed: (r.lastBatch.processed || []).map(p => ({ ...p, reasons: (p.reasons || []).slice() })) } : null,
+      entries: r.entries.map(e => ({ ...e, reasons: e.reasons.slice() }))
+    };
+  }
+
+  _restoreReplay(raw) {
+    const clean = this._emptyReplay();
+    if (!raw || typeof raw !== 'object') { this.replay = clean; return; }
+    const r = this.replay = clean;
+    r.turnCounter = Number.isInteger(raw.turnCounter) && raw.turnCounter >= 0 ? raw.turnCounter : 0;
+    r.totalReplays = Number.isInteger(raw.totalReplays) && raw.totalReplays >= 0 ? raw.totalReplays : 0;
+    const strList = (v, max = 8) => Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, max) : [];
+    if (Array.isArray(raw.entries)) {
+      r.entries = raw.entries.filter(e => e && typeof e === 'object' && typeof e.docId === 'string' && e.docId)
+        .map(e => ({
+          docId: e.docId,
+          reps: Number.isInteger(e.reps) ? Math.max(0, Math.min(r.maxReps, e.reps)) : 0,
+          interval: Number.isFinite(e.interval) ? Math.max(1, Math.min(r.maxInterval, Math.round(e.interval))) : r.baseInterval,
+          nextTurn: Number.isFinite(e.nextTurn) ? Math.max(0, Math.round(e.nextTurn)) : r.turnCounter + r.baseInterval,
+          lastTurn: Number.isFinite(e.lastTurn) ? Math.round(e.lastTurn) : null,
+          lastAt: typeof e.lastAt === 'string' ? e.lastAt : null,
+          strength: Number.isFinite(e.strength) ? Math.max(0, Math.min(1, e.strength)) : 0,
+          priority: Number.isFinite(e.priority) ? Math.max(0, Math.min(1, e.priority)) : 0.2,
+          reasons: strList(e.reasons), lastReason: typeof e.lastReason === 'string' ? e.lastReason : 'scheduled'
+        })).slice(0, r.maxEntries);
+    }
+    if (raw.lastBatch && typeof raw.lastBatch === 'object') {
+      r.lastBatch = {
+        mode: typeof raw.lastBatch.mode === 'string' ? raw.lastBatch.mode : 'off',
+        turn: Number.isFinite(raw.lastBatch.turn) ? raw.lastBatch.turn : 0,
+        processed: Array.isArray(raw.lastBatch.processed) ? raw.lastBatch.processed.filter(p => p && typeof p === 'object' && typeof p.docId === 'string')
+          .slice(0, r.maxPerTurn).map(p => ({
+            docId: p.docId, reps: Number.isFinite(p.reps) ? p.reps : 0, interval: Number.isFinite(p.interval) ? p.interval : r.baseInterval,
+            nextTurn: Number.isFinite(p.nextTurn) ? p.nextTurn : 0, strength: Number.isFinite(p.strength) ? p.strength : 0,
+            priority: Number.isFinite(p.priority) ? p.priority : 0, reasons: strList(p.reasons)
+          })) : []
+      };
+    }
+  }
+
+  replaySummary() {
+    if (this.settings.features.spacedReplay) this._syncReplay();
+    const r = this.replay;
+    const bounds = { maxEntries: r.maxEntries, maxPerTurn: r.maxPerTurn, maxReps: r.maxReps, baseInterval: r.baseInterval, maxInterval: r.maxInterval, gain: r.gain, decay: r.decay };
+    if (!this.settings.features.spacedReplay) {
+      return { mode: 'off', turnCounter: r.turnCounter, totalReplays: r.totalReplays, lastBatch: r.lastBatch, entries: [], bounds };
+    }
+    return {
+      mode: 'spaced', turnCounter: r.turnCounter, totalReplays: r.totalReplays,
+      lastBatch: r.lastBatch,
+      entries: r.entries.slice().sort((a, b) => a.nextTurn - b.nextTurn || a.docId.localeCompare(b.docId)).map(e => ({ ...e, reasons: e.reasons.slice() })),
+      bounds
+    };
   }
 
   // --- feature 17: working memory ----------------------------------------
@@ -662,10 +831,12 @@ export class Brain {
     this.lastEntityProfile = entityProfile;
     const wmProfile = this._workingMemoryProfile(raw, priorUser);
     this.lastWmProfile = wmProfile;
+    const replayBatch = this._advanceReplay(now);
+    const replayProfile = this._replayProfile(replayBatch);
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
-      neuralMode: this.settings.neuralMode, entityProfile, wmProfile,
+      neuralMode: this.settings.neuralMode, entityProfile, wmProfile, replayProfile,
       options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain }
     });
     this._recordEntityTurn(raw, result.status === 'ok' && result.chosen ? result.chosen.text : '', now);
@@ -686,6 +857,7 @@ export class Brain {
         wm: c.wm || null, wmFactor: c.wmFactor ?? 1,
         consolidation: c.consolidation || null, consolidationFactor: c.consolidationFactor ?? 1,
         interference: c.interference || null, interferenceFactor: c.interferenceFactor ?? 1,
+        replay: c.replay || null, replayFactor: c.replayFactor ?? 1,
         correction: +(c.correction ?? 0).toFixed(4), context: +(c.context ?? 0).toFixed(4),
         correctionEvidence: c.correctionEvidence ? {
           applied: (c.correctionEvidence.applied || []).map(a => ({ id: a.id, kind: a.kind, from: a.oldText, to: a.newText, count: a.count, confidence: a.confidence })),
@@ -716,6 +888,8 @@ export class Brain {
       beliefs: result.beliefs || null,
       consolidation: result.consolidation || null,
       interference: result.interference || null,
+      replay: result.replay || replayProfile || null,
+      replayState: this.replaySummary(),
       sources: result.sources || null,
       temporal: result.temporal || null,
       entities: result.entities || entityProfile || null,
@@ -861,6 +1035,7 @@ export class Brain {
       seq: this.seq,
       entityContinuity: this._entitySnapshot(),
       workingMemory: this._workingMemorySnapshot(),
+      replay: this._replaySnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -896,6 +1071,7 @@ export class Brain {
     brain.seq = Math.max(Number.isInteger(save.seq) ? save.seq : 1, brain.chat.length + 1);
     brain._restoreEntityState(save.entityContinuity);
     brain._restoreWorkingMemory(save.workingMemory);
+    brain._restoreReplay(save.replay);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -924,6 +1100,7 @@ export class Brain {
       beliefs: this.language.beliefSummary ? this.language.beliefSummary() : null,
       consolidation: this.language.consolidationSummary ? this.language.consolidationSummary() : null,
       interference: this.language.interferenceSummary ? this.language.interferenceSummary() : null,
+      replay: this.replaySummary(),
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,
       entityContinuity: this.entityContinuitySummary(),
