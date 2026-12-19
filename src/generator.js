@@ -51,6 +51,8 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   attributionPenalty: 0.18,
   attributionOriginPenalty: 0.10,
   attributionMinFactor: 0.55,
+  creditPenalty: 0.15,
+  creditMinFactor: 0.55,
   selectionTemperature: 0.48
 });
 
@@ -334,6 +336,43 @@ export function attributionFactorFor(c, { language, attributionState = null, opt
     mode: 'learned', active: true, applied: false, factor: 1, matchedKeys: [], matchedKeyCount: 0,
     origin, originWrong: 0, keyPenalty: 0, originPenalty: 0, minFactor,
     reason: origin ? 'no-matching-attribution' : 'no-candidate-origin'
+  };
+}
+
+// Feature 34: cross-turn credit assignment. Candidate replies that reuse keys
+// credited negatively by selective delayed-correction attribution are
+// discounted in proportion to accumulated bounded negative credit. Historical
+// claims valid at the query time stay exempt. No text is created here.
+const CREDIT_OFF = Object.freeze({
+  mode: 'off', active: false, applied: false, factor: 1, matchedKeys: [], matchedKeyCount: 0,
+  totalNegative: 0, penalty: 0, minFactor: 0.55, reason: 'feature-off'
+});
+
+export function creditFactorFor(c, { language, creditState = null, options = {} } = {}) {
+  const minFactor = options.creditMinFactor ?? 0.55;
+  if (!language?.features?.crossTurnCredit) return { ...CREDIT_OFF, minFactor };
+  if ((c.temporalFactor ?? 1) > 1.0001 || c.temporal?.reason === 'valid-at-query-time') {
+    return { ...CREDIT_OFF, mode: 'learned', active: true, reason: 'temporally-valid-claim', minFactor };
+  }
+  const keysState = creditState && typeof creditState === 'object' ? creditState.keys : null;
+  if (!keysState || typeof keysState !== 'object') {
+    return { ...CREDIT_OFF, mode: 'learned', active: true, reason: 'no-credit-state', minFactor };
+  }
+  const rawKeys = typeof language.keyList === 'function' ? language.keyList(candidateText(c)) : [];
+  const replyKeys = [...new Set(rawKeys.filter(k => typeof language._isLexicalKey !== 'function' || language._isLexicalKey(k)))];
+  const matchedKeys = replyKeys.filter(k => keysState[k] && keysState[k].negative > 0).slice(0, 8);
+  if (!matchedKeys.length) {
+    return { ...CREDIT_OFF, mode: 'learned', active: true, matchedKeys: [], matchedKeyCount: 0, reason: 'no-matching-credit', minFactor };
+  }
+  // Each matched key contributes at most 2 units so repeated credit cannot
+  // collapse a candidate below the documented floor.
+  const totalNegative = matchedKeys.reduce((n, k) => n + Math.min(2, keysState[k].negative || 0), 0);
+  const penalty = Math.min(1 - minFactor, (options.creditPenalty ?? 0.15) * totalNegative);
+  const factor = Math.max(minFactor, 1 - penalty);
+  return {
+    mode: 'learned', active: true, applied: factor < 1, factor: +factor.toFixed(4),
+    matchedKeys, matchedKeyCount: matchedKeys.length, totalNegative: +totalNegative.toFixed(4),
+    penalty: +penalty.toFixed(4), minFactor, reason: 'cross-turn-credit'
   };
 }
 
@@ -1119,6 +1158,13 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     c.attributionReason = attribution.reason;
     c.attributionMatchedKeys = attribution.matchedKeys;
     c.attributionOrigin = attribution.origin;
+    // Cross-turn credit: learned negative credit from selective delayed
+    // corrections discounts candidate replies containing credited keys.
+    const credit = creditFactorFor(c, { language, creditState: options.creditState, options: cfg });
+    c.creditFactor = credit.factor;
+    c.creditReason = credit.reason;
+    c.creditMatchedKeys = credit.matchedKeys;
+    c.creditTotalNegative = credit.totalNegative;
     // Bound frame variables are role substitutions, not class slots; do not
     // apply the mismatch penalty to repeated-variable binding frames.
     const abstractionFactor = c.abstractionFit < 0 && language.features?.conceptAbstraction && !(c.bindings && c.bindings.length)
@@ -1167,6 +1213,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const maxConstraint = candidates.reduce((m, c) => Math.max(m, c.constraintFactor ?? 1), 0);
   const maxCausal = candidates.reduce((m, c) => Math.max(m, c.causalFactor ?? 1), 0);
   const maxAttribution = candidates.reduce((m, c) => Math.max(m, c.attributionFactor ?? 1), 0);
+  const maxCredit = candidates.reduce((m, c) => Math.max(m, c.creditFactor ?? 1), 0);
   for (const c of candidates) {
     const raw = c.consolidationFactor ?? 1;
     const normalized = minConsolidation > 0 ? raw / minConsolidation : 1;
@@ -1183,7 +1230,10 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     const rawAttribution = c.attributionFactor ?? 1;
     const attributionNorm = maxAttribution > 0 ? rawAttribution / maxAttribution : 1;
     c.attributionFactorNormalized = +attributionNorm.toFixed(4);
-    c.final *= normalized * novNorm * constraintNorm * causalNorm * attributionNorm;
+    const rawCredit = c.creditFactor ?? 1;
+    const creditNorm = maxCredit > 0 ? rawCredit / maxCredit : 1;
+    c.creditFactorNormalized = +creditNorm.toFixed(4);
+    c.final *= normalized * novNorm * constraintNorm * causalNorm * attributionNorm * creditNorm;
   }
   // Indirect evidence changes selection only when one retrieved candidate
   // explains the input distinctly better than every other retrieved candidate.
@@ -1377,6 +1427,11 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
         mode: language.features?.errorAttribution ? 'learned' : 'off', active: !!language.features?.errorAttribution,
         penalizedCandidates: candidates.filter(c => (c.attributionFactor ?? 1) < 1).length,
         minFactor: candidates.reduce((m, c) => Math.min(m, c.attributionFactor ?? 1), 1)
+      },
+      credit: {
+        mode: language.features?.crossTurnCredit ? 'learned' : 'off', active: !!language.features?.crossTurnCredit,
+        penalizedCandidates: candidates.filter(c => (c.creditFactor ?? 1) < 1).length,
+        minFactor: candidates.reduce((m, c) => Math.min(m, c.creditFactor ?? 1), 1)
       },
       novelty: { mode: noveltyProfile?.mode || 'off', status: noveltyProfile?.status || 'off', score: noveltyProfile?.score || 0, confidencePenalty: +noveltyPenalty.toFixed(4) },
       contradiction: contradictionProfile && contradictionProfile.active ? {

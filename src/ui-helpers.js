@@ -121,6 +121,24 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     rules: (cs.rules || []).map(r => ({ id: r.id, antecedentCount: (r.antecedent || []).length, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length })),
     implications: (cs.implications || []).map(r => ({ id: r.id, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length }))
   });
+  const redactCreditAssignment = a => a ? ({
+    mode: a.mode, active: !!a.active, eventCount: a.eventCount, keyCount: a.keyCount,
+    totals: a.totals, bounds: a.bounds,
+    keys: (a.keys || []).map(k => ({ wrongKeyLength: k.wrongKeyLength ?? 0, negative: k.negative, count: k.count, lastTurn: k.lastTurn })),
+    last: a.last ? {
+      applied: !!a.last.applied, reason: a.last.reason, eventId: a.last.eventId, at: a.last.at,
+      turn: a.last.turn, targetTurn: a.last.targetTurn,
+      assignmentCount: a.last.assignmentCount || 0, creditedCount: a.last.creditedCount || 0,
+      uncreditedCount: a.last.uncreditedCount || 0, keysAppliedCount: a.last.keysAppliedCount || 0,
+      keyCount: a.last.keyCount ?? (a.last.keysApplied || []).length,
+      assignments: (a.last.assignments || []).map(x => ({
+        decisionTurn: x.decisionTurn, status: x.status, credited: !!x.credited, weight: x.weight,
+        confidence: x.confidence, uncertainty: x.uncertainty,
+        components: { overlap: x.components?.overlap ?? 0, continuity: x.components?.continuity ?? 0, recency: x.components?.recency ?? 0 },
+        appliedKeyCount: x.appliedKeyCount || 0, appliedAmount: x.appliedAmount || 0, reason: x.reason
+      }))
+    } : null
+  }) : null;
   const redactAttribution = a => a ? ({
     mode: a.mode, active: !!a.active, eventCount: a.eventCount, keyCount: a.keyCount, originCount: a.originCount,
     totals: a.totals, bounds: a.bounds,
@@ -227,9 +245,20 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
         out.attributionWrongKeyCount = c.attributionWrongKeys.length;
         delete out.attributionWrongKeys;
       }
+      if (Array.isArray(c.creditWrongKeys)) {
+        out.creditWrongKeyCount = c.creditWrongKeys.length;
+        delete out.creditWrongKeys;
+      }
       out.approximations = (c.approximations || []).map(a => ({ position: a.position, similarity: a.similarity }));
       out.pathCount = (c.paths || []).length;
       delete out.paths;
+      if (Array.isArray(c.indirectPaths)) {
+        out.indirectPaths = c.indirectPaths.map(p => ({
+          targetLength: String(p.target || '').length, hop: p.hop, weight: p.weight,
+          independentGroups: p.independentGroups, sharedDocDiscount: p.sharedDocDiscount,
+          contribution: p.contribution, pathLength: (p.path || []).length, docCount: (p.docIds || []).length
+        }));
+      }
       if (c.correctionEvidence) {
         out.correctionEvidence = {
           appliedCount: (c.correctionEvidence.applied || []).length,
@@ -549,6 +578,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       if (copy.selection.refinement) copy.selection.refinement = redactRefinement(copy.selection.refinement);
     }
     if (copy.attribution) copy.attribution = redactAttribution(copy.attribution);
+    if (copy.creditAssignment) copy.creditAssignment = redactCreditAssignment(copy.creditAssignment);
     return copy;
   };
   const redactStats = stats => {
@@ -574,6 +604,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (s.causal) s.causal = redactCausalState(s.causal);
     if (s.outcome) s.outcome = redactOutcomeState(s.outcome);
     if (s.attribution) s.attribution = redactAttribution(s.attribution);
+    if (s.creditAssignment) s.creditAssignment = redactCreditAssignment(s.creditAssignment);
     if (s.novelty) {
       const n = s.novelty;
       s.novelty = {

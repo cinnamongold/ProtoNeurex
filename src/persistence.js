@@ -310,6 +310,23 @@ export function validateSave(save) {
       return { ok: false, error: 'Attribution state is invalid' };
     }
   }
+  if (save.creditAssignment !== undefined) {
+    const cr = save.creditAssignment;
+    const nonNegInt = v => Number.isInteger(v) && v >= 0;
+    const totals = cr && cr.totals;
+    if (!cr || typeof cr !== 'object' || Array.isArray(cr) ||
+      !totals || typeof totals !== 'object' ||
+      ['corrections', 'assignments', 'credited', 'uncredited', 'keysApplied', 'noReliable'].some(k => !nonNegInt(totals[k])) ||
+      !cr.keys || typeof cr.keys !== 'object' || Array.isArray(cr.keys) || Object.keys(cr.keys).length > 64 ||
+      Object.values(cr.keys).some(v => !v || typeof v !== 'object' || !Number.isFinite(v.negative) || v.negative <= 0 ||
+        !Number.isInteger(v.count) || v.count <= 0) ||
+      !Array.isArray(cr.events) || cr.events.length > 16 ||
+      cr.events.some(e => !e || typeof e !== 'object' || typeof e.reason !== 'string' ||
+        !Array.isArray(e.keysApplied) || e.keysApplied.length > 16 || !Array.isArray(e.assignments) || e.assignments.length > 8) ||
+      (cr.last !== null && cr.last !== undefined && (typeof cr.last !== 'object' || !Array.isArray(cr.last.assignments)))) {
+      return { ok: false, error: 'Credit assignment state is invalid' };
+    }
+  }
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];
   if (!modes.includes(save.settings.neuralMode)) save.settings.neuralMode = 'on';

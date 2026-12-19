@@ -17,6 +17,10 @@ import {
 } from './persistence.js';
 import { freshSeed } from './prng.js';
 import { FEATURE_KEYS, normalizeFeatureFlags } from './features.js';
+import {
+  CREDIT_BOUNDS, emptyCreditState, selectiveCreditAssignments, applyCreditAssignments,
+  creditAssignmentSummary as summarizeCredit
+} from './credit.js';
 
 const MAX_CHAT = 150;
 const MAX_RECENT = 12;
@@ -124,6 +128,7 @@ export class Brain {
     this.calibrationState = this._emptyCalibrationState();
     this.inquiryState = this._emptyInquiryState();
     this.attributionState = this._emptyAttributionState();
+    this.creditState = emptyCreditState();
   }
 
   // --- feature 24: information-seeking behavior ----------------------------
@@ -614,6 +619,167 @@ export class Brain {
       origins: on ? Object.entries(s.origins).sort((a, b) => b[1].wrong - a[1].wrong || a[0].localeCompare(b[0])).slice(0, 8).map(([origin, v]) => ({ origin, wrong: v.wrong, lastTurn: v.lastTurn ?? null })) : [],
       last
     };
+  }
+
+  // --- feature 34: credit assignment across turns --------------------------
+  // Delayed corrections are associated with real earlier chat decisions using
+  // their stored generation traces and actual turn texts. Lexical overlap,
+  // shared provenance documents and turn recency produce selective weights
+  // with explicit uncertainty; unrelated intervening turns stay uncredited.
+  // Bounded state persists in snapshots; no raw feedback text enters dialogue.
+  _creditKeys(text) {
+    const keys = this.language.keyList(String(text ?? '')).filter(k => this.language._isLexicalKey(k));
+    return [...new Set(keys)].slice(0, 12);
+  }
+
+  _creditDecisions({ targetMsg = null, originalText = null } = {}) {
+    const bounds = CREDIT_BOUNDS;
+    const brainMsgs = [];
+    this.chat.forEach((m, chatIndex) => {
+      if (!m || m.role !== 'brain' || typeof m.text !== 'string' || !m.text) return;
+      if (['status', 'tool', 'teaching'].includes(m.kind)) return;
+      brainMsgs.push({ m, chatIndex });
+    });
+    const targetPos = brainMsgs.findIndex(x => targetMsg && x.m.id === targetMsg.id);
+    if (targetPos < 0) return null;
+    let selected = brainMsgs.slice(-bounds.maxDecisions);
+    if (!selected.some(x => x.m.id === targetMsg.id)) {
+      selected = [brainMsgs[targetPos], ...selected.slice(-(bounds.maxDecisions - 1))];
+    }
+    selected = selected.filter((x, i, arr) => arr.findIndex(y => y.m.id === x.m.id) === i).sort((a, b) => a.chatIndex - b.chatIndex);
+    let targetIndex = -1;
+    const decisions = selected.map((x, idx) => {
+      const m = x.m;
+      if (m.id === targetMsg.id) targetIndex = idx;
+      let prompt = '';
+      for (let i = x.chatIndex - 1; i >= 0; i--) {
+        if (this.chat[i].role === 'user') { prompt = this.chat[i].text; break; }
+      }
+      const replyText = m.id === targetMsg.id ? String(originalText ?? targetMsg.text ?? m.text) : String(m.text);
+      const inputKeys = this._creditKeys(prompt);
+      const replyKeys = this._creditKeys(replyText);
+      const keys = [...new Set([...inputKeys, ...replyKeys])];
+      const docIds = ((m.decisionTrace && m.decisionTrace.docIds) || m.provenance || []).filter(x2 => typeof x2 === 'string').slice(0, 8);
+      const turn = Number.isFinite(m.decisionTrace?.turn) ? m.decisionTrace.turn : x.chatIndex;
+      return { messageId: m.id, turn, inputKeys, replyKeys, keys, docIds };
+    });
+    return targetIndex >= 0 ? { decisions, targetIndex, bounds: { ...bounds } } : null;
+  }
+
+  _recordCrossTurnCredit({ msg, input = '', analysis = null, originalText = '', correctedText = '', recordId = null, now = this._now() } = {}) {
+    const bounds = { ...CREDIT_BOUNDS };
+    const off = {
+      mode: 'off', active: false, applied: false, reason: 'feature-off', eventId: null, at: now,
+      turn: this.seq, targetTurn: null, assignmentCount: 0, creditedCount: 0, uncreditedCount: 0,
+      keysAppliedCount: 0, keysApplied: [], assignments: [], bounds
+    };
+    if (!this.settings.features.crossTurnCredit) return off;
+    const eventId = 'cr_' + this.seq + '_' + ((this.creditState?.totals?.corrections || 0) + 1);
+    const noReliable = reason => {
+      const next = JSON.parse(JSON.stringify(this.creditState || emptyCreditState()));
+      next.totals = next.totals || emptyCreditState().totals;
+      next.totals.corrections = (next.totals.corrections || 0) + 1;
+      next.totals.noReliable = (next.totals.noReliable || 0) + 1;
+      const last = {
+        ...off, mode: 'learned', active: true, applied: false, reason, eventId, turn: this.seq,
+        assignmentCount: 0, creditedCount: 0, uncreditedCount: 0, keysAppliedCount: 0, keysApplied: [], assignments: []
+      };
+      next.last = JSON.parse(JSON.stringify(last));
+      this.creditState = next;
+      return last;
+    };
+    if (!analysis || !analysis.changed || !Array.isArray(analysis.spans)) return noReliable('no-reply-analysis');
+    const prepared = this._creditDecisions({ targetMsg: msg, originalText });
+    if (!prepared) return noReliable('no-target-decision');
+    const spans = analysis.spans.filter(sp => sp && ((sp.oldKeys || []).length || (sp.newKeys || []).length));
+    if (!spans.length) return noReliable('no-changed-span');
+    const isLex = k => this.language._isLexicalKey(k);
+    const correctedSet = new Set(this.language.keyList(String(correctedText ?? '')).filter(isLex));
+    const spanOld = [...new Set(spans.flatMap(sp => (sp.oldKeys || []).filter(isLex)))];
+    const wrongKeys = spanOld.filter(k => !correctedSet.has(k)).slice(0, 8);
+    const assignments = selectiveCreditAssignments({
+      decisions: prepared.decisions, targetIndex: prepared.targetIndex, bounds
+    });
+    const next = applyCreditAssignments(this.creditState, assignments, {
+      wrongKeysByIndex: { [prepared.targetIndex]: wrongKeys }, bounds,
+      now, turn: this.seq, eventId, decisions: prepared.decisions
+    });
+    this.creditState = next;
+    return { ...next.last, recordId: recordId || null };
+  }
+
+  _creditSnapshot() {
+    const s = this.creditState;
+    return {
+      keys: Object.fromEntries(Object.entries(s.keys || {}).map(([k, v]) => [k, { ...v }])),
+      events: JSON.parse(JSON.stringify(s.events || [])),
+      totals: { ...s.totals },
+      last: s.last ? JSON.parse(JSON.stringify(s.last)) : null
+    };
+  }
+
+  _restoreCredit(raw) {
+    const clean = emptyCreditState();
+    if (!raw || typeof raw !== 'object') { this.creditState = clean; return; }
+    const nonNeg = v => Number.isInteger(v) && v >= 0 ? v : 0;
+    for (const k of Object.keys(clean.totals)) clean.totals[k] = nonNeg(raw.totals?.[k]);
+    const str = (v, max = 80) => typeof v === 'string' ? v.slice(0, max) : null;
+    const strList = (v, max = 16) => Array.isArray(v) ? v.filter(x => typeof x === 'string' && x).slice(0, max).map(x => x.slice(0, 80)) : [];
+    const cleanEvent = a => {
+      const e = a && typeof a === 'object' ? a : {};
+      const num = v => Number.isFinite(v) ? v : null;
+      const int = v => Number.isInteger(v) ? v : 0;
+      const assignments = Array.isArray(e.assignments) ? e.assignments.filter(x => x && typeof x === 'object').slice(0, 8).map(x => ({
+        decisionIndex: Number.isInteger(x.decisionIndex) ? x.decisionIndex : null,
+        decisionMessageId: str(x.decisionMessageId, 60), decisionTurn: num(x.decisionTurn),
+        status: str(x.status, 30), credited: !!x.credited,
+        weight: Number.isFinite(x.weight) ? +Math.max(0, Math.min(1, x.weight)).toFixed(4) : 0,
+        confidence: Number.isFinite(x.confidence) ? +Math.max(0, Math.min(1, x.confidence)).toFixed(4) : 0,
+        uncertainty: ['low', 'moderate', 'high'].includes(x.uncertainty) ? x.uncertainty : 'high',
+        components: {
+          overlap: Number.isFinite(x.components?.overlap) ? x.components.overlap : 0,
+          continuity: Number.isFinite(x.components?.continuity) ? x.components.continuity : 0,
+          recency: Number.isFinite(x.components?.recency) ? x.components.recency : 0,
+          sharedKeyCount: Number.isInteger(x.components?.sharedKeyCount) ? x.components.sharedKeyCount : 0,
+          sharedDocCount: Number.isInteger(x.components?.sharedDocCount) ? x.components.sharedDocCount : 0
+        },
+        reason: str(x.reason, 80), appliedKeyCount: int(x.appliedKeyCount),
+        appliedAmount: Number.isFinite(x.appliedAmount) ? x.appliedAmount : 0
+      })) : [];
+      return {
+        mode: e.mode === 'off' ? 'off' : 'learned', active: !!e.active, applied: !!e.applied,
+        reason: str(e.reason, 80), eventId: str(e.eventId, 60), at: str(e.at, 40),
+        turn: num(e.turn), targetTurn: num(e.targetTurn),
+        assignmentCount: int(e.assignmentCount), creditedCount: int(e.creditedCount),
+        uncreditedCount: int(e.uncreditedCount), keysAppliedCount: int(e.keysAppliedCount),
+        keysApplied: strList(e.keysApplied, 16), assignments, bounds: { ...CREDIT_BOUNDS }
+      };
+    };
+    const keys = {};
+    if (raw.keys && typeof raw.keys === 'object' && !Array.isArray(raw.keys)) {
+      for (const [k, v] of Object.entries(raw.keys)) {
+        if (typeof k !== 'string' || !k || k.length > 80 || !v || typeof v !== 'object') continue;
+        if (!Number.isFinite(v.negative) || v.negative <= 0) continue;
+        keys[k] = {
+          negative: +Math.min(4, v.negative).toFixed(4), count: Number.isInteger(v.count) && v.count > 0 ? v.count : 1,
+          lastTurn: Number.isFinite(v.lastTurn) ? v.lastTurn : null,
+          lastEvent: Number.isFinite(v.lastEvent) ? v.lastEvent : null
+        };
+      }
+    }
+    clean.keys = Object.fromEntries(Object.entries(keys).sort((a, b) =>
+      b[1].negative - a[1].negative || (b[1].lastEvent ?? -1) - (a[1].lastEvent ?? -1) ||
+      (b[1].lastTurn ?? -1) - (a[1].lastTurn ?? -1) || a[0].localeCompare(b[0])).slice(0, clean.bounds.maxKeys));
+    if (Array.isArray(raw.events)) clean.events = raw.events.filter(e => e && typeof e === 'object').slice(-clean.bounds.maxEvents).map(cleanEvent);
+    clean.last = raw.last && typeof raw.last === 'object' ? cleanEvent(raw.last) : null;
+    this.creditState = clean;
+  }
+
+  creditAssignmentSummary() {
+    const on = !!this.settings.features.crossTurnCredit;
+    const summary = summarizeCredit(this.creditState, { mode: on ? 'learned' : 'off', active: on });
+    if (!on) return { ...summary, mode: 'off', active: false, keys: [], last: summary.last ? { ...summary.last, assignments: [] } : null };
+    return summary;
   }
 
   // --- feature 21: spaced internal replay ---------------------------------
@@ -1462,7 +1628,7 @@ export class Brain {
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
       neuralMode: this.settings.neuralMode, entityProfile, wmProfile, replayProfile,
-      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, calibrationOutcome: this._calibrationOutcome(), attributionState: this.attributionState }
+      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, calibrationOutcome: this._calibrationOutcome(), attributionState: this.attributionState, creditState: this.creditState }
     });
     const calibration = result.calibration || null;
     const inquiry = resolvedInquiry
@@ -1504,6 +1670,9 @@ export class Brain {
         attributionFactor: c.attributionFactor ?? 1, attributionFactorNormalized: c.attributionFactorNormalized ?? 1,
         attributionReason: c.attributionReason || null, attributionOrigin: c.attributionOrigin || null,
         attributionWrongKeys: (c.attributionMatchedKeys || []).slice(),
+        creditFactor: c.creditFactor ?? 1, creditFactorNormalized: c.creditFactorNormalized ?? 1,
+        creditReason: c.creditReason || null, creditWrongKeys: (c.creditMatchedKeys || []).slice(),
+        creditTotalNegative: +(c.creditTotalNegative ?? 0).toFixed(4),
         refinementFactor: c.refinementFactor ?? 1, refinementIssues: (c.refinementIssues || []).slice(),
         abstraction: +(c.abstractionFit ?? 0).toFixed(2), bindings: c.bindings || [],
         relation: c.relation || null, phrase: c.phrase || null, role: c.role || null, agreement: c.agreement || null, analogy: c.analogy || null, contradiction: c.contradiction || null,
@@ -1545,6 +1714,7 @@ export class Brain {
       outcomeState: this.language.outcomeSummary ? this.language.outcomeSummary() : null,
       refinement: result.refinement || null,
       attribution: this.attributionSummary(),
+      creditAssignment: this.creditAssignmentSummary(),
       senseSummary: result.senseSummary || null,
       abstractions: result.abstractions || null,
       relations: result.relations || null,
@@ -1649,7 +1819,9 @@ export class Brain {
         subgoalIds: result.subgoals?.active && result.subgoals.frameId ? [result.subgoals.frameId].slice(0, 8) : [],
         causalId: result.causal?.active ? (result.causal.top?.id || result.causal.hypothesisId || null) : null,
         refinementIssues: (chosen.refinementIssues || []).slice(),
-        competitionApplied: !!(result.competition?.applied && result.competition?.winner === chosen.text)
+        competitionApplied: !!(result.competition?.applied && result.competition?.winner === chosen.text),
+        inputKeys: [...new Set(this.language.keyList(raw).filter(k => this.language._isLexicalKey(k)))].slice(0, 12),
+        replyKeys: [...new Set(this.language.keyList(displayedText).filter(k => this.language._isLexicalKey(k)))].slice(0, 12)
       },
       refinement: result.refinement?.active ? {
         rounds: result.refinement.rounds, changed: !!result.refinement.changed,
@@ -1716,6 +1888,10 @@ export class Brain {
       msg, input: prompt, originalText: msg.text, correctedText: res.record.reply,
       analysis: res.analysis, recordId: res.record.id, now
     });
+    const credit = this._recordCrossTurnCredit({
+      msg, input: prompt, originalText: msg.text, correctedText: res.record.reply,
+      analysis: res.analysis, recordId: res.record.id, now
+    });
     msg.originalText = msg.originalText || msg.text;
     msg.text = res.record.reply;
     msg.kind = 'corrected';
@@ -1751,8 +1927,11 @@ export class Brain {
     this._rememberOutput(res.record.reply);
     this._markCalibrationMistake({ inputKey: this._calibrationKey(prompt), now, reason: 'correction' });
     void parsed;
-    if (this.lastDiagnostics) this.lastDiagnostics.attribution = this.attributionSummary();
-    return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback, attribution };
+    if (this.lastDiagnostics) {
+      this.lastDiagnostics.attribution = this.attributionSummary();
+      this.lastDiagnostics.creditAssignment = this.creditAssignmentSummary();
+    }
+    return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback, attribution, credit };
   }
 
   // --- persistence --------------------------------------------------------
@@ -1777,6 +1956,7 @@ export class Brain {
       calibration: this._calibrationSnapshot(),
       inquiry: this._inquirySnapshot(),
       attribution: this._attributionSnapshot(),
+      creditAssignment: this._creditSnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -1816,6 +1996,7 @@ export class Brain {
     brain._restoreCalibration(save.calibration);
     brain._restoreInquiry(save.inquiry);
     brain._restoreAttribution(save.attribution);
+    brain._restoreCredit(save.creditAssignment);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -1855,6 +2036,7 @@ export class Brain {
       calibration: this.calibrationSummary(),
       inquiry: this.inquirySummary(),
       attribution: this.attributionSummary(),
+      creditAssignment: this.creditAssignmentSummary(),
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,
       entityContinuity: this.entityContinuitySummary(),

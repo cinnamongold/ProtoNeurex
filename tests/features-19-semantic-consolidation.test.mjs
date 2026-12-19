@@ -117,6 +117,7 @@ test('corrections and withdrawals rebuild consolidated state dynamically', () =>
   // Isolate consolidation rebuild from feature 33 attribution steering, which
   // would already prefer the corrected reply on the second similar input.
   b.setFeature('errorAttribution', false);
+  b.setFeature('crossTurnCredit', false);
   assert.ok(b.language.consolidationSummary().entries.some(e => e.inputKey === 'luma' && e.replyKey === 'warm'));
   // Two corrections to the same new reply create a new consolidated reply key
   // and remove the old one from consolidated support.

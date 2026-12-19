@@ -122,6 +122,7 @@ test('held-out real replies prefer the clean component candidate only with attri
 
     const off = Brain.fromSave(clone(b.snapshot()));
     off.setFeature('errorAttribution', false);
+    off.setFeature('crossTurnCredit', false);
     off.respond('zumi calls', { seed, now: T0 });
     if (off.lastDiagnostics.selection.chosenText === 'piko high noon') offHigh++;
     if (off.lastDiagnostics.selection.chosenText === 'piko bright noon') offBright++;
@@ -258,6 +259,7 @@ test('negative controls: no-change, no-analysis and no-trace paths produce no re
   const off = correctedBrain().b;
   const snapBefore = clone(off._attributionSnapshot());
   off.setFeature('errorAttribution', false);
+  off.setFeature('crossTurnCredit', false);
   const m3 = off.respond('mira watches', { seed: 3, now: T0 });
   const fix3 = off.fixAnswer({ messageId: m3.id, text: m3.text + ' extra', now: T0 });
   assert.equal(fix3.changed, true);
