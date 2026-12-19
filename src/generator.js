@@ -8,13 +8,20 @@ import { makeRng } from './prng.js';
 export const GENERATOR_DEFAULTS = Object.freeze({
   neuralGain: 0.6,
   guidanceGain: 0.5,
-  maxPenalty: 0.75,
+  maxPenalty: 0.2,
   penaltyWindow: 8,
-  selectionPool: 6
+  selectionPool: 6,
+  associationGain: 0.9,
+  selectionTemperature: 0.42
 });
 
+// Normalized surface signature used for duplicate detection and repetition.
+// Keeps letters, numbers, combining marks and pictographs (emoji), so emoji
+// replies have a real signature while punctuation-only strings stay empty.
 export function signature(text) {
-  return String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return String(text ?? '').toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}\p{Extended_Pictographic}\u200d\ufe0f]+/gu, ' ')
+    .trim();
 }
 
 // Bounded, context-sensitive repetition penalty.
@@ -422,11 +429,13 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     c.correctionEvidence = { applied: c.appliedCorrections || [], matches: corr.matches, mistakes: corr.mistakes };
     const correctionFactor = Math.max(0.4, Math.min(1.8, 1 + 0.5 * c.correction));
     c.context = typeof language.contextBias === 'function' ? language.contextBias(keys, prevKeys) : 0;
+    c.assoc = typeof language.associationScore === 'function' ? language.associationScore(c.text, inputKeys) : 0;
     c.repetition = repetitionFactor(signature(c.text), recentSigs, { maxPenalty: cfg.maxPenalty, penaltyWindow: cfg.penaltyWindow });
     c.relevance = c.relevanceScore ?? 0;
     c.final = c.base
-      * (1 + 0.6 * c.neuralAlignment * (neuralMode === 'off' ? 0 : cfg.neuralGain))
+      * (1 + 1.8 * c.neuralAlignment * (neuralMode === 'off' ? 0 : cfg.neuralGain))
       * (1 + cfg.guidanceGain * c.guidance)
+      * (1 + cfg.associationGain * c.assoc)
       * correctionFactor
       * (1 + 0.22 * c.context)
       * c.repetition
@@ -434,17 +443,24 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   }
   candidates.sort((a, b) => b.final - a.final || a.text.localeCompare(b.text));
 
-  // 7. Seeded exploration among the strongest supported candidates.
+  // 7. Seeded exploration among the strongest supported candidates. The
+  // temperature is low relative to score gaps, so a learned preference is
+  // usually kept while near-equal supported candidates still vary by seed.
   const pool = candidates.slice(0, cfg.selectionPool);
-  const topMargin = pool.length > 1 ? (pool[0].final - pool[1].final) / (pool[0].final || 1) : 1;
+  const top = pool[0].final;
+  const topMargin = pool.length > 1 ? (top - pool[1].final) / (top || 1) : 1;
   const ambiguous = pool.length > 1 && topMargin < 0.12 && signature(pool[0].text) !== signature(pool[1].text);
   let chosen = pool[0];
   let chosenIndex = 0, chosenProbability = 1;
+  // Evidence confidence lowers exploration temperature: strong guidance or
+  // neural alignment makes the preferred candidate steadier, while a weak
+  // or neutral profile keeps seeded variety.
+  const guideMag = Math.min(1, Math.abs(pool[0].guidance || 0) / 2);
+  const alignMag = neuralMode === 'off' ? 0 : Math.max(0, Math.min(1, (pool[0].neuralAlignment || 0) * cfg.neuralGain));
+  const confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag));
+  const temp = Math.max(0.07, cfg.selectionTemperature * Math.exp(-3 * confidence));
   if (pool.length > 1) {
-    // Softmax over final scores: a clearly better candidate usually wins,
-    // while near-equal supported candidates explore with the turn seed.
-    const top = pool[0].final;
-    const weights = pool.map((c, i) => Math.exp((c.final - top) / 0.35) / (1 + i * 0.05));
+    const weights = pool.map((c, i) => Math.exp((c.final - top) / temp) / (1 + i * 0.08));
     const total = weights.reduce((a, b) => a + b, 0);
     let x = rng.next() * total;
     for (let i = 0; i < pool.length; i++) {
@@ -458,7 +474,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     candidates: candidates.slice(0, 24),
     selection: {
       poolSize: pool.length, chosenIndex, chosenProbability: +chosenProbability.toFixed(4),
-      temperature: 0.35, ambiguous, topMargin: +topMargin.toFixed(4),
+      temperature: +temp.toFixed(4), confidence: +confidence.toFixed(4), ambiguous, topMargin: +topMargin.toFixed(4),
       pool: pool.map(c => ({ text: c.text, final: +c.final.toFixed(4) }))
     },
     retrieval: { broadened, indirect: indirectEvidence.slice(0, 6), scoredDocs: scoredDocs.length },

@@ -99,12 +99,12 @@ test('shuffled control scrambles token-readout pairing, not candidate generation
 });
 
 test('matched-state ablation: enabled readout improves held-out response quality', () => {
-  const study = runNeuralAblation({ seeds: 20 });
+  const study = runNeuralAblation({ seeds: 30 });
   const { on, off, frozen, shuffled } = study.modes;
   for (const m of MODES) {
     assert.equal(study.modes[m].statusTurns, 0, m + ' returns replies, not status');
     assert.equal(study.modes[m].expectedCandidateRate, 1, m + ' builds the expected candidate');
-    assert.equal(study.modes[m].turns, HELDOUT.length * 20);
+    assert.equal(study.modes[m].turns, HELDOUT.length * 30);
   }
   // Learning effect visible in the readout itself.
   assert.equal(off.readoutAbsSumForNewWord, 0);

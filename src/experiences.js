@@ -44,6 +44,7 @@ export class ExperienceStore {
     const dialogue = parsed.dialogue.trim();
     if (!dialogue) return { ok: false, reason: 'empty-dialogue' };
     const key = normalizeKey(input);
+    if (!key) return { ok: false, reason: 'empty-input' };
     const existing = this.all().find(r => r.kind !== 'equivalence' &&
       normalizeKey(r.input) === key && normalizeKey(r.reply) === normalizeKey(dialogue) &&
       normalizeKey(r.context?.after || '') === normalizeKey(context) && sameGuidance(r.guidance, parsed.guidance));

@@ -319,7 +319,7 @@ function evalSuiteG() {
 
 // --- suite H: matched-state neural ablation summary ---------------------
 function evalSuiteH() {
-  const result = runNeuralAblation({ seeds: 20 });
+  const result = runNeuralAblation({ seeds: 30 });
   const out = { baseSeed: result.baseSeed, seeds: result.seeds, turnsPerMode: result.turnsPerMode, modes: {} };
   for (const m of MODES) {
     const { perInput, teachReports, ...rest } = result.modes[m];

@@ -14,6 +14,7 @@ const clone = x => JSON.parse(JSON.stringify(x));
 export const BASE_EXAMPLES = [
   ['bren miro', 'miro waits at the gate'],
   ['bren tavi', 'tavi waits at the gate'],
+  ['bren nela', 'nela waits at the gate'],
   ['vosh lora', 'lora tends the amber lamp'],
   ['vosh niko', 'niko tends the amber lamp'],
   ['glen sora', 'sora carries a blue pail'],
@@ -62,7 +63,10 @@ export function runNeuralAblation({ seeds = 20, baseSeed = 2026 } = {}) {
         b.setNeuralMode(mode);
         b.chat = [];
         b.recentOutputs = [];
-        const msg = b.respond(input, { seed: seed + 1000 });
+        // Spread seeds across the PRNG space: sequential seeds can share the
+        // same first draw and would correlate selection across turns.
+        const turnSeed = ((Math.imul(seed, 2654435761) ^ 0x9e3779b9) >>> 0) || 1;
+        const msg = b.respond(input, { seed: turnSeed });
         const diag = b.lastDiagnostics || {};
         const cands = diag.candidates || [];
         turns++;

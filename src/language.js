@@ -475,6 +475,39 @@ export class LanguageModel {
     return { score: Math.max(-1, Math.min(1.5, score)), matches, mistakes };
   }
 
+  // Learned input→reply association evidence for a candidate reply. Uses only
+  // observed co-occurrence counts: for each input content key, the share of
+  // that input's reply evidence carried by the candidate's content tokens.
+  // No word lists or answer tables; returned score is in [0, 1].
+  associationScore(text, inputKeys) {
+    const isContent = k => typeof k === 'string' && k.trim() && /[\p{L}\p{N}\p{M}\p{Extended_Pictographic}]/u.test(k);
+    const inputs = [...new Set((inputKeys || []).filter(isContent))].slice(0, 12);
+    const inputSet = new Set(inputs);
+    // Tokens copied from the input are slot fillers, not frame evidence: do
+    // not penalize a novel slot word that no input row has seen yet.
+    const replyKeys = [...new Set(this.keyList(text).filter(k => isContent(k) && !inputSet.has(k)))].slice(0, 24);
+    if (!inputs.length || !replyKeys.length) return 0;
+    let total = 0, used = 0;
+    for (const ik of inputs) {
+      const row = this.inputReply.get('r:' + ik);
+      if (!row || !row.size) continue;
+      let rowSum = 0;
+      for (const w of row.values()) rowSum += w;
+      if (rowSum <= 0) continue;
+      used++;
+      const denom = Math.log1p(rowSum);
+      let weight = 0;
+      for (const rk of replyKeys) {
+        const w = row.get(rk);
+        if (w) weight += Math.log1p(w) / denom;
+      }
+      // Inputs seen in more examples carry more reliable evidence.
+      total += (weight / replyKeys.length) * Math.min(1, denom / 2);
+    }
+    if (!used) return 0;
+    return Math.max(0, Math.min(1, total / inputs.length));
+  }
+
   _inc(map, key, weight) {
     map.set(key, (map.get(key) || 0) + weight);
     return map.get(key);
@@ -752,7 +785,7 @@ export class LanguageModel {
     for (const [g, info] of gWeights) {
       const nw = Math.max(0.1, Math.min(3, info.raw / (rawSum / nKeys)));
       const { consistency, docs } = this._guidanceConsistency(g);
-      const conflicted = docs >= 2 && consistency < 0.4;
+      const conflicted = docs >= 2 && consistency < 0.5;
       if (conflicted) conflict.push(g);
       uncertainSum += nw * (1 - consistency);
       wSum += nw;
