@@ -46,7 +46,7 @@ test('snapshot and restore keep all learned state', () => {
   assert.ok(out.text.length > 0);
 });
 
-test('v1 saves migrate to v3 idempotently and keep vocabulary ids', () => {
+test('v1 saves migrate to v4 idempotently and keep vocabulary ids', () => {
   const v1 = {
     format: SAVE_FORMAT, version: 1, created: '2026-01-01T00:00:00.000Z',
     tokenizer: { version: 1, chars: [...'ab c'] },
@@ -64,7 +64,7 @@ test('v1 saves migrate to v3 idempotently and keep vocabulary ids', () => {
   assert.deepEqual(v1, original, 'input is not mutated');
   assert.equal(r1.migrated, true);
   assert.equal(r1.save.version, SAVE_VERSION);
-  assert.ok(r1.steps.includes('v1->v2') && r1.steps.includes('v2->v3'));
+  assert.ok(r1.steps.includes('v1->v2') && r1.steps.includes('v2->v3') && r1.steps.includes('v3->v4'));
   assert.equal(r1.save.experiences.records.length, 2, 'invalid entry dropped, valid ones kept');
   const zorbExp = r1.save.experiences.records.find(r => r.input === 'hi zorb');
   assert.equal(zorbExp.support, 3);
@@ -82,14 +82,14 @@ test('v1 saves migrate to v3 idempotently and keep vocabulary ids', () => {
   assert.ok(out.text.length > 0);
 });
 
-test('v2 saves migrate to v3 and corrupt saves fail with rollback', () => {
+test('v2 saves migrate to v4 and corrupt saves fail with rollback', () => {
   const b = richBrain();
   const current = b.snapshot();
   const v2 = { ...current, version: 2, migration: { steps: ['v1->v2'] } };
   delete v2.migration.migrated;
   const res = migrateSave(v2);
-  assert.equal(res.save.version, 3);
-  assert.deepEqual(res.steps, ['v2->v3']);
+  assert.equal(res.save.version, 4);
+  assert.deepEqual(res.steps, ['v2->v3', 'v3->v4']);
   const again = migrateSave(res.save);
   assert.deepEqual(again.save, res.save);
 
@@ -126,7 +126,7 @@ test('upstream .pnb backups adapt into experiences without losing taught exchang
     }
   };
   const res = migrateSave(upstream);
-  assert.equal(res.save.version, 3);
+  assert.equal(res.save.version, 4);
   assert.ok(res.steps.includes('upstream-pnb->v1'));
   const recs = res.save.experiences.records;
   assert.equal(recs.length, 3);
@@ -183,7 +183,7 @@ test('backup export and import round-trip and guard against downgrade', () => {
   const b = richBrain();
   const json = b.toBackupJSON();
   const imported = importBackup(json);
-  assert.equal(imported.save.version, 3);
+  assert.equal(imported.save.version, 4);
   const restored = Brain.fromSave(imported.save);
   assert.equal(restored.store.all().length, b.store.all().length);
   assert.throws(() => importBackup('not json'), /not valid JSON/);
@@ -192,7 +192,7 @@ test('backup export and import round-trip and guard against downgrade', () => {
   const guard = storage.importText(JSON.stringify(new Brain().snapshot()), b.snapshot());
   assert.equal(guard.ok, false);
   assert.equal(guard.reason, 'less-developed');
-  assert.equal(exportBackup(b.snapshot()).includes('"version": 3'), true);
+  assert.equal(exportBackup(b.snapshot()).includes('"version": 4'), true);
 });
 
 test('legacy storage load migrates a stored v1 save', () => {
@@ -207,8 +207,54 @@ test('legacy storage load migrates a stored v1 save', () => {
   const loaded = storage.load();
   assert.equal(loaded.ok, true);
   assert.equal(loaded.migrated, true);
-  assert.equal(loaded.save.version, 3);
+  assert.equal(loaded.save.version, 4);
   const brain = Brain.fromSave(loaded.save);
   assert.equal(brain.store.all()[0].reply, 'hello friend');
   assert.equal(validateSave(loaded.save).ok, true);
+});
+
+test('v3 saves migrate to v4 with rebuilt correction analyses and normalized new fields', () => {
+  const b = richBrain();
+  const msg = b.respond('welcome zora', { seed: 9 });
+  b.fixAnswer({ messageId: msg.id, text: 'glad to see zora!!' });
+  const current = b.snapshot();
+  assert.ok(current.version === SAVE_VERSION && SAVE_VERSION === 4);
+  const v3 = JSON.parse(JSON.stringify(current));
+  v3.version = 3;
+  v3.migration = { steps: ['v1->v2', 'v2->v3'] };
+  delete v3.unfamiliar;
+  delete v3.selfGeneratedTurns;
+  for (const r of v3.experiences.records) delete r.corrections;
+  const res = migrateSave(v3);
+  assert.equal(res.save.version, 4);
+  assert.deepEqual(res.steps, ['v3->v4']);
+  assert.ok(res.save.migration.steps.includes('v3->v4'));
+  assert.deepEqual(res.save.unfamiliar, []);
+  assert.equal(res.save.selfGeneratedTurns, 0);
+  for (const r of res.save.experiences.records) assert.ok(Array.isArray(r.corrections));
+  const corrected = res.save.experiences.records.find(r => r.revisions.length > 1);
+  assert.ok(corrected && corrected.corrections.length >= 1, 'lineage becomes a differential analysis');
+  assert.equal(corrected.corrections[0].analysis.changed, true);
+  assert.ok(Array.isArray(corrected.corrections[0].analysis.spans));
+  const tkBefore = Tokenizer.from(v3.tokenizer), tkAfter = Tokenizer.from(res.save.tokenizer);
+  for (const t of tkBefore.tokens) assert.equal(tkAfter.byText.get(t.text)?.id, t.id, 'token ids stay stable');
+  assert.equal(migrateSave(res.save).migrated, false);
+
+  // New observational fields survive migration when present.
+  const v3b = JSON.parse(JSON.stringify(v3));
+  v3b.unfamiliar = [{ key: 'zzz', surface: 'zzz', count: 2, contexts: ['x'] }];
+  v3b.selfGeneratedTurns = 7;
+  const rb = migrateSave(v3b);
+  assert.equal(rb.save.unfamiliar.length, 1);
+  assert.equal(rb.save.unfamiliar[0].count, 2);
+  assert.equal(rb.save.selfGeneratedTurns, 7);
+
+  // Malformed new fields are rejected by validation.
+  assert.equal(validateSave({ ...res.save, unfamiliar: [{ key: '', count: 0 }] }).ok, false);
+  assert.equal(validateSave({ ...res.save, selfGeneratedTurns: -1 }).ok, false);
+  assert.equal(validateSave({ ...res.save, seq: 0 }).ok, false);
+  assert.equal(validateSave({ ...res.save, unfamiliar: 'not-an-array' }).ok, false);
+  const restored = Brain.fromSave(res.save);
+  assert.equal(restored.store.all().length, b.store.all().length);
+  assert.ok(restored.language.docs.length > 0);
 });

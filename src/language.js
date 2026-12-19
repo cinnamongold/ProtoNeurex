@@ -228,6 +228,23 @@ export class LanguageModel {
       if (rec.kind === 'equivalence') continue;
       this._addExperience(rec);
     }
+    this._refreshStructure(records);
+    return this;
+  }
+
+  // Incremental append for one new taught experience. Existing docs and
+  // counts stay valid because tokenizer ids only append and a new example
+  // adds evidence without changing old evidence. Derived supports and edit
+  // rules are refreshed from current docs; old docs are not re-tokenized.
+  appendExperience(rec) {
+    if (!rec || rec.kind === 'equivalence') return this;
+    this._addExperience(rec);
+    this._refreshStructure();
+    return this;
+  }
+
+  // Structural support and derived rules over all current experiences.
+  _refreshStructure(records = null) {
     // Structural support: how many distinct experiences share one pattern.
     const byPattern = new Map();
     for (const tpl of this.templates) {
@@ -241,7 +258,8 @@ export class LanguageModel {
       framePatterns.get(fr.pattern).add(fr.experienceId);
     }
     for (const fr of this.frames) fr.patternSupport = framePatterns.get(fr.pattern).size;
-    this._buildEditRules(records);
+    const ruleRecords = records || this.docs.map(d => d.rec);
+    this._buildEditRules(ruleRecords);
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
     this.totals.guidanceRecords = this.docs.filter(d => d.guidanceKeys.length).length;

@@ -1,15 +1,18 @@
 // Versioned persistence, backups and safe migration.
 // Save versions: 1 (character tokenizer, flat experiences), 2 (experience
-// store + neural snapshot), 3 (current: guidance/revisions + readout).
-// Upstream .pnb files ("ProtoNeuronzBrain" schema 1) are adapted to v1 first.
+// store + neural snapshot), 3 (guidance/revisions + readout), 4 (current:
+// differential correction analyses, unfamiliar-term observations, and the
+// self-generated turn counter). Upstream .pnb files ("ProtoNeuronzBrain"
+// schema 1) are adapted to v1 first.
 
 import { Tokenizer } from './tokenizer.js';
 import { ExperienceStore } from './experiences.js';
 import { NeuralNetwork, SNN } from './neural.js';
 import { parseGuidance } from './guidance.js';
+import { analyzeCorrection } from './differential.js';
 
 export const SAVE_FORMAT = 'PNZNextBrain';
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export const LEGACY_UPSTREAM_FORMAT = 'ProtoNeuronzBrain';
 
 export const DEFAULT_SETTINGS = Object.freeze({
@@ -119,6 +122,69 @@ function v1to2(v1) {
   };
 }
 
+// v3 -> v4: rebuild differential analyses from existing revision lineage,
+// normalize corrections arrays, and add the new observational fields.
+// No learned token id, record id or reply text is changed.
+function v3to4(v3) {
+  const tokenizer = Tokenizer.from(v3.tokenizer);
+  const store = ExperienceStore.from(v3.experiences);
+  const now = v3.created || new Date().toISOString();
+  for (const rec of store.all()) {
+    if (rec.kind === 'equivalence') {
+      if (!Array.isArray(rec.corrections)) rec.corrections = [];
+      continue;
+    }
+    tokenizer.observe(rec.input);
+    tokenizer.observe(rec.reply);
+    if (rec.guidance?.length) tokenizer.learn(rec.guidance.map(g => g.text).join(' '));
+    if (!Array.isArray(rec.corrections)) rec.corrections = [];
+    if (!rec.corrections.length) {
+      const revs = Array.isArray(rec.revisions) ? rec.revisions : [];
+      let prevReply = rec.originalReply ?? rec.reply;
+      for (let i = 1; i < revs.length; i++) {
+        const next = revs[i];
+        if (!next || typeof next.reply !== 'string' || next.reply === prevReply) continue;
+        const analysis = analyzeCorrection(prevReply, next.reply, {
+          input: rec.input, context: rec.context?.after || ''
+        });
+        if (analysis.changed) {
+          analysis.at = next.at || now;
+          rec.corrections.push({ at: next.at || now, revisionIndex: i, analysis });
+        }
+        prevReply = next.reply;
+      }
+      if (rec.corrections.length > 32) rec.corrections = rec.corrections.slice(-32);
+    }
+  }
+  const unfamiliar = Array.isArray(v3.unfamiliar)
+    ? v3.unfamiliar.filter(e => e && typeof e.key === 'string' && e.key).slice(0, 512).map(e => ({
+      key: e.key,
+      surface: typeof e.surface === 'string' ? e.surface : e.key,
+      count: Number.isFinite(e.count) && e.count > 0 ? e.count : 1,
+      firstSeen: typeof e.firstSeen === 'string' ? e.firstSeen : '',
+      lastSeen: typeof e.lastSeen === 'string' ? e.lastSeen : '',
+      contexts: Array.isArray(e.contexts) ? e.contexts.filter(x => typeof x === 'string').slice(0, 4) : []
+    }))
+    : [];
+  const selfGeneratedTurns = Number.isInteger(v3.selfGeneratedTurns) && v3.selfGeneratedTurns >= 0 ? v3.selfGeneratedTurns : 0;
+  const chat = Array.isArray(v3.chat) ? v3.chat : [];
+  return {
+    format: SAVE_FORMAT,
+    version: 4,
+    created: now,
+    tokenizer: tokenizer.serialize(),
+    experiences: store.snapshot(),
+    neural: v3.neural,
+    settings: { ...DEFAULT_SETTINGS, ...(v3.settings || {}) },
+    chat,
+    recentOutputs: Array.isArray(v3.recentOutputs) ? v3.recentOutputs.filter(x => typeof x === 'string').slice(-12) : [],
+    unfamiliar,
+    selfGeneratedTurns,
+    seq: Number.isInteger(v3.seq) && v3.seq >= 1 ? v3.seq : Math.max(1, chat.length + 1),
+    migration: { ...(v3.migration || {}), steps: [...(v3.migration?.steps || []), 'v3->v4'] }
+  };
+}
+
 function v2to3(v2) {
   const tk = Tokenizer.migrate(v2.tokenizer);
   // Ensure all stored words are tokenized; IDs of existing tokens never change.
@@ -165,6 +231,17 @@ export function validateSave(save) {
   if (!Array.isArray(save.recentOutputs) || save.recentOutputs.length > 32 || save.recentOutputs.some(x => typeof x !== 'string')) {
     return { ok: false, error: 'Recent output history is invalid' };
   }
+  if (!Array.isArray(save.unfamiliar) || save.unfamiliar.length > 512) {
+    return { ok: false, error: 'Unfamiliar term log is invalid' };
+  }
+  if (save.unfamiliar.some(e => !e || typeof e !== 'object' || typeof e.key !== 'string' || !e.key ||
+    !Number.isFinite(e.count) || e.count <= 0 || (e.contexts !== undefined && !Array.isArray(e.contexts)))) {
+    return { ok: false, error: 'Unfamiliar term entry is invalid' };
+  }
+  if (!Number.isInteger(save.selfGeneratedTurns) || save.selfGeneratedTurns < 0) {
+    return { ok: false, error: 'Self-generated turn counter is invalid' };
+  }
+  if (!Number.isInteger(save.seq) || save.seq < 1) return { ok: false, error: 'Sequence counter is invalid' };
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];
   if (!modes.includes(save.settings.neuralMode)) save.settings.neuralMode = 'on';
@@ -188,6 +265,7 @@ export function migrateSave(raw) {
   }
   if (working.version === 1) { working = v1to2(working); steps.push('v1->v2'); }
   if (working.version === 2) { working = v2to3(working); steps.push('v2->v3'); }
+  if (working.version === 3) { working = v3to4(working); steps.push('v3->v4'); }
   if (working.version !== SAVE_VERSION) throw new Error('Unsupported save version ' + working.version);
   // Merge migration steps without duplicating them on repeated calls.
   const priorSteps = Array.isArray(working.migration?.steps) ? working.migration.steps : [];
@@ -220,7 +298,10 @@ export function developmentScore(save) {
     score += Math.min(200, (r.support || 1) * 10);
     score += Math.max(0, (r.revisions?.length || 1) - 1) * 25;
     score += (r.guidance?.length || 0) * 15;
+    score += (r.corrections?.length || 0) * 30;
   }
+  score += (save.unfamiliar?.length || 0) * 5;
+  score += Math.min(200, Math.max(0, save.selfGeneratedTurns || 0));
   const tk = save.tokenizer || {};
   score += (tk.tokens?.length || 0) * 2;
   score += (tk.merges?.length || 0) * 5;

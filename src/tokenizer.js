@@ -31,6 +31,8 @@ export class Tokenizer {
     for (const s of SPECIALS) this._push(s.text, s.kind, s.id);
     // Space and common single characters are not pre-seeded with words.
     this.observeTextCounts = new Map(); // pair text -> frequency (learned evidence)
+    this._segVersion = 0;
+    this._segCache = null;
   }
 
   _push(text, kind, forcedId) {
@@ -39,11 +41,32 @@ export class Tokenizer {
     const entry = { id, text, kind };
     this.tokens.push(entry);
     if (id >= 0) this.byText.set(text, entry);
+    this._segVersion++;
     return entry;
   }
 
+  // Id lookup and longest-match segmentation share one cache. The cache is
+  // rebuilt only after the vocabulary changes, never per text or per token.
+  _lookupCache() {
+    if (this._segCache && this._segCache.version === this._segVersion) return this._segCache;
+    const byFirst = new Map();
+    const idMap = new Map();
+    for (const t of this.tokens) {
+      if (t.kind === 'special' || !t.text.length) continue;
+      idMap.set(t.id, t);
+      const first = String.fromCodePoint(t.text.codePointAt(0));
+      if (!byFirst.has(first)) byFirst.set(first, []);
+      byFirst.get(first).push(t);
+    }
+    for (const list of byFirst.values()) {
+      list.sort((a, b) => b.text.length - a.text.length || a.id - b.id);
+    }
+    this._segCache = { version: this._segVersion, byFirst, idMap };
+    return this._segCache;
+  }
+
   get(id) {
-    return this.tokens.find(t => t.id === id) || null;
+    return this._lookupCache().idMap.get(id) || null;
   }
 
   get size() {
@@ -94,25 +117,28 @@ export class Tokenizer {
   // when learn=true, otherwise they map to UNK_ID (-1) and are reported.
   segment(text, { learn = false } = {}) {
     const str = String(text ?? '');
-    const nonSpecial = this.tokens.filter(t => t.kind !== 'special' && t.text.length > 0)
-      .sort((a, b) => b.text.length - a.text.length || a.id - b.id);
+    let cache = this._lookupCache();
     const out = [];
     let i = 0;
     while (i < str.length) {
+      const cp = str.codePointAt(i);
+      const ch = String.fromCodePoint(cp);
+      const list = cache.byFirst.get(ch);
       let matched = null;
-      for (const t of nonSpecial) {
-        if (str.startsWith(t.text, i)) { matched = t; break; }
+      if (list) {
+        for (const t of list) {
+          if (str.startsWith(t.text, i)) { matched = t; break; }
+        }
       }
       if (matched) {
         out.push({ id: matched.id, text: matched.text, kind: matched.kind, start: i, end: i + matched.text.length });
         i += matched.text.length;
         continue;
       }
-      const cp = str.codePointAt(i);
-      const ch = String.fromCodePoint(cp);
       if (learn) {
         const id = this.ensureChar(ch);
         out.push({ id, text: ch, kind: 'char', start: i, end: i + ch.length });
+        cache = this._lookupCache();
       } else {
         out.push({ id: UNK_ID, text: ch, kind: 'unknown', start: i, end: i + ch.length });
       }
@@ -128,9 +154,10 @@ export class Tokenizer {
   // Reversible: concatenation of token texts equals the original text.
   decode(ids) {
     let out = '';
+    const idMap = this._lookupCache().idMap;
     for (const id of ids) {
       if (id === UNK_ID) { out += '\uFFFD'; continue; }
-      const t = this.tokens.find(x => x.id === id);
+      const t = idMap.get(id);
       if (t && t.kind !== 'special') out += t.text;
     }
     return out;

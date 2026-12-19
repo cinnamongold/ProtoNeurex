@@ -122,7 +122,10 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     settings,
     lastTurn: redactTurn(lastDiagnostics),
     tokenizer: tokenizer ? { tokens: tokenizer.tokens.length, merges: tokenizer.merges.slice() } : null,
-    experiences: experiences.map(e => ({ id: e.id, kind: e.kind, support: e.support, revisions: e.revisions.length, guidance: e.guidance.length, scoped: !!e.context?.after }))
+    experiences: experiences.map(e => ({
+      id: e.id, kind: e.kind, support: e.support, revisions: e.revisions.length,
+      guidance: e.guidance.length, corrections: (e.corrections || []).length, scoped: !!e.context?.after
+    }))
   };
   if (includeChat) report.chat = chat.map(m => ({ role: m.role, kind: m.kind, text: m.text, at: m.at }));
   return report;

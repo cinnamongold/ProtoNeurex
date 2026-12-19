@@ -194,7 +194,11 @@ export class ExperienceStore {
       if (!['taught', 'corrected', 'equivalence'].includes(r.kind)) return false;
       if (typeof r.input !== 'string' || typeof r.reply !== 'string' || typeof r.originalReply !== 'string') return false;
       if (!Array.isArray(r.revisions) || !Array.isArray(r.guidance)) return false;
-      if (r.corrections !== undefined && !Array.isArray(r.corrections)) return false;
+      if (r.corrections !== undefined) {
+        if (!Array.isArray(r.corrections) || r.corrections.length > 32) return false;
+        if (r.corrections.some(c => !c || typeof c !== 'object' ||
+          (c.analysis !== undefined && (typeof c.analysis !== 'object' || !Array.isArray(c.analysis.spans))))) return false;
+      }
       if (!Array.isArray(r.confirmations) || typeof r.support !== 'number') return false;
       if (!r.context || typeof r.context.after !== 'string') return false;
     }
@@ -210,6 +214,7 @@ export class ExperienceStore {
     for (const rec of raw.records) {
       const copy = JSON.parse(JSON.stringify(rec));
       if (!Array.isArray(copy.corrections)) copy.corrections = [];
+      copy.corrections = copy.corrections.slice(-32);
       store.records.set(rec.id, copy);
     }
     return store;

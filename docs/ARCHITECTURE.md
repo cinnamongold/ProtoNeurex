@@ -5,18 +5,20 @@ This is a new build, written from scratch. It uses the same UI spirit as upstrea
 around one owner per kind of learned state and shared evidence records. It has no external model,
 no API, no CDN asset and no authored dialogue in production code.
 
-Phase 1 (this turn) delivers the foundations listed in the brief. Phases 2–4 remain planned work;
-nothing in Phase 1 pretends to be one of the 40 features already finished.
+Phase 1 delivered the foundations. Phase 2 delivered the Core Overhaul (all 13 spec items); see
+[docs/PHASE2_REPORT.md](PHASE2_REPORT.md) for the requirement map, metrics, ablation results and
+limits. Phases 3–4 remain planned work; nothing here pretends to be one of the 40 features already
+finished.
 
 ## 1. Authoritative owners of learned state
 
 | Learned state | Authoritative owner | File | Notes |
 |---|---|---|---|
 | Vocabulary, stable token ids, characters, words, subword merges, pair counts | `Tokenizer` | `src/tokenizer.js` | IDs are append-only. `decode(encode(text)) === text` for any text whose characters are learnable. New words from taught/confirmed text are added as word tokens; subword merges are induced from observed character-pair frequencies. Versioned serialization (`version: 2`), v1 (characters-only) migration keeps old IDs and is idempotent. |
-| Experiences: taught examples, corrections, original replies, revision lineage, contextual scope, guidance records, confirmations/support, provenance | `ExperienceStore` | `src/experiences.js` | Single source of truth for user knowledge. Guidance is parsed out before storage. Corrections never delete the original reply; `support` counts confirmations, not edits. Equivalences are stored as records with `kind: 'equivalence'`. |
-| Synaptic weights, neuron state, eligibility traces, dopamine, learned readout weights | `NeuralNetwork` (SNN + readout) | `src/neural.js` | LIF spiking cells (160–768, 12 synapses each), reward-modulated eligibility plasticity, and a learned sparse linear readout `tokenId → weights over neurons`. Code cells depend only on the stable token id. |
+| Experiences: taught examples, corrections, original replies, revision lineage, differential correction analyses, contextual scope, guidance records, confirmations/support, provenance | `ExperienceStore` | `src/experiences.js` | Single source of truth for user knowledge. Guidance is parsed out before storage. Corrections never delete the original reply; `support` counts confirmations, not edits; each real text change stores an analysis (spans with left/right context) in `corrections[]`, bounded to 32 entries per record. Equivalences are stored as records with `kind: 'equivalence'`. |
+| Synaptic weights, neuron state, eligibility traces, dopamine, learned readout weights | `NeuralNetwork` (SNN + readout) | `src/neural.js` | LIF spiking cells (160–768, 12 synapses each), reward-modulated eligibility plasticity, and a learned sparse linear readout `tokenId → weights over neurons`. `learnSequence` runs a prompt-context→reply-token association phase (`learnPromptReply`) before next-token sequence learning, using deterministic negative tokens. Code cells depend only on the stable token id. |
 | Settings, chat transcript, recent-output signatures (repetition context), sequence counter | `Brain` | `src/brain.js` | Chat is UI history, not evidence. Recent output signatures are a bounded window used only for the repetition penalty. |
-| Derived language: n-gram counts, transition table, input↔reply associations, co-occurrence concept vectors, positional substitution templates, guidance→reply associations, canonical equivalence keys | `LanguageModel` | `src/language.js` | **Derived, never persisted.** Rebuilt from `ExperienceStore` + `Tokenizer` after every learn/correct/equivalence change. This prevents duplicate facts and double-counting after corrections. |
+| Derived language: n-gram counts, transition table, input↔reply associations, co-occurrence concept vectors, positional substitution templates and multi-slot frames, context associations, guidance evidence profiles, learned rewrite rules, canonical equivalence keys | `LanguageModel` | `src/language.js` | **Derived, never persisted.** Rebuilt from `ExperienceStore` + `Tokenizer` after corrections, deduped confirmations and equivalences. A new taught example appends incrementally (`appendExperience`) and refreshes structural support and edit rules instead of re-tokenizing every old document. `reset()` + full `rebuild()` remains the reference path. |
 
 Transient state: neuron activity vector during one generation, candidate list, diagnostics for the
 last turn. None of it is treated as durable evidence.
@@ -36,6 +38,7 @@ Every learned item carries the same minimal shape:
   guidanceSource,                    // joined guidance text for token features
   context: { after },                // optional preceding-context restriction
   revisions: [{ at, reply, guidance, reason }],   // lineage, oldest first
+  corrections: [{ at, revisionIndex, analysis }], // differential spans, contexts, magnitude (≤32)
   provenance: { origin, createdAt, updatedAt },
   support, confirmations: [at]
 }
@@ -43,8 +46,13 @@ Every learned item carries the same minimal shape:
 
 - **Candidate provenance** (`Brain.lastDiagnostics`, shown in Memory and Advanced Lab):
   `{ text, kind, origins, base, neural, guidance, repetition, final, verbatim, experiences[] }`.
-  Each score component is the number used in the final product
-  `final = base × (1 + 0.6·neural·neuralGain) × (1 + guidanceGain·guidance) × repetition × verbatimFactor`.
+  Each score component is the number used in the final product (see `src/generator.js`):
+  `final = base × neuralFactor × guidanceFactor × correctionFactor × contextFactor × repetition × verbatimFactor`,
+  with `neuralFactor = 1 + 0.6·neural·neuralGain` (1 when mode is `off`),
+  `guidanceFactor = 1 + guidanceGain·guidance`, `contextFactor = 1 + 0.22·context`, and a bounded
+  correction factor that raises corrected forms in scope and lowers mistaken forms without banning them.
+  Diagnostics also expose origins, relevance, correction evidence (applied rules, matches, mistakes),
+  approximations, concept paths, selection pool/temperature/margin/ambiguity.
 - **Learning feedback report** (`brain.lastNeuralFeedback`): `{ mode, trained, stimulated, spikes,
   dopamine, synapseDelta, readoutDelta, readoutTokens, readoutError }`. Diagnostics show real counts
   from the actual computation, not narrative text.
@@ -53,7 +61,9 @@ Every learned item carries the same minimal shape:
   readout with positive targets and sampled negatives and sends reward into synapses.
 - **Ablation contract**: `settings.neuralMode` is one of `on`, `off` (readout unused, no network
   step, no feedback), `frozen` (forward activity only, no weight or readout updates), `shuffled`
-  (activity permuted with the turn seed before the readout). Guidance gain is also a setting.
+  (same training and activity, but token→readout row lookup is permuted with the turn seed so
+  learned token associations cannot line up with the prompt). Guidance gain is also a setting.
+  Matched-state results are in `docs/PHASE2_REPORT.md` and `docs/ablation.phase2.json`.
 - **Confidence**: Phase 1 exposes support, structural pattern support and evidence scores.
   Calibrated uncertainty (Spec 02 §23) is not implemented; no score is presented as a probability of
   correctness.
@@ -68,30 +78,42 @@ Every learned item carries the same minimal shape:
    confirmation.
 3. `Tokenizer.observe()` learns dialogue characters and words; guidance text is tokenised with
    `Tokenizer.learn()` so guidance features exist, but it never enters dialogue counts.
-4. `LanguageModel.rebuild()` recomputes transitions, associations, concepts, templates and guidance
-   associations from the store.
-5. `Brain._feedback()` runs the spiking network on prompt + reply token ids and trains the readout
-   (unless mode is `off`/`frozen`).
+4. New records call `LanguageModel.appendExperience()` to add evidence, refresh pattern support and
+   edit rules; deduped confirmations, corrections and equivalences call `LanguageModel.rebuild()`.
+5. `Brain._feedback()` runs the spiking network on content token ids (prompt then reply). Unless
+   mode is `off`/`frozen`, `learnSequence` trains prompt→reply readout associations with sampled
+   negative tokens and then sequence transitions with reward-modulated plasticity.
 
 ### Fix this answer
 1. Double-click, double-tap (movement/selection guarded) or Enter on a correctable reply opens
    `#fixDialog` prefilled with the current reply (plus its guidance lines if any).
 2. Cancel closes the dialog without calling the brain; state is unchanged.
 3. Save calls `Brain.fixAnswer()` → `ExperienceStore.correct()`: keeps `originalReply`, appends a
-   revision, updates the displayed text. If the displayed reply came from one stored experience,
-   that experience's lineage is extended; otherwise a new `corrected` record keeps the displayed
-   reply as its original. Repeating the same correction is a no-op. Optional "Only after the
-   previous message" sets `context.after`.
-4. Tokenizer, derived language and neural feedback are updated once for a real change.
+   revision, updates the displayed text, and runs `analyzeCorrection` on the old→new reply (token and
+   character alignment, LCS reorder detection, left/right context anchors, magnitude). The analysis
+   is stored in `corrections[]` with its revision index. If the displayed reply came from one stored
+   experience, that experience's lineage is extended; otherwise a new `corrected` record keeps the
+   displayed reply as its original. Repeating the same correction is a no-op. Optional "Only after
+   the previous message" sets `context.after`.
+4. `_buildEditRules` groups rewrite evidence across experiences: repeated evidence promotes a
+   context anchor to wildcard; narrow evidence stays contextual; contradictory inverse rules are
+   flagged and down-weighted; major edits do not become rewrite rules. Tokenizer, derived language
+   and neural feedback are updated once for a real change.
 
 ### Responding
 1. Explicit commands first: `a = b` (equivalence), `teach: q => a`, arithmetic `calc:` / pure
    numeric expressions. These are deterministic and exempt from exploration/repetition.
-2. Otherwise `buildCandidates()` builds: substitution candidates from learned templates, reuse of
-   relevant experiences, spliced/clause-recombined candidates, and transition-sampled candidates
-   biased by input associations and the neural readout. Candidates are scored with relevance,
-   structural support, neural alignment, guidance evidence, bounded repetition factor and a small
-   verbatim preference penalty.
+2. Otherwise `buildCandidates()` builds: substitution candidates from learned templates, multi-slot
+   frame candidates (only frames with at least one fixed content token), reuse of relevant
+   experiences, spliced/clause-recombined candidates, rule-rewritten candidates from `applyEditRules`,
+   and transition-sampled chains biased by input associations, one-hop concept neighbors, context
+   associations, guidance token bias and the neural readout. Unknown inputs can match templates
+   fuzzily (discounted and reported) or fill slots by copying the unknown token; bounded multi-hop
+   concept paths with cycle prevention add discounted indirect evidence. Candidates are scored with
+   relevance, structural support, neural alignment, guidance evidence, correction evidence, context
+   similarity, bounded repetition factor and a small verbatim preference penalty. Contradictory
+   replies are kept and flagged when the top margin is small; self-generated replies are recorded as
+   transient hypotheses only and never change stores, tokenizer or weights.
 3. Selection is softmax over the top candidates with the turn seed (`crypto` seed by default,
    explicit seed for tests/debug). The same seed and state give the same reply.
 4. If the brain has no dialogue experience, it returns a `status` message explaining that it has no
@@ -106,19 +128,22 @@ alternatives exist. Old replies remain candidates (asserted in tests).
 
 ## 4. Persistence
 
-- Format `PNZNextBrain`, current `version: 3`, stored in browser `localStorage` under
+- Format `PNZNextBrain`, current `version: 4`, stored in browser `localStorage` under
   `pnznext.current` with `pnznext.previous` as the rollback slot (an injectable backend is used in
   tests). IndexedDB is not used.
-- `migrateSave(raw)` accepts v1, v2, v3 and upstream `ProtoNeuronzBrain` (schema 1). The upstream
+- `migrateSave(raw)` accepts v1, v2, v3, v4 and upstream `ProtoNeuronzBrain` (schema 1). The upstream
   adapter imports `language.pairs`, `anchors`, `vocab` strings and chat; it reports dropped binary
   state in `migration.dropped`. v1→v2 converts the character tokenizer, creates the experience store
-  and a fresh neural network; v2→v3 normalises guidance/revisions, chat ids and tokenizer state.
-  Migration is pure, idempotent and validated; `migrateWithRollback(raw)` returns `rollback()`.
-- `developmentScore(save)` = 1000/experience + support + revision + guidance + vocabulary/merge +
-  readout tokens + capped spikes + chat length. `shouldReplace(existing, incoming)` refuses a
-  lower-scoring save. `BrainStorage.save()` checks this guard, then writes `previous` before
-  `current`, and restores `current` if a write fails. `load()` falls back to `previous` if
-  `current` is corrupt.
+  and a fresh neural network; v2→v3 normalises guidance/revisions, chat ids and tokenizer state;
+  v3→v4 normalises `corrections[]`, rebuilds differential analyses from revision lineage, and adds
+  `unfamiliar` (bounded observation log, default empty) and `selfGeneratedTurns` (default 0). No
+  token id, record id or reply text changes. Migration is pure, idempotent and validated;
+  `migrateWithRollback(raw)` returns `rollback()`.
+- `developmentScore(save)` = 1000/experience + support + revision + guidance + correction analyses
+  + vocabulary/merge + readout tokens + capped spikes + chat length + unfamiliar entries + capped
+  self-generated turns. `shouldReplace(existing, incoming)` refuses a lower-scoring save.
+  `BrainStorage.save()` checks this guard, then writes `previous` before `current`, and restores
+  `current` if a write fails. `load()` falls back to `previous` if `current` is corrupt.
 - Backup export is `.pnb` (JSON). Diagnostics export is `.pnz`, redacted by default (candidate text
   and chat removed unless "Include conversation" is checked).
 
@@ -141,8 +166,8 @@ network/model references, and checks `index.html` is a thin shell.
 
 ## 6. Phase plan (remaining work)
 
-### Phase 2 — Core learning and generation overhaul (Spec 01 remainder)
-Dependency order:
+### Phase 2 — Core learning and generation overhaul (delivered; see docs/PHASE2_REPORT.md)
+Dependency order (all items delivered, with limits recorded in the report):
 1. **Differential correction learning**: character/token/phrase alignment of original vs corrected
    reply; extract insertions/deletions/substitutions/reorders with contexts; update structural
    counts and context-conditioned templates; learn only transferable relationships, keep narrow
@@ -178,19 +203,23 @@ held-out test, persistence round trip, bounds and failure reporting.
 PWA/offline packaging, optional compact single-file build, mobile device verification, latency and
 memory measurements across brain sizes, complete 40-feature metric matrix and audit.
 
-## 7. Known limits in Phase 1
+## 7. Known limits (current)
 
-- The spiking readout's contribution is demonstrated in controlled ablations (scores change with
-  on/off/frozen/shuffled states) and by learning feedback tests. It is **not** yet demonstrated to
-  improve held-out conversational quality; that study is Phase 2.
-- Guidance affects candidate scores only through learned token associations from examples that
-  carry guidance. No semantic understanding of guidance is claimed.
+- The matched-state neural ablation shows a causal contribution on a controlled held-out study
+  (enabled readout hit 0.70 vs off 0.60, frozen 0.15, shuffled 0.575; see the report). It does not
+  prove general conversational improvement.
+- Guidance is statistical evidence about reply shape and vocabulary, not semantic understanding of
+  the comment. On the paired-choice benchmark its effect is smaller than Phase 1 (0.40 vs 0.50).
+- Selected novel composition remains unproven on suite A (`compositionChosenNovel: false`).
+- Learned structures need evidence: templates replace one repeated input token; frames need at least
+  two repeated content tokens and at least one fixed content token.
 - Transition sampling can produce awkward or ungrammatical replies when the learned data is small.
   The brain shows diagnostics instead of hiding this.
 - Upstream natural-language subsystems (discourse graph, logic solver, routines/expressions,
   measurements, research, cognitive tools, fast-learning task, learning sessions, intent classifier,
-  RNN decoder) are intentionally not recreated in Phase 1 to avoid porting hand-written grammar.
-  Their user-facing slots in the UI (memory browser, Advanced Lab, neuron inspector, settings) exist.
+  RNN decoder) are intentionally not recreated to avoid porting hand-written grammar. Their
+  user-facing slots in the UI (memory browser, Advanced Lab, neuron inspector, settings) exist.
 - Browser UI interactions (double-tap timing, guidance mirror scrolling, modal behaviour, mobile
-  keyboard) are implemented but were not exercised in a real browser in this environment; only the
-  module logic, DOM ids/structure and Node tests were verified.
+  keyboard, new Memory evidence sections) are implemented; see `docs/PHASE2_REPORT.md` for what was
+  verified in a real browser in this environment and what was not.
+- Full Phase 2 limits and unproven claims are listed in `docs/PHASE2_REPORT.md`.

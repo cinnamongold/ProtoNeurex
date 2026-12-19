@@ -205,7 +205,10 @@ export class Brain {
     this.tokenizer.observe(input);
     this.tokenizer.observe(res.record.reply);
     for (const g of res.record.guidance) this.tokenizer.learn(g.text);
-    this.rebuild();
+    // New examples append incrementally. A deduped confirmation changes an
+    // existing record's weight, so that case rebuilds from the store.
+    if (!res.deduped) this.language.appendExperience(res.record);
+    else this.rebuild();
     if (!res.deduped) this.lastNeuralFeedback = this._feedback(input, res.record.reply, { reward: 0.8 });
     return { ...res, neural: this.lastNeuralFeedback };
   }

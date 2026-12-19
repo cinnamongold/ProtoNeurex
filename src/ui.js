@@ -371,7 +371,7 @@ function renderMemory() {
   };
   const active = brain.store.all().filter(r => r.kind !== 'equivalence').reverse();
   const experiences = active.filter(r => match(r.input, r.reply, r.id, r.kind))
-    .map(r => memRow(r.reply, r.id + ' · ' + r.kind + ' · support ' + r.support + ' · rev ' + r.revisions.length + (r.context?.after ? ' · only after “' + r.context.after + '”' : '') + (r.guidance.length ? ' · ' + r.guidance.length + ' guidance' : '') + ' · in: ' + r.input));
+    .map(r => memRow(r.reply, r.id + ' · ' + r.kind + ' · support ' + r.support + ' · rev ' + r.revisions.length + ((r.corrections?.length || 0) ? ' · ' + r.corrections.length + ' correction analyses' : '') + (r.context?.after ? ' · only after “' + r.context.after + '”' : '') + (r.guidance.length ? ' · ' + r.guidance.length + ' guidance' : '') + ' · in: ' + r.input));
   section('Experiences', experiences);
   const revisions = [];
   for (const r of active) {
@@ -382,6 +382,21 @@ function renderMemory() {
     });
   }
   section('Revision history (original kept)', revisions);
+  const analyses = [];
+  for (const r of active) {
+    for (const c of (r.corrections || [])) {
+      const a = c.analysis;
+      if (!a) continue;
+      const spans = (a.spans || []).map(sp => sp.type + ' ' + JSON.stringify(sp.oldText ?? (sp.oldKeys || []).join(' ')) + ' → ' +
+        JSON.stringify(sp.newText ?? (sp.newKeys || []).join(' ')) + ' (left ' + (sp.left === null || sp.left === undefined ? 'start' : sp.left) +
+        ', right ' + (sp.right === null || sp.right === undefined ? 'end' : sp.right) + ')').join('; ');
+      const line = a.from + ' → ' + a.to;
+      if (match(line, spans, r.id, a.magnitude)) {
+        analyses.push(memRow(line, r.id + ' · ' + a.magnitude + ' · similarity ' + a.similarity + ' · spans ' + (a.spans || []).length + (spans ? ' · ' + spans : '')));
+      }
+    }
+  }
+  section('Differential correction evidence', analyses);
   const guidance = [];
   for (const r of active) {
     for (const g of r.guidance) {
@@ -390,6 +405,15 @@ function renderMemory() {
     }
   }
   section('Guidance records (never dialogue)', guidance);
+  const rules = (brain.language.editRules || []).filter(r => match(r.oldText, r.newText, r.left ?? '', r.right ?? '', r.kind))
+    .map(r => memRow(r.oldText + ' → ' + r.newText,
+      r.id + ' · ' + r.kind + ' · count ' + r.count + ' · confidence ' + r.confidence.toFixed(3) +
+      ' · left ' + (r.left === null ? 'start' : r.left) + ' · right ' + (r.right === null ? 'end' : r.right) +
+      (r.conflicted ? ' · conflicted' : '')));
+  section('Learned rewrite rules', rules);
+  const unfamiliar = [...brain.unfamiliar.values()].filter(e => match(e.surface, e.key))
+    .map(e => memRow(e.surface, 'seen ' + e.count + ' · observations only, no definition' + ((e.contexts || []).length ? ' · ' + e.contexts.length + ' context(s)' : '')));
+  section('Unfamiliar terms (observations only)', unfamiliar);
   section('Equivalences', brain.store.all().filter(r => r.kind === 'equivalence' && match(r.a, r.b))
     .map(r => memRow(r.a + ' ↔ ' + r.b, r.id + ' · support ' + r.support)));
   const toks = brain.tokenizer.tokens.filter(t => t.kind !== 'special' && match(t.text, t.kind))
@@ -403,8 +427,21 @@ function renderMemory() {
   const diag = brain.lastDiagnostics;
   if (diag && diag.candidates) {
     const rows = diag.candidates.filter(c => match(c.text, c.kind)).map(c => memRow(c.text,
-      c.kind + ' · final ' + c.final + ' · base ' + c.base + ' · neural ' + c.neural + ' · guidance ' + c.guidance + ' · repetition ×' + c.repetition + (c.verbatim ? ' · verbatim' : '')));
+      c.kind + ' · final ' + c.final + ' · base ' + c.base + ' · neural ' + c.neural + ' · guidance ' + c.guidance +
+      ' · correction ' + c.correction + ' · context ' + c.context + ' · repetition ×' + c.repetition + (c.verbatim ? ' · verbatim' : '')));
     section('Last generation candidates', rows);
+    if (diag.guidance?.keys?.length) {
+      const gRows = diag.guidance.keys.filter(k => match(k.key)).map(k => memRow(k.key,
+        'weight ' + k.weight + ' · docs ' + k.docs + ' · idf ' + k.idf + ' · reliability ' + k.reliability +
+        ' · consistency ' + k.consistency + (k.conflicted ? ' · conflicted' : '')));
+      section('Last guidance evidence', gRows);
+    }
+    if (diag.correctionRules?.length) {
+      const cRows = diag.correctionRules.filter(r => match(r.from, r.to, r.id)).map(r => memRow(r.from + ' → ' + r.to,
+        r.id + ' · ' + r.kind + ' · count ' + r.count + ' · confidence ' + r.confidence +
+        ' · left ' + r.left + ' · right ' + r.right + (r.conflicted ? ' · conflicted' : '')));
+      section('Last correction evidence', cRows);
+    }
   }
   if (!host.childElementCount) host.textContent = 'No matching memories.';
 }
