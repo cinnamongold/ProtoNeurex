@@ -80,6 +80,10 @@ export class LanguageModel {
     this.vocabKeys = new Set();     // canonical reply/input keys observed
     this.editRules = [];            // learned differential rewrite evidence
     this.correctionStats = { corrections: 0, rules: 0, minor: 0, major: 0, punctuation: 0 };
+    this._allRecords = [];
+    this.beliefs = new Map();       // belief claim id -> revised claim + audit history
+    this.beliefsByInput = new Map(); // canonical input key -> claim group
+    this.beliefEvents = [];
     this.totals = { experiences: 0, replyTokens: 0, templates: 0, guidanceRecords: 0 };
   }
 
@@ -2167,8 +2171,9 @@ export class LanguageModel {
         this.addEquivalence(a, b);
       }
     }
+    this._allRecords = records.slice();
     for (const rec of records) {
-      if (rec.kind === 'equivalence') continue;
+      if (rec.kind === 'equivalence' || rec.withdrawn) continue;
       this._addExperience(rec);
     }
     this._refreshStructure(records);
@@ -2180,7 +2185,8 @@ export class LanguageModel {
   // adds evidence without changing old evidence. Derived supports and edit
   // rules are refreshed from current docs; old docs are not re-tokenized.
   appendExperience(rec) {
-    if (!rec || rec.kind === 'equivalence') return this;
+    if (!rec || rec.kind === 'equivalence' || rec.withdrawn) return this;
+    if (!this._allRecords.some(r => r.id === rec.id)) this._allRecords.push(rec);
     this._addExperience(rec);
     this._refreshStructure();
     return this;
@@ -2201,12 +2207,185 @@ export class LanguageModel {
       framePatterns.get(fr.pattern).add(fr.experienceId);
     }
     for (const fr of this.frames) fr.patternSupport = framePatterns.get(fr.pattern).size;
-    const ruleRecords = records || this.docs.map(d => d.rec);
+    const ruleRecords = (records || this._allRecords.length ? (records || this._allRecords) : this.docs.map(d => d.rec))
+      .filter(r => r && !r.withdrawn && r.kind !== 'equivalence');
     this._buildEditRules(ruleRecords);
+    this._buildBeliefs();
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
     this.totals.guidanceRecords = this.docs.filter(d => d.guidanceKeys.length).length;
     return this;
+  }
+
+  // --- feature 13: belief revision --------------------------------------
+  // Claims are derived from every record's revision lineage, including
+  // withdrawn records. Active claims get confidence from independent support
+  // and competing claims; superseded/retracted claims stay in the audit with
+  // links to dependent active hypotheses. Selection can then discount stale
+  // replies and adjust confidence for revised inputs without erasing history.
+  _buildBeliefs() {
+    this.beliefs = new Map();
+    this.beliefsByInput = new Map();
+    this.beliefEvents = [];
+    if (!this.features.beliefRevision) return;
+    const ensureClaim = (inputKey, replyKey, inputRaw = '', replyRaw = '') => {
+      const id = inputKey + '=>' + replyKey;
+      let c = this.beliefs.get(id);
+      if (!c) {
+        c = {
+          id, inputKey, replyKey, inputRaw: String(inputRaw || ''), replyRaw: String(replyRaw || ''),
+          status: 'candidate', confidence: 0, activeSupport: 0, activeConfirmations: 0,
+          activeRecordIds: [], provenance: [], history: [], firstAt: '', lastAt: '', dependents: []
+        };
+        this.beliefs.set(id, c);
+      }
+      return c;
+    };
+    const event = (claim, ev) => {
+      const entry = { at: ev.at || '', action: ev.action, recordId: ev.recordId || null, reason: ev.reason || '' };
+      if (ev.from !== undefined) entry.from = ev.from;
+      if (ev.to !== undefined) entry.to = ev.to;
+      claim.history.push(entry);
+      if (entry.at && (!claim.firstAt || entry.at < claim.firstAt)) claim.firstAt = entry.at;
+      if (entry.at && entry.at > claim.lastAt) claim.lastAt = entry.at;
+      this.beliefEvents.push(entry);
+    };
+    for (const rec of this._allRecords || []) {
+      if (!rec || rec.kind === 'equivalence') continue;
+      const inputKey = this.keyList(rec.input).join(' ');
+      if (!inputKey) continue;
+      const revs = Array.isArray(rec.revisions) && rec.revisions.length
+        ? rec.revisions.slice()
+        : [{ at: rec.provenance?.createdAt || '', reply: rec.reply || rec.originalReply || '', reason: 'taught' }];
+      const createdAt = rec.provenance?.createdAt || revs[0]?.at || '';
+      let prevKey = null;
+      for (let i = 0; i < revs.length; i++) {
+        const rev = revs[i] || {};
+        const replyText = rev.reply ?? rec.reply ?? '';
+        const replyKey = this.keyList(replyText).join(' ');
+        const claim = ensureClaim(inputKey, replyKey, rec.input, replyText);
+        if (!claim.provenance.includes(rec.id)) claim.provenance.push(rec.id);
+        if (i === 0) {
+          event(claim, { at: rev.at || createdAt, action: 'taught', recordId: rec.id, reason: rev.reason || 'taught' });
+        } else if (replyKey !== prevKey) {
+          const from = ensureClaim(inputKey, prevKey, rec.input, '');
+          event(from, {
+            at: rev.at || rec.provenance?.updatedAt || '', action: 'superseded', recordId: rec.id,
+            from: prevKey, to: replyKey, reason: rev.reason || 'correction'
+          });
+          event(claim, {
+            at: rev.at || rec.provenance?.updatedAt || '', action: 'corrected', recordId: rec.id,
+            from: prevKey, to: replyKey, reason: rev.reason || 'correction'
+          });
+        }
+        prevKey = replyKey;
+      }
+      if (!prevKey) continue;
+      const current = ensureClaim(inputKey, prevKey, rec.input, rec.reply || '');
+      if (rec.withdrawn) {
+        event(current, {
+          at: rec.withdrawnAt || rec.provenance?.updatedAt || '', action: 'retracted', recordId: rec.id,
+          to: prevKey, reason: rec.withdrawnReason || 'withdrawn'
+        });
+      } else {
+        current.activeSupport += Math.max(1, Number(rec.support) || 1);
+        current.activeConfirmations += Math.max(1, (rec.confirmations || []).length || 1);
+        if (!current.activeRecordIds.includes(rec.id)) current.activeRecordIds.push(rec.id);
+      }
+    }
+    // Determine status and confidence per input group.
+    const groups = new Map();
+    for (const claim of this.beliefs.values()) {
+      let g = this.beliefsByInput.get(claim.inputKey);
+      if (!g) {
+        g = { inputKey: claim.inputKey, inputRaw: claim.inputRaw, claimIds: [], history: [], revised: false, contested: false };
+        this.beliefsByInput.set(claim.inputKey, g);
+        groups.set(claim.inputKey, g);
+      }
+      g.claimIds.push(claim.id);
+      g.history.push(...claim.history);
+    }
+    for (const g of groups.values()) {
+      const claims = g.claimIds.map(id => this.beliefs.get(id));
+      const active = claims.filter(c => c.activeSupport > 0);
+      const totalSupport = active.reduce((n, c) => n + c.activeSupport, 0);
+      for (const c of claims) {
+        const retracted = c.history.some(e => e.action === 'retracted');
+        const superseded = c.history.some(e => e.action === 'superseded');
+        c.status = c.activeSupport > 0 ? 'active' : (retracted ? 'retracted' : (superseded ? 'superseded' : 'candidate'));
+        if (c.status === 'active') {
+          const value = (c.activeSupport + 1) / (totalSupport + active.length);
+          c.confidence = Math.max(0.05, Math.min(0.99, value));
+        } else c.confidence = 0;
+      }
+      const hasRevisionEvent = g.history.some(e => ['corrected', 'superseded', 'retracted'].includes(e.action));
+      g.revised = hasRevisionEvent;
+      g.contested = active.length > 1;
+      g.history.sort((a, b) => String(a.at).localeCompare(String(b.at)) || String(a.action).localeCompare(String(b.action)));
+      g.activeClaimIds = active.map(c => c.id);
+      g.staleClaimIds = claims.filter(c => c.status !== 'active').map(c => c.id);
+    }
+    // Dependent hypotheses: active claims that share the input frame or
+    // content keys with a superseded/retracted claim are affected by it.
+    const activeClaims = [...this.beliefs.values()].filter(c => c.status === 'active');
+    for (const stale of this.beliefs.values()) {
+      if (stale.status === 'active') continue;
+      const keys = new Set([...this.contentKeys(stale.inputKey.split(' ')), ...this.contentKeys(stale.replyKey.split(' '))]);
+      const deps = [];
+      for (const other of activeClaims) {
+        if (other.id === stale.id) continue;
+        let dependent = other.inputKey === stale.inputKey;
+        if (!dependent) {
+          const otherKeys = [...this.contentKeys(other.inputKey.split(' ')), ...this.contentKeys(other.replyKey.split(' '))];
+          dependent = otherKeys.some(k => keys.has(k));
+        }
+        if (dependent) deps.push({ id: other.id, inputKey: other.inputKey, replyKey: other.replyKey, confidence: +other.confidence.toFixed(4) });
+        if (deps.length >= 8) break;
+      }
+      stale.dependents = deps;
+    }
+    this.beliefEvents.sort((a, b) => String(a.at).localeCompare(String(b.at)) || String(a.action).localeCompare(String(b.action)));
+    if (this.beliefEvents.length > 128) this.beliefEvents = this.beliefEvents.slice(-128);
+  }
+
+  beliefFor(inputText, replyText) {
+    if (!this.features.beliefRevision) return null;
+    const inputKey = this.keyList(inputText).join(' ');
+    const replyKey = this.keyList(replyText).join(' ');
+    return this.beliefs.get(inputKey + '=>' + replyKey) || null;
+  }
+
+  candidateBelief(inputText, replyText) {
+    const claim = this.beliefFor(inputText, replyText);
+    if (!claim) return null;
+    const group = this.beliefsByInput.get(claim.inputKey);
+    return {
+      id: claim.id, inputKey: claim.inputKey, replyKey: claim.replyKey,
+      status: claim.status, confidence: +claim.confidence.toFixed(4),
+      support: claim.activeSupport, revised: !!group?.revised, contested: !!group?.contested,
+      history: claim.history.slice(-4), dependents: claim.dependents.slice(0, 6),
+      experiences: claim.provenance.slice(0, 6)
+    };
+  }
+
+  beliefSummary() {
+    if (!this.features.beliefRevision) return { mode: 'off', inputs: 0, claims: 0, active: 0, superseded: 0, retracted: 0, revisedInputs: 0, contestedInputs: 0, dependentLinks: 0, events: [] };
+    const claims = [...this.beliefs.values()];
+    const groups = [...this.beliefsByInput.values()];
+    return {
+      mode: 'revision', inputs: groups.length, claims: claims.length,
+      active: claims.filter(c => c.status === 'active').length,
+      superseded: claims.filter(c => c.status === 'superseded').length,
+      retracted: claims.filter(c => c.status === 'retracted').length,
+      revisedInputs: groups.filter(g => g.revised).length,
+      contestedInputs: groups.filter(g => g.contested).length,
+      dependentLinks: claims.reduce((n, c) => n + c.dependents.length, 0),
+      events: this.beliefEvents.slice(-6),
+      activeClaims: claims.filter(c => c.status === 'active').sort((a, b) => b.confidence - a.confidence || a.id.localeCompare(b.id)).slice(0, 8).map(c => ({
+        id: c.id, status: c.status, confidence: +c.confidence.toFixed(4), support: c.activeSupport,
+        revised: !!this.beliefsByInput.get(c.inputKey)?.revised, experiences: c.activeRecordIds.slice(0, 6)
+      }))
+    };
   }
 
   // --- differential correction evidence ---------------------------------

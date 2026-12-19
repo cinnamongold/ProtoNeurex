@@ -318,6 +318,7 @@ export class Brain {
         assoc: +(c.assoc ?? 0).toFixed(4), coverage: c.coverage ?? 0, sense: +(c.sense ?? 0).toFixed(4),
         abstraction: +(c.abstractionFit ?? 0).toFixed(2), bindings: c.bindings || [],
         relation: c.relation || null, phrase: c.phrase || null, role: c.role || null, agreement: c.agreement || null, analogy: c.analogy || null, contradiction: c.contradiction || null,
+        belief: c.belief || null, beliefFactor: c.beliefFactor ?? 1,
         correction: +(c.correction ?? 0).toFixed(4), context: +(c.context ?? 0).toFixed(4),
         correctionEvidence: c.correctionEvidence ? {
           applied: (c.correctionEvidence.applied || []).map(a => ({ id: a.id, kind: a.kind, from: a.oldText, to: a.newText, count: a.count, confidence: a.confidence })),
@@ -344,6 +345,7 @@ export class Brain {
       analogies: result.analogies || null,
       paths: result.paths || null,
       contradictions: result.contradictions || null,
+      beliefs: result.beliefs || null,
       correctionRules: (this.language.editRules || []).map(r => ({
         id: r.id, kind: r.kind, from: r.oldText, to: r.newText, left: r.left, right: r.right,
         count: r.count, confidence: +r.confidence.toFixed(3), conflicted: r.conflicted, experiences: r.experiences
@@ -385,6 +387,15 @@ export class Brain {
     const msg = { id: this._id(), role: 'brain', at: this._now(), ...fields };
     this._pushChat(msg);
     return msg;
+  }
+
+  // Withdraw a stored experience from active evidence. Its record, original
+  // reply and revision lineage stay in the store for belief audit.
+  withdrawExperience(experienceId, { reason = 'withdrawn', now = this._now() } = {}) {
+    const res = this.store.withdraw(experienceId, { reason, now });
+    if (!res.ok) return res;
+    if (res.changed) this.rebuild();
+    return { ...res, beliefs: this.language.beliefSummary ? this.language.beliefSummary() : null };
   }
 
   // Apply the "Fix this answer" modal result. The original stays in history.
@@ -506,6 +517,7 @@ export class Brain {
       guidanceRecords: guidanceRecords.length,
       guideLines: guidanceRecords.reduce((n, r) => n + r.guidance.length, 0),
       correctionsAnalyzed: this.language.correctionStats?.corrections || 0,
+      beliefs: this.language.beliefSummary ? this.language.beliefSummary() : null,
       editRules: (this.language.editRules || []).length,
       frames: (this.language.frames || []).length,
       contradictoryInputs,

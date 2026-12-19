@@ -45,7 +45,7 @@ export class ExperienceStore {
     if (!dialogue) return { ok: false, reason: 'empty-dialogue' };
     const key = normalizeKey(input);
     if (!key) return { ok: false, reason: 'empty-input' };
-    const existing = this.all().find(r => r.kind !== 'equivalence' &&
+    const existing = this.all().find(r => r.kind !== 'equivalence' && !r.withdrawn &&
       normalizeKey(r.input) === key && normalizeKey(r.reply) === normalizeKey(dialogue) &&
       normalizeKey(r.context?.after || '') === normalizeKey(context) && sameGuidance(r.guidance, parsed.guidance));
     if (existing) {
@@ -102,7 +102,7 @@ export class ExperienceStore {
     let rec = experienceId ? this.get(experienceId) : null;
     if (!rec) {
       const key = normalizeKey(input);
-      rec = this.all().find(r => r.kind !== 'equivalence' && normalizeKey(r.input) === key &&
+      rec = this.all().find(r => r.kind !== 'equivalence' && !r.withdrawn && normalizeKey(r.input) === key &&
         normalizeKey(r.reply) === normalizeKey(displayedReply) &&
         !r.context?.after) || null;
     }
@@ -161,6 +161,22 @@ export class ExperienceStore {
     return { ok: true, record: rec, created: false, changed: true, analysis };
   }
 
+  // Withdraw an experience from current evidence while keeping its record and
+  // revision lineage for belief audit. Withdrawn records no longer teach or
+  // generate replies; a later correction rebuilds derived state from active
+  // records only.
+  withdraw(experienceId, { reason = 'withdrawn', now = new Date().toISOString() } = {}) {
+    const rec = this.get(experienceId);
+    if (!rec) return { ok: false, reason: 'missing' };
+    if (rec.kind === 'equivalence') return { ok: false, reason: 'not-withdrawable' };
+    if (rec.withdrawn) return { ok: true, changed: false, record: rec };
+    rec.withdrawn = true;
+    rec.withdrawnAt = now;
+    rec.withdrawnReason = String(reason || 'withdrawn');
+    rec.provenance.updatedAt = now;
+    return { ok: true, changed: true, record: rec };
+  }
+
   // Apply a guidance-only change to an existing experience (no new dialogue).
   attachGuidance(experienceId, guidanceTextRaw, now = new Date().toISOString()) {
     const rec = this.get(experienceId);
@@ -202,6 +218,9 @@ export class ExperienceStore {
       }
       if (!Array.isArray(r.confirmations) || typeof r.support !== 'number') return false;
       if (!r.context || typeof r.context.after !== 'string') return false;
+      if (r.withdrawn !== undefined && typeof r.withdrawn !== 'boolean') return false;
+      if (r.withdrawnAt !== undefined && typeof r.withdrawnAt !== 'string') return false;
+      if (r.withdrawnReason !== undefined && typeof r.withdrawnReason !== 'string') return false;
     }
     return raw.order.every(id => ids.has(id));
   }

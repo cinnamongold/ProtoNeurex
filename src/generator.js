@@ -23,6 +23,8 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   analogyGain: 1.0,
   multiHopGain: 1.5,
   abstractionMismatchPenalty: 0.6,
+  beliefStalePenalty: 0.65,
+  beliefConfidenceGain: 0.25,
   selectionTemperature: 0.48
 });
 
@@ -616,6 +618,23 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     c.indirectExplain = +indirectExplain.toFixed(4);
     c.indirectPaths = indirectPaths;
     c.indirectBoosted = false;
+    // Belief revision: stale claims from corrected/withdrawn evidence are
+    // discounted even when another route still constructs their text, and
+    // confidence on revised inputs reflects current support versus alternatives.
+    let beliefFactor = 1;
+    c.belief = null;
+    if (language.features?.beliefRevision && typeof language.candidateBelief === 'function') {
+      const belief = language.candidateBelief(inputText, c.text);
+      if (belief) {
+        c.belief = belief;
+        if (belief.status === 'superseded' || belief.status === 'retracted') {
+          beliefFactor = Math.max(0.1, 1 - cfg.beliefStalePenalty);
+        } else if (belief.status === 'active' && belief.revised) {
+          beliefFactor = 1 + cfg.beliefConfidenceGain * (belief.confidence - 0.5);
+        }
+      }
+    }
+    c.beliefFactor = +beliefFactor.toFixed(4);
     // Bound frame variables are role substitutions, not class slots; do not
     // apply the mismatch penalty to repeated-variable binding frames.
     const abstractionFactor = c.abstractionFit < 0 && language.features?.conceptAbstraction && !(c.bindings && c.bindings.length)
@@ -637,6 +656,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       * (1 + cfg.roleGain * (c.role ? 0.1 : 0))
       * (1 + cfg.agreementGain * (c.agreement ? 0.2 : 0))
       * (1 + cfg.analogyGain * (c.analogy ? 0.1 : 0))
+      * beliefFactor
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
   }
@@ -729,6 +749,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     analogies: typeof language.analogySummary === 'function' ? language.analogySummary(inputKeys) : null,
     paths: typeof language.multiHopSummary === 'function' ? language.multiHopSummary(inputKeys) : null,
     contradictions: typeof language.contradictionSummary === 'function' ? language.contradictionSummary(inputKeys, prevKeys) : null,
+    beliefs: typeof language.beliefSummary === 'function' ? language.beliefSummary() : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),

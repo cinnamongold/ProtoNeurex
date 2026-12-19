@@ -14,7 +14,8 @@ export const FEATURE_KEYS = Object.freeze([
   'agreementInduction',
   'analogyMapping',
   'multiHopAggregation',
-  'contradictionDetection'
+  'contradictionDetection',
+  'beliefRevision'
 ]);
 
 export const FEATURE_DEFAULTS = Object.freeze({
@@ -29,7 +30,8 @@ export const FEATURE_DEFAULTS = Object.freeze({
   agreementInduction: true,
   analogyMapping: true,
   multiHopAggregation: true,
-  contradictionDetection: true
+  contradictionDetection: true,
+  beliefRevision: true
 });
 
 export function normalizeFeatureFlags(raw) {
