@@ -13,6 +13,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   selectionPool: 6,
   associationGain: 0.9,
   compositionGain: 0.6,
+  abstractionGain: 0.65,
   senseGain: 2.0,
   selectionTemperature: 0.48
 });
@@ -195,7 +196,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       tokenIds: clipTokens(tokenizer.segment(clean, { learn: false }).map(t => t.id)),
       contentIds: clipTokens(tokenizer.segment(clean, { learn: false }).filter(t => t.id !== UNK_ID && t.text.trim()).map(t => t.id)),
       appliedCorrections: extra.applied || [], correctionRuleIds: extra.correctionRuleIds || [],
-      approximations: extra.approximations || [], paths: extra.paths || [], baseRelevance: extra.baseRelevance ?? 0
+      approximations: extra.approximations || [], paths: extra.paths || [], baseRelevance: extra.baseRelevance ?? 0,
+      abstractionFit: extra.abstractionFit ?? 0, bindings: extra.bindings || [], relation: extra.relation || null
     };
     seenText.set(sig, entry);
     candidates.push(entry);
@@ -204,7 +206,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   // 2. Structural template substitution (learned from aligned examples).
   const segByKey = new Map();
   for (const t of language.tokens(inputText)) if (!segByKey.has(language.canonKey(t.text))) segByKey.set(language.canonKey(t.text), t.text);
-  for (const { tpl, newKey, approx = [], minSim = 1 } of language.matchTemplates(inputKeys, { prevKeys })) {
+  for (const { tpl, newKey, approx = [], minSim = 1, classFit = 0 } of language.matchTemplates(inputKeys, { prevKeys })) {
     const replacement = segByKey.get(newKey) || newKey;
     const text = language.applyTemplate(tpl, replacement);
     const topRel = focus[0]?.score || 0;
@@ -213,8 +215,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     // Lexical approximations (for example a misspelled fixed word) lower the
     // base score and are reported as a hypothesis, not as equivalence.
     const approxFactor = approx.length ? 0.72 + 0.28 * minSim : 1;
-    push(text, 'analogy', (0.95 + 0.1 * Math.log1p(tpl.support) + structural + 0.45 * topRel + novelty) * approxFactor, [tpl.experienceId], {
-      origin: approx.length ? 'fuzzy-template' : 'template', approximations: approx.slice(), baseRelevance: topRel
+    const classFactor = classFit > 0 ? 1 + cfg.abstractionGain * classFit : (classFit < 0 ? Math.max(0.35, 1 - cfg.abstractionGain * 0.5) : 1);
+    push(text, 'analogy', (0.95 + 0.1 * Math.log1p(tpl.support) + structural + 0.45 * topRel + novelty) * approxFactor * classFactor, [tpl.experienceId], {
+      origin: approx.length ? 'fuzzy-template' : 'template', approximations: approx.slice(), baseRelevance: topRel, abstractionFit: classFit
     });
   }
 
@@ -222,7 +225,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   // slot filled from the matching input position. This composes replies with
   // two or more substituted parts from a single structure.
   if (typeof language.matchFrames === 'function') {
-    for (const { frame, replacements, approx = [], minSim = 1 } of language.matchFrames(inputKeys, { prevKeys, surfaceByKey: segByKey })) {
+    for (const { frame, replacements, approx = [], minSim = 1, classFit = 0, bindings = [] } of language.matchFrames(inputKeys, { prevKeys, surfaceByKey: segByKey })) {
       const text = language.applyFrame(frame, replacements);
       const topRel = focus[0]?.score || 0;
       const structural = 0.12 * Math.log1p(Math.max(0, (frame.patternSupport || 1) - 1));
@@ -231,9 +234,10 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
         const inp = inputKeys[s.inputPos];
         return n + (inp !== s.key && !language.docs.some(d => d.inputKeys.includes(inp)) ? 1 : 0);
       }, 0);
-      const base = (0.92 + 0.1 * Math.log1p(frame.support) + structural + 0.45 * topRel + 0.08 * novelSlots) * approxFactor;
+      const classFactor = classFit > 0 ? 1 + cfg.abstractionGain * classFit : (classFit < 0 ? Math.max(0.35, 1 - cfg.abstractionGain * 0.5) : 1);
+      const base = (0.92 + 0.1 * Math.log1p(frame.support) + structural + 0.45 * topRel + 0.08 * novelSlots) * approxFactor * classFactor;
       push(text, 'analogy', base, [frame.experienceId], {
-        origin: approx.length ? 'fuzzy-frame' : 'frame', approximations: approx.slice(), baseRelevance: topRel
+        origin: approx.length ? 'fuzzy-frame' : 'frame', approximations: approx.slice(), baseRelevance: topRel, abstractionFit: classFit, bindings
       });
     }
   }
@@ -513,6 +517,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     concepts: typeof language.conceptSummary === 'function' ? language.conceptSummary(inputKeys, 3) : null,
     senses: senseProfile || null,
     senseSummary: typeof language.senseSummary === 'function' ? language.senseSummary(inputKeys) : null,
+    abstractions: typeof language.abstractionSummary === 'function' ? language.abstractionSummary(inputKeys) : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),

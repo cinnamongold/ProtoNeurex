@@ -308,6 +308,106 @@ export class LanguageModel {
     };
   }
 
+  // Concept abstraction (feature 04). Distributionally similar lexical keys
+  // are grouped into abstract classes over the current concept model.
+  // Classes are deterministic, bounded, and carry member lists, prototype
+  // neighbours and document provenance.
+  ensureAbstractions() {
+    if (!this._abstractionsDirty) return this.abstractions;
+    this._abstractionsDirty = false;
+    this.abstractions = [];
+    this.abstractOf = new Map();
+    if (!this.features.conceptAbstraction) return this.abstractions;
+    this.ensureConcepts();
+    const raw = this.concepts;
+    const stats = [];
+    for (const [k, row] of raw) {
+      if (!this._isLexicalKey(k) || !row.size) continue;
+      let mass = 0;
+      for (const w of row.values()) mass += w;
+      stats.push({ k, docs: this._conceptDocs.get(k)?.size || 0, mass });
+    }
+    stats.sort((a, b) => b.docs - a.docs || b.mass - a.mass || a.k.localeCompare(b.k));
+    const picks = stats.slice(0, 120);
+    const threshold = 0.45, maxMembers = 12, maxClasses = 48;
+    const groups = [];
+    for (const { k } of picks) {
+      const vec = raw.get(k);
+      if (!vec || !vec.size) continue;
+      let best = null, bestSim = 0;
+      for (const g of groups) {
+        if (g.members.length >= maxMembers) continue;
+        const sim = sparseCosine(vec, g.sum);
+        if (sim > bestSim) { bestSim = sim; best = g; }
+      }
+      if (best && bestSim >= threshold) {
+        best.members.push(k);
+        best.sims.push(+bestSim.toFixed(4));
+        for (const [n, w] of vec) best.sum.set(n, (best.sum.get(n) || 0) + w);
+      } else if (groups.length < maxClasses) {
+        groups.push({ members: [k], sum: new Map(vec), sims: [] });
+      }
+    }
+    const kept = groups.filter(g => g.members.length >= 2)
+      .sort((a, b) => b.members.length - a.members.length || a.members[0].localeCompare(b.members[0]))
+      .slice(0, 32);
+    kept.forEach((g, i) => {
+      const id = 'abs_' + (i + 1);
+      const docs = new Set();
+      for (const m of g.members) for (const d of this._conceptDocs.get(m) || []) docs.add(d);
+      const prototype = new Map(g.sum);
+      const entry = {
+        id,
+        members: g.members.slice(0, 12),
+        prototype,
+        prototypeTop: topEntries(prototype, 8).map(([k, w]) => ({ key: k, weight: +w.toFixed(4) })),
+        docs,
+        docIds: [...docs].slice(0, 12),
+        count: g.members.length,
+        cohesion: g.sims.length ? +(g.sims.reduce((n, x) => n + x, 0) / g.sims.length).toFixed(4) : 1
+      };
+      this.abstractions.push(entry);
+      for (const m of g.members) this.abstractOf.set(m, id);
+    });
+    return this.abstractions;
+  }
+
+  abstractClass(key) {
+    this.ensureAbstractions();
+    const id = this.abstractOf.get(key);
+    if (!id) return null;
+    return this.abstractions.find(a => a.id === id) || null;
+  }
+
+  // 1 = same abstract class, -1 = both known but different classes, 0 = neutral.
+  abstractionFit(learnedKey, inputKey) {
+    if (!this.features.conceptAbstraction) return 0;
+    this.ensureAbstractions();
+    const a = this.abstractOf.get(learnedKey);
+    const b = this.abstractOf.get(inputKey);
+    if (!a || !b) return 0;
+    return a === b ? 1 : -1;
+  }
+
+  abstractionSummary(keys = [], limit = 4) {
+    this.ensureAbstractions();
+    const list = [...new Set((keys || []).filter(k => this._isLexicalKey(k)))].slice(0, 12);
+    return {
+      mode: this.features.conceptAbstraction ? 'classes' : 'off',
+      classCount: this.abstractions.length,
+      keys: list.map(k => {
+        const cls = this.abstractClass(k);
+        return {
+          key: k,
+          classId: cls ? cls.id : null,
+          members: cls ? cls.members.slice(0, limit) : [],
+          docs: cls ? cls.docs.size : 0,
+          prototypeTop: cls ? cls.prototypeTop.slice(0, limit).map(p => p.key) : []
+        };
+      })
+    };
+  }
+
   conceptSummary(keys = [], limit = 3) {
     this.ensureConcepts();
     const list = [...new Set((keys || []).filter(k => typeof k === 'string' && k.trim()))].slice(0, 12);
@@ -1287,9 +1387,10 @@ export class LanguageModel {
       const newKey = inputKeys[tpl.slotPos];
       if (!newKey || newKey === tpl.slotKey) continue; // exact match handled as reuse
       const minSim = approx.length ? Math.min(...approx.map(a => a.similarity)) : 1;
-      results.push({ tpl, newKey, approx, minSim });
+      const classFit = this.features.conceptAbstraction ? this.abstractionFit(tpl.slotKey, newKey) : 0;
+      results.push({ tpl, newKey, approx, minSim, classFit });
     }
-    results.sort((a, b) => b.minSim - a.minSim || b.tpl.weight - a.tpl.weight);
+    results.sort((a, b) => (b.classFit - a.classFit) || b.minSim - a.minSim || b.tpl.weight - a.tpl.weight);
     return results;
   }
 
@@ -1330,9 +1431,18 @@ export class LanguageModel {
       }
       if (!ok || !anyNovel) continue;
       const minSim = approximations.length ? Math.min(...approximations.map(a => a.similarity)) : 1;
-      results.push({ frame, replacements, approx: approximations, minSim });
+      let classFit = 0;
+      if (this.features.conceptAbstraction) {
+        for (const slot of frame.slots) {
+          const inp = inputKeys[slot.inputPos];
+          const fit = this.abstractionFit(slot.key, inp);
+          if (fit !== 0) classFit += fit;
+        }
+        classFit = Math.max(-1, Math.min(1, classFit));
+      }
+      results.push({ frame, replacements, approx: approximations, minSim, classFit });
     }
-    results.sort((a, b) => b.minSim - a.minSim || b.frame.weight - a.frame.weight);
+    results.sort((a, b) => (b.classFit - a.classFit) || b.minSim - a.minSim || b.frame.weight - a.frame.weight);
     return results;
   }
 
