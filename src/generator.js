@@ -4,6 +4,7 @@
 
 import { BOS_ID, EOS_ID, UNK_ID } from './tokenizer.js';
 import { makeRng } from './prng.js';
+import { parseTemporalQuery } from './features.js';
 
 export const GENERATOR_DEFAULTS = Object.freeze({
   neuralGain: 0.6,
@@ -27,6 +28,8 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   beliefConfidenceGain: 0.25,
   sourceReliabilityGain: 0.8,
   sourceNeutral: 0.65,
+  temporalGain: 0.5,
+  temporalStalePenalty: 0.75,
   selectionTemperature: 0.48
 });
 
@@ -74,8 +77,14 @@ function clipTokens(ids, max = 16) {
 }
 
 // Build and score candidates. Returns { status, chosen, candidates, ... }.
-export function buildCandidates({ language, tokenizer, neural, inputText, prevText = '', prevPrevText = '', seed = 1, recentOutputs = [], neuralMode = 'on', options = {} }) {
+export function buildCandidates({ language, tokenizer, neural, inputText: rawInputText, prevText = '', prevPrevText = '', seed = 1, recentOutputs = [], neuralMode = 'on', options = {} }) {
   const cfg = { ...GENERATOR_DEFAULTS, ...options };
+  // Temporal knowledge: an explicit ISO-like timestamp selects a historical
+  // query time and is stripped from content matching. Without one the query
+  // is current; the raw prompt is untouched when the feature is off.
+  const useTemporal = !!language.features?.temporalKnowledge;
+  const temporalQuery = useTemporal ? parseTemporalQuery(rawInputText) : { text: rawInputText, queryTime: null, queryText: null };
+  const inputText = temporalQuery.text;
   const inputSeg = tokenizer.segment(inputText, { learn: false });
   const inputIds = inputSeg.filter(t => t.id !== UNK_ID && t.text.trim()).map(t => t.id);
   const inputKeys = language.keyList(inputText);
@@ -230,6 +239,17 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     seenText.set(sig, entry);
     candidates.push(entry);
   };
+
+  // 1b. Historical recall: when a query names a timestamp, claims whose
+  // validity interval covers it are proposed with their record provenance.
+  if (useTemporal && Number.isFinite(temporalQuery.queryTime) && typeof language.recallAt === 'function') {
+    const recalled = language.recallAt(inputText, temporalQuery.queryTime);
+    for (const claim of recalled) {
+      push(claim.replyText, 'reuse', 2.8 + 0.15 * Math.log1p(Math.max(0, (claim.ageMs || 0) / 3600000)), [claim.recordId], {
+        origin: 'temporal', baseRelevance: 1
+      });
+    }
+  }
 
   // 2. Structural template substitution (learned from aligned examples).
   const segByKey = new Map();
@@ -637,6 +657,19 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       }
     }
     c.beliefFactor = +beliefFactor.toFixed(4);
+    // Temporal knowledge: a claim valid at the query time (or at the latest
+    // recorded observation for current queries) is preferred; claims outside
+    // their validity interval are discounted. Missing timelines stay neutral.
+    let temporalFactor = 1;
+    c.temporal = null;
+    if (useTemporal && typeof language.temporalCandidate === 'function') {
+      c.temporal = language.temporalCandidate(inputText, c.text, {
+        queryTime: temporalQuery.queryTime,
+        gain: cfg.temporalGain, stalePenalty: cfg.temporalStalePenalty
+      });
+      temporalFactor = c.temporal.factor;
+    }
+    c.temporalFactor = +temporalFactor.toFixed(4);
     // Source reliability weights supporting citations by their observed
     // confirmation/correction history. Unknown or uncited sources stay 1.
     const source = language.features?.sourceReliability && typeof language.sourceWeightFor === 'function'
@@ -667,6 +700,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       * (1 + cfg.agreementGain * (c.agreement ? 0.2 : 0))
       * (1 + cfg.analogyGain * (c.analogy ? 0.1 : 0))
       * beliefFactor
+      * temporalFactor
       * source.factor
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
@@ -762,6 +796,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     contradictions: typeof language.contradictionSummary === 'function' ? language.contradictionSummary(inputKeys, prevKeys) : null,
     beliefs: typeof language.beliefSummary === 'function' ? language.beliefSummary() : null,
     sources: typeof language.sourceSummary === 'function' ? language.sourceSummary() : null,
+    temporal: typeof language.temporalSummary === 'function' ? language.temporalSummary(inputText, temporalQuery.queryTime) : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),

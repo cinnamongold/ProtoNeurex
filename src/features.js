@@ -16,7 +16,8 @@ export const FEATURE_KEYS = Object.freeze([
   'multiHopAggregation',
   'contradictionDetection',
   'beliefRevision',
-  'sourceReliability'
+  'sourceReliability',
+  'temporalKnowledge'
 ]);
 
 export const FEATURE_DEFAULTS = Object.freeze({
@@ -33,7 +34,8 @@ export const FEATURE_DEFAULTS = Object.freeze({
   multiHopAggregation: true,
   contradictionDetection: true,
   beliefRevision: true,
-  sourceReliability: true
+  sourceReliability: true,
+  temporalKnowledge: true
 });
 
 export function normalizeFeatureFlags(raw) {
@@ -60,6 +62,22 @@ export function topEntries(map, limit = 5) {
   if (!map) return [];
   const list = map instanceof Map ? [...map] : Object.entries(map);
   return list.sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, limit);
+}
+
+// Structural temporal query parser: recognizes an ISO-like date/time anywhere
+// in a prompt, extracts it as a query timestamp, and strips it from the
+// content text. No word is treated as a tense cue; without an explicit date
+// the query stays a current-state query. Invalid dates are left untouched.
+export function parseTemporalQuery(raw) {
+  const str = String(raw ?? '');
+  const m = str.match(/\b(\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)\b/);
+  if (!m) return { text: str, queryTime: null, queryText: null };
+  const iso = m[1].includes(' ') ? m[1].replace(' ', 'T') : m[1];
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return { text: str, queryTime: null, queryText: null };
+  const base = str.replace(m[0], ' ').replace(/\s+/g, ' ').trim();
+  if (!base) return { text: str, queryTime: null, queryText: null };
+  return { text: base, queryTime: ms, queryText: m[1] };
 }
 
 export function featureFlagsEqual(a, b) {

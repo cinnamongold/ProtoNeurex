@@ -4,7 +4,7 @@
 
 import { BOS_ID, EOS_ID, UNK_ID } from './tokenizer.js';
 import { extractRewriteRules, alignmentTokens } from './differential.js';
-import { FEATURE_DEFAULTS, normalizeFeatureFlags, sparseCosine, topEntries } from './features.js';
+import { FEATURE_DEFAULTS, normalizeFeatureFlags, sparseCosine, topEntries, parseTemporalQuery } from './features.js';
 
 export class LanguageModel {
   constructor(tokenizer, features = null) {
@@ -86,6 +86,9 @@ export class LanguageModel {
     this.beliefEvents = [];
     this.sources = new Map();       // source label -> reliability evidence
     this.sourceOfRecord = new Map(); // experience id -> source label
+    this.timeline = new Map();       // canonical input key -> validity-interval claims
+    this.temporalNowMs = null;
+    this.temporalEventCount = 0;
     this.totals = { experiences: 0, replyTokens: 0, templates: 0, guidanceRecords: 0 };
   }
 
@@ -2214,6 +2217,7 @@ export class LanguageModel {
     this._buildEditRules(ruleRecords);
     this._buildBeliefs();
     this._buildSources();
+    this._buildTemporal();
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
     this.totals.guidanceRecords = this.docs.filter(d => d.guidanceKeys.length).length;
@@ -2388,6 +2392,192 @@ export class LanguageModel {
         id: c.id, status: c.status, confidence: +c.confidence.toFixed(4), support: c.activeSupport,
         revised: !!this.beliefsByInput.get(c.inputKey)?.revised, experiences: c.activeRecordIds.slice(0, 6)
       }))
+    };
+  }
+
+  // --- feature 15: temporal knowledge ------------------------------------
+  // Every revision defines a validity interval for its reply. Intervals come
+  // only from recorded timestamps; missing or invalid timestamps leave an
+  // observation current-only, never guessed. Intervals are half-open
+  // [from, to), so a correction at time t ends the old state and begins the
+  // new one without losing the earlier claim.
+  _buildTemporal() {
+    this.timeline = new Map();
+    this.temporalNowMs = null;
+    this.temporalEventCount = 0;
+    if (!this.features.temporalKnowledge) return;
+    const consider = ms => { if (Number.isFinite(ms) && (this.temporalNowMs === null || ms > this.temporalNowMs)) this.temporalNowMs = ms; };
+    const toMs = value => {
+      if (typeof value === 'number' && Number.isFinite(value)) return value;
+      if (typeof value === 'string' && value.trim()) {
+        const ms = Date.parse(value);
+        if (Number.isFinite(ms)) return ms;
+      }
+      return null;
+    };
+    let total = 0;
+    for (const rec of this._allRecords || []) {
+      if (!rec || rec.kind === 'equivalence') continue;
+      const inputKey = this.keyList(rec.input).join(' ');
+      if (!inputKey) continue;
+      const revs = Array.isArray(rec.revisions) && rec.revisions.length
+        ? rec.revisions
+        : [{ at: rec.provenance?.createdAt || '', reply: rec.reply || rec.originalReply || '', reason: 'taught' }];
+      const parsed = [];
+      for (let i = 0; i < revs.length; i++) {
+        const rev = revs[i] || {};
+        const replyText = String(rev.reply ?? rec.reply ?? '');
+        const replyKey = this.keyList(replyText).join(' ');
+        if (!replyKey) continue;
+        const at = toMs(rev.at) ?? (i === 0 ? toMs(rec.provenance?.createdAt) : toMs(rec.provenance?.updatedAt));
+        parsed.push({ replyText, replyKey, at, revisionIndex: i, reason: rev.reason || 'taught' });
+      }
+      if (!parsed.length) continue;
+      const withdrawnAt = rec.withdrawn ? toMs(rec.withdrawnAt) : null;
+      const updatedAt = toMs(rec.provenance?.updatedAt);
+      consider(withdrawnAt); consider(updatedAt); consider(toMs(rec.provenance?.createdAt));
+      let list = this.timeline.get(inputKey);
+      if (!list) {
+        if (this.timeline.size >= 2048) continue;
+        list = { inputKey, inputRaw: rec.input, claims: [], stateProgression: false };
+        this.timeline.set(inputKey, list);
+      }
+      for (let i = 0; i < parsed.length; i++) {
+        const p = parsed[i];
+        if (p.at === null) continue;
+        const nextAt = i + 1 < parsed.length ? parsed[i + 1].at : null;
+        const endsAt = nextAt !== null && nextAt > p.at ? nextAt : (i === parsed.length - 1 && rec.withdrawn && withdrawnAt !== null && withdrawnAt > p.at ? withdrawnAt : null);
+        const finiteEnd = i + 1 < parsed.length || (rec.withdrawn && endsAt !== null);
+        if (i + 1 < parsed.length && endsAt === null) continue;
+        if (finiteEnd && endsAt !== null && endsAt <= p.at) continue;
+        const claim = {
+          inputKey, inputRaw: rec.input, replyKey: p.replyKey, replyText: p.replyText,
+          fromMs: p.at, toMs: endsAt === null ? null : endsAt, from: new Date(p.at).toISOString(),
+          to: endsAt === null ? null : new Date(endsAt).toISOString(),
+          recordId: rec.id, revisionIndex: p.revisionIndex, reason: p.reason,
+          active: endsAt === null && !rec.withdrawn, withdrawn: !!rec.withdrawn && endsAt !== null
+        };
+        consider(claim.fromMs); consider(claim.toMs);
+        if (this._allRecordDuplicateClaim(list.claims, claim)) continue;
+        list.claims.push(claim);
+        total++;
+      }
+    }
+    for (const entry of this.timeline.values()) {
+      entry.claims.sort((a, b) => a.fromMs - b.fromMs || a.revisionIndex - b.revisionIndex || a.replyKey.localeCompare(b.replyKey));
+      if (entry.claims.length > 64) entry.claims = entry.claims.slice(-64);
+      const replies = new Set(entry.claims.map(c => c.replyKey));
+      const starts = entry.claims.map(c => c.fromMs);
+      const gaps = starts.length > 1 ? Math.max(...starts) - Math.min(...starts) : 0;
+      const lasted = entry.claims.some(c => c.toMs !== null && c.toMs - c.fromMs >= 60000);
+      // Immediate same-session corrections (under one minute) are revisions
+      // but not treated as a changing-state timeline for current queries.
+      entry.stateProgression = (replies.size > 1 && gaps >= 60000) || lasted ||
+        entry.claims.some(c => c.withdrawn && c.toMs !== null && c.toMs - c.fromMs >= 60000);
+    }
+    this.temporalEventCount = total;
+  }
+
+  _allRecordDuplicateClaim(claims, claim) {
+    return claims.some(c => c.recordId === claim.recordId && c.revisionIndex === claim.revisionIndex &&
+      c.replyKey === claim.replyKey && c.fromMs === claim.fromMs && c.toMs === claim.toMs);
+  }
+
+  parseTemporalQuery(text) { return parseTemporalQuery(text); }
+
+  // Claims valid at an explicit timestamp. Among overlapping observations the
+  // most recent start wins; equal-time distinct replies remain tied and
+  // unresolved. No valid claim returns an empty list (missing is not guessed).
+  recallAt(inputText, queryTime) {
+    if (!this.features.temporalKnowledge) return [];
+    const q = typeof queryTime === 'number' ? queryTime : Date.parse(String(queryTime));
+    if (!Number.isFinite(q)) return [];
+    const inputKey = this.keyList(inputText).join(' ');
+    const entry = this.timeline.get(inputKey);
+    if (!entry) return [];
+    const covering = entry.claims.filter(c => c.fromMs <= q && (c.toMs === null || q < c.toMs));
+    if (!covering.length) return [];
+    const latestFrom = Math.max(...covering.map(c => c.fromMs));
+    const out = [];
+    const seen = new Set();
+    for (const c of covering) {
+      if (c.fromMs !== latestFrom || seen.has(c.replyKey)) continue;
+      seen.add(c.replyKey);
+      out.push({
+        inputKey, replyKey: c.replyKey, replyText: c.replyText, recordId: c.recordId,
+        revisionIndex: c.revisionIndex, from: c.from, to: c.to, active: c.active,
+        withdrawn: c.withdrawn, ageMs: q - c.fromMs, tied: covering.filter(x => x.fromMs === latestFrom && x.replyKey !== c.replyKey).length > 0
+      });
+    }
+    return out;
+  }
+
+  temporalClaims(inputText) {
+    if (!this.features.temporalKnowledge) return [];
+    const entry = this.timeline.get(this.keyList(inputText).join(' '));
+    if (!entry) return [];
+    return entry.claims.map(c => ({
+      replyKey: c.replyKey, replyText: c.replyText, recordId: c.recordId, revisionIndex: c.revisionIndex,
+      from: c.from, to: c.to, active: c.active, withdrawn: c.withdrawn, fromMs: c.fromMs, toMs: c.toMs
+    }));
+  }
+
+  // Temporal factor for a candidate at an explicit query time or at the
+  // latest recorded observation time (current query). Only inputs with a
+  // supported state progression (observations at least one minute apart, a
+  // lasting revision interval, or a lasting withdrawal) are temporally scored;
+  // fresh single facts and immediate edits stay neutral.
+  temporalCandidate(inputText, replyText, { queryTime = null, gain = 0.5, stalePenalty = 0.75, minGapMs = 60000 } = {}) {
+    const neutral = { factor: 1, mode: 'none', inTimeline: false, validAt: false, reason: 'no-temporal-evidence' };
+    if (!this.features.temporalKnowledge) return { ...neutral, mode: 'off' };
+    const inputKey = this.keyList(inputText).join(' ');
+    const replyKey = this.keyList(replyText).join(' ');
+    const entry = this.timeline.get(inputKey);
+    if (!entry || !entry.claims.length) return neutral;
+    const matching = entry.claims.filter(c => c.replyKey === replyKey);
+    if (!matching.length) return neutral;
+    const explicit = Number.isFinite(queryTime);
+    const q = explicit ? queryTime : this.temporalNowMs;
+    if (!Number.isFinite(q)) return neutral;
+    if (!explicit) {
+      const replies = new Set(entry.claims.map(c => c.replyKey));
+      const starts = entry.claims.map(c => c.fromMs);
+      const gap = starts.length > 1 ? Math.max(...starts) - Math.min(...starts) : 0;
+      const lasted = entry.claims.some(c => c.toMs !== null && c.toMs - c.fromMs >= minGapMs);
+      const progressed = (replies.size > 1 && gap >= minGapMs) || lasted ||
+        entry.claims.some(c => c.withdrawn && c.toMs !== null && c.toMs - c.fromMs >= minGapMs);
+      if (!progressed) return { ...neutral, reason: 'no-state-progression' };
+    }
+    const covering = entry.claims.filter(c => c.fromMs <= q && (c.toMs === null || q < c.toMs));
+    const latestFrom = covering.length ? Math.max(...covering.map(c => c.fromMs)) : null;
+    const match = matching.filter(c => c.fromMs <= q && (c.toMs === null || q < c.toMs)).sort((a, b) => b.fromMs - a.fromMs)[0];
+    const validAt = !!match && match.fromMs === latestFrom;
+    const factor = validAt ? 1 + gain : Math.max(0.05, 1 - stalePenalty);
+    const shown = match || matching[matching.length - 1];
+    return {
+      factor: +factor.toFixed(4), mode: explicit ? 'at-time' : 'current', inTimeline: true, validAt,
+      reason: validAt ? 'valid-at-query-time' : (covering.length ? 'older-than-latest' : 'not-valid-at-query-time'),
+      queryTime: explicit ? new Date(q).toISOString() : null, decisionTime: new Date(q).toISOString(),
+      claim: { recordId: shown.recordId, revisionIndex: shown.revisionIndex, from: shown.from, to: shown.to, active: shown.active, withdrawn: shown.withdrawn },
+      historyCount: entry.claims.length, tied: covering.filter(c => c.fromMs === latestFrom).length > 1
+    };
+  }
+
+  temporalSummary(inputText = null, queryTime = null) {
+    if (!this.features.temporalKnowledge) return { mode: 'off', inputs: 0, events: 0, now: null, history: [] };
+    const key = inputText != null ? this.keyList(inputText).join(' ') : null;
+    const entry = key ? this.timeline.get(key) : null;
+    const q = Number.isFinite(queryTime) ? queryTime : null;
+    return {
+      mode: 'intervals', inputs: this.timeline.size, events: this.temporalEventCount,
+      now: this.temporalNowMs !== null ? new Date(this.temporalNowMs).toISOString() : null,
+      queryTime: q !== null ? new Date(q).toISOString() : null,
+      history: entry ? entry.claims.slice(-8).map(c => ({
+        replyText: c.replyText, recordId: c.recordId, revisionIndex: c.revisionIndex, from: c.from, to: c.to,
+        active: c.active, withdrawn: c.withdrawn, stateProgression: entry.stateProgression
+      })) : [],
+      recalled: entry && q !== null ? this.recallAt(inputText, q).map(c => ({ replyText: c.replyText, replyKey: c.replyKey, recordId: c.recordId, tied: c.tied, from: c.from, to: c.to })) : [],
+      stateProgression: entry ? entry.stateProgression : false
     };
   }
 
