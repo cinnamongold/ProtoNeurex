@@ -81,8 +81,11 @@ function persist() {
   return res;
 }
 
+function countWord(n, one, many = one + 's') {
+  return n === 1 ? one : many;
+}
 function plural(n, one, many = one + 's') {
-  return n + ' ' + (n === 1 ? one : many);
+  return n + ' ' + countWord(n, one, many);
 }
 
 function updateStatus() {
@@ -540,15 +543,15 @@ function renderLab() {
     d.append(b, document.createTextNode(label));
     grid.append(d);
   };
-  add('experiences', s.experiences);
-  add('corrections', s.corrections);
-  add('guidance lines', s.guideLines);
-  add('vocabulary', s.vocabulary);
-  add('subword merges', s.merges);
-  add('neurons', s.neural.neurons);
-  add('spikes', s.neural.spikes);
+  add(countWord(s.experiences, 'experience'), s.experiences);
+  add(countWord(s.corrections, 'correction'), s.corrections);
+  add(countWord(s.guideLines, 'guidance line'), s.guideLines);
+  add(countWord(s.vocabulary, 'vocabulary token'), s.vocabulary);
+  add(countWord(s.merges, 'subword merge'), s.merges);
+  add(countWord(s.neural.neurons, 'neuron'), s.neural.neurons);
+  add(countWord(s.neural.spikes, 'spike'), s.neural.spikes);
   add('dopamine', s.neural.dopamine.toFixed(2));
-  add('readout tokens', s.neural.readoutTokens);
+  add(countWord(s.neural.readoutTokens, 'readout token'), s.neural.readoutTokens);
   const diag = $('labDiagnostics');
   diag.replaceChildren();
   if (!brain.lastDiagnostics) {

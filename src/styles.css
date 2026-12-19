@@ -67,6 +67,7 @@ dialog.sheet[open]{animation:sheetIn .18s ease-out}
 .group>button,.group>label{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;border:0;border-radius:0;background:none;text-align:left;padding:12px 14px;min-height:46px}
 .group>*+*{border-top:1px solid #ffffff0e}
 .group>button{color:var(--accent)}
+.group>label.check{justify-content:flex-start}
 .group select,.group input[type=number],.group input[type=text]{background:#14141a;border:1px solid var(--line);border-radius:10px;padding:6px 8px;max-width:56%}
 .group input[type=range]{max-width:45%}
 .row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
