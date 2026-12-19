@@ -43,7 +43,8 @@ export const FEATURE_KEYS = Object.freeze([
   'selfSupervisedLearning',
   'resourceAwareScheduling',
   'continualEvaluation',
-  'neurochemistry'
+  'neurochemistry',
+  'websearch'
 ]);
 
 export const FEATURE_DEFAULTS = Object.freeze({
@@ -87,7 +88,8 @@ export const FEATURE_DEFAULTS = Object.freeze({
   selfSupervisedLearning: true,
   resourceAwareScheduling: true,
   continualEvaluation: true,
-  neurochemistry: true
+  neurochemistry: true,
+  websearch: true
 });
 
 export function normalizeFeatureFlags(raw) {

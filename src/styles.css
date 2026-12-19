@@ -33,6 +33,11 @@ code{background:#ffffff12;padding:0 4px;border-radius:5px}
 .message.tool{align-self:flex-start;background:#202632;border:1px solid #9bc5ff38;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px}
 .message.corrected{border-left:3px solid var(--accent2)}
 .message .meta{display:block;color:#a6a4b8;font-size:11px;margin-top:5px}
+.web-sources{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;margin-top:8px;padding-top:7px;border-top:1px solid #ffffff14;white-space:normal}
+.web-badge{font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9bc5ff;background:#9bc5ff1a;border-radius:999px;padding:2px 7px}
+.web-list{display:flex;flex-direction:column;gap:3px;min-width:0}
+.web-list a{color:#b9d7ff;text-decoration:underline;text-underline-offset:2px;font-size:12px;overflow-wrap:anywhere}
+.web-meta{font-size:10px;color:#a6a4b8;margin-left:6px}
 @keyframes arrive{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.message{animation:none}}
 

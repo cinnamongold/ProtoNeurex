@@ -11,6 +11,7 @@ import { NeuralNetwork, SNN } from './neural.js';
 import { parseGuidance } from './guidance.js';
 import { analyzeCorrection } from './differential.js';
 import { FEATURE_DEFAULTS, normalizeFeatureFlags } from './features.js';
+import { WEB_BOUNDS } from './web.js';
 
 export const SAVE_FORMAT = 'PNZNextBrain';
 export const SAVE_VERSION = 4;
@@ -457,6 +458,22 @@ export function validateSave(save) {
     const eventsOk = Array.isArray(nc?.events) && nc.events.length <= 24 && nc.events.every(e => plain(e) && typeof e.type === 'string' && e.type.length <= 32);
     if (!plain(nc) || !levelsOk || !totalsOk || !eventsOk || (nc.last !== null && nc.last !== undefined && !plain(nc.last))) {
       return { ok: false, error: 'Neurochemistry state is invalid' };
+    }
+  }
+  if (save.websearch !== undefined) {
+    const w = save.websearch;
+    const plain = v => v && typeof v === 'object' && !Array.isArray(v);
+    const nonNegInt = v => Number.isInteger(v) && v >= 0;
+    const keys = ['lookups', 'cacheHits', 'cacheMisses', 'failures', 'learnedFacts', 'skippedFacts', 'storedBytes', 'offline'];
+    const lastKeys = ['status', 'provider', 'providers', 'factCount', 'fetchedAt', 'reason', 'queryLength', 'cacheHit'];
+    const onlyKeys = (obj, allowed) => plain(obj) && Object.keys(obj).every(k => allowed.includes(k));
+    const totalsOk = onlyKeys(w?.totals, keys) && keys.every(k => nonNegInt(w.totals[k])) &&
+      w.totals.storedBytes <= WEB_BOUNDS.maxStoredBytes && w.totals.learnedFacts <= WEB_BOUNDS.maxLearnedFacts;
+    const lastOk = w?.last === null || w?.last === undefined || onlyKeys(w.last, lastKeys);
+    // Runtime proxy configuration must never be persisted in a save; unknown
+    // fields (including endpoint/token/config) are rejected, not silently kept.
+    if (!plain(w) || !onlyKeys(w, ['totals', 'last']) || !totalsOk || !lastOk) {
+      return { ok: false, error: 'Web search state is invalid' };
     }
   }
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };

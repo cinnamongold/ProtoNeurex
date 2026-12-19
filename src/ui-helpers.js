@@ -209,6 +209,26 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       observed: st.lastEvent.observed ? { ...st.lastEvent.observed } : undefined
     } : null
   }) : null;
+  const redactWeb = w => w ? ({
+    mode: w.mode, active: !!w.active, used: !!w.used, status: w.status, reason: w.reason,
+    provider: w.provider, providers: Array.isArray(w.providers) ? w.providers.slice(0, 4) : undefined,
+    fetchedAt: w.fetchedAt, queryLength: w.queryLength, factCount: w.factCount, cacheHit: !!w.cacheHit,
+    proxyConfigured: w.proxyConfigured, uncertainty: w.uncertainty,
+    totals: w.totals ? { ...w.totals } : undefined,
+    cache: w.cache ? { ...w.cache } : undefined,
+    bounds: w.bounds ? { ...w.bounds } : undefined,
+    last: w.last ? {
+      status: w.last.status, provider: w.last.provider,
+      providers: Array.isArray(w.last.providers) ? w.last.providers.slice(0, 4) : undefined,
+      factCount: w.last.factCount, fetchedAt: w.last.fetchedAt, reason: w.last.reason,
+      queryLength: w.last.queryLength, cacheHit: !!w.last.cacheHit
+    } : null,
+    sources: Array.isArray(w.sources) ? w.sources.map(s => ({
+      redacted: true, provider: s.provider, source: s.source,
+      titleLength: String(s.title || '').length, urlLength: String(s.url || '').length, fetchedAt: s.fetchedAt
+    })) : undefined,
+    treatedAsData: w.treatedAsData !== false, realWorldClaim: false
+  }) : null;
   const redactChemistry = c => c ? ({
     mode: c.mode, active: !!c.active, applied: !!c.applied, reason: c.reason,
     levels: c.levels ? { ...c.levels } : undefined, tonic: c.tonic ? { ...c.tonic } : undefined,
@@ -762,6 +782,8 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (copy.chemistryTurn) copy.chemistryTurn = redactChemistry(copy.chemistryTurn);
     if (copy.chemistrySelection) copy.chemistrySelection = redactChemistry(copy.chemistrySelection);
     if (copy.neurochemistry) copy.neurochemistry = redactChemistry(copy.neurochemistry);
+    if (copy.web) copy.web = redactWeb(copy.web);
+    if (copy.websearch) copy.websearch = redactWeb(copy.websearch);
     return copy;
   };
   const redactStats = stats => {
@@ -795,6 +817,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (s.resourceScheduler) s.resourceScheduler = redactSchedulerSummary(s.resourceScheduler);
     if (s.continualEvaluation) s.continualEvaluation = redactContinualSummary(s.continualEvaluation);
     if (s.neurochemistry) s.neurochemistry = redactChemistry(s.neurochemistry);
+    if (s.websearch) s.websearch = redactWeb(s.websearch);
     if (s.novelty) {
       const n = s.novelty;
       s.novelty = {
