@@ -100,6 +100,7 @@ export class LanguageModel {
     this.constraintRules = [];
     this.constraintImplications = [];
     this.constraintCooc = new Map();
+    this.causalHypotheses = [];
     this.episodic = {
       postings: new Map(), docById: new Map(), docTags: new Map(), docConceptTags: new Map(),
       docOrder: new Map(), dirtyConcept: new Set(), updates: 0, conceptUpdates: 0, lastQuery: null
@@ -2240,6 +2241,7 @@ export class LanguageModel {
     this._buildGoalHypotheses();
     this._buildSubgoalFrames();
     this._buildConstraints();
+    this._buildCausalHypotheses();
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
     this.totals.guidanceRecords = this.docs.filter(d => d.guidanceKeys.length).length;
@@ -3915,6 +3917,198 @@ export class LanguageModel {
       rules: this.constraintRules.slice(0, 16).map(r => ({ id: r.id, antecedent: r.antecedent.slice(), consequent: r.consequent, support: r.support, total: r.total, confidence: r.confidence, docIds: r.docIds.slice() })),
       implications: this.constraintImplications.slice(0, 16).map(r => ({ id: r.id, from: r.from, to: r.to, support: r.support, total: r.total, confidence: r.confidence, docIds: r.docIds.slice() })),
       bounds
+    };
+  }
+
+  // Feature 29: causal hypothesis learning. Hypotheses come from observed
+  // input->reply co-occurrence, ordered sequence evidence, and minimal-pair
+  // contrasts where one input key changes. Correlation-only hypotheses stay
+  // explicitly correlational (confidence <= 0.35); contrast evidence can raise
+  // a hypothesis to possible-cause, still capped and never certain.
+  _buildCausalHypotheses() {
+    this.causalHypotheses = [];
+    if (!this.features.causalHypothesisLearning) return;
+    const docs = this.docs.slice(0, 512);
+    const lex = d => {
+      if (!d._causalLex) d._causalLex = [...new Set(this._constraintLexical(d.inputKeys))];
+      return d._causalLex;
+    };
+    const rep = d => {
+      if (!d._causalRep) d._causalRep = [...new Set(this._constraintLexical(d.replyKeys))];
+      return d._causalRep;
+    };
+    const corr = new Map();
+    const inputCount = new Map();
+    for (const d of docs) {
+      const I = lex(d), R = rep(d);
+      for (const c of I) inputCount.set(c, (inputCount.get(c) || 0) + 1);
+      for (const c of I) for (const e of R) {
+        if (c === e) continue;
+        const k = c + '||' + e;
+        let h = corr.get(k);
+        if (!h) { h = { cause: c, effect: e, support: 0, docIds: [] }; corr.set(k, h); }
+        h.support++;
+        if (h.docIds.length < 8) h.docIds.push(d.id);
+      }
+    }
+    // Minimal input contrast pairs: same lexical length, exactly one varying
+    // input position. A changed effect supports the changed-in key; an
+    // unchanged effect counts against the varying keys as causes.
+    const contrast = new Map();
+    const touch = (key, kind, pairId) => {
+      let c = contrast.get(key);
+      if (!c) { c = { support: 0, against: 0, pairIdsSupport: [], pairIdsAgainst: [] }; contrast.set(key, c); }
+      if (kind === 'support') {
+        c.support++;
+        if (c.pairIdsSupport.length < 6) c.pairIdsSupport.push(pairId);
+      } else {
+        c.against++;
+        if (c.pairIdsAgainst.length < 6) c.pairIdsAgainst.push(pairId);
+      }
+    };
+    for (let i = 0; i < docs.length; i++) {
+      const A = lex(docs[i]);
+      const rA = new Set(rep(docs[i]));
+      for (let j = i + 1; j < docs.length; j++) {
+        const B = lex(docs[j]);
+        if (A.length !== B.length || !A.length) continue;
+        const diff = [];
+        for (let p = 0; p < A.length; p++) if (A[p] !== B[p]) diff.push(p);
+        if (diff.length !== 1) continue;
+        const p = diff[0], x = A[p], y = B[p];
+        if (x === y) continue;
+        const rB = new Set(rep(docs[j]));
+        const pairId = docs[i].id + '>' + docs[j].id;
+        const effects = new Set([...rA, ...rB]);
+        for (const e of effects) {
+          if (e === x || e === y) continue;
+          const inA = rA.has(e), inB = rB.has(e);
+          if (inA && !inB) touch(x + '||' + e, 'support', pairId);
+          else if (!inA && inB) touch(y + '||' + e, 'support', pairId);
+          else if (inA && inB) {
+            touch(x + '||' + e, 'against', pairId);
+            touch(y + '||' + e, 'against', pairId);
+          }
+        }
+      }
+    }
+    // Observed ordered sequence evidence in a bounded suffix window: an input
+    // key in an earlier record followed by a reply key in a later record.
+    const seq = new Map();
+    const seqDocs = docs.slice(-32);
+    for (let i = 0; i < seqDocs.length; i++) {
+      const I = lex(seqDocs[i]);
+      for (let j = i + 1; j < seqDocs.length; j++) {
+        const R = rep(seqDocs[j]);
+        for (const c of I) for (const e of R) {
+          if (c === e) continue;
+          const k = c + '||' + e;
+          seq.set(k, (seq.get(k) || 0) + 1);
+        }
+      }
+    }
+    const seqKeys = [...seq.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 64).map(([k]) => k);
+    const keys = new Set([...corr.keys(), ...contrast.keys(), ...seqKeys]);
+    const rank = { 'possible-cause': 3, correlation: 2, 'observed-sequence': 1, 'weakened-correlation': 0 };
+    const out = [];
+    for (const key of keys) {
+      const [cause, effect] = key.split('||');
+      if (!cause || !effect || cause === effect) continue;
+      const co = corr.get(key);
+      const ct = contrast.get(key) || { support: 0, against: 0, pairIdsSupport: [], pairIdsAgainst: [] };
+      const seqCount = seq.get(key) || 0;
+      const corrSupport = co?.support || 0;
+      if (corrSupport < 2 && ct.support < 1 && ct.against < 1 && seqCount < 2) continue;
+      const causeTotal = inputCount.get(cause) || 0;
+      const corrRatio = causeTotal ? corrSupport / causeTotal : 0;
+      let status, evidenceLevel, confidence;
+      if (ct.support >= 1 && ct.support > ct.against) {
+        status = 'possible-cause'; evidenceLevel = 'contrast-supported';
+        confidence = Math.min(0.9, 0.4 + 0.2 * ct.support + 0.08 * Math.min(3, corrSupport) - 0.12 * ct.against);
+      } else if (ct.against > ct.support && (corrSupport >= 1 || ct.against >= 1)) {
+        status = 'weakened-correlation'; evidenceLevel = 'correlational';
+        confidence = Math.min(0.3, 0.1 + 0.05 * corrSupport + 0.05 * Math.min(2, ct.against));
+      } else if (corrSupport >= 2) {
+        status = 'correlation'; evidenceLevel = 'correlational';
+        confidence = Math.min(0.35, 0.2 + 0.05 * corrSupport);
+      } else if (seqCount >= 2) {
+        status = 'observed-sequence'; evidenceLevel = 'sequence-only';
+        confidence = Math.min(0.4, 0.15 + 0.05 * Math.min(4, seqCount));
+      } else if (corrSupport >= 1) {
+        status = 'correlation'; evidenceLevel = 'correlational';
+        confidence = Math.min(0.35, 0.15 + 0.05 * corrSupport);
+      } else continue;
+      const evidence = [];
+      if (corrSupport >= 1) evidence.push('correlation');
+      if (ct.support >= 1) evidence.push('contrast');
+      if (ct.against >= 1) evidence.push('contrast-against');
+      if (seqCount >= 2) evidence.push('sequence');
+      out.push({
+        cause, effect, status, evidenceLevel, confidence: +Math.max(0, confidence).toFixed(4),
+        correlationSupport: corrSupport, causeTotal, correlationRatio: +corrRatio.toFixed(4),
+        contrastSupport: ct.support, contrastAgainst: ct.against, sequenceCount: seqCount, evidence,
+        docIds: (co?.docIds || []).slice(0, 8), contrastPairIdsSupport: ct.pairIdsSupport.slice(0, 6), contrastPairIdsAgainst: ct.pairIdsAgainst.slice(0, 6)
+      });
+    }
+    out.sort((a, b) => rank[b.status] - rank[a.status] || b.confidence - a.confidence || b.contrastSupport - a.contrastSupport || b.correlationSupport - a.correlationSupport || a.cause.localeCompare(b.cause) || a.effect.localeCompare(b.effect));
+    this.causalHypotheses = out.slice(0, 128).map((h, i) => ({ ...h, id: 'causal_' + i }));
+  }
+
+  causalProfile(inputKeys = []) {
+    const bounds = { maxHypotheses: 128, maxDocs: 512, sequenceWindow: 32, causalGain: 0.35 };
+    const off = { mode: 'off', active: false, reason: 'feature-off', hypothesisCount: 0, hypotheses: [], top: null, causeKey: null, effectKey: null, status: null, evidenceLevel: null, confidence: 0, applied: false, correlationOnly: false, contrastSupport: 0, contrastAgainst: 0, correlationSupport: 0, sequenceCount: 0, uncertainty: 'off', bounds };
+    if (!this.features.causalHypothesisLearning) return off;
+    const q = new Set(this._constraintLexical(inputKeys));
+    const matched = this.causalHypotheses.filter(h => q.has(h.cause));
+    const base = { ...off, mode: 'causal', hypothesisCount: this.causalHypotheses.length };
+    if (!this.causalHypotheses.length) return { ...base, reason: 'no-learned-causal-hypotheses', uncertainty: 'none' };
+    if (!matched.length) return { ...base, reason: 'no-matching-causal-hypotheses', uncertainty: 'none' };
+    const rank = { 'possible-cause': 3, correlation: 2, 'observed-sequence': 1, 'weakened-correlation': 0 };
+    matched.sort((a, b) => rank[b.status] - rank[a.status] || b.confidence - a.confidence || b.correlationSupport - a.correlationSupport || a.cause.localeCompare(b.cause));
+    const top = matched[0];
+    // A contrast-supported hypothesis drives selection only with at least three
+    // supporting co-occurrence observations; thinner evidence stays reported
+    // as possible-cause but does not reweight candidates.
+    const applied = top.status === 'possible-cause' && top.contrastSupport > top.contrastAgainst && top.correlationSupport >= 3;
+    let reason = 'no-causal-hypotheses';
+    if (applied) reason = 'contrast-supported-causal-hypothesis';
+    else if (top.status === 'possible-cause') reason = 'contrast-supported-below-selection-support';
+    else if (top.status === 'correlation') reason = 'correlation-only-not-asserted';
+    else if (top.status === 'observed-sequence') reason = 'sequence-only-not-causal';
+    else if (top.status === 'weakened-correlation') reason = 'weakened-by-contrast';
+    const hypotheses = matched.slice(0, 5);
+    return {
+      mode: 'causal', active: true, reason, hypothesisCount: this.causalHypotheses.length,
+      hypotheses, top,
+      causeKey: top.cause, effectKey: top.effect, status: top.status, evidenceLevel: top.evidenceLevel,
+      confidence: top.confidence, applied, correlationOnly: top.status !== 'possible-cause',
+      contrastSupport: top.contrastSupport, contrastAgainst: top.contrastAgainst,
+      correlationSupport: top.correlationSupport, sequenceCount: top.sequenceCount,
+      uncertainty: top.status === 'possible-cause' ? 'moderate' : 'high', bounds
+    };
+  }
+
+  causalCandidate(inputKeys, candidateText, profile = null, { gain = 0.35 } = {}) {
+    const base = { mode: 'causal', active: true, applied: false, matched: false, factor: 1, gain, hypothesisId: null, causeKey: null, effectKey: null, status: null, evidenceLevel: null, confidence: 0, correlationOnly: false, reason: null };
+    if (!this.features.causalHypothesisLearning) return { ...base, mode: 'off', active: false, reason: 'feature-off' };
+    const p = profile && profile.mode === 'causal' ? profile : this.causalProfile(inputKeys);
+    if (!p.active) return { ...base, active: false, reason: p.reason || 'no-matching-causal-hypotheses' };
+    const replySet = new Set(this._constraintLexical(this.keyList(String(candidateText ?? ''))));
+    const matched = replySet.has(p.effectKey);
+    const out = { ...base, active: true, applied: !!p.applied, matched, hypothesisId: p.top.id, causeKey: p.causeKey, effectKey: p.effectKey, status: p.status, evidenceLevel: p.evidenceLevel, confidence: p.confidence, correlationOnly: !!p.correlationOnly };
+    if (!p.applied) return { ...out, factor: 1, reason: p.reason };
+    if (matched) return { ...out, factor: +(1 + gain * p.confidence).toFixed(4), reason: 'matches-contrast-supported-effect' };
+    return { ...out, factor: +Math.max(0.7, 1 - gain * 0.5 * p.confidence).toFixed(4), reason: 'lacks-contrast-supported-effect' };
+  }
+
+  causalSummary() {
+    const bounds = { maxHypotheses: 128, maxDocs: 512, sequenceWindow: 32, causalGain: 0.35 };
+    if (!this.features.causalHypothesisLearning) return { mode: 'off', active: false, hypothesisCount: 0, hypotheses: [], bounds };
+    return {
+      mode: 'causal', active: true, hypothesisCount: this.causalHypotheses.length,
+      hypotheses: this.causalHypotheses.slice(0, 32).map(h => ({
+        ...h, docIds: h.docIds.slice(), contrastPairIdsSupport: h.contrastPairIdsSupport.slice(), contrastPairIdsAgainst: h.contrastPairIdsAgainst.slice(), evidence: h.evidence.slice()
+      })), bounds
     };
   }
 

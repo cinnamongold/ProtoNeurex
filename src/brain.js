@@ -1302,6 +1302,7 @@ export class Brain {
         goal: c.goal || null, goalFactor: c.goalFactor ?? 1,
         subgoals: c.subgoals || null, subgoalFactor: c.subgoalFactor ?? 1,
         constraints: c.constraint || null, constraintFactor: c.constraintFactor ?? 1, constraintFactorNormalized: c.constraintFactorNormalized ?? 1,
+        causal: c.causal || null, causalFactor: c.causalFactor ?? 1, causalFactorNormalized: c.causalFactorNormalized ?? 1,
         abstraction: +(c.abstractionFit ?? 0).toFixed(2), bindings: c.bindings || [],
         relation: c.relation || null, phrase: c.phrase || null, role: c.role || null, agreement: c.agreement || null, analogy: c.analogy || null, contradiction: c.contradiction || null,
         belief: c.belief || null, beliefFactor: c.beliefFactor ?? 1,
@@ -1336,6 +1337,8 @@ export class Brain {
       subgoalState: this.language.subgoalSummary ? this.language.subgoalSummary() : null,
       constraints: result.constraints || null,
       constraintState: this.language.constraintSummary ? this.language.constraintSummary() : null,
+      causal: result.causal || null,
+      causalState: this.language.causalSummary ? this.language.causalSummary() : null,
       senseSummary: result.senseSummary || null,
       abstractions: result.abstractions || null,
       relations: result.relations || null,
@@ -1421,6 +1424,13 @@ export class Brain {
         matchedRuleIds: result.constraints.matchedRules.map(r => r.id), conflict: result.constraints.conflict,
         decisive: result.constraints.decisive, confidence: result.constraints.confidence,
         reason: result.constraints.reason
+      } : null,
+      causal: result.causal?.active ? {
+        causeKey: result.causal.causeKey, effectKey: result.causal.effectKey, status: result.causal.status,
+        evidenceLevel: result.causal.evidenceLevel, confidence: result.causal.confidence, applied: result.causal.applied,
+        correlationOnly: result.causal.correlationOnly, contrastSupport: result.causal.contrastSupport,
+        contrastAgainst: result.causal.contrastAgainst, correlationSupport: result.causal.correlationSupport,
+        sequenceCount: result.causal.sequenceCount, reason: result.causal.reason
       } : null,
       inquiry: inquiryAsked ? { frameId: inquiry.frameId, optionCount: inquiry.optionCount, expectedInfoGain: inquiry.expectedInfoGain, entropy: inquiry.entropy, helpfulness: inquiry.helpfulness } : null,
       inquiryOutcome: resolvedInquiry ? { frameId: resolvedInquiry.frameId, outcome: resolvedInquiry.outcome, selectedOption: resolvedInquiry.selectedOption || null } : null,
@@ -1608,6 +1618,7 @@ export class Brain {
       goals: this.language.goalSummary ? this.language.goalSummary() : null,
       subgoals: this.language.subgoalSummary ? this.language.subgoalSummary() : null,
       constraints: this.language.constraintSummary ? this.language.constraintSummary() : null,
+      causal: this.language.causalSummary ? this.language.causalSummary() : null,
       counterfactual: this.counterfactualSummary(),
       novelty: this.language.noveltySummary ? this.language.noveltySummary() : null,
       calibration: this.calibrationSummary(),

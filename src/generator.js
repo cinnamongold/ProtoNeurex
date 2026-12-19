@@ -43,6 +43,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   goalGain: 0.3,
   subgoalGain: 0.4,
   constraintGain: 0.6,
+  causalGain: 0.35,
   selectionTemperature: 0.48
 });
 
@@ -132,6 +133,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     : null;
   const constraintProfile = typeof language.constraintProfile === 'function'
     ? language.constraintProfile(inputKeys)
+    : null;
+  const causalProfile = typeof language.causalProfile === 'function'
+    ? language.causalProfile(inputKeys)
     : null;
   const neuralCtx = neuralContext(neural, inputIds, { mode: neuralMode, seed });
   const activity = neuralCtx.activity;
@@ -671,6 +675,10 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       ? language.constraintCandidate(inputKeys, c.text, constraintProfile, { gain: cfg.constraintGain })
       : { mode: 'off', active: false, applied: false, compatible: null, factor: 1, gain: cfg.constraintGain, requiredCount: 0, satisfiedCount: 0, missingKeys: [], missingCount: 0, confidence: 0, reason: 'feature-off', conflict: false, ruleIds: [] };
     c.constraintFactor = c.constraint?.factor ?? 1;
+    c.causal = language.features?.causalHypothesisLearning && typeof language.causalCandidate === 'function'
+      ? language.causalCandidate(inputKeys, c.text, causalProfile, { gain: cfg.causalGain })
+      : { mode: 'off', active: false, applied: false, matched: false, factor: 1, gain: cfg.causalGain, hypothesisId: null, causeKey: null, effectKey: null, status: null, evidenceLevel: null, confidence: 0, correlationOnly: false, reason: 'feature-off' };
+    c.causalFactor = c.causal?.factor ?? 1;
     c.contradiction = typeof language.contradictionCandidate === 'function'
       ? language.contradictionCandidate(keys, contradictionProfile)
       : null;
@@ -859,6 +867,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       * c.goalFactor
       * c.subgoalFactor
       * c.constraintFactor
+      * c.causalFactor
       * (c.contradiction?.factor ?? 1)
       * (1 + cfg.phraseGain * (c.phrase ? 1.8 : 0))
       * (1 + cfg.roleGain * (c.role ? 0.1 : 0))
@@ -885,6 +894,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   // requirement shared by every candidate (which carries no choice signal)
   // cannot act as a global temperature shift.
   const maxConstraint = candidates.reduce((m, c) => Math.max(m, c.constraintFactor ?? 1), 0);
+  const maxCausal = candidates.reduce((m, c) => Math.max(m, c.causalFactor ?? 1), 0);
   for (const c of candidates) {
     const raw = c.consolidationFactor ?? 1;
     const normalized = minConsolidation > 0 ? raw / minConsolidation : 1;
@@ -895,7 +905,10 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     const rawConstraint = c.constraintFactor ?? 1;
     const constraintNorm = maxConstraint > 0 ? rawConstraint / maxConstraint : 1;
     c.constraintFactorNormalized = +constraintNorm.toFixed(4);
-    c.final *= normalized * novNorm * constraintNorm;
+    const rawCausal = c.causalFactor ?? 1;
+    const causalNorm = maxCausal > 0 ? rawCausal / maxCausal : 1;
+    c.causalFactorNormalized = +causalNorm.toFixed(4);
+    c.final *= normalized * novNorm * constraintNorm * causalNorm;
   }
   // Indirect evidence changes selection only when one retrieved candidate
   // explains the input distinctly better than every other retrieved candidate.
@@ -1080,6 +1093,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     goals: goalProfile || null,
     subgoals: subgoalProfile || null,
     constraints: constraintProfile || null,
+    causal: causalProfile || null,
     senseSummary: typeof language.senseSummary === 'function' ? language.senseSummary(inputKeys) : null,
     abstractions: typeof language.abstractionSummary === 'function' ? language.abstractionSummary(inputKeys) : null,
     relations: typeof language.relationSummary === 'function' ? language.relationSummary(inputKeys) : null,

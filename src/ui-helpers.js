@@ -121,6 +121,24 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     rules: (cs.rules || []).map(r => ({ id: r.id, antecedentCount: (r.antecedent || []).length, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length })),
     implications: (cs.implications || []).map(r => ({ id: r.id, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length }))
   });
+  const redactCausalHyp = h => ({
+    id: h.id, status: h.status, evidenceLevel: h.evidenceLevel, confidence: h.confidence,
+    correlationSupport: h.correlationSupport, causeTotal: h.causeTotal, correlationRatio: h.correlationRatio,
+    contrastSupport: h.contrastSupport, contrastAgainst: h.contrastAgainst, sequenceCount: h.sequenceCount,
+    evidence: (h.evidence || []).slice(), docCount: (h.docIds || []).length,
+    contrastPairCountSupport: (h.contrastPairIdsSupport || []).length, contrastPairCountAgainst: (h.contrastPairIdsAgainst || []).length
+  });
+  const redactCausalProfile = p => ({
+    mode: p.mode, active: !!p.active, reason: p.reason, hypothesisCount: p.hypothesisCount || 0,
+    top: p.top ? redactCausalHyp(p.top) : null, hypotheses: (p.hypotheses || []).map(redactCausalHyp),
+    status: p.status, evidenceLevel: p.evidenceLevel, confidence: p.confidence, applied: !!p.applied,
+    correlationOnly: !!p.correlationOnly, contrastSupport: p.contrastSupport || 0, contrastAgainst: p.contrastAgainst || 0,
+    correlationSupport: p.correlationSupport || 0, sequenceCount: p.sequenceCount || 0, uncertainty: p.uncertainty, bounds: p.bounds
+  });
+  const redactCausalState = cs => ({
+    mode: cs.mode, active: !!cs.active, hypothesisCount: cs.hypothesisCount || 0, bounds: cs.bounds,
+    hypotheses: (cs.hypotheses || []).map(redactCausalHyp)
+  });
   const redactCfAnswer = a => a ? ({
     kind: a.kind, subtype: a.subtype || null, status: a.status || null, replyKind: a.replyKind || null,
     textLength: String(a.text || '').length, confidence: a.confidence ?? null,
@@ -220,6 +238,14 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
           requiredCount: c.constraints.requiredCount || 0, satisfiedCount: c.constraints.satisfiedCount || 0,
           missingCount: c.constraints.missingCount || 0, confidence: c.constraints.confidence,
           conflict: !!c.constraints.conflict, reason: c.constraints.reason, ruleCount: (c.constraints.ruleIds || []).length
+        };
+      }
+      if (c.causal) {
+        out.causal = {
+          mode: c.causal.mode, active: !!c.causal.active, applied: !!c.causal.applied, matched: !!c.causal.matched,
+          factor: c.causal.factor, gain: c.causal.gain, normalizedFactor: c.causalFactorNormalized ?? 1,
+          hypothesisId: c.causal.hypothesisId || null, status: c.causal.status, evidenceLevel: c.causal.evidenceLevel,
+          confidence: c.causal.confidence, correlationOnly: !!c.causal.correlationOnly, reason: c.causal.reason
         };
       }
       if (Array.isArray(out.sources)) out.sources = out.sources.map(() => 'redacted');
@@ -327,6 +353,8 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (copy.subgoalState) copy.subgoalState = redactSubgoalState(copy.subgoalState);
     if (copy.constraints) copy.constraints = redactConstraintProfile(copy.constraints);
     if (copy.constraintState) copy.constraintState = redactConstraintState(copy.constraintState);
+    if (copy.causal) copy.causal = redactCausalProfile(copy.causal);
+    if (copy.causalState) copy.causalState = redactCausalState(copy.causalState);
     if (copy.counterfactual) copy.counterfactual = redactCounterfactual(copy.counterfactual);
     if (copy.inquiry) {
       const iq = copy.inquiry;
@@ -474,6 +502,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (s.goals) s.goals = redactGoalState(s.goals);
     if (s.subgoals) s.subgoals = redactSubgoalState(s.subgoals);
     if (s.constraints) s.constraints = redactConstraintState(s.constraints);
+    if (s.causal) s.causal = redactCausalState(s.causal);
     if (s.novelty) {
       const n = s.novelty;
       s.novelty = {
