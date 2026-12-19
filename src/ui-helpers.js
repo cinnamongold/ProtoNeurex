@@ -121,6 +121,30 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     rules: (cs.rules || []).map(r => ({ id: r.id, antecedentCount: (r.antecedent || []).length, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length })),
     implications: (cs.implications || []).map(r => ({ id: r.id, support: r.support, total: r.total, confidence: r.confidence, docCount: (r.docIds || []).length }))
   });
+  const redactOutcomeProfile = p => ({
+    mode: p.mode, active: !!p.active, predicted: !!p.predicted, abstain: !!p.abstain, status: p.status, reason: p.reason,
+    source: p.source, stateKeyCount: (p.stateKeys || []).length, nextStateKeyCount: (p.nextStateKeys || []).length,
+    nextStateTextLength: String(p.nextStateText || '').length, nextTurnKeyCount: (p.nextTurnKeys || []).length,
+    nextTurnHintLength: String(p.nextTurnHint || '').length, probability: p.probability, confidence: p.confidence,
+    support: p.support, total: p.total, uncertainty: p.uncertainty, uncertain: !!p.uncertain, entropy: p.entropy,
+    evidenceBased: !!p.evidenceBased, realWorldClaim: !!p.realWorldClaim, note: p.note, bounds: p.bounds,
+    docCount: (p.docIds || []).length,
+    alternatives: (p.alternatives || []).map(a => ({
+      stateKeyCount: (a.stateKeys || []).length, probability: a.probability, confidence: a.confidence,
+      count: a.count, total: a.total, sharedNextTurnKeyCount: (a.sharedNextTurnKeys || []).length, docCount: (a.docIds || []).length
+    }))
+  });
+  const redactOutcomeState = os => ({
+    mode: os.mode, active: !!os.active, docCount: os.docCount || 0, stateCount: os.stateCount || 0,
+    transitionCount: os.transitionCount || 0, totalTransitions: os.totalTransitions || 0, bounds: os.bounds,
+    note: os.note,
+    states: (os.states || []).map(s => ({ stateKeyCount: (s.stateKeys || []).length, count: s.count })),
+    transitions: (os.transitions || []).map(t => ({
+      id: t.id, count: t.count, docCount: (t.docIds || []).length,
+      sharedNextTurnKeyCount: (t.sharedNextTurnKeys || []).length, nextTurnDocCount: (t.nextTurnDocIds || []).length
+    })),
+    baseline: os.baseline ? { frequencyCount: os.baseline.frequencyCount, totalTransitions: os.baseline.totalTransitions, recencyStrategy: os.baseline.recencyStrategy } : null
+  });
   const redactCausalHyp = h => ({
     id: h.id, status: h.status, evidenceLevel: h.evidenceLevel, confidence: h.confidence,
     correlationSupport: h.correlationSupport, causeTotal: h.causeTotal, correlationRatio: h.correlationRatio,
@@ -355,6 +379,8 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (copy.constraintState) copy.constraintState = redactConstraintState(copy.constraintState);
     if (copy.causal) copy.causal = redactCausalProfile(copy.causal);
     if (copy.causalState) copy.causalState = redactCausalState(copy.causalState);
+    if (copy.outcome) copy.outcome = redactOutcomeProfile(copy.outcome);
+    if (copy.outcomeState) copy.outcomeState = redactOutcomeState(copy.outcomeState);
     if (copy.counterfactual) copy.counterfactual = redactCounterfactual(copy.counterfactual);
     if (copy.inquiry) {
       const iq = copy.inquiry;
@@ -503,6 +529,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (s.subgoals) s.subgoals = redactSubgoalState(s.subgoals);
     if (s.constraints) s.constraints = redactConstraintState(s.constraints);
     if (s.causal) s.causal = redactCausalState(s.causal);
+    if (s.outcome) s.outcome = redactOutcomeState(s.outcome);
     if (s.novelty) {
       const n = s.novelty;
       s.novelty = {

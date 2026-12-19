@@ -101,6 +101,10 @@ export class LanguageModel {
     this.constraintImplications = [];
     this.constraintCooc = new Map();
     this.causalHypotheses = [];
+    this.outcomeTransitions = [];
+    this.outcomeStates = [];
+    this.outcomeBaseline = null;
+    this.outcomeDocCount = 0;
     this.episodic = {
       postings: new Map(), docById: new Map(), docTags: new Map(), docConceptTags: new Map(),
       docOrder: new Map(), dirtyConcept: new Set(), updates: 0, conceptUpdates: 0, lastQuery: null
@@ -2242,6 +2246,7 @@ export class LanguageModel {
     this._buildSubgoalFrames();
     this._buildConstraints();
     this._buildCausalHypotheses();
+    this._buildOutcomes();
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
     this.totals.guidanceRecords = this.docs.filter(d => d.guidanceKeys.length).length;
@@ -4109,6 +4114,197 @@ export class LanguageModel {
       hypotheses: this.causalHypotheses.slice(0, 32).map(h => ({
         ...h, docIds: h.docIds.slice(), contrastPairIdsSupport: h.contrastPairIdsSupport.slice(), contrastPairIdsAgainst: h.contrastPairIdsAgainst.slice(), evidence: h.evidence.slice()
       })), bounds
+    };
+  }
+
+  // Feature 30: outcome prediction. State signatures are reply delta keys
+  // (reply keys not echoed from the input). Observed document order gives
+  // learned state transitions; predictions are top learned successors with
+  // explicit support, probability and uncertainty, or an honest abstention
+  // when no transition was observed. No real-world outcome is claimed.
+  _outcomeStateOfDoc(doc) {
+    const inKeys = new Set(this._constraintLexical(doc.inputKeys));
+    const repKeys = [...new Set(this._constraintLexical(doc.replyKeys))];
+    if (!repKeys.length) return null;
+    let keys = repKeys.filter(k => !inKeys.has(k));
+    if (!keys.length) keys = repKeys;
+    return { stateKey: keys.join('+'), stateKeys: keys };
+  }
+
+  _buildOutcomes() {
+    this.outcomeTransitions = [];
+    this.outcomeStates = [];
+    this.outcomeBaseline = null;
+    this.outcomeDocCount = 0;
+    if (!this.features.outcomePrediction) return;
+    const docs = this.docs.slice(-128);
+    this.outcomeDocCount = docs.length;
+    const seq = [];
+    const stateCounts = new Map();
+    for (const doc of docs) {
+      const st = this._outcomeStateOfDoc(doc);
+      if (!st || !st.stateKey) continue;
+      seq.push({ doc, stateKey: st.stateKey, stateKeys: st.stateKeys });
+      stateCounts.set(st.stateKey, (stateCounts.get(st.stateKey) || 0) + 1);
+    }
+    const transMap = new Map();
+    for (let i = 1; i < seq.length; i++) {
+      const prev = seq[i - 1], cur = seq[i];
+      const key = prev.stateKey + '->' + cur.stateKey;
+      let t = transMap.get(key);
+      if (!t) {
+        t = { from: prev.stateKey, to: cur.stateKey, count: 0, docIds: [], nextInputs: [], lastSeen: i };
+        transMap.set(key, t);
+      }
+      t.count++;
+      t.lastSeen = i;
+      const pairId = prev.doc.id + '>' + cur.doc.id;
+      if (t.docIds.length < 8 && !t.docIds.includes(pairId)) t.docIds.push(pairId);
+      if (t.nextInputs.length < 8) t.nextInputs.push({ docId: cur.doc.id, keys: [...new Set(this._constraintLexical(cur.doc.inputKeys))] });
+    }
+    const targetCounts = new Map();
+    for (const t of transMap.values()) targetCounts.set(t.to, (targetCounts.get(t.to) || 0) + t.count);
+    const sortedTargets = [...targetCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    this.outcomeBaseline = sortedTargets.length ? { frequencyStateKey: sortedTargets[0][0], frequencyCount: sortedTargets[0][1], totalTransitions: [...transMap.values()].reduce((n, t) => n + t.count, 0), recencyStrategy: 'previous-state' } : null;
+    const transitions = [...transMap.values()].map(t => {
+      let shared = t.nextInputs.length ? t.nextInputs[0].keys.slice() : [];
+      for (const n of t.nextInputs.slice(1)) shared = shared.filter(k => n.keys.includes(k));
+      return {
+        from: t.from, to: t.to, count: t.count, lastSeen: t.lastSeen,
+        docIds: t.docIds.slice(), nextInputs: t.nextInputs.map(n => ({ docId: n.docId, keys: n.keys.slice() })),
+        sharedNextTurnKeys: shared.slice(0, 8), nextTurnDocIds: t.nextInputs.map(n => n.docId).slice(0, 8)
+      };
+    }).sort((a, b) => b.count - a.count || b.lastSeen - a.lastSeen || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+    this.outcomeTransitions = transitions.slice(0, 128).map((t, i) => ({ ...t, id: 'outcome_' + i }));
+    this.outcomeStates = [...stateCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 64).map(([stateKey, count]) => ({ stateKey, stateKeys: stateKey.split('+'), count }));
+  }
+
+  outcomeProfileForKey(stateKey = '') {
+    const bounds = { maxDocs: 128, maxStates: 64, maxTransitions: 128, minConfidence: 0.45 };
+    const off = { mode: 'off', active: false, predicted: false, abstain: true, status: 'off', reason: 'feature-off', source: 'state-key', stateKey: null, stateKeys: [], nextStateKey: null, nextStateKeys: [], nextStateText: null, nextTurnKeys: [], nextTurnHint: null, probability: 0, confidence: 0, support: 0, total: 0, uncertainty: 'off', uncertain: true, alternatives: [], entropy: 0, docIds: [], evidenceBased: false, realWorldClaim: false, note: 'Outcome prediction is off.', bounds };
+    if (!this.features.outcomePrediction) return off;
+    const key = String(Array.isArray(stateKey) ? stateKey.join('+') : (stateKey ?? '')).trim();
+    if (!key) return { ...off, mode: 'outcomes', reason: 'no-state-keys', note: 'No learned state signature was available; abstaining from an outcome prediction.', stateKey: null, stateKeys: [], uncertainty: 'unknown' };
+    const succ = this.outcomeTransitions.filter(t => t.from === key).sort((a, b) => b.count - a.count || b.lastSeen - a.lastSeen || a.to.localeCompare(b.to));
+    const stateKeys = key.split('+').filter(Boolean);
+    if (!succ.length) {
+      return { ...off, mode: 'outcomes', active: true, reason: 'no-learned-transition', status: 'no-evidence', stateKey: key, stateKeys, uncertainty: 'unknown', note: 'No learned transition for this state; abstaining from an outcome prediction.', bounds };
+    }
+    const total = succ.reduce((n, t) => n + t.count, 0);
+    const confOf = (t) => +Math.min(0.9, ((t.count + 1) / (total + 2)) * (1 - 1 / (total + 2))).toFixed(4);
+    const alternatives = succ.slice(0, 3).map(t => ({
+      stateKey: t.to, stateKeys: t.to.split('+'), probability: +(t.count / total).toFixed(4),
+      confidence: confOf(t), count: t.count, total, sharedNextTurnKeys: t.sharedNextTurnKeys.slice(), docIds: t.docIds.slice(0, 6)
+    }));
+    const top = succ[0];
+    const probability = top.count / total;
+    const confidence = confOf(top);
+    const uncertain = confidence < 0.6 || total < 2 || (succ.length > 1 && probability < 0.8);
+    const uncertainty = (total < 2 || confidence < bounds.minConfidence) ? 'high' : (confidence < 0.7 || uncertain ? 'moderate' : 'low');
+    const nonZero = succ.filter(t => t.count > 0);
+    const entropy = +(-nonZero.reduce((n, t) => { const p = t.count / total; return n + p * Math.log2(p); }, 0)).toFixed(4);
+    const nextKeys = top.to.split('+');
+    return {
+      mode: 'outcomes', active: true, predicted: true, abstain: false,
+      status: total < 2 ? 'weak-transition' : 'learned-transition',
+      reason: total < 2 ? 'single-observed-transition' : 'learned-transition-pattern',
+      source: 'state-key', stateKey: key, stateKeys, nextStateKey: top.to, nextStateKeys: nextKeys, nextStateText: nextKeys.join(' '),
+      nextTurnKeys: top.sharedNextTurnKeys.slice(), nextTurnHint: top.sharedNextTurnKeys.length ? top.sharedNextTurnKeys.join(' ') : null,
+      probability: +probability.toFixed(4), confidence, support: top.count, total,
+      uncertainty, uncertain, alternatives, entropy, docIds: top.docIds.slice(0, 8),
+      evidenceBased: true, realWorldClaim: false,
+      note: 'Prediction from learned transition counts only; not a claim about real-world outcomes.', bounds
+    };
+  }
+
+  outcomeProfile(inputText = '', replyText = '') {
+    const bounds = { maxDocs: 128, maxStates: 64, maxTransitions: 128, minConfidence: 0.45 };
+    if (!this.features.outcomePrediction) return { ...this.outcomeProfileForKey(''), mode: 'off', source: replyText ? 'reply' : 'input', bounds };
+    let stateKeys = null, source = 'reply';
+    if (String(replyText ?? '').trim()) {
+      const inKeys = new Set(this._constraintLexical(this.keyList(String(inputText ?? ''))));
+      const repKeys = [...new Set(this._constraintLexical(this.keyList(String(replyText))))];
+      let delta = repKeys.filter(k => !inKeys.has(k));
+      if (!delta.length) delta = repKeys;
+      stateKeys = delta;
+    } else if (String(inputText ?? '').trim()) {
+      source = 'learned-input';
+      const q = this._constraintLexical(this.keyList(String(inputText))).join(' ');
+      const docs = this.docs.slice(-128);
+      let found = null;
+      for (let i = docs.length - 1; i >= 0; i--) {
+        const d = docs[i];
+        if (this._constraintLexical(d.inputKeys).join(' ') !== q) continue;
+        const st = this._outcomeStateOfDoc(d);
+        if (st && st.stateKey) { found = st; break; }
+      }
+      if (!found) {
+        const offKey = this.outcomeProfileForKey('');
+        return { ...offKey, mode: 'outcomes', active: true, source, reason: 'no-learned-state-for-input', status: 'no-evidence', uncertainty: 'unknown', note: 'No learned state for this input; abstaining from an outcome prediction.', bounds };
+      }
+      stateKeys = found.stateKeys;
+    }
+    if (!stateKeys || !stateKeys.length) {
+      const noKey = this.outcomeProfileForKey('');
+      return { ...noKey, mode: 'outcomes', active: true, source, reason: 'no-state-keys', status: 'no-evidence', uncertainty: 'unknown', note: 'No learned state signature was available; abstaining from an outcome prediction.', bounds };
+    }
+    const prof = this.outcomeProfileForKey(stateKeys.join('+'));
+    return { ...prof, source, stateKeys: stateKeys.slice(), stateKey: stateKeys.join('+'), bounds };
+  }
+
+  outcomeEvaluate(heldOut = []) {
+    const bounds = { maxDocs: 128, maxStates: 64, maxTransitions: 128, minConfidence: 0.45 };
+    const emptyMetric = { correct: 0, errors: 0, abstentions: 0, total: 0, accuracy: 0, errorRate: 1 };
+    if (!this.features.outcomePrediction) return { mode: 'off', active: false, reason: 'feature-off', totalPairs: 0, summary: { model: emptyMetric, frequency: { ...emptyMetric }, recency: { ...emptyMetric } }, model: emptyMetric, frequency: { ...emptyMetric }, recency: { ...emptyMetric }, items: [], errors: [], errorCount: 0, bounds };
+    const norm = x => String(Array.isArray(x) ? x.join('+') : (x ?? '')).trim();
+    const pairs = [];
+    for (const item of Array.isArray(heldOut) ? heldOut : []) {
+      if (Array.isArray(item)) {
+        for (let i = 1; i < item.length; i++) pairs.push({ from: norm(item[i - 1]), to: norm(item[i]) });
+      } else if (item && typeof item === 'object') {
+        pairs.push({ from: norm(item.from ?? item.fromStateKey), to: norm(item.to ?? item.toStateKey ?? item.nextStateKey) });
+      }
+    }
+    const freqKey = this.outcomeBaseline?.frequencyStateKey || null;
+    const items = [];
+    const metric = (key) => { const c = items.filter(it => it[key].correct).length; const errors = items.length - c; return { correct: c, errors, abstentions: items.filter(it => it[key].abstained).length, total: items.length, accuracy: items.length ? +(c / items.length).toFixed(4) : 0, errorRate: items.length ? +(errors / items.length).toFixed(4) : 1 }; };
+    for (const pair of pairs) {
+      const prof = this.outcomeProfileForKey(pair.from);
+      const modelPred = prof.predicted ? prof.nextStateKey : null;
+      const freqPred = freqKey;
+      const recPred = pair.from;
+      items.push({
+        fromStateKey: pair.from, truthStateKey: pair.to,
+        model: { predictedStateKey: modelPred, correct: modelPred === pair.to, abstained: !prof.predicted, confidence: prof.confidence, uncertainty: prof.uncertainty, status: prof.status, reason: prof.reason },
+        frequency: { predictedStateKey: freqPred, correct: freqPred === pair.to, abstained: !freqPred },
+        recency: { predictedStateKey: recPred, correct: recPred === pair.to, abstained: false }
+      });
+    }
+    const model = metric('model'), frequency = metric('frequency'), recency = metric('recency');
+    const errors = items.filter(it => !it.model.correct).map(it => ({ index: items.indexOf(it), fromStateKey: it.fromStateKey, truthStateKey: it.truthStateKey, predictedStateKey: it.model.predictedStateKey, abstained: it.model.abstained }));
+    return {
+      mode: 'outcomes', active: true, reason: 'held-out-transition-evaluation', totalPairs: items.length,
+      summary: { model, frequency, recency },
+      model: { ...model, accuracy: model.accuracy }, frequency: { ...frequency, accuracy: frequency.accuracy }, recency: { ...recency, accuracy: recency.accuracy },
+      baselineFrequencyStateKey: freqKey, items, errors, errorCount: errors.length, bounds,
+      note: 'Top-1 accuracy on held-out state pairs; no real-world outcome is claimed.'
+    };
+  }
+
+  outcomeSummary() {
+    const bounds = { maxDocs: 128, maxStates: 64, maxTransitions: 128, minConfidence: 0.45 };
+    if (!this.features.outcomePrediction) return { mode: 'off', active: false, docCount: 0, stateCount: 0, transitionCount: 0, totalTransitions: 0, states: [], transitions: [], baseline: null, bounds };
+    return {
+      mode: 'outcomes', active: true, docCount: this.outcomeDocCount,
+      stateCount: this.outcomeStates.length, transitionCount: this.outcomeTransitions.length,
+      totalTransitions: this.outcomeTransitions.reduce((n, t) => n + t.count, 0),
+      states: this.outcomeStates.slice(0, 16).map(s => ({ stateKey: s.stateKey, stateKeys: s.stateKeys.slice(), count: s.count })),
+      transitions: this.outcomeTransitions.slice(0, 32).map(t => ({
+        id: t.id, from: t.from, to: t.to, count: t.count, docIds: t.docIds.slice(),
+        sharedNextTurnKeys: t.sharedNextTurnKeys.slice(), nextTurnDocIds: t.nextTurnDocIds.slice()
+      })),
+      baseline: this.outcomeBaseline ? { ...this.outcomeBaseline } : null, bounds,
+      note: 'Learned-transition predictions only; not claims about real-world outcomes.'
     };
   }
 

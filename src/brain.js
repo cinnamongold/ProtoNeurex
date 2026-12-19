@@ -1283,6 +1283,11 @@ export class Brain {
     const displayedText = result.status === 'ok' && result.chosen
       ? (inquiryAsked ? inquiry.question : (inquiryAnswered ? resolvedInquiry.selectedOption : (hedgedReply ? result.hedgeText : result.chosen.text)))
       : '';
+    const outcomePrediction = this.language.outcomeProfile
+      ? (result.status === 'ok' && result.chosen
+        ? this.language.outcomeProfile(raw, displayedText)
+        : this.language.outcomeProfile('', ''))
+      : { mode: 'off', active: false, predicted: false, abstain: true, status: 'off', reason: 'feature-off', source: 'input', stateKey: null, stateKeys: [], nextStateKey: null, nextStateKeys: [], nextStateText: null, nextTurnKeys: [], nextTurnHint: null, probability: 0, confidence: 0, support: 0, total: 0, uncertainty: 'off', uncertain: true, alternatives: [], entropy: 0, docIds: [], evidenceBased: false, realWorldClaim: false, note: 'Outcome prediction is unavailable.', bounds: { maxDocs: 128, maxStates: 64, maxTransitions: 128, minConfidence: 0.45 } };
     this._recordEntityTurn(raw, displayedText, now);
     this._recordWorkingMemory(raw, result, now, priorUser);
     if (result.status === 'ok' && result.chosen && !inquiryAsked) {
@@ -1339,6 +1344,8 @@ export class Brain {
       constraintState: this.language.constraintSummary ? this.language.constraintSummary() : null,
       causal: result.causal || null,
       causalState: this.language.causalSummary ? this.language.causalSummary() : null,
+      outcome: outcomePrediction,
+      outcomeState: this.language.outcomeSummary ? this.language.outcomeSummary() : null,
       senseSummary: result.senseSummary || null,
       abstractions: result.abstractions || null,
       relations: result.relations || null,
@@ -1380,7 +1387,7 @@ export class Brain {
     this.lastDiagnostics.calibrationState = this.calibrationSummary();
     this.lastDiagnostics.inquiryState = this.inquirySummary();
     if (result.status !== 'ok' || !result.chosen) {
-      return this._reply({ kind: 'status', text: result.statusText, at: now, replyKind: result.status || 'insufficient-language' });
+      return this._reply({ kind: 'status', text: result.statusText, at: now, replyKind: result.status || 'insufficient-language', outcomePrediction });
     }
     const chosen = result.chosen;
     // Map displayed reply to an experience for correction lineage. A hedged
@@ -1432,6 +1439,7 @@ export class Brain {
         contrastAgainst: result.causal.contrastAgainst, correlationSupport: result.causal.correlationSupport,
         sequenceCount: result.causal.sequenceCount, reason: result.causal.reason
       } : null,
+      outcomePrediction,
       inquiry: inquiryAsked ? { frameId: inquiry.frameId, optionCount: inquiry.optionCount, expectedInfoGain: inquiry.expectedInfoGain, entropy: inquiry.entropy, helpfulness: inquiry.helpfulness } : null,
       inquiryOutcome: resolvedInquiry ? { frameId: resolvedInquiry.frameId, outcome: resolvedInquiry.outcome, selectedOption: resolvedInquiry.selectedOption || null } : null,
       confidence: calibration?.active ? calibration.confidence : null,
@@ -1619,6 +1627,7 @@ export class Brain {
       subgoals: this.language.subgoalSummary ? this.language.subgoalSummary() : null,
       constraints: this.language.constraintSummary ? this.language.constraintSummary() : null,
       causal: this.language.causalSummary ? this.language.causalSummary() : null,
+      outcome: this.language.outcomeSummary ? this.language.outcomeSummary() : null,
       counterfactual: this.counterfactualSummary(),
       novelty: this.language.noveltySummary ? this.language.noveltySummary() : null,
       calibration: this.calibrationSummary(),
