@@ -26,7 +26,13 @@ export const FEATURE_KEYS = Object.freeze([
   'spacedReplay',
   'noveltyDetection',
   'calibratedUncertainty',
-  'informationSeeking'
+  'informationSeeking',
+  'goalInference',
+  'subgoalDecomposition',
+  'constraintPropagation',
+  'counterfactualReasoning',
+  'causalHypothesisLearning',
+  'outcomePrediction'
 ]);
 
 export const FEATURE_DEFAULTS = Object.freeze({
@@ -53,7 +59,13 @@ export const FEATURE_DEFAULTS = Object.freeze({
   spacedReplay: true,
   noveltyDetection: true,
   calibratedUncertainty: true,
-  informationSeeking: true
+  informationSeeking: true,
+  goalInference: true,
+  subgoalDecomposition: true,
+  constraintPropagation: true,
+  counterfactualReasoning: true,
+  causalHypothesisLearning: true,
+  outcomePrediction: true
 });
 
 export function normalizeFeatureFlags(raw) {

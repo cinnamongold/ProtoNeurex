@@ -40,6 +40,7 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   calibrationConflictPenalty: 0.25,
   temporalGain: 0.5,
   temporalStalePenalty: 0.75,
+  goalGain: 0.3,
   selectionTemperature: 0.48
 });
 
@@ -116,6 +117,14 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const contradictionProfile = typeof language.contradictionProfile === 'function'
     ? language.contradictionProfile(inputKeys, prevKeys)
     : null;
+  const goalProfileRaw = typeof language.goalProfile === 'function'
+    ? language.goalProfile(inputKeys, prevKeys)
+    : null;
+  // A dated historical query is answered by the temporal record, not by the
+  // current goal outcome; goal hypotheses are still reported but not applied.
+  const goalProfile = goalProfileRaw && useTemporal && parsedTemporal.queryTime !== null
+    ? { ...goalProfileRaw, applied: false, reason: 'temporal-historical-query' }
+    : goalProfileRaw;
   const neuralCtx = neuralContext(neural, inputIds, { mode: neuralMode, seed });
   const activity = neuralCtx.activity;
   const rng = makeRng(seed >>> 0);
@@ -642,6 +651,10 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     c.sense = senseProfile && typeof language.senseScoreForProfile === 'function'
       ? language.senseScoreForProfile(keys, senseProfile)
       : 0;
+    c.goal = language.features?.goalInference && typeof language.goalCandidate === 'function'
+      ? language.goalCandidate(inputKeys, c.text, goalProfile, { gain: cfg.goalGain })
+      : { mode: 'off', active: false, applied: false, matched: false, factor: 1, gain: cfg.goalGain, goalId: null, topReplyKey: null, confidence: 0, reason: 'feature-off' };
+    c.goalFactor = c.goal?.factor ?? 1;
     c.contradiction = typeof language.contradictionCandidate === 'function'
       ? language.contradictionCandidate(keys, contradictionProfile)
       : null;
@@ -827,6 +840,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       * correctionFactor
       * (1 + 0.22 * c.context)
       * (1 + cfg.senseGain * c.sense)
+      * c.goalFactor
       * (c.contradiction?.factor ?? 1)
       * (1 + cfg.phraseGain * (c.phrase ? 1.8 : 0))
       * (1 + cfg.roleGain * (c.role ? 0.1 : 0))
@@ -898,6 +912,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const senseStrength = senseProfile && senseProfile.active
     ? Math.max(0, Math.min(1, senseProfile.active.reduce((n, a) => n + a.match * a.weight, 0)))
     : 0;
+  const goalStrength = pool[0].goal?.applied && pool[0].goal?.matched ? Math.min(1, pool[0].goal.confidence || 0) : 0;
   const relationStrength = pool[0].relation ? 1 : 0;
   const bindingStrength = (language.features?.compositionalBinding && (pool[0].bindings || []).length) ? 1 : 0;
   const phraseStrength = pool[0].phrase ? Math.min(1, (pool[0].phrase.followers || []).reduce((n, f) => n + (f.support || 0), 0) / 8) : 0;
@@ -908,7 +923,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const entityStrength = pool[0].entityContinuity?.matched ? Math.min(1, pool[0].entityContinuity.confidence || 0) : 0;
   const wmStrength = pool[0].wm?.strength || 0;
   const temporalStrength = pool[0].temporal && pool[0].temporalFactor > 1 ? Math.min(1, pool[0].temporalFactor - 1) : 0;
-  let confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength + 0.5 * indirectStrength + 0.4 * entityStrength + 0.35 * wmStrength + 0.4 * temporalStrength));
+  let confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.5 * goalStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength + 0.5 * indirectStrength + 0.4 * entityStrength + 0.35 * wmStrength + 0.4 * temporalStrength));
   if (conflicted) confidence = Math.max(0, confidence - 0.5 * Math.max(0.2, contradictionProfile.uncertainty || 0.5));
   else if (unresolvedConflict) confidence = Math.max(0, confidence - 0.15);
   const noveltyPenalty = noveltyProfile?.active ? cfg.noveltyUncertainty * (noveltyProfile.score || 0) : 0;
@@ -1037,6 +1052,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     unfamiliar,
     concepts: typeof language.conceptSummary === 'function' ? language.conceptSummary(inputKeys, 3) : null,
     senses: senseProfile || null,
+    goals: goalProfile || null,
     senseSummary: typeof language.senseSummary === 'function' ? language.senseSummary(inputKeys) : null,
     abstractions: typeof language.abstractionSummary === 'function' ? language.abstractionSummary(inputKeys) : null,
     relations: typeof language.relationSummary === 'function' ? language.relationSummary(inputKeys) : null,

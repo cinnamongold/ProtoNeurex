@@ -64,6 +64,27 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
   // diagnostic evidence (rewrite surfaces, approximations, guidance keys,
   // paths, selection pool), so an export without conversation keeps counts
   // and numbers only.
+  const redactGoalHyp = h => ({
+    id: h.id, support: h.support, confirmations: h.confirmations, correctedDocs: h.correctedDocs,
+    revisions: h.revisions, score: h.score, share: h.share, baseScore: h.baseScore,
+    docCount: (h.docIds || []).length, contextKeyCount: (h.contextKeys || []).length,
+    matchedContextKeyCount: (h.matchedContextKeys || []).length, evidence: h.evidence || null
+  });
+  const redactGoalProfile = g => ({
+    mode: g.mode, active: !!g.active, reason: g.reason, hypothesisCount: g.hypothesisCount || 0,
+    confidence: g.confidence, decisive: !!g.decisive, applied: !!g.applied, contextMatched: !!g.contextMatched,
+    competing: g.competing || 0, uncertainty: g.uncertainty,
+    matchedContextKeyCount: (g.matchedContextKeys || []).length,
+    top: g.top ? redactGoalHyp(g.top) : null,
+    hypotheses: (g.hypotheses || []).map(redactGoalHyp)
+  });
+  const redactGoalState = gs => ({
+    mode: gs.mode, active: !!gs.active, hypothesisCount: gs.hypothesisCount || 0, bounds: gs.bounds,
+    hypotheses: (gs.hypotheses || []).map(h => ({
+      id: h.id, support: h.support, confirmations: h.confirmations, correctedDocs: h.correctedDocs,
+      revisions: h.revisions, baseScore: h.baseScore, docCount: (h.docIds || []).length, contextKeyCount: (h.contextKeys || []).length
+    }))
+  });
   const redactTurn = turn => {
     if (!turn || includeChat) return JSON.parse(JSON.stringify(turn));
     const copy = JSON.parse(JSON.stringify(turn));
@@ -109,6 +130,13 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       }
       if (c.novelty) {
         out.novelty = { mode: c.novelty.mode, status: c.novelty.status, score: c.novelty.score, verbatim: !!c.novelty.verbatim, factor: c.novelty.factor, reason: c.novelty.reason };
+      }
+      if (c.goal) {
+        out.goal = {
+          mode: c.goal.mode, active: !!c.goal.active, applied: !!c.goal.applied, matched: !!c.goal.matched,
+          factor: c.goal.factor, gain: c.goal.gain, confidence: c.goal.confidence, reason: c.goal.reason,
+          goalId: c.goal.goalId || null, hypothesisCount: c.goal.hypothesisCount || 0
+        };
       }
       if (Array.isArray(out.sources)) out.sources = out.sources.map(() => 'redacted');
       return out;
@@ -209,6 +237,8 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
       };
     }
     if (copy.hedge) copy.hedge = { style: copy.hedge.style, alternativeCount: copy.hedge.alternativeCount };
+    if (copy.goals) copy.goals = redactGoalProfile(copy.goals);
+    if (copy.goalState) copy.goalState = redactGoalState(copy.goalState);
     if (copy.inquiry) {
       const iq = copy.inquiry;
       copy.inquiry = {
@@ -352,6 +382,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
         lastDecision: iq.lastDecision || null
       };
     }
+    if (s.goals) s.goals = redactGoalState(s.goals);
     if (s.novelty) {
       const n = s.novelty;
       s.novelty = {

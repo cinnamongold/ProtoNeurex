@@ -95,6 +95,7 @@ export class LanguageModel {
     this.interferenceByInput = new Map();
     this.keyDocCounts = new Map();
     this.inquiryFrames = [];
+    this.goalHypotheses = [];
     this.episodic = {
       postings: new Map(), docById: new Map(), docTags: new Map(), docConceptTags: new Map(),
       docOrder: new Map(), dirtyConcept: new Set(), updates: 0, conceptUpdates: 0, lastQuery: null
@@ -2232,6 +2233,7 @@ export class LanguageModel {
     this._buildInterference();
     this._buildNoveltyStats();
     this._buildInquiries();
+    this._buildGoalHypotheses();
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
     this.totals.guidanceRecords = this.docs.filter(d => d.guidanceKeys.length).length;
@@ -3349,6 +3351,129 @@ export class LanguageModel {
       optionFinals: options.slice(0, best.frame.optionCount).map(o => o.final),
       optionCount: best.frame.optionCount, entropy, expectedInfoGain, helpfulness: best.helpfulness,
       maxAskConfidence
+    };
+  }
+
+  // Feature 25: goal inference. A learned objective hypothesis is a reply
+  // objective observed with a normalized input group. Context keys, corrections
+  // and confirmations act as evidence; no word is a built-in goal cue. Competing
+  // hypotheses stay listed and only decisive context/outcome evidence boosts a
+  // matching candidate.
+  _goalInputKey(keys) {
+    return [...new Set(this.contentKeys(keys || []).filter(k => this._isLexicalKey(k)))].join(' ');
+  }
+
+  _buildGoalHypotheses() {
+    this.goalHypotheses = [];
+    if (!this.features.goalInference) return;
+    const groups = new Map();
+    for (const doc of this.docs) {
+      const inputKey = this._goalInputKey(doc.inputKeys);
+      const replyKey = this._goalInputKey(doc.replyKeys);
+      if (!inputKey || !replyKey) continue;
+      const id = inputKey + '||' + replyKey;
+      let h = groups.get(id);
+      if (!h) {
+        h = {
+          id: 'goal_' + (this.goalHypotheses.length + groups.size), inputKey, replyKey,
+          replyText: doc.rec.reply, docIds: [], contextKeys: [], support: 0, confirmations: 0,
+          correctedDocs: 0, revisions: 0, baseScore: 0
+        };
+        groups.set(id, h);
+      }
+      const rec = doc.rec;
+      h.docIds.push(doc.id);
+      h.support += Math.max(1, Number(rec.support) || 1);
+      h.confirmations += Array.isArray(rec.confirmations) ? rec.confirmations.length : 1;
+      const revised = (Array.isArray(rec.revisions) && rec.revisions.length > 1) || rec.kind === 'corrected';
+      if (revised) { h.correctedDocs++; h.revisions += Math.max(1, (rec.revisions?.length || 1) - 1); }
+      for (const k of doc.contextKeys || []) if (this._isLexicalKey(k) && !h.contextKeys.includes(k)) h.contextKeys.push(k);
+      h.replyText = rec.reply;
+    }
+    for (const h of groups.values()) {
+      h.docIds = [...new Set(h.docIds)].slice(0, 16);
+      h.contextKeys = h.contextKeys.slice(0, 16);
+      // Corrections and confirmations are outcome evidence; context is applied
+      // at inference time against the actual preceding turn.
+      h.baseScore = +(1 + Math.log1p(h.support) + 0.7 * Math.min(3, h.correctedDocs) + 0.25 * Math.log1p(h.confirmations)).toFixed(4);
+    }
+    this.goalHypotheses = [...groups.values()]
+      .sort((a, b) => b.baseScore - a.baseScore || a.id.localeCompare(b.id))
+      .slice(0, 256);
+  }
+
+  goalProfile(inputKeys = [], prevKeys = []) {
+    const off = { mode: 'off', active: false, reason: 'feature-off', inputKey: '', hypothesisCount: 0, hypotheses: [], top: null, confidence: 0, decisive: false, applied: false, contextMatched: false, matchedContextKeys: [], competing: 0, uncertainty: 'off' };
+    if (!this.features.goalInference) return off;
+    const inputKey = this._goalInputKey(inputKeys);
+    if (!inputKey) return { ...off, mode: 'goals', reason: 'no-content-keys', uncertainty: 'none' };
+    const prevSet = new Set((prevKeys || []).filter(k => this._isLexicalKey(k)));
+    let candidates = this.goalHypotheses.filter(h => h.inputKey === inputKey);
+    if (!candidates.length) {
+      const qs = new Set(inputKey.split(' '));
+      candidates = this.goalHypotheses.filter(h => {
+        const hs = h.inputKey.split(' ');
+        const overlap = hs.filter(k => qs.has(k)).length;
+        return overlap >= 1 && overlap / Math.max(1, Math.max(hs.length, qs.size)) >= 0.5;
+      });
+    }
+    if (!candidates.length) return { ...off, mode: 'goals', reason: 'no-learned-objectives', inputKey, uncertainty: 'none' };
+    const scored = candidates.map(h => {
+      const matched = h.contextKeys.filter(k => prevSet.has(k));
+      let contextFactor = 1;
+      if (h.contextKeys.length && prevSet.size) contextFactor = matched.length ? 1 + 1.5 * matched.length : 0.25;
+      else if (h.contextKeys.length) contextFactor = 0.6;
+      return {
+        id: h.id, inputKey: h.inputKey, replyKey: h.replyKey, replyText: h.replyText,
+        docIds: h.docIds.slice(), contextKeys: h.contextKeys.slice(), support: h.support,
+        confirmations: h.confirmations, correctedDocs: h.correctedDocs, revisions: h.revisions,
+        matchedContextKeys: matched, score: +(h.baseScore * contextFactor).toFixed(4), baseScore: h.baseScore,
+        evidence: {
+          support: h.support, confirmations: h.confirmations, correctedDocs: h.correctedDocs,
+          contextMatched: matched.length, contextSpecific: h.contextKeys.length > 0
+        }
+      };
+    }).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+    const total = scored.reduce((n, h) => n + h.score, 0);
+    const top = scored[0]; const second = scored[1];
+    const confidence = +(top.score / (top.score + (second?.score || 0) + 0.5)).toFixed(4);
+    const decisive = (!second || top.score > second.score * 1.35) && confidence >= 0.55;
+    const contextMatched = top.matchedContextKeys.length > 0;
+    const outcomeEvidence = top.correctedDocs > 0;
+    const applied = decisive && (contextMatched || outcomeEvidence);
+    const hypotheses = scored.slice(0, 6).map(h => ({ ...h, share: +(h.score / Math.max(total, 1e-9)).toFixed(4) }));
+    return {
+      mode: 'goals', active: true,
+      reason: applied ? (contextMatched ? 'context-supported-goal' : 'outcome-supported-goal') : (decisive ? 'goal-without-context-or-outcome' : 'competing-goals-uncertain'),
+      inputKey, hypothesisCount: scored.length, hypotheses, top: hypotheses[0],
+      confidence, decisive, applied, contextMatched, matchedContextKeys: top.matchedContextKeys.slice(),
+      competing: scored.length - 1, uncertainty: decisive ? 'low' : 'high'
+    };
+  }
+
+  goalCandidate(inputKeys, candidateText, profile = null, { gain = 0.3 } = {}) {
+    const base = { mode: 'goals', active: true, applied: false, matched: false, factor: 1, gain, goalId: null, topReplyKey: null, confidence: 0, reason: null };
+    if (!this.features.goalInference) return { ...base, mode: 'off', active: false, reason: 'feature-off' };
+    const p = profile && profile.mode === 'goals' ? profile : this.goalProfile(inputKeys);
+    if (!p.active) return { ...base, active: false, reason: p.reason || 'no-learned-objectives', confidence: p.confidence || 0 };
+    const replyKey = this._goalInputKey(this.keyList(String(candidateText ?? '')));
+    const matched = !!p.top && replyKey === p.top.replyKey;
+    const out = { ...base, active: true, applied: !!p.applied, matched, goalId: p.top.id, topReplyKey: p.top.replyKey, confidence: p.confidence, hypothesisCount: p.hypothesisCount };
+    if (!p.applied) return { ...out, reason: p.decisive ? 'goal-without-context-or-outcome' : 'competing-goals-uncertain' };
+    if (!matched) return { ...out, reason: 'candidate-differs-from-top-goal' };
+    return { ...out, factor: +(1 + gain * p.confidence).toFixed(4), reason: 'matches-inferred-goal' };
+  }
+
+  goalSummary() {
+    if (!this.features.goalInference) return { mode: 'off', active: false, hypothesisCount: 0, hypotheses: [], bounds: { maxHypotheses: 256, goalGain: 0.3 } };
+    return {
+      mode: 'goals', active: true, hypothesisCount: this.goalHypotheses.length,
+      hypotheses: this.goalHypotheses.slice(0, 32).map(h => ({
+        id: h.id, inputKey: h.inputKey, replyKey: h.replyKey, replyText: h.replyText,
+        docIds: h.docIds.slice(), contextKeys: h.contextKeys.slice(), support: h.support,
+        confirmations: h.confirmations, correctedDocs: h.correctedDocs, revisions: h.revisions, baseScore: h.baseScore
+      })),
+      bounds: { maxHypotheses: 256, goalGain: 0.3 }
     };
   }
 
