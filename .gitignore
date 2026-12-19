@@ -1,0 +1,9 @@
+# Read-only upstream clone used for study; never part of this app.
+reference/upstream/
+
+# Dependencies are not needed (zero-dependency app). Never commit them.
+node_modules/
+
+# Local noise.
+*.log
+.DS_Store

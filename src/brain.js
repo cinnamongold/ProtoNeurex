@@ -1,0 +1,383 @@
+// Brain orchestrator: single entry point for learning, correction, generation,
+// deterministic commands and snapshots. Each kind of learned state has one
+// owner: Tokenizer (vocabulary), ExperienceStore (experiences, revisions,
+// guidance), NeuralNetwork+readout (synapses, activity, readout weights),
+// LanguageModel (derived structure, always rebuilt from the store).
+
+import { Tokenizer, UNK_ID } from './tokenizer.js';
+import { ExperienceStore } from './experiences.js';
+import { LanguageModel } from './language.js';
+import { NeuralNetwork } from './neural.js';
+import { buildCandidates, GENERATOR_DEFAULTS, signature } from './generator.js';
+import { guidanceText } from './guidance.js';
+import { parseGuidance } from './guidance.js';
+import {
+  SAVE_FORMAT, SAVE_VERSION, DEFAULT_SETTINGS, migrateSave, validateSave,
+  developmentScore, exportBackup
+} from './persistence.js';
+import { freshSeed } from './prng.js';
+
+const MAX_CHAT = 150;
+const MAX_RECENT = 12;
+
+// Explicit arithmetic command. Pure numeric evaluator; no word knowledge.
+export function evaluateArithmetic(raw) {
+  let s = String(raw ?? '').trim();
+  s = s.replace(/^(?:calc|compute)\s*:\s*/i, '').replace(/\s*=\s*$/, '').replace(/\?+\s*$/, '').trim();
+  if (!s || !/^[\d\s+\-*/^%().]+$/.test(s)) return null;
+  if (!/\d/.test(s) || !/[+\-*/^%]/.test(s)) return null;
+  let pos = 0;
+  const peek = () => s[pos];
+  const skip = () => { while (pos < s.length && /\s/.test(s[pos])) pos++; };
+  const parseExpr = () => {
+    let v = parseTerm();
+    for (;;) {
+      skip();
+      if (peek() === '+') { pos++; v += parseTerm(); }
+      else if (peek() === '-') { pos++; v -= parseTerm(); }
+      else return v;
+    }
+  };
+  const parseTerm = () => {
+    let v = parsePower();
+    for (;;) {
+      skip();
+      if (peek() === '*') { pos++; v *= parsePower(); }
+      else if (peek() === '/') {
+        pos++; const d = parsePower();
+        if (d === 0) throw new Error('division by zero');
+        v /= d;
+      } else if (peek() === '%') {
+        pos++; const d = parsePower();
+        if (d === 0) throw new Error('division by zero');
+        v %= d;
+      } else return v;
+    }
+  };
+  const parsePower = () => {
+    const base = parseUnary();
+    skip();
+    if (peek() === '^') { pos++; return Math.pow(base, parsePower()); }
+    return base;
+  };
+  const parseUnary = () => {
+    skip();
+    if (peek() === '-') { pos++; return -parseUnary(); }
+    if (peek() === '+') { pos++; return parseUnary(); }
+    return parsePrimary();
+  };
+  const parsePrimary = () => {
+    skip();
+    if (peek() === '(') {
+      pos++;
+      const v = parseExpr();
+      skip();
+      if (peek() !== ')') throw new Error('missing parenthesis');
+      pos++;
+      return v;
+    }
+    const start = pos;
+    while (pos < s.length && /[\d.]/.test(s[pos])) pos++;
+    if (start === pos) throw new Error('expected number');
+    const num = Number(s.slice(start, pos));
+    if (!Number.isFinite(num)) throw new Error('bad number');
+    return num;
+  };
+  try {
+    const value = parseExpr();
+    skip();
+    if (pos !== s.length || !Number.isFinite(value)) return null;
+    const rounded = Math.abs(value) < 1e-12 ? 0 : Number(value.toPrecision(12));
+    return { expression: s, value: rounded, text: '= ' + rounded };
+  } catch (e) {
+    return { expression: s, error: e.message, text: 'Cannot compute: ' + e.message + '.' };
+  }
+}
+
+const EQUIV_RE = /^([\p{L}][\p{L}'-]{0,36})\s*=\s*([\p{L}][\p{L}'-]{0,36})$/u;
+
+export class Brain {
+  constructor({ seed = 1337, cap = 512 } = {}) {
+    this.seed = seed >>> 0;
+    this.created = new Date().toISOString();
+    this.tokenizer = new Tokenizer();
+    this.store = new ExperienceStore();
+    this.language = new LanguageModel(this.tokenizer);
+    this.neural = new NeuralNetwork(this.seed, cap);
+    this.settings = { ...DEFAULT_SETTINGS };
+    this.chat = [];
+    this.recentOutputs = [];
+    this.seq = 1;
+    this.lastDiagnostics = null;
+    this.lastNeuralFeedback = null;
+  }
+
+  _id() { return 'm' + (this.seq++); }
+  _now() { return new Date().toISOString(); }
+
+  rebuild() {
+    this.language.rebuild(this.store);
+    return this;
+  }
+
+  setNeuralMode(mode) {
+    if (!['on', 'off', 'frozen', 'shuffled'].includes(mode)) throw new Error('Unknown neural mode');
+    this.settings.neuralMode = mode;
+    return this;
+  }
+
+  setSetting(key, value) {
+    if (key === 'neuralMode') return this.setNeuralMode(value);
+    if (key === 'neuralGain' || key === 'guidanceGain') {
+      const v = Number(value);
+      if (Number.isFinite(v)) this.settings[key] = Math.max(0, Math.min(2, v));
+    }
+    return this;
+  }
+
+  _tokenIds(text) {
+    return this.tokenizer.segment(text, { learn: false }).map(t => t.id).filter(id => id !== UNK_ID);
+  }
+
+  // Send confirmed learning back into the spiking network and readout.
+  _feedback(input, reply, { reward = 0.8 } = {}) {
+    const mode = this.settings.neuralMode;
+    if (mode === 'off') return { mode, skipped: true };
+    const promptIds = this._tokenIds(input);
+    const replyIds = this._tokenIds(reply);
+    if (mode === 'frozen') {
+      this.neural.stimulateIds([...promptIds, ...replyIds], 1);
+      this.neural.step(4, { plastic: false });
+      return { mode, trained: false, energy: this.neural.activityEnergy() };
+    }
+    return { mode, trained: true, ...this.neural.learnSequence(promptIds, replyIds, { rewardValue: reward }) };
+  }
+
+  // Learn one taught experience (Teach panel, seeds, teach: command).
+  teach({ input, replyText, context = '', source = 'teach', now = this._now() }) {
+    const res = this.store.teach({ input, replyText, context, source, now });
+    if (!res.ok) return res;
+    // Tokenizer learns dialogue only; guidance text is learned as tokens for
+    // guidance features but never enters dialogue corpus rebuilds.
+    this.tokenizer.observe(input);
+    this.tokenizer.observe(res.record.reply);
+    for (const g of res.record.guidance) this.tokenizer.learn(g.text);
+    this.rebuild();
+    if (!res.deduped) this.lastNeuralFeedback = this._feedback(input, res.record.reply, { reward: 0.8 });
+    return { ...res, neural: this.lastNeuralFeedback };
+  }
+
+  learnEquivalence(a, b, now = this._now()) {
+    const rec = this.store.addEquivalence(a, b, now);
+    if (!rec) return { ok: false, reason: 'invalid-equivalence' };
+    this.tokenizer.learn(a);
+    this.tokenizer.learn(b);
+    this.rebuild();
+    return { ok: true, record: rec, text: rec.a + ' ↔ ' + rec.b };
+  }
+
+  induceSubwords(options) {
+    const created = this.tokenizer.induceSubwords(options);
+    this.rebuild();
+    return created;
+  }
+
+  _pushChat(message) {
+    this.chat.push(message);
+    while (this.chat.length > MAX_CHAT) this.chat.shift();
+    return message;
+  }
+
+  _rememberOutput(text) {
+    const sig = signature(text);
+    if (!sig) return;
+    this.recentOutputs.push(sig);
+    while (this.recentOutputs.length > MAX_RECENT) this.recentOutputs.shift();
+  }
+
+  // Main chat turn. Commands are deterministic; conversation is generated.
+  respond(text, { seed = null, now = this._now() } = {}) {
+    const raw = String(text ?? '').trim();
+    if (!raw) return null;
+    const priorUser = [...this.chat].reverse().find(m => m.role === 'user')?.text || '';
+    this._pushChat({ id: this._id(), role: 'user', text: raw, at: now });
+
+    // 1. Explicit equivalence command.
+    const eq = raw.match(EQUIV_RE);
+    if (eq && eq[1] !== eq[2]) {
+      const res = this.learnEquivalence(eq[1], eq[2], now);
+      return this._reply({ kind: 'teaching', text: res.text, at: now, replyKind: 'equivalence', provenance: [res.record.id] });
+    }
+
+    // 2. Explicit teach command: teach: input => reply (multiline allowed).
+    const teachCmd = raw.match(/^teach:\s*([\s\S]+?)\s*=>\s*([\s\S]+)$/i);
+    if (teachCmd) {
+      const res = this.teach({ input: teachCmd[1].trim(), replyText: teachCmd[2], source: 'teach-command', now });
+      if (!res.ok) {
+        const message = res.reason === 'guidance-only'
+          ? 'Guidance lines were kept separate, but no dialogue target was given.'
+          : 'Nothing was learned: the example was empty or storage is full.';
+        return this._reply({ kind: 'status', text: message, at: now, replyKind: res.reason || 'empty' });
+      }
+      return this._reply({
+        kind: 'teaching', text: 'Learned · ' + teachCmd[1].trim() + ' → ' + res.record.reply,
+        at: now, replyKind: 'taught', experienceId: res.record.id, provenance: [res.record.id],
+        guidanceCount: res.record.guidance.length
+      });
+    }
+
+    // 3. Explicit arithmetic command (deterministic, exempt from randomness).
+    const math = evaluateArithmetic(raw);
+    if (math) {
+      return this._reply({ kind: 'tool', text: math.text, at: now, replyKind: 'calculation', deterministic: true });
+    }
+
+    // 4. Generative reply from learned language.
+    const useSeed = Number.isFinite(seed) ? (seed >>> 0) : freshSeed();
+    const result = buildCandidates({
+      language: this.language, tokenizer: this.tokenizer, neural: this.neural,
+      inputText: raw, prevText: priorUser, seed: useSeed, recentOutputs: this.recentOutputs,
+      neuralMode: this.settings.neuralMode,
+      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain }
+    });
+    this.lastDiagnostics = {
+      turn: this.seq, seed: useSeed, status: result.status,
+      candidates: (result.candidates || []).map(c => ({
+        text: c.text, kind: c.kind, origins: c.origins, base: +c.base.toFixed(4),
+        neural: +c.neuralAlignment.toFixed(4), guidance: +c.guidance.toFixed(4),
+        repetition: +c.repetition.toFixed(4), final: +c.final.toFixed(4),
+        verbatim: c.verbatim, experiences: c.experienceIds
+      })),
+      guidanceKeys: result.guidanceKeys || [],
+      neural: result.neural || { mode: this.settings.neuralMode }
+    };
+    if (result.status !== 'ok' || !result.chosen) {
+      return this._reply({ kind: 'status', text: result.statusText, at: now, replyKind: result.status || 'insufficient-language' });
+    }
+    const chosen = result.chosen;
+    // Map displayed reply to an experience for correction lineage.
+    let experienceId = null;
+    if (chosen.experienceIds.length === 1 && (chosen.kind === 'reuse' || chosen.kind === 'analogy')) {
+      experienceId = chosen.experienceIds[0];
+    } else if (chosen.verbatim) {
+      const match = this.language.docs.find(d => signature(d.rec.reply) === signature(chosen.text));
+      if (match) experienceId = match.id;
+    }
+    this._rememberOutput(chosen.text);
+    return this._reply({
+      kind: 'generated', subtype: chosen.kind, text: chosen.text, at: now, replyKind: chosen.kind,
+      experienceId, provenance: chosen.experienceIds, seed: useSeed,
+      neural: { mode: this.settings.neuralMode, alignment: +chosen.neuralAlignment.toFixed(4) },
+      guidance: +chosen.guidance.toFixed(4), repetition: +chosen.repetition.toFixed(4)
+    });
+  }
+
+  _reply(fields) {
+    const msg = { id: this._id(), role: 'brain', at: this._now(), ...fields };
+    this._pushChat(msg);
+    return msg;
+  }
+
+  // Apply the "Fix this answer" modal result. The original stays in history.
+  fixAnswer({ messageId, text, scopeToPrevious = false, now = this._now() }) {
+    const index = this.chat.findIndex(m => m.id === messageId);
+    if (index < 1) return { ok: false, reason: 'message-not-found' };
+    const msg = this.chat[index];
+    if (msg.role !== 'brain') return { ok: false, reason: 'not-a-reply' };
+    if (['status', 'tool', 'teaching'].includes(msg.kind)) return { ok: false, reason: 'not-correctable' };
+    let promptIndex = -1;
+    for (let i = index - 1; i >= 0; i--) { if (this.chat[i].role === 'user') { promptIndex = i; break; } }
+    if (promptIndex < 0) return { ok: false, reason: 'no-prompt' };
+    let priorUser = '';
+    for (let i = promptIndex - 1; i >= 0; i--) { if (this.chat[i].role === 'user') { priorUser = this.chat[i].text; break; } }
+    const prompt = this.chat[promptIndex].text;
+    const parsed = parseGuidance(text);
+    const res = this.store.correct({
+      experienceId: msg.experienceId || null,
+      input: prompt,
+      displayedReply: msg.text,
+      correctionText: text,
+      context: scopeToPrevious ? priorUser : '',
+      scopeAfter: !!scopeToPrevious && !!priorUser,
+      now
+    });
+    if (!res.ok) return res;
+    if (!res.changed) return { ok: true, changed: false, record: res.record };
+    this.tokenizer.observe(prompt);
+    this.tokenizer.observe(res.record.reply);
+    for (const g of res.record.guidance) this.tokenizer.learn(g.text);
+    this.rebuild();
+    this.lastNeuralFeedback = this._feedback(prompt, res.record.reply, { reward: 1.0 });
+    msg.originalText = msg.originalText || msg.text;
+    msg.text = res.record.reply;
+    msg.kind = 'corrected';
+    msg.replyKind = 'corrected';
+    msg.experienceId = res.record.id;
+    msg.revisionCount = res.record.revisions.length;
+    msg.guidanceCount = res.record.guidance.length;
+    msg.scoped = !!res.record.context.after;
+    this._rememberOutput(res.record.reply);
+    void parsed;
+    return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback };
+  }
+
+  // --- persistence --------------------------------------------------------
+  snapshot() {
+    this.rebuild();
+    return {
+      format: SAVE_FORMAT,
+      version: SAVE_VERSION,
+      created: this.created,
+      tokenizer: this.tokenizer.serialize(),
+      experiences: this.store.snapshot(),
+      neural: this.neural.snapshot(),
+      settings: { ...this.settings },
+      chat: this.chat.map(m => ({ ...m })),
+      recentOutputs: this.recentOutputs.slice(),
+      seq: this.seq,
+      migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
+    };
+  }
+
+  toBackupJSON() { return exportBackup(this.snapshot()); }
+
+  static fromSave(raw) {
+    const { save } = migrateSave(raw);
+    const check = validateSave(save);
+    if (!check.ok) throw new Error('Invalid save: ' + check.error);
+    const brain = new Brain({ seed: save.neural.seed || 1337, cap: save.neural.cap || 512 });
+    brain.tokenizer = Tokenizer.from(save.tokenizer);
+    brain.store = ExperienceStore.from(save.experiences);
+    brain.neural = NeuralNetwork.from(save.neural, save.neural.seed || 1337);
+    brain.language = new LanguageModel(brain.tokenizer);
+    brain.rebuild();
+    brain.settings = { ...DEFAULT_SETTINGS, ...save.settings };
+    brain.created = save.created || brain.created;
+    brain.chat = save.chat.map(m => ({ ...m }));
+    brain.recentOutputs = save.recentOutputs.slice();
+    brain.seq = Math.max(Number.isInteger(save.seq) ? save.seq : 1, brain.chat.length + 1);
+    brain.migration = save.migration || { steps: [], migrated: false };
+    return brain;
+  }
+
+  stats() {
+    const active = this.store.all().filter(r => r.kind !== 'equivalence');
+    const corrections = active.filter(r => r.kind === 'corrected' || r.revisions.length > 1);
+    const guidanceRecords = active.filter(r => r.guidance.length > 0);
+    return {
+      experiences: active.length,
+      equivalences: this.store.all().length - active.length,
+      corrections: corrections.length,
+      guidanceRecords: guidanceRecords.length,
+      guideLines: guidanceRecords.reduce((n, r) => n + r.guidance.length, 0),
+      chatTurns: this.chat.length,
+      vocabulary: this.tokenizer.tokens.filter(t => t.kind !== 'special').length,
+      merges: this.tokenizer.merges.length,
+      neural: this.neural.summarize(),
+      settings: { ...this.settings },
+      developmentScore: developmentScore(this.snapshot())
+    };
+  }
+}
+
+export { GENERATOR_DEFAULTS, guidanceText };

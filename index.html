@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101116">
+<title>Protoneuronz Next</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./src/styles.css">
+</head>
+<body>
+<main id="app">
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true"></span><div><h1>Protoneuronz <small>next · phase 1</small></h1><small id="statusLine">starting</small></div></div>
+    <div class="bar-actions">
+      <button class="round" id="mapButton" aria-label="Neuron map" title="Neuron map">◉</button>
+      <button class="round" id="memoryButton" aria-label="Memory browser" title="Memory">▤</button>
+      <button class="round" id="settingsButton" aria-label="Settings" title="Settings">⚙</button>
+    </div>
+  </header>
+
+  <section id="messages" aria-live="polite" aria-label="Conversation">
+    <div class="empty" id="emptyNote">No messages yet. Teach the brain an example with <b>+</b>, then talk to it.</div>
+  </section>
+
+  <section id="neuronPanel" class="panel" hidden aria-label="Neuron map">
+    <div class="panel-head"><h2>Neuron map</h2><button data-close="neuronPanel" aria-label="Close neuron map">×</button></div>
+    <canvas id="neuronCanvas" width="640" height="320" tabindex="0" aria-label="Spiking network map. Click a cell to inspect it."></canvas>
+    <div class="map-controls">
+      <span id="mapScale"></span>
+      <button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomFit">Fit all</button>
+      <label>Neuron <select id="cellSelect" aria-label="Select neuron"></select></label>
+      <button id="prevCell" aria-label="Previous neuron">‹</button><button id="nextCell" aria-label="Next neuron">›</button>
+    </div>
+    <div id="cellInfo" class="muted">Select a neuron.</div>
+  </section>
+
+  <div class="notice" id="notice" role="status" hidden></div>
+
+  <footer class="composer">
+    <div id="extras" class="menu" hidden>
+      <button id="teachOpen" type="button">Teach an example</button>
+      <button id="seedOpen" type="button">Response seeds</button>
+      <button id="labOpenFromMenu" type="button">Advanced Lab</button>
+    </div>
+    <form id="composerForm">
+      <button class="round" id="moreButton" type="button" aria-label="Learning options" aria-expanded="false">+</button>
+      <input id="text" type="text" maxlength="1500" autocomplete="off" placeholder="Message the brain" enterkeyhint="send" aria-label="Message">
+      <button class="send" id="send" type="submit" aria-label="Send">↑</button>
+    </form>
+  </footer>
+</main>
+
+<dialog id="teachDialog" class="sheet" aria-label="Teach an example">
+  <div class="sheet-inner">
+    <div class="sheet-title"><h2>Teach an example</h2><button type="button" data-close="teachDialog" aria-label="Close">×</button></div>
+    <label class="field">Message<input id="teachInput" type="text" maxlength="600" autocomplete="off" placeholder="The user message"></label>
+    <label class="field">Reply<small>Lines that start with # are guidance comments. Write \# for a literal leading #.</small></label>
+    <div class="g-editor" id="teachEditorHost"></div>
+    <p class="muted" id="teachInfo" role="status"></p>
+    <div class="row"><button type="button" id="teachSave" class="primary">Save example</button><button type="button" data-close="teachDialog">Cancel</button></div>
+  </div>
+</dialog>
+
+<dialog id="seedDialog" class="sheet" aria-label="Response seeds">
+  <div class="sheet-inner">
+    <div class="sheet-title"><h2>Response seeds</h2><button type="button" data-close="seedDialog" aria-label="Close">×</button></div>
+    <p class="muted">One exchange per line as <code>message → reply</code>. Follow-up lines in the same block use the previous message as context. A blank line starts a new conversation. # lines are guidance.</p>
+    <textarea id="seedText" rows="8" maxlength="16000" spellcheck="false" placeholder="message → reply&#10;follow-up → reply&#10;&#10;message → another reply"></textarea>
+    <p class="muted" id="seedInfo" role="status"></p>
+    <div class="row"><button type="button" id="seedSave" class="primary">Learn from examples</button><button type="button" data-close="seedDialog">Cancel</button></div>
+  </div>
+</dialog>
+
+<dialog id="fixDialog" class="sheet" aria-label="Fix this answer">
+  <div class="sheet-inner">
+    <div class="sheet-title"><h2>Fix this answer</h2><button type="button" data-close="fixDialog" aria-label="Close">×</button></div>
+    <p class="muted" id="fixPromptLine"></p>
+    <div class="prior" id="fixPriorLine"></div>
+    <label class="field" for="fixText">Corrected answer<small>Lines that start with # are guidance comments. Write \# for a literal leading #.</small></label>
+    <div class="g-editor" id="fixEditorHost"></div>
+    <label class="check" id="fixScopeLine"><input type="checkbox" id="fixScope"> Only after the previous message: <span id="fixPriorPreview"></span></label>
+    <p class="muted" id="fixInfo" role="status"></p>
+    <div class="row"><button type="button" id="fixSave" class="primary">Save correction</button><button type="button" id="fixCancel">Cancel</button></div>
+  </div>
+</dialog>
+
+<dialog id="memoryDialog" class="sheet" aria-label="Memory browser">
+  <div class="sheet-inner">
+    <div class="sheet-title"><h2>Memory</h2><button type="button" data-close="memoryDialog" aria-label="Close">×</button></div>
+    <input id="memoryFilter" type="search" placeholder="Search memory" aria-label="Search memory">
+    <div id="memoryList"></div>
+  </div>
+</dialog>
+
+<dialog id="settingsDialog" class="sheet" aria-label="Settings">
+  <div class="sheet-inner">
+    <div class="sheet-title"><h2>Settings</h2><button type="button" data-close="settingsDialog" aria-label="Close">×</button></div>
+    <h3>Neural integration</h3>
+    <div class="group">
+      <label>Neural mode
+        <select id="neuralMode">
+          <option value="on">On (readout + feedback)</option>
+          <option value="off">Off (ablation: no readout)</option>
+          <option value="frozen">Frozen (runs, does not learn)</option>
+          <option value="shuffled">Shuffled (ablation: permuted activity)</option>
+        </select>
+      </label>
+      <label>Neural readout gain <input id="neuralGain" type="range" min="0" max="2" step="0.05"></label>
+      <label>Guidance gain <input id="guidanceGain" type="range" min="0" max="2" step="0.05"></label>
+    </div>
+    <h3>Local data</h3>
+    <div class="group">
+      <button id="saveNow" type="button">Save now</button>
+      <button id="exportBackup" type="button">Export backup (.pnb)</button>
+      <button id="importBackup" type="button">Import backup (.pnb)</button>
+      <input id="backupFile" type="file" accept=".pnb,.json,application/json" hidden>
+      <button id="exportDiagnostics" type="button">Export diagnostics (.pnz)</button>
+      <label class="check"><input type="checkbox" id="diagChat"> Include conversation in diagnostics export</label>
+    </div>
+    <p class="muted" id="storageLine" role="status"></p>
+    <p class="muted" id="backupStatus" role="status"></p>
+    <div class="group"><button id="openLab" type="button">Advanced Lab ›</button></div>
+  </div>
+</dialog>
+
+<dialog id="labDialog" class="sheet" aria-label="Advanced Lab">
+  <div class="sheet-inner">
+    <div class="sheet-title"><h2>Advanced Lab</h2><button type="button" data-close="labDialog" aria-label="Close">×</button></div>
+    <div id="labStats" class="stats"></div>
+    <h3>Diagnostics · last turn</h3>
+    <div id="labDiagnostics" class="diagnostics"></div>
+    <h3>Tools</h3>
+    <div class="group">
+      <label>Debug seed (blank = fresh seed each turn)<input id="debugSeed" type="number" min="0" step="1" placeholder="fresh"></label>
+      <button id="induceSubwords" type="button">Induce subwords from observed text</button>
+      <button id="liveNeural" type="button">Step spiking network</button>
+    </div>
+    <p class="muted" id="labInfo" role="status"></p>
+  </div>
+</dialog>
+
+<script type="module" src="./src/ui.js"></script>
+</body>
+</html>

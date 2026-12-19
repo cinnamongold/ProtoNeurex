@@ -1,0 +1,196 @@
+// Authoritative experience store.
+// Holds taught examples, corrections (original reply + revision lineage),
+// contextual restrictions and guidance records. Guidance is parsed out before
+// storage and never becomes dialogue or a retrievable reply.
+
+import { parseGuidance, guidanceText } from './guidance.js';
+
+export const EXPERIENCE_SCHEMA = 1;
+export const EXPERIENCE_LIMIT = 4096;
+
+export function normalizeKey(text) {
+  return String(text ?? '').replace(/\s+/g, ' ').trim();
+}
+
+export class ExperienceStore {
+  constructor() {
+    this.records = new Map();
+    this.order = [];
+    this.nextId = 1;
+  }
+
+  _id() {
+    return 'exp_' + (this.nextId++);
+  }
+
+  get size() { return this.order.length; }
+
+  all() { return this.order.map(id => this.records.get(id)); }
+
+  get(id) { return this.records.get(id) || null; }
+
+  _push(rec) {
+    this.records.set(rec.id, rec);
+    this.order.push(rec.id);
+    return rec;
+  }
+
+  // Teach a new example. Guidance lines are parsed out before storage.
+  // A guidance-only submission creates no dialogue target.
+  teach({ input, replyText, context = '', source = 'teach', now = new Date().toISOString() }) {
+    const parsed = parseGuidance(replyText);
+    if (parsed.guidanceOnly) return { ok: false, reason: 'guidance-only', guidance: parsed.guidance };
+    const dialogue = parsed.dialogue.trim();
+    if (!dialogue) return { ok: false, reason: 'empty-dialogue' };
+    const key = normalizeKey(input);
+    const existing = this.all().find(r => r.kind !== 'equivalence' &&
+      normalizeKey(r.input) === key && normalizeKey(r.reply) === normalizeKey(dialogue) &&
+      normalizeKey(r.context?.after || '') === normalizeKey(context) && sameGuidance(r.guidance, parsed.guidance));
+    if (existing) {
+      existing.support = Math.min(10000, existing.support + 1);
+      existing.confirmations.push(now);
+      existing.provenance.updatedAt = now;
+      return { ok: true, record: existing, deduped: true };
+    }
+    if (this.size >= EXPERIENCE_LIMIT) return { ok: false, reason: 'storage-full' };
+    const rec = {
+      id: this._id(),
+      kind: source === 'seed' ? 'taught' : 'taught',
+      input: String(input),
+      reply: dialogue,
+      originalReply: dialogue,
+      guidance: parsed.guidance,
+      guidanceSource: guidanceText(parsed.guidance),
+      context: { after: String(context || '') },
+      revisions: [{ at: now, reply: dialogue, guidance: parsed.guidance, reason: 'taught' }],
+      provenance: { origin: source, createdAt: now, updatedAt: now },
+      support: 1,
+      confirmations: [now]
+    };
+    this._push(rec);
+    return { ok: true, record: rec, deduped: false };
+  }
+
+  // Record a learned equivalence (from "a = b").
+  addEquivalence(a, b, now = new Date().toISOString()) {
+    const A = normalizeKey(a), B = normalizeKey(b);
+    if (!A || !B || A === B) return null;
+    const existing = this.all().find(r => r.kind === 'equivalence' &&
+      ((r.a === A && r.b === B) || (r.a === B && r.b === A)));
+    if (existing) { existing.support = Math.min(10000, existing.support + 1); return existing; }
+    const rec = {
+      id: this._id(), kind: 'equivalence', a: A, b: B, input: A, reply: B, originalReply: B,
+      guidance: [], context: { after: '' }, revisions: [],
+      provenance: { origin: 'equivalence', createdAt: now, updatedAt: now },
+      support: 1, confirmations: [now]
+    };
+    return this._push(rec);
+  }
+
+  // Correct a displayed answer. Keeps the original reply and revision lineage.
+  // An already-corrected displayed answer updated again does not add support.
+  correct({ experienceId = null, input, displayedReply, correctionText, context = '', scopeAfter = false, now = new Date().toISOString() }) {
+    const parsed = parseGuidance(correctionText);
+    if (parsed.guidanceOnly) return { ok: false, reason: 'guidance-only', guidance: parsed.guidance };
+    const dialogue = parsed.dialogue.trim();
+    if (!dialogue) return { ok: false, reason: 'empty-dialogue' };
+    let rec = experienceId ? this.get(experienceId) : null;
+    if (!rec) {
+      const key = normalizeKey(input);
+      rec = this.all().find(r => r.kind !== 'equivalence' && normalizeKey(r.input) === key &&
+        normalizeKey(r.reply) === normalizeKey(displayedReply) &&
+        !r.context?.after) || null;
+    }
+    if (!rec) {
+      rec = {
+        id: this._id(),
+        kind: 'corrected',
+        input: String(input || ''),
+        reply: dialogue,
+        originalReply: String(displayedReply || ''),
+        guidance: parsed.guidance,
+        guidanceSource: guidanceText(parsed.guidance),
+        context: { after: scopeAfter ? String(context || '') : '' },
+        revisions: [{
+          at: now, reply: String(displayedReply || ''), guidance: [],
+          reason: 'original-displayed'
+        }, { at: now, reply: dialogue, guidance: parsed.guidance, reason: 'correction' }],
+        provenance: { origin: 'correction', createdAt: now, updatedAt: now },
+        support: 1,
+        confirmations: [now]
+      };
+      if (this.size >= EXPERIENCE_LIMIT) return { ok: false, reason: 'storage-full' };
+      this._push(rec);
+      return { ok: true, record: rec, created: true, changed: true };
+    }
+    const last = rec.revisions[rec.revisions.length - 1];
+    const changed = normalizeKey(rec.reply) !== normalizeKey(dialogue) ||
+      !sameGuidance(rec.guidance, parsed.guidance) ||
+      (scopeAfter && normalizeKey(rec.context?.after || '') !== normalizeKey(context));
+    if (!changed) return { ok: true, record: rec, created: false, changed: false };
+    rec.revisions.push({ at: now, reply: dialogue, guidance: parsed.guidance, reason: 'correction' });
+    rec.reply = dialogue;
+    rec.guidance = parsed.guidance;
+    rec.guidanceSource = guidanceText(parsed.guidance);
+    if (scopeAfter) rec.context = { after: String(context || '') };
+    rec.provenance.updatedAt = now;
+    // Support counts independent confirmations of the example, not edits.
+    return { ok: true, record: rec, created: false, changed: true };
+  }
+
+  // Apply a guidance-only change to an existing experience (no new dialogue).
+  attachGuidance(experienceId, guidanceTextRaw, now = new Date().toISOString()) {
+    const rec = this.get(experienceId);
+    if (!rec) return { ok: false, reason: 'missing' };
+    const parsed = parseGuidance(guidanceTextRaw);
+    rec.guidance = parsed.guidance;
+    rec.guidanceSource = guidanceText(parsed.guidance);
+    rec.provenance.updatedAt = now;
+    const last = rec.revisions[rec.revisions.length - 1];
+    if (last) { last.guidance = parsed.guidance; last.at = now; }
+    return { ok: true, record: rec };
+  }
+
+  snapshot() {
+    return {
+      schema: EXPERIENCE_SCHEMA,
+      nextId: this.nextId,
+      order: this.order.slice(),
+      records: this.order.map(id => JSON.parse(JSON.stringify(this.records.get(id))))
+    };
+  }
+
+  static validate(raw) {
+    if (!raw || raw.schema !== EXPERIENCE_SCHEMA) return false;
+    if (!Array.isArray(raw.order) || !Array.isArray(raw.records)) return false;
+    if (!Number.isInteger(raw.nextId) || raw.nextId < 1) return false;
+    if (raw.order.length !== raw.records.length || raw.order.length > EXPERIENCE_LIMIT) return false;
+    const ids = new Set();
+    for (const r of raw.records) {
+      if (!r || typeof r.id !== 'string' || ids.has(r.id)) return false;
+      ids.add(r.id);
+      if (!['taught', 'corrected', 'equivalence'].includes(r.kind)) return false;
+      if (typeof r.input !== 'string' || typeof r.reply !== 'string' || typeof r.originalReply !== 'string') return false;
+      if (!Array.isArray(r.revisions) || !Array.isArray(r.guidance)) return false;
+      if (!Array.isArray(r.confirmations) || typeof r.support !== 'number') return false;
+      if (!r.context || typeof r.context.after !== 'string') return false;
+    }
+    return raw.order.every(id => ids.has(id));
+  }
+
+  static from(raw) {
+    if (!ExperienceStore.validate(raw)) throw new Error('Invalid experience store');
+    const store = new ExperienceStore();
+    store.nextId = raw.nextId;
+    store.order = raw.order.slice();
+    store.records = new Map();
+    for (const rec of raw.records) store.records.set(rec.id, JSON.parse(JSON.stringify(rec)));
+    return store;
+  }
+}
+
+export function sameGuidance(a, b) {
+  const x = (a || []).map(g => g.text);
+  const y = (b || []).map(g => g.text);
+  return x.length === y.length && x.every((t, i) => t === y[i]);
+}

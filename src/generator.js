@@ -1,0 +1,311 @@
+// Candidate construction, scoring and seeded selection.
+// No response text is authored here: every candidate is built from the
+// learned vocabulary, learned transitions, learned templates and experiences.
+
+import { BOS_ID, EOS_ID, UNK_ID } from './tokenizer.js';
+import { makeRng } from './prng.js';
+
+export const GENERATOR_DEFAULTS = Object.freeze({
+  neuralGain: 0.6,
+  guidanceGain: 0.5,
+  maxPenalty: 0.75,
+  penaltyWindow: 8,
+  selectionPool: 6
+});
+
+export function signature(text) {
+  return String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+// Bounded, context-sensitive repetition penalty.
+// Returns a multiplier in [1 - maxPenalty, 1]. It never reaches zero, so an
+// old reply is never permanently banned. Short answers get a smaller penalty.
+export function repetitionFactor(sig, recentSignatures = [], options = {}) {
+  const { maxPenalty, penaltyWindow, shortExempt } = { ...GENERATOR_DEFAULTS, shortExempt: true, ...options };
+  if (!sig) return 1;
+  let worst = 0;
+  const list = recentSignatures.slice(-penaltyWindow);
+  for (let i = list.length - 1, d = 1; i >= 0; i--, d++) {
+    if (list[i] !== sig) continue;
+    const decay = Math.max(0, 1 - (d - 1) / penaltyWindow);
+    worst = Math.max(worst, maxPenalty * decay);
+  }
+  if (shortExempt && sig.split(' ').length <= 2) worst *= 0.35;
+  return Math.max(1 - maxPenalty, 1 - worst);
+}
+
+function permuteActivity(activity, seed) {
+  const out = Float32Array.from(activity);
+  const rng = makeRng((seed ^ 0x5f3759df) >>> 0);
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = rng.int(i + 1);
+    const t = out[i]; out[i] = out[j]; out[j] = t;
+  }
+  return out;
+}
+
+// Neural activity for this input. In 'shuffled' ablation mode the activity is
+// permuted before the readout sees it. In 'off' mode no readout is used.
+export function neuralContext(neural, inputIds, { mode = 'on', seed = 1 } = {}) {
+  if (!neural || mode === 'off') return { activity: null, mode, energyBefore: neural ? neural.activityEnergy() : 0 };
+  const energyBefore = neural.activityEnergy();
+  neural.stimulateIds(inputIds, 1);
+  neural.step(4, { plastic: false });
+  let activity = neural.activity();
+  if (mode === 'shuffled') activity = permuteActivity(activity, seed);
+  return { activity, mode, energyBefore, energyAfter: neural.activityEnergy() };
+}
+
+function clipTokens(ids, max = 16) {
+  return ids.slice(0, max);
+}
+
+// Build and score candidates. Returns { status, chosen, candidates, ... }.
+export function buildCandidates({ language, tokenizer, neural, inputText, prevText = '', seed = 1, recentOutputs = [], neuralMode = 'on', options = {} }) {
+  const cfg = { ...GENERATOR_DEFAULTS, ...options };
+  const inputSeg = tokenizer.segment(inputText, { learn: false });
+  const inputIds = inputSeg.filter(t => t.id !== UNK_ID).map(t => t.id);
+  const inputKeys = language.keyList(inputText);
+  const inputConcept = language.conceptVector(inputKeys);
+  const prevKeys = prevText ? language.keyList(prevText) : [];
+  const neuralCtx = neuralContext(neural, inputIds, { mode: neuralMode, seed });
+  const activity = neuralCtx.activity;
+  const rng = makeRng(seed >>> 0);
+
+  if (!language.docs.length) {
+    return {
+      status: 'insufficient-language',
+      statusText: 'No learned language yet. Teach at least one example so the brain has vocabulary and structure to build a reply.',
+      chosen: null, candidates: [], seed, neural: { mode: neuralMode, energyBefore: neuralCtx.energyBefore, energyAfter: neuralCtx.energyAfter ?? neuralCtx.energyBefore }
+    };
+  }
+
+  const neuralAlignIds = ids => {
+    if (!activity || !neural || !ids.length) return 0;
+    let sum = 0, n = 0;
+    for (const id of ids) {
+      if (id === UNK_ID || id === BOS_ID || id === EOS_ID) continue;
+      sum += neural.readoutScore(id, activity);
+      n++;
+    }
+    return n ? sum / n : 0;
+  };
+  const neuralAlignText = text => {
+    if (!activity || !neural) return 0;
+    const ids = tokenizer.segment(text, { learn: false }).map(t => t.id);
+    return neuralAlignIds(ids);
+  };
+
+  // 1. Retrieve relevant experiences.
+  const scoredDocs = [];
+  for (const doc of language.docs) {
+    const rel = language.relevance(doc, inputKeys, inputConcept, prevKeys);
+    if (rel.eligible && rel.score > 0) scoredDocs.push({ doc, ...rel });
+  }
+  scoredDocs.sort((a, b) => b.score - a.score || (b.doc.rec.support || 1) - (a.doc.rec.support || 1) || (a.doc.id < b.doc.id ? -1 : 1));
+  const focus = scoredDocs.slice(0, 5);
+  const guidanceKeys = [...new Set(focus.slice(0, 4).flatMap(f => f.doc.guidanceKeys || []))];
+
+  const storedSigs = new Set(language.docs.map(d => signature(d.rec.reply)));
+  const candidates = [];
+  const seenText = new Map();
+  const push = (text, kind, base, experienceIds, extra = {}) => {
+    const clean = String(text ?? '').trim();
+    if (!clean) return;
+    const sig = signature(clean);
+    if (!sig) return;
+    if (seenText.has(sig)) {
+      const prev = seenText.get(sig);
+      // Keep the strongest base score, merge provenance.
+      if (base > prev.base) prev.base = base;
+      for (const id of experienceIds) if (id && !prev.experienceIds.includes(id)) prev.experienceIds.push(id);
+      if (extra.origin && !prev.origins.includes(extra.origin)) prev.origins.push(extra.origin);
+      return;
+    }
+    const entry = {
+      text: clean, kind, base, experienceIds: [...new Set(experienceIds.filter(Boolean))],
+      origins: [extra.origin || kind], verbatim: storedSigs.has(sig), tokenIds: clipTokens(tokenizer.segment(clean, { learn: false }).map(t => t.id))
+    };
+    seenText.set(sig, entry);
+    candidates.push(entry);
+  };
+
+  // 2. Structural template substitution (learned from aligned examples).
+  const segByKey = new Map();
+  for (const t of language.tokens(inputText)) if (!segByKey.has(language.canonKey(t.text))) segByKey.set(language.canonKey(t.text), t.text);
+  for (const { tpl, newKey } of language.matchTemplates(inputKeys)) {
+    const replacement = segByKey.get(newKey) || newKey;
+    const text = language.applyTemplate(tpl, replacement);
+    const topRel = focus[0]?.score || 0;
+    const novelty = newKey === language.canonKey(newKey) && !language.docs.some(d => d.inputKeys.includes(newKey)) ? 0.15 : 0;
+    const structural = 0.12 * Math.log1p(Math.max(0, (tpl.patternSupport || 1) - 1));
+    push(text, 'analogy', 0.95 + 0.1 * Math.log1p(tpl.support) + structural + 0.45 * topRel + novelty, [tpl.experienceId], { origin: 'template' });
+  }
+
+  // 3. Reuse of relevant experiences (natural phrase reuse).
+  for (const f of focus.slice(0, 4)) {
+    push(f.doc.rec.reply, 'reuse', 0.4 + 0.8 * f.score + 0.05 * Math.log1p(f.doc.rec.support || 1), [f.doc.id], { origin: 'reuse' });
+  }
+
+  // 4. Composition: splice two relevant replies at an observed shared token.
+  const focusTokens = focus.map(f => ({
+    f,
+    seg: tokenizer.segment(f.doc.rec.reply, { learn: false }),
+    keys: language.keyList(f.doc.rec.reply)
+  }));
+  for (let a = 0; a < focusTokens.length; a++) {
+    for (let b = 0; b < focusTokens.length; b++) {
+      if (a === b) continue;
+      const A = focusTokens[a], B = focusTokens[b];
+      for (let i = 0; i < A.keys.length; i++) {
+        const j = B.keys.indexOf(A.keys[i]);
+        if (j < 0 || j >= B.keys.length - 1) continue;
+        if (i === A.keys.length - 1 && j === 0) continue;
+        const text = A.seg.slice(0, i + 1).map(t => t.text).join('') + B.seg.slice(j + 1).map(t => t.text).join('');
+        const shared = (i > 0 && j > 0 && A.keys[i - 1] === B.keys[j - 1]) ? 0.18 : 0;
+        push(text, 'composed', 0.35 + 0.45 * (A.f.score + B.f.score) / 2 + shared, [A.f.doc.id, B.f.doc.id], { origin: 'splice' });
+      }
+      // Clause recombination: first clause of A, last clause of B.
+      const splitA = A.f.doc.rec.reply.split(/(?<=[.!?…])\s+/).filter(Boolean);
+      const splitB = B.f.doc.rec.reply.split(/(?<=[.!?…])\s+/).filter(Boolean);
+      if (splitA.length > 1 || splitB.length > 1) {
+        if (splitA[0] && splitB.at(-1) && signature(splitA[0]) !== signature(splitB.at(-1))) {
+          push(splitA[0] + ' ' + splitB.at(-1), 'composed', 0.32 + 0.4 * (A.f.score + B.f.score) / 2, [A.f.doc.id, B.f.doc.id], { origin: 'clauses' });
+        }
+      }
+    }
+  }
+
+  // 5. Associative generation from learned transitions guided by input
+  // associations, neural readout and the seed. This is the novel-composition path.
+  const inputAssoc = new Map();
+  for (const k of new Set(inputKeys)) {
+    const row = language.inputReply.get('r:' + k);
+    if (row) for (const [rk, w] of row) inputAssoc.set(rk, (inputAssoc.get(rk) || 0) + Math.log1p(w));
+  }
+  const keyToId = new Map();
+  for (const doc of language.docs) {
+    for (const tok of doc.replyTokens) {
+      if (tok.id !== UNK_ID && !keyToId.has(tok.key)) keyToId.set(tok.key, tok.id);
+      if (tok.id !== UNK_ID && !keyToId.has(tok.text)) keyToId.set(tok.text, tok.id);
+    }
+  }
+  const allIds = [...new Set(language.docs.flatMap(d => d.replyIds))];
+  const generateChain = (streamSeed) => {
+    const r = makeRng(streamSeed);
+    const outIds = [];
+    let prev2 = null, prev1 = null;
+    // Pick a start token from learned input associations first, else from
+    // learned unigram evidence (never EOS/BOS).
+    const startWeights = [];
+    for (const [key, w] of inputAssoc) {
+      const id = keyToId.get(key);
+      if (id !== undefined) startWeights.push([id, 0.4 + w]);
+    }
+    if (!startWeights.length) {
+      for (const [key, w] of language.unigram) {
+        const id = Number(key.slice(2));
+        if (id === BOS_ID || id === EOS_ID || id === UNK_ID) continue;
+        startWeights.push([id, Math.log1p(w)]);
+      }
+    }
+    if (!startWeights.length) return null;
+    const softPick = list => {
+      const max = Math.max(...list.map(x => x[1]));
+      let total = 0;
+      const probs = list.map(([id, s]) => { const p = Math.exp((s - max) / 0.7); total += p; return [id, p]; });
+      let x = r.next() * total;
+      for (const [id, p] of probs) { x -= p; if (x <= 0) return id; }
+      return probs[0][0];
+    };
+    let first = softPick(startWeights.map(([id, w]) => [id, w + cfg.neuralGain * neuralAlignIds([id])]));
+    outIds.push(first);
+    prev1 = first;
+    for (let step = 0; step < 18; step++) {
+      const options = language.transitions(prev2, prev1, 12);
+      if (!options.length) break;
+      const list = options.map(([id, w]) => {
+        const neuralBias = cfg.neuralGain * neuralAlignIds([id]);
+        const rep = outIds.includes(id) ? -0.8 : 0;
+        return [id, 0.45 * Math.log1p(w) + 0.9 * neuralBias + rep];
+      });
+      const next = softPick(list);
+      if (next === EOS_ID) break;
+      if (next === UNK_ID) break;
+      outIds.push(next);
+      prev2 = prev1; prev1 = next;
+      if (tokenizer.decode(outIds).length > 140) break;
+    }
+    const text = tokenizer.decode(outIds).trim();
+    if (!text || text.length > 160) return null;
+    return { text, ids: outIds };
+  };
+  const chainCount = 4;
+  for (let s = 0; s < chainCount; s++) {
+    const chain = generateChain(((seed >>> 0) + Math.imul(s + 1, 0x9e3779b1)) >>> 0);
+    if (!chain) continue;
+    const sources = docsForIds(language, chain.ids);
+    push(chain.text, 'generated', 0.5 + 0.3 * (focus[0]?.score || 0), sources, { origin: 'transitions' });
+  }
+
+  if (!candidates.length) {
+    return {
+      status: 'cannot-construct', chosen: null, candidates: [], seed,
+      statusText: 'Learned language exists, but no reply could be built from it yet. Teach a few more examples.',
+      neural: { mode: neuralMode, energyBefore: neuralCtx.energyBefore, energyAfter: neuralCtx.energyAfter ?? neuralCtx.energyBefore }
+    };
+  }
+
+  // 6. Score all candidates.
+  const recentSigs = recentOutputs.map(signature);
+  for (const c of candidates) {
+    const keys = language.keyList(c.text);
+    c.neuralAlignment = neuralAlignIds(c.tokenIds);
+    c.guidance = language.guidanceScore(keys, guidanceKeys);
+    c.repetition = repetitionFactor(signature(c.text), recentSigs, { maxPenalty: cfg.maxPenalty, penaltyWindow: cfg.penaltyWindow });
+    c.final = c.base
+      * (1 + 0.6 * c.neuralAlignment * (neuralMode === 'off' ? 0 : cfg.neuralGain))
+      * (1 + cfg.guidanceGain * c.guidance)
+      * c.repetition
+      * (c.verbatim ? 0.94 : 1);
+  }
+  candidates.sort((a, b) => b.final - a.final || a.text.localeCompare(b.text));
+
+  // 7. Seeded exploration among the strongest supported candidates.
+  const pool = candidates.slice(0, cfg.selectionPool);
+  let chosen = pool[0];
+  if (pool.length > 1) {
+    // Softmax over final scores: a clearly better candidate usually wins,
+    // while near-equal supported candidates explore with the turn seed.
+    const top = pool[0].final;
+    const weights = pool.map((c, i) => Math.exp((c.final - top) / 0.35) / (1 + i * 0.05));
+    const total = weights.reduce((a, b) => a + b, 0);
+    let x = rng.next() * total;
+    for (let i = 0; i < pool.length; i++) { x -= weights[i]; if (x <= 0) { chosen = pool[i]; break; } }
+  }
+  return {
+    status: 'ok',
+    chosen,
+    candidates: candidates.slice(0, 24),
+    guidanceKeys,
+    seed,
+    neural: {
+      mode: neuralMode,
+      energyBefore: neuralCtx.energyBefore,
+      energyAfter: neuralCtx.energyAfter ?? neuralCtx.energyBefore,
+      chosenAlignment: chosen.neuralAlignment
+    }
+  };
+}
+
+function docsForIds(language, ids) {
+  const set = new Set(ids);
+  const found = [];
+  for (const doc of language.docs) {
+    let shared = 0;
+    for (const id of doc.replyIds) if (set.has(id)) shared++;
+    if (shared >= 2) found.push(doc.id);
+    if (found.length >= 3) break;
+  }
+  return found;
+}

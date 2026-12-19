@@ -1,0 +1,11 @@
+{
+  "name": "protoneuronz-next",
+  "version": "0.1.0-phase1",
+  "private": true,
+  "type": "module",
+  "description": "Client-side learned brain. Phase 1 foundations: spiking network readout, expandable subword tokenizer, experience store with provenance and guidance, generative response builder, versioned saves.",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

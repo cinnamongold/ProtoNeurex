@@ -1,0 +1,326 @@
+// Versioned persistence, backups and safe migration.
+// Save versions: 1 (character tokenizer, flat experiences), 2 (experience
+// store + neural snapshot), 3 (current: guidance/revisions + readout).
+// Upstream .pnb files ("ProtoNeuronzBrain" schema 1) are adapted to v1 first.
+
+import { Tokenizer } from './tokenizer.js';
+import { ExperienceStore } from './experiences.js';
+import { NeuralNetwork, SNN } from './neural.js';
+import { parseGuidance } from './guidance.js';
+
+export const SAVE_FORMAT = 'PNZNextBrain';
+export const SAVE_VERSION = 3;
+export const LEGACY_UPSTREAM_FORMAT = 'ProtoNeuronzBrain';
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  neuralMode: 'on',
+  neuralGain: 0.6,
+  guidanceGain: 0.5
+});
+
+const clone = value => JSON.parse(JSON.stringify(value));
+
+function migrateTokenizer(raw, words = []) {
+  let state = Tokenizer.migrate(raw || { version: 1, chars: [] });
+  const tk = Tokenizer.from(state);
+  for (const w of words) if (typeof w === 'string' && w) tk.addWord(w);
+  return tk;
+}
+
+// Adapter for upstream ProtoNeuronz v0.8.x .pnb backups. It keeps taught
+// exchanges, anchors, chat and vocabulary text. Upstream binary neural state
+// uses a different engine and cannot be loaded; it is not deleted silently:
+// the returned save records that it was dropped in `migration.dropped`.
+function adaptUpstream(raw) {
+  const snap = raw.snapshot || {};
+  const pairs = [];
+  const lang = snap.language || {};
+  for (const p of Array.isArray(lang.pairs) ? lang.pairs : []) {
+    if (p && typeof p.q === 'string' && typeof p.a === 'string' && p.q.trim() && p.a.trim()) {
+      pairs.push({ input: p.q, reply: p.a, context: typeof p.prev === 'string' ? p.prev : '', count: 1 });
+    }
+  }
+  for (const a of Array.isArray(snap.anchors) ? snap.anchors : []) {
+    if (a && typeof a.q === 'string' && typeof a.a === 'string' && a.q.trim() && a.a.trim()) {
+      pairs.push({ input: a.q, reply: a.a, context: typeof a.prev === 'string' ? a.prev : '', count: Math.max(1, a.count | 0) });
+    }
+  }
+  const seen = new Set();
+  const experiences = [];
+  for (const p of pairs) {
+    const key = (p.input + '\u0000' + p.reply + '\u0000' + p.context).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    experiences.push(p);
+  }
+  const words = [];
+  for (const v of Array.isArray(snap.vocab) ? snap.vocab : []) {
+    if (v && typeof v.t === 'string' && v.t && !v.t.startsWith('<') && v.t.length <= 40) words.push(v.t);
+  }
+  const chars = [...new Set(words.join(''))];
+  const chat = [];
+  for (const m of Array.isArray(snap.chat) ? snap.chat.slice(-150) : []) {
+    if (!m || typeof m.text !== 'string') continue;
+    chat.push({
+      role: m.role === 'user' ? 'user' : 'brain',
+      text: m.text.slice(0, 1500),
+      kind: m.kind === 'locked' ? 'corrected' : (m.kind || 'generated')
+    });
+  }
+  return {
+    format: SAVE_FORMAT,
+    version: 1,
+    created: raw.created || new Date().toISOString(),
+    tokenizer: { version: 1, chars },
+    legacyWords: words,
+    experiences,
+    chat,
+    settings: { neuralMode: 'on', neuralGain: 0.6, guidanceGain: 0.5 },
+    migration: {
+      from: 'upstream-pnb',
+      dropped: ['upstream spiking binary state (different engine)', 'excluded-output history (not required by this build)']
+    }
+  };
+}
+
+function v1to2(v1) {
+  const words = Array.isArray(v1.legacyWords) ? v1.legacyWords : [];
+  const tk = migrateTokenizer(v1.tokenizer, words);
+  const store = new ExperienceStore();
+  const now = v1.created || new Date().toISOString();
+  for (const item of Array.isArray(v1.experiences) ? v1.experiences : []) {
+    if (!item || typeof item.input !== 'string' || typeof item.reply !== 'string' || !item.input.trim() || !item.reply.trim()) continue;
+    tk.observe(item.input);
+    tk.observe(item.reply);
+    const res = store.teach({ input: item.input, replyText: item.reply, context: item.context || '', source: 'migrated-v1', now });
+    if (res.ok) {
+      const rec = res.record;
+      if (Number.isFinite(item.count) && item.count > 1) {
+        rec.support = Math.min(10000, Math.floor(item.count));
+        rec.confirmations = [now];
+      }
+      if (item.guidance && Array.isArray(item.guidance)) rec.guidance = item.guidance;
+    }
+  }
+  return {
+    format: SAVE_FORMAT,
+    version: 2,
+    created: now,
+    tokenizer: tk.serialize(),
+    experiences: store.snapshot(),
+    neural: new NeuralNetwork(1337, 512).snapshot(),
+    settings: { ...DEFAULT_SETTINGS, ...(v1.settings || {}) },
+    chat: Array.isArray(v1.chat) ? v1.chat.filter(m => m && typeof m.text === 'string').map((m, i) => ({
+      id: m.id || 'm' + (i + 1), role: m.role === 'user' ? 'user' : 'brain', text: m.text,
+      kind: m.kind || 'generated', at: m.at || now
+    })) : [],
+    recentOutputs: [],
+    migration: { ...(v1.migration || {}), steps: [...(v1.migration?.steps || []), 'v1->v2'] }
+  };
+}
+
+function v2to3(v2) {
+  const tk = Tokenizer.migrate(v2.tokenizer);
+  // Ensure all stored words are tokenized; IDs of existing tokens never change.
+  const store = ExperienceStore.from(v2.experiences);
+  const tokenizer = Tokenizer.from(tk);
+  for (const rec of store.all()) {
+    if (rec.kind === 'equivalence') continue;
+    tokenizer.observe(rec.input);
+    tokenizer.observe(rec.reply);
+    if (rec.guidance?.length) tokenizer.learn(rec.guidance.map(g => g.text).join(' '));
+  }
+  const neural = NeuralNetwork.validate(v2.neural) ? NeuralNetwork.from(v2.neural).snapshot() : new NeuralNetwork(1337, 512).snapshot();
+  const chat = Array.isArray(v2.chat) ? v2.chat.map((m, i) => ({
+    id: m.id || 'm' + (i + 1), role: m.role === 'user' ? 'user' : 'brain', text: String(m.text ?? ''),
+    kind: m.kind || 'generated', at: m.at || v2.created || new Date().toISOString(),
+    ...(m.experienceId ? { experienceId: m.experienceId } : {}), ...(m.replyKind ? { replyKind: m.replyKind } : {})
+  })) : [];
+  return {
+    format: SAVE_FORMAT,
+    version: 3,
+    created: v2.created || new Date().toISOString(),
+    tokenizer: tokenizer.serialize(),
+    experiences: store.snapshot(),
+    neural,
+    settings: { ...DEFAULT_SETTINGS, ...(v2.settings || {}) },
+    chat,
+    recentOutputs: Array.isArray(v2.recentOutputs) ? v2.recentOutputs.filter(x => typeof x === 'string').slice(-12) : [],
+    migration: { ...(v2.migration || {}), steps: [...(v2.migration?.steps || []), 'v2->v3'] }
+  };
+}
+
+export function validateSave(save) {
+  if (!save || typeof save !== 'object') return { ok: false, error: 'Save is not an object' };
+  if (save.format !== SAVE_FORMAT) return { ok: false, error: 'Unknown save format' };
+  if (save.version !== SAVE_VERSION) return { ok: false, error: 'Save version was not migrated' };
+  try {
+    Tokenizer.migrate(save.tokenizer);
+  } catch (e) { return { ok: false, error: 'Tokenizer: ' + e.message }; }
+  if (!ExperienceStore.validate(save.experiences)) return { ok: false, error: 'Experience store is invalid' };
+  if (!NeuralNetwork.validate(save.neural)) return { ok: false, error: 'Neural state is invalid' };
+  if (!Array.isArray(save.chat) || save.chat.some(m => !m || !['user', 'brain'].includes(m.role) || typeof m.text !== 'string')) {
+    return { ok: false, error: 'Chat history is invalid' };
+  }
+  if (!Array.isArray(save.recentOutputs) || save.recentOutputs.length > 32 || save.recentOutputs.some(x => typeof x !== 'string')) {
+    return { ok: false, error: 'Recent output history is invalid' };
+  }
+  if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
+  const modes = ['on', 'off', 'frozen', 'shuffled'];
+  if (!modes.includes(save.settings.neuralMode)) save.settings.neuralMode = 'on';
+  return { ok: true };
+}
+
+// Idempotent migration. Returns a new object; the input is never mutated.
+export function migrateSave(raw) {
+  if (!raw || typeof raw !== 'object') throw new Error('Cannot migrate: save is not an object');
+  let originalVersion = raw.version ?? null;
+  let working;
+  const steps = [];
+  if (raw.format === LEGACY_UPSTREAM_FORMAT) {
+    working = adaptUpstream(clone(raw));
+    steps.push('upstream-pnb->v1');
+    originalVersion = 'upstream';
+  } else if (raw.format === SAVE_FORMAT) {
+    working = clone(raw);
+  } else {
+    throw new Error('Unknown save format');
+  }
+  if (working.version === 1) { working = v1to2(working); steps.push('v1->v2'); }
+  if (working.version === 2) { working = v2to3(working); steps.push('v2->v3'); }
+  if (working.version !== SAVE_VERSION) throw new Error('Unsupported save version ' + working.version);
+  // Merge migration steps without duplicating them on repeated calls.
+  const priorSteps = Array.isArray(working.migration?.steps) ? working.migration.steps : [];
+  const mergedSteps = [...new Set([...priorSteps, ...steps])];
+  working.migration = { ...(working.migration || {}), steps: mergedSteps, migrated: mergedSteps.length > 0 };
+  const check = validateSave(working);
+  if (!check.ok) throw new Error('Migrated save is invalid: ' + check.error);
+  if (!working.created) working.created = new Date().toISOString();
+  return { save: working, migrated: steps.length > 0, originalVersion, steps };
+}
+
+// Migration with explicit rollback to the untouched original save.
+export function migrateWithRollback(raw) {
+  const original = clone(raw);
+  try {
+    const result = migrateSave(raw);
+    return { ...result, original, rollback: () => clone(original) };
+  } catch (error) {
+    return { save: null, migrated: false, error: error.message, original, rollback: () => clone(original) };
+  }
+}
+
+// Richness score used to stop a less-developed save from replacing a richer one.
+export function developmentScore(save) {
+  if (!save || typeof save !== 'object') return 0;
+  const records = save.experiences?.records || [];
+  let score = 0;
+  for (const r of records) {
+    score += 1000;
+    score += Math.min(200, (r.support || 1) * 10);
+    score += Math.max(0, (r.revisions?.length || 1) - 1) * 25;
+    score += (r.guidance?.length || 0) * 15;
+  }
+  const tk = save.tokenizer || {};
+  score += (tk.tokens?.length || 0) * 2;
+  score += (tk.merges?.length || 0) * 5;
+  const neural = save.neural || {};
+  score += (neural.readout?.length || 0) * 20;
+  score += Math.min(500, Math.floor((neural.spikes || 0) / 50));
+  score += (save.chat?.length || 0);
+  return score;
+}
+
+export function shouldReplace(existing, incoming) {
+  if (!existing) return { allow: true, reason: 'no-existing-save', existingScore: 0, incomingScore: developmentScore(incoming) };
+  const e = developmentScore(existing), i = developmentScore(incoming);
+  if (i < e) return { allow: false, reason: 'less-developed', existingScore: e, incomingScore: i };
+  return { allow: true, reason: i > e ? 'richer' : 'equal', existingScore: e, incomingScore: i };
+}
+
+export function exportBackup(save) {
+  const check = validateSave(save);
+  if (!check.ok) throw new Error('Cannot export invalid save: ' + check.error);
+  return JSON.stringify({ ...save, savedAt: new Date().toISOString() }, null, 1);
+}
+
+// Parse + migrate + validate. Throws on corrupt data; callers keep old state.
+export function importBackup(text) {
+  let raw;
+  try { raw = JSON.parse(text); } catch { throw new Error('Backup is not valid JSON'); }
+  return migrateSave(raw);
+}
+
+export class MemoryBackend {
+  constructor() { this.map = new Map(); this.failNextSet = false; }
+  getItem(k) { return this.map.has(k) ? this.map.get(k) : null; }
+  setItem(k, v) { if (this.failNextSet) { this.failNextSet = false; throw new Error('Simulated write failure'); } this.map.set(k, String(v)); }
+  removeItem(k) { this.map.delete(k); }
+}
+
+// Durable save slot with rollback and richness protection.
+export class BrainStorage {
+  constructor(backend = MemoryBackend()) {
+    this.backend = backend;
+    this.currentKey = 'pnznext.current';
+    this.previousKey = 'pnznext.previous';
+  }
+
+  load() {
+    const currentRaw = this.backend.getItem(this.currentKey);
+    if (!currentRaw) return { ok: false, reason: 'empty', save: null };
+    try {
+      const res = migrateSave(JSON.parse(currentRaw));
+      return { ok: true, save: res.save, migrated: res.migrated, steps: res.steps, fromBackup: false };
+    } catch (error) {
+      const prevRaw = this.backend.getItem(this.previousKey);
+      if (prevRaw) {
+        try {
+          const res = migrateSave(JSON.parse(prevRaw));
+          return { ok: true, save: res.save, migrated: true, steps: res.steps, fromBackup: true, warning: 'Current save was unreadable; previous save restored: ' + error.message };
+        } catch { /* fall through */ }
+      }
+      return { ok: false, reason: 'corrupt', error: error.message, save: null };
+    }
+  }
+
+  // Save with richness guard and atomic rollback on write failure.
+  save(save, { force = false } = {}) {
+    const check = validateSave(save);
+    if (!check.ok) return { ok: false, reason: 'invalid', error: check.error };
+    const oldRaw = this.backend.getItem(this.currentKey);
+    let existing = null;
+    if (oldRaw) {
+      try { existing = migrateSave(JSON.parse(oldRaw)).save; } catch { existing = null; }
+    }
+    if (!force) {
+      const guard = shouldReplace(existing, save);
+      if (!guard.allow) return { ok: false, reason: guard.reason, ...guard };
+    }
+    const payload = JSON.stringify(save);
+    try {
+      if (oldRaw) this.backend.setItem(this.previousKey, oldRaw);
+      this.backend.setItem(this.currentKey, payload);
+    } catch (error) {
+      // Roll back the current slot to its previous contents.
+      try {
+        if (oldRaw) this.backend.setItem(this.currentKey, oldRaw);
+        else this.backend.removeItem(this.currentKey);
+      } catch { /* backend is unusable */ }
+      return { ok: false, reason: 'write-failed', error: error.message };
+    }
+    return { ok: true, previous: existing ? developmentScore(existing) : null, current: developmentScore(save) };
+  }
+
+  // Import a backup through the same richness guard.
+  importText(text, existingSave = null, { force = false } = {}) {
+    const res = migrateSave(JSON.parse(text));
+    if (existingSave && !force) {
+      const guard = shouldReplace(existingSave, res.save);
+      if (!guard.allow) return { ok: false, reason: guard.reason, ...guard, save: res.save };
+    }
+    return { ok: true, save: res.save, steps: res.steps, migrated: res.migrated };
+  }
+}
+
+export { SNN };

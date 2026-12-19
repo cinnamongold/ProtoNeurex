@@ -1,0 +1,735 @@
+// Browser UI. Thin layer over Brain: no learning logic lives here.
+import { Brain } from './brain.js';
+import { BrainStorage, MemoryBackend, importBackup } from './persistence.js';
+import { parseGuidance, guidanceLineMask, formatGuidanceForDisplay } from './guidance.js';
+import { parseSeeds, messageLabel, isCorrectable, buildDiagnosticsReport } from './ui-helpers.js';
+
+const $ = id => document.getElementById(id);
+
+function makeBackend() {
+  try {
+    const probe = '__pnz_probe__';
+    window.localStorage.setItem(probe, '1');
+    window.localStorage.removeItem(probe);
+    return window.localStorage;
+  } catch {
+    return new MemoryBackend();
+  }
+}
+
+let storage = new BrainStorage(makeBackend());
+let brain = new Brain();
+let selectedCell = 0;
+let zoom = 1, panX = 0, panY = 0, dragState = null, mapOpen = false;
+let fixTargetId = null;
+let debugSeed = null;
+
+// ---------- Guidance editor (live gray highlight, DOM never rebuilt) --------
+class GuidanceEditor {
+  constructor(host) {
+    this.host = host;
+    host.replaceChildren();
+    this.mirror = document.createElement('pre');
+    this.mirror.className = 'g-mirror';
+    this.mirror.setAttribute('aria-hidden', 'true');
+    this.input = document.createElement('textarea');
+    this.input.className = 'g-input';
+    this.input.rows = 5;
+    this.input.spellcheck = true;
+    this.input.setAttribute('autocapitalize', 'sentences');
+    this.input.setAttribute('aria-label', 'Reply text with guidance comments');
+    host.append(this.mirror, this.input);
+    this.input.addEventListener('input', () => this.sync());
+    this.input.addEventListener('scroll', () => { this.mirror.scrollTop = this.input.scrollTop; });
+    this.sync();
+  }
+  sync() {
+    const value = this.input.value;
+    const mask = guidanceLineMask(value);
+    const lines = value.split('\n');
+    const frag = document.createDocumentFragment();
+    lines.forEach((line, i) => {
+      const span = document.createElement('span');
+      span.className = 'gl' + (mask[i] ? ' guidance' : '');
+      span.textContent = line === '' ? ' ' : line;
+      frag.append(span);
+    });
+    this.mirror.replaceChildren(frag);
+    this.mirror.scrollTop = this.input.scrollTop;
+  }
+  get value() { return this.input.value; }
+  set value(v) { this.input.value = String(v ?? ''); this.sync(); }
+  focus() { this.input.focus(); }
+}
+let teachEditor, fixEditor;
+
+// ---------- Notices ---------------------------------------------------------
+let noticeTimer = null;
+function notify(text, ms = 3200) {
+  const el = $('notice');
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { el.hidden = true; }, ms);
+}
+
+// ---------- Persistence glue ------------------------------------------------
+function persist() {
+  const res = storage.save(brain.snapshot());
+  updateStatus();
+  if (!res.ok && res.reason !== 'less-developed') notify('Save failed: ' + (res.error || res.reason));
+  return res;
+}
+
+function updateStatus() {
+  const s = brain.stats();
+  $('statusLine').textContent = s.experiences === 0
+    ? 'untrained · no learned language'
+    : s.experiences + ' experiences · ' + s.corrections + ' fixes · ' + s.guideLines + ' guidance lines';
+  const st = $('storageLine');
+  if (st) st.textContent = 'Saved locally in this browser (schema v3). Vocabulary ' + s.vocabulary + ' tokens · ' + s.merges + ' learned subwords.';
+}
+
+// ---------- Chat rendering --------------------------------------------------
+function buildMessageElement(msg) {
+  const div = document.createElement('div');
+  div.className = 'message ' + (msg.role === 'user' ? 'user' : 'brain') +
+    (msg.kind === 'status' ? ' status' : msg.kind === 'teaching' ? ' teaching' : msg.kind === 'tool' ? ' tool' : msg.kind === 'corrected' ? ' corrected' : '');
+  div.dataset.id = msg.id;
+  const text = document.createElement('span');
+  text.className = 'msg-text';
+  text.textContent = msg.text;
+  div.append(text);
+  const label = messageLabel(msg);
+  if (label) {
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = label;
+    div.append(meta);
+  }
+  if (msg.role === 'brain' && isCorrectable(msg)) {
+    div.dataset.correctable = 'true';
+    div.tabIndex = 0;
+    div.title = 'Double-click, double-tap, or press Enter to fix this answer';
+    div.setAttribute('aria-label', 'Brain reply: ' + msg.text.slice(0, 120) + '. Press Enter to fix this answer.');
+    bindFixGestures(div, msg.id);
+  }
+  return div;
+}
+
+function updateMessageElement(msg) {
+  const old = $('messages').querySelector('[data-id="' + msg.id + '"]');
+  if (!old) return;
+  const fresh = buildMessageElement(msg);
+  old.replaceWith(fresh);
+}
+
+function appendMessage(msg, scroll = true) {
+  const empty = $('messages').querySelector('.empty');
+  if (empty) empty.remove();
+  const el = buildMessageElement(msg);
+  $('messages').append(el);
+  while ($('messages').querySelectorAll('.message').length > 150) {
+    $('messages').querySelector('.message').remove();
+  }
+  if (scroll) $('messages').scrollTop = $('messages').scrollHeight;
+  return el;
+}
+
+function renderChat() {
+  const host = $('messages');
+  host.replaceChildren();
+  if (!brain.chat.length) {
+    const note = document.createElement('div');
+    note.className = 'empty';
+    note.innerHTML = 'No messages yet. Teach the brain an example with <b>+</b>, then talk to it.';
+    host.append(note);
+    return;
+  }
+  for (const msg of brain.chat) host.append(buildMessageElement(msg));
+  host.scrollTop = host.scrollHeight;
+}
+
+// Double-click (desktop), double-tap (touch), Enter (keyboard).
+function bindFixGestures(el, messageId) {
+  // A browser double-click selects the word under the pointer before the
+  // event fires, so selection itself is not a blocker here. Only interactive
+  // controls are ignored. Touch taps guard against drags and prior selections.
+  el.addEventListener('dblclick', ev => {
+    if (ev.target.closest('a,button,input,textarea')) return;
+    openFix(messageId);
+  });
+  el.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' && !ev.target.closest('button') && ev.target === el) {
+      ev.preventDefault();
+      openFix(messageId);
+    }
+  });
+  let lastTap = 0, lastX = 0, lastY = 0, downX = 0, downY = 0, moved = false, tracking = false, blockTap = false;
+  el.addEventListener('pointerdown', ev => {
+    if (ev.pointerType !== 'touch' || !ev.isPrimary) return;
+    tracking = true; moved = false; downX = ev.clientX; downY = ev.clientY;
+    // A selection that existed before the tap sequence means the user is
+    // selecting text, not double-tapping.
+    if (performance.now() - lastTap > 450) blockTap = !!window.getSelection()?.toString();
+  });
+  el.addEventListener('pointermove', ev => {
+    if (!tracking) return;
+    if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 10) moved = true;
+  });
+  el.addEventListener('pointercancel', () => { tracking = false; lastTap = 0; });
+  el.addEventListener('pointerup', ev => {
+    if (!tracking || ev.pointerType !== 'touch') return;
+    tracking = false;
+    if (moved || Math.hypot(ev.clientX - downX, ev.clientY - downY) > 10) { lastTap = 0; return; }
+    const now = performance.now();
+    if (now - lastTap < 420 && Math.hypot(ev.clientX - lastX, ev.clientY - lastY) < 32) {
+      lastTap = 0;
+      if (!blockTap) openFix(messageId);
+    } else {
+      lastTap = now; lastX = ev.clientX; lastY = ev.clientY;
+    }
+  });
+}
+
+// ---------- Chat input ------------------------------------------------------
+$('composerForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const input = $('text');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  try {
+    const seed = debugSeed === null ? null : debugSeed;
+    const reply = brain.respond(text, seed === null ? {} : { seed });
+    if (!reply) return;
+    const userMsg = brain.chat[brain.chat.length - 2];
+    appendMessage(userMsg);
+    appendMessage(reply);
+    persist();
+  } catch (err) {
+    notify('Turn failed: ' + err.message);
+  }
+});
+
+$('moreButton').addEventListener('click', () => {
+  const menu = $('extras');
+  const open = menu.hidden;
+  menu.hidden = !open;
+  $('moreButton').setAttribute('aria-expanded', String(open));
+});
+document.addEventListener('click', ev => {
+  if (!$('extras').hidden && !ev.target.closest('#extras,#moreButton')) {
+    $('extras').hidden = true;
+    $('moreButton').setAttribute('aria-expanded', 'false');
+  }
+});
+
+// ---------- Fix this answer modal ---------------------------------------------
+function openFix(messageId) {
+  if ($('fixDialog').open && fixTargetId === messageId) return;
+  const index = brain.chat.findIndex(m => m.id === messageId);
+  if (index < 0) return;
+  const msg = brain.chat[index];
+  if (!isCorrectable(msg)) return;
+  let promptIndex = -1;
+  for (let i = index - 1; i >= 0; i--) if (brain.chat[i].role === 'user') { promptIndex = i; break; }
+  let priorUser = '';
+  for (let i = promptIndex - 1; i >= 0; i--) if (brain.chat[i].role === 'user') { priorUser = brain.chat[i].text; break; }
+  const prompt = promptIndex >= 0 ? brain.chat[promptIndex].text : '';
+  fixTargetId = messageId;
+  $('fixPromptLine').textContent = 'Message: ' + prompt;
+  $('fixPriorLine').textContent = priorUser ? 'Previous message: ' + priorUser : '';
+  $('fixScopeLine').hidden = !priorUser;
+  $('fixScope').checked = false;
+  $('fixPriorPreview').textContent = priorUser;
+  $('fixInfo').textContent = '';
+  $('fixSave').disabled = false;
+  const rec = msg.experienceId ? brain.store.get(msg.experienceId) : null;
+  const prefill = rec ? rec.reply + (rec.guidance.length ? '\n' + formatGuidanceForDisplay(rec.guidance) : '') : msg.text;
+  fixEditor.value = prefill;
+  $('fixDialog').showModal();
+  fixEditor.focus();
+  const ta = fixEditor.input;
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+
+function closeFix() {
+  fixTargetId = null;
+  if ($('fixDialog').open) $('fixDialog').close();
+}
+
+$('fixCancel').addEventListener('click', closeFix);
+$('fixDialog').addEventListener('close', () => { fixTargetId = null; });
+$('fixDialog').addEventListener('cancel', () => { fixTargetId = null; });
+
+$('fixSave').addEventListener('click', () => {
+  if (!fixTargetId) return;
+  const messageId = fixTargetId;
+  const scope = $('fixScope').checked;
+  const text = fixEditor.value;
+  $('fixSave').disabled = true;
+  try {
+    const res = brain.fixAnswer({ messageId, text, scopeToPrevious: scope });
+    if (!res.ok) {
+      $('fixInfo').textContent = res.reason === 'guidance-only'
+        ? 'Guidance lines were kept separate, but no corrected dialogue was given.'
+        : res.reason === 'empty-dialogue' ? 'Write the corrected answer first.' : 'This reply cannot be corrected (' + res.reason + ').';
+      $('fixSave').disabled = false;
+      return;
+    }
+    if (res.changed) {
+      const msg = brain.chat.find(m => m.id === messageId);
+      updateMessageElement(msg);
+      persist();
+    }
+    closeFix();
+  } catch (err) {
+    $('fixInfo').textContent = 'Could not save: ' + err.message;
+    $('fixSave').disabled = false;
+  }
+});
+
+// ---------- Teach modal -------------------------------------------------------
+function openTeach() {
+  $('teachInput').value = '';
+  teachEditor.value = '';
+  $('teachInfo').textContent = '';
+  $('teachSave').disabled = false;
+  $('teachDialog').showModal();
+  $('teachInput').focus();
+}
+$('teachOpen').addEventListener('click', () => { $('extras').hidden = true; openTeach(); });
+$('teachSave').addEventListener('click', () => {
+  const input = $('teachInput').value.trim();
+  const replyText = teachEditor.value;
+  if (!input) { $('teachInfo').textContent = 'Write the user message first.'; return; }
+  const res = brain.teach({ input, replyText, source: 'teach' });
+  if (!res.ok) {
+    $('teachInfo').textContent = res.reason === 'guidance-only'
+      ? 'Guidance needs a dialogue reply. Nothing was learned.'
+      : res.reason === 'empty-dialogue' ? 'Write a reply before saving.' : 'Could not save: ' + res.reason;
+    return;
+  }
+  persist();
+  $('teachDialog').close();
+  notify('Learned example ' + res.record.id + (res.deduped ? ' (confirmation added)' : '') + (res.record.guidance.length ? ' with ' + res.record.guidance.length + ' guidance line(s)' : ''));
+});
+
+// ---------- Seeds modal -------------------------------------------------------
+$('seedOpen').addEventListener('click', () => {
+  $('extras').hidden = true;
+  $('seedText').value = '';
+  $('seedInfo').textContent = '';
+  $('seedDialog').showModal();
+});
+$('seedSave').addEventListener('click', () => {
+  const { rows, errors } = parseSeeds($('seedText').value);
+  let learned = 0, skipped = 0;
+  for (const row of rows) {
+    const res = brain.teach({ input: row.input, replyText: row.replyText, context: row.context, source: 'seed' });
+    if (res.ok) learned++; else skipped++;
+  }
+  persist();
+  $('seedInfo').textContent = 'Learned ' + learned + ' example' + (learned === 1 ? '' : 's') + (skipped ? ', skipped ' + skipped : '') + (errors.length ? '. ' + errors[0] : '') + '.';
+  if (learned) notify('Seeds learned: ' + learned);
+});
+
+// ---------- Generic close buttons --------------------------------------------
+for (const btn of document.querySelectorAll('[data-close]')) {
+  btn.addEventListener('click', () => {
+    const dlg = $(btn.dataset.close);
+    if (dlg?.tagName === 'DIALOG') dlg.close();
+    else if (dlg) dlg.hidden = true;
+  });
+}
+
+// ---------- Memory browser ----------------------------------------------------
+function memRow(text, meta) {
+  const row = document.createElement('div');
+  row.className = 'mem-row';
+  row.textContent = text;
+  if (meta) {
+    const s = document.createElement('small');
+    s.textContent = meta;
+    row.append(s);
+  }
+  return row;
+}
+
+function renderMemory() {
+  const host = $('memoryList');
+  const query = $('memoryFilter').value.trim().toLowerCase();
+  const match = (...parts) => !query || parts.join(' ').toLowerCase().includes(query);
+  host.replaceChildren();
+  const section = (title, rows) => {
+    if (!rows.length) return;
+    const h = document.createElement('h3');
+    h.textContent = title + ' (' + rows.length + ')';
+    host.append(h);
+    for (const r of rows) host.append(r);
+  };
+  const active = brain.store.all().filter(r => r.kind !== 'equivalence').reverse();
+  const experiences = active.filter(r => match(r.input, r.reply, r.id, r.kind))
+    .map(r => memRow(r.reply, r.id + ' · ' + r.kind + ' · support ' + r.support + ' · rev ' + r.revisions.length + (r.context?.after ? ' · only after “' + r.context.after + '”' : '') + (r.guidance.length ? ' · ' + r.guidance.length + ' guidance' : '') + ' · in: ' + r.input));
+  section('Experiences', experiences);
+  const revisions = [];
+  for (const r of active) {
+    if (r.revisions.length < 2) continue;
+    r.revisions.forEach((rev, i) => {
+      const line = 'rev ' + (i + 1) + ' [' + rev.reason + '] ' + rev.reply;
+      if (match(line, r.id, r.input)) revisions.push(memRow(line, r.id + ' · ' + rev.at));
+    });
+  }
+  section('Revision history (original kept)', revisions);
+  const guidance = [];
+  for (const r of active) {
+    for (const g of r.guidance) {
+      const line = '#' + (g.text ? ' ' + g.text : '');
+      if (match(line, r.id)) guidance.push(memRow(line, r.id + ' · after dialogue line ' + (g.afterDialogueLine + 1)));
+    }
+  }
+  section('Guidance records (never dialogue)', guidance);
+  section('Equivalences', brain.store.all().filter(r => r.kind === 'equivalence' && match(r.a, r.b))
+    .map(r => memRow(r.a + ' ↔ ' + r.b, r.id + ' · support ' + r.support)));
+  const toks = brain.tokenizer.tokens.filter(t => t.kind !== 'special' && match(t.text, t.kind))
+    .slice(0, 300).map(t => memRow(t.text, '#' + t.id + ' · ' + t.kind));
+  section('Learned vocabulary', toks);
+  section('Learned subword merges', brain.tokenizer.merges.filter(m => match(m.text)).map(m => memRow(m.text, '#' + m.id + ' = #' + m.a + ' + #' + m.b + ' · seen ' + m.count)));
+  const readout = [...brain.neural.readout.keys()].filter(id => match(brain.tokenizer.get(id)?.text || '', 'readout', String(id)))
+    .map(id => memRow(brain.tokenizer.get(id)?.text || '#' + id, 'readout weights · token #' + id));
+  section('Neural readout tokens', readout);
+  section('Recent outputs', brain.recentOutputs.slice().reverse().filter(s => match(s)).map(s => memRow(s, 'recent output (repetition context)')));
+  const diag = brain.lastDiagnostics;
+  if (diag && diag.candidates) {
+    const rows = diag.candidates.filter(c => match(c.text, c.kind)).map(c => memRow(c.text,
+      c.kind + ' · final ' + c.final + ' · base ' + c.base + ' · neural ' + c.neural + ' · guidance ' + c.guidance + ' · repetition ×' + c.repetition + (c.verbatim ? ' · verbatim' : '')));
+    section('Last generation candidates', rows);
+  }
+  if (!host.childElementCount) host.textContent = 'No matching memories.';
+}
+
+$('memoryButton').addEventListener('click', () => {
+  $('memoryFilter').value = '';
+  renderMemory();
+  $('memoryDialog').showModal();
+});
+$('memoryFilter').addEventListener('input', renderMemory);
+
+// ---------- Settings & backups -------------------------------------------------
+function syncSettingsControls() {
+  $('neuralMode').value = brain.settings.neuralMode;
+  $('neuralGain').value = String(brain.settings.neuralGain);
+  $('guidanceGain').value = String(brain.settings.guidanceGain);
+  updateStatus();
+}
+$('settingsButton').addEventListener('click', () => { syncSettingsControls(); $('backupStatus').textContent = ''; $('settingsDialog').showModal(); });
+$('neuralMode').addEventListener('change', () => { brain.setNeuralMode($('neuralMode').value); persist(); });
+$('neuralGain').addEventListener('input', () => { brain.setSetting('neuralGain', $('neuralGain').value); persist(); });
+$('guidanceGain').addEventListener('input', () => { brain.setSetting('guidanceGain', $('guidanceGain').value); persist(); });
+$('saveNow').addEventListener('click', () => {
+  const res = storage.save(brain.snapshot(), { force: true });
+  $('backupStatus').textContent = res.ok ? 'Saved locally (' + (res.current || 0) + ' development points).' : 'Save failed: ' + (res.error || res.reason);
+  updateStatus();
+});
+
+function download(name, text, type) {
+  const blob = new Blob([text], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+$('exportBackup').addEventListener('click', () => {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  download('protoneuronz-next-' + stamp + '.pnb', brain.toBackupJSON(), 'application/json');
+  $('backupStatus').textContent = 'Backup exported (.pnb).';
+});
+$('importBackup').addEventListener('click', () => $('backupFile').click());
+$('backupFile').addEventListener('change', async ev => {
+  const file = ev.target.files?.[0];
+  ev.target.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const existing = brain.snapshot();
+    const guarded = storage.importText(text, existing);
+    if (!guarded.ok) {
+      $('backupStatus').textContent = guarded.reason === 'less-developed'
+        ? 'Import refused: the backup is less developed than the current brain (not overwritten).'
+        : 'Import refused: ' + (guarded.error || guarded.reason);
+      notify('Import refused: ' + (guarded.reason === 'less-developed' ? 'less-developed save' : guarded.reason || 'invalid'));
+      return;
+    }
+    const restored = Brain.fromSave(guarded.save);
+    brain = restored;
+    renderChat();
+    const saved = storage.save(brain.snapshot());
+    syncSettingsControls();
+    const steps = guarded.steps?.length ? ' · migrated: ' + guarded.steps.join(', ') : '';
+    $('backupStatus').textContent = 'Backup imported' + steps + (saved.ok ? ' and saved.' : ' (' + saved.reason + ').');
+    notify('Backup imported');
+  } catch (err) {
+    $('backupStatus').textContent = 'Import failed; current brain unchanged. ' + err.message;
+  }
+});
+$('exportDiagnostics').addEventListener('click', () => {
+  const report = buildDiagnosticsReport({
+    stats: brain.stats(), lastDiagnostics: brain.lastDiagnostics, settings: brain.settings,
+    chat: brain.chat, includeChat: $('diagChat').checked, tokenizer: brain.tokenizer, experiences: brain.store.all()
+  });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  download('protoneuronz-next-' + stamp + '.pnz', JSON.stringify(report, null, 1), 'application/json');
+  $('diagChat').checked = false;
+  notify('Diagnostics exported');
+});
+
+// ---------- Advanced Lab -------------------------------------------------------
+function renderLab() {
+  const s = brain.stats();
+  const grid = $('labStats');
+  grid.replaceChildren();
+  const add = (label, value) => {
+    const d = document.createElement('div');
+    const b = document.createElement('b'); b.textContent = String(value);
+    d.append(b, document.createTextNode(label));
+    grid.append(d);
+  };
+  add('experiences', s.experiences);
+  add('corrections', s.corrections);
+  add('guidance lines', s.guideLines);
+  add('vocabulary', s.vocabulary);
+  add('subword merges', s.merges);
+  add('neurons', s.neural.neurons);
+  add('spikes', s.neural.spikes);
+  add('dopamine', s.neural.dopamine.toFixed(2));
+  add('readout tokens', s.neural.readoutTokens);
+  const diag = $('labDiagnostics');
+  diag.replaceChildren();
+  if (!brain.lastDiagnostics) {
+    diag.textContent = 'No turn yet.';
+  } else {
+    const d = brain.lastDiagnostics;
+    const head = document.createElement('div');
+    head.className = 'cand';
+    head.textContent = 'seed ' + d.seed + ' · status ' + d.status + ' · neural ' + (d.neural?.mode || '?') +
+      (d.guidanceKeys?.length ? ' · guidance keys ' + d.guidanceKeys.join(', ') : '');
+    diag.append(head);
+    for (const c of d.candidates.slice(0, 8)) {
+      const row = document.createElement('div');
+      row.className = 'cand';
+      const b = document.createElement('b');
+      b.textContent = c.final.toFixed(3);
+      row.append(b, document.createTextNode(' ' + c.text + ' — ' + c.kind + ' · base ' + c.base + ' · neural ' + c.neural + ' · guidance ' + c.guidance + ' · rep ×' + c.repetition + (c.verbatim ? ' · verbatim' : '')));
+      diag.append(row);
+    }
+  }
+  $('labInfo').textContent = '';
+  if (document.activeElement?.id !== 'debugSeed') $('debugSeed').value = debugSeed === null ? '' : String(debugSeed);
+}
+function openLab() {
+  $('extras').hidden = true;
+  renderLab();
+  $('labDialog').showModal();
+}
+$('openLab').addEventListener('click', openLab);
+$('labOpenFromMenu').addEventListener('click', openLab);
+$('debugSeed').addEventListener('input', () => {
+  const v = $('debugSeed').value.trim();
+  debugSeed = v === '' ? null : (Number(v) >>> 0);
+});
+$('induceSubwords').addEventListener('click', () => {
+  const created = brain.induceSubwords({ minFrequency: 3, maxMerges: 8 });
+  persist();
+  $('labInfo').textContent = created.length
+    ? 'New subwords: ' + created.map(c => '“' + c.text + '” (#' + c.id + ')').join(', ')
+    : 'No token pair reached the frequency threshold yet.';
+  renderLab();
+  $('labInfo').textContent = created.length ? 'New subwords: ' + created.map(c => '“' + c.text + '” (#' + c.id + ')').join(', ') : 'No token pair reached the frequency threshold yet.';
+});
+$('liveNeural').addEventListener('click', () => {
+  brain.neural.step(12, { plastic: false });
+  drawNeuronMap();
+  showCell(selectedCell);
+  $('labInfo').textContent = 'Stepped 12 ticks. Spikes ' + brain.neural.spikes + ', activity energy ' + brain.neural.activityEnergy().toFixed(2) + '.';
+});
+
+// ---------- Neuron map ---------------------------------------------------------
+function openNeuronPanel() {
+  mapOpen = true;
+  $('neuronPanel').hidden = false;
+  const sel = $('cellSelect');
+  if (sel.options.length !== brain.neural.n) {
+    sel.replaceChildren();
+    for (let i = 0; i < brain.neural.n; i++) sel.add(new Option('#' + i, String(i)));
+  }
+  if (selectedCell >= brain.neural.n) selectedCell = 0;
+  sel.value = String(selectedCell);
+  drawNeuronMap();
+  showCell(selectedCell);
+}
+$('mapButton').addEventListener('click', () => {
+  if (mapOpen) { mapOpen = false; $('neuronPanel').hidden = true; }
+  else openNeuronPanel();
+});
+
+function mapGeometry() {
+  const canvas = $('neuronCanvas');
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const width = canvas.clientWidth || 640, height = canvas.clientHeight || 300;
+  if (canvas.width !== Math.round(width * dpr)) canvas.width = Math.round(width * dpr);
+  if (canvas.height !== Math.round(height * dpr)) canvas.height = Math.round(height * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const net = brain.neural;
+  const cols = 32, rows = Math.ceil(net.n / cols);
+  const spacing = Math.min((width - 24) / cols, (height - 24) / rows) * zoom;
+  const points = Array.from({ length: net.n }, (_, id) => ({
+    id,
+    x: width / 2 + panX + (id % cols - (cols - 1) / 2) * spacing,
+    y: height / 2 + panY + (Math.floor(id / cols) - (rows - 1) / 2) * spacing
+  }));
+  return { canvas, ctx, width, height, spacing, points };
+}
+
+function drawNeuronMap() {
+  if (!mapOpen) return;
+  const { ctx, width, height, spacing, points } = mapGeometry();
+  const net = brain.neural;
+  ctx.fillStyle = '#0f0f15';
+  ctx.fillRect(0, 0, width, height);
+  const color = id => id < 96 ? '#b9adff' : net.kind[id] === 1 ? '#ffac8d' : '#7fd6c2';
+  const root = points[selectedCell];
+  if (root) {
+    for (let k = 0; k < 12; k++) {
+      const slot = selectedCell * 12 + k;
+      const target = points[net.targets[slot]];
+      if (!target) continue;
+      ctx.strokeStyle = color(selectedCell);
+      ctx.globalAlpha = 0.25 + Math.min(0.5, net.weights[slot] * 0.08);
+      ctx.lineWidth = Math.min(3, 0.5 + net.weights[slot] * 0.3);
+      ctx.beginPath(); ctx.moveTo(root.x, root.y); ctx.lineTo(target.x, target.y); ctx.stroke();
+    }
+  }
+  for (const p of points) {
+    if (p.x < -10 || p.x > width + 10 || p.y < -10 || p.y > height + 10) continue;
+    const act = Math.min(1, net.trace[p.id]);
+    const r = Math.min(6, Math.max(1.6, spacing * 0.24)) + act * 2.5;
+    ctx.globalAlpha = p.id === selectedCell ? 1 : 0.55 + act * 0.45;
+    ctx.fillStyle = color(p.id);
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#c9c7d8';
+  ctx.font = '11px system-ui';
+  if (root) ctx.fillText('#' + selectedCell, Math.min(width - 30, root.x + 8), Math.max(12, root.y - 6));
+  $('mapScale').textContent = net.n + ' neurons · ' + Math.round(zoom * 100) + '%';
+}
+
+function showCell(id) {
+  const info = brain.neural.cellInfo(id);
+  if (!info) return;
+  const out = info.outgoing.slice().sort((a, b) => b.weight - a.weight).slice(0, 5)
+    .map(o => '#' + o.to + ' w ' + o.weight.toFixed(2) + (brain.neural.kind[id] === 1 ? ' (inhibits)' : ' (excites)')).join(' · ');
+  const inc = info.incoming.slice().sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 5)
+    .map(i => '#' + i.from + ' w ' + i.weight.toFixed(2)).join(' · ');
+  const words = [];
+  for (const [tokenId, w] of brain.neural.readout) {
+    if (Math.abs(w[id] || 0) > 0.05) words.push((brain.tokenizer.get(tokenId)?.text || '#' + tokenId) + ' ' + w[id].toFixed(2));
+    if (words.length >= 5) break;
+  }
+  $('cellInfo').textContent =
+    '#' + id + ' · ' + info.role + ' · voltage ' + info.voltage.toFixed(3) + ' · trace ' + info.trace.toFixed(3) + ' · rate ' + info.rate.toFixed(4) + '\n' +
+    'Outgoing (top): ' + (out || 'none') + '\n' +
+    'Incoming (top): ' + (inc || 'none') + '\n' +
+    'Readout weights: ' + (words.join(' · ') || 'none yet') + '\n' +
+    'The readout turns this activity into token scores during reply building.';
+}
+
+function pickCell(ev) {
+  const canvas = $('neuronCanvas');
+  const box = canvas.getBoundingClientRect();
+  const x = ev.clientX - box.left, y = ev.clientY - box.top;
+  const { points } = mapGeometry();
+  let best = null, bestD = 16;
+  for (const p of points) {
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  if (best) {
+    selectedCell = best.id;
+    $('cellSelect').value = String(selectedCell);
+    drawNeuronMap();
+    showCell(selectedCell);
+  }
+}
+
+$('neuronCanvas').addEventListener('pointerdown', ev => {
+  if (!ev.isPrimary || ev.button !== 0) return;
+  dragState = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, panX, panY, moved: false };
+  $('neuronCanvas').setPointerCapture(ev.pointerId);
+});
+$('neuronCanvas').addEventListener('pointermove', ev => {
+  if (!dragState || dragState.id !== ev.pointerId) return;
+  const dx = ev.clientX - dragState.x, dy = ev.clientY - dragState.y;
+  if (Math.hypot(dx, dy) > 5) dragState.moved = true;
+  if (zoom === 1 || !dragState.moved) return;
+  panX = dragState.panX + dx; panY = dragState.panY + dy;
+  drawNeuronMap();
+});
+$('neuronCanvas').addEventListener('pointerup', ev => {
+  if (!dragState || dragState.id !== ev.pointerId) return;
+  const wasDrag = dragState.moved;
+  dragState = null;
+  if (!wasDrag) pickCell(ev);
+});
+$('neuronCanvas').addEventListener('pointercancel', () => { dragState = null; });
+$('neuronCanvas').addEventListener('keydown', ev => {
+  if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+    ev.preventDefault();
+    selectedCell = (selectedCell + (ev.key === 'ArrowLeft' ? -1 : 1) + brain.neural.n) % brain.neural.n;
+    $('cellSelect').value = String(selectedCell);
+    drawNeuronMap(); showCell(selectedCell);
+  }
+});
+$('zoomIn').addEventListener('click', () => { zoom = Math.min(6, zoom * 1.4); if (zoom === 1) { panX = 0; panY = 0; } drawNeuronMap(); });
+$('zoomOut').addEventListener('click', () => { zoom = Math.max(1, zoom / 1.4); if (zoom === 1) { panX = 0; panY = 0; } drawNeuronMap(); });
+$('zoomFit').addEventListener('click', () => { zoom = 1; panX = 0; panY = 0; drawNeuronMap(); });
+$('cellSelect').addEventListener('change', () => { selectedCell = Number($('cellSelect').value); drawNeuronMap(); showCell(selectedCell); });
+$('prevCell').addEventListener('click', () => { selectedCell = (selectedCell - 1 + brain.neural.n) % brain.neural.n; $('cellSelect').value = String(selectedCell); drawNeuronMap(); showCell(selectedCell); });
+$('nextCell').addEventListener('click', () => { selectedCell = (selectedCell + 1) % brain.neural.n; $('cellSelect').value = String(selectedCell); drawNeuronMap(); showCell(selectedCell); });
+window.addEventListener('resize', () => { if (mapOpen) drawNeuronMap(); });
+
+// ---------- Boot -----------------------------------------------------------------
+function boot() {
+  teachEditor = new GuidanceEditor($('teachEditorHost'));
+  fixEditor = new GuidanceEditor($('fixEditorHost'));
+  const loaded = storage.load();
+  if (loaded.ok) {
+    try {
+      brain = Brain.fromSave(loaded.save);
+      if (loaded.migrated) notify('Save migrated: ' + (loaded.steps || []).join(', '));
+      if (loaded.fromBackup) notify(loaded.warning || 'Previous save restored.');
+    } catch (err) {
+      brain = new Brain();
+      notify('Saved brain could not be loaded: ' + err.message);
+    }
+  }
+  renderChat();
+  updateStatus();
+  $('storageLine').textContent = loaded.ok
+    ? 'Loaded saved brain (schema v3).'
+    : loaded.reason === 'corrupt' ? 'Saved brain was unreadable; starting fresh.' : 'Starting a fresh brain. Data stays in this browser.';
+}
+
+// Expose a small debug handle for manual inspection in the console.
+window.__pnz = {
+  get brain() { return brain; },
+  storage, persist, parseGuidance
+};
+
+boot();
