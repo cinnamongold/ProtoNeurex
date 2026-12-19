@@ -600,6 +600,254 @@ export class LanguageModel {
     };
   }
 
+  // --- feature 12: contradiction detection -------------------------------
+  // Group learned claims by normalized input content keys. Claims that meet
+  // under the same scope (global or identical context) and differ in reply are
+  // genuine conflicts; both sides stay in the store and in the reply pool.
+  // An unresolved conflict (minority support share >= 0.2) balances the reply
+  // candidates and flags uncertainty. Claims that occur only in different
+  // contexts are contextual exceptions, not genuine conflicts. Different
+  // contexts are compared through learned context similarity.
+  _normalizeContentKey(keys) {
+    return [...new Set((keys || []).filter(k => this._isLexicalKey(k)).map(k => this.canonKey(k)))].join(' ');
+  }
+
+  ensureContradictions() {
+    if (!this._contradictionsDirty) return this.contradictions;
+    this._contradictionsDirty = false;
+    this.contradictions = [];
+    this._contradictionByInput = new Map();
+    if (!this.features.contradictionDetection) return this.contradictions;
+    const docs = this.docs.slice(0, 600);
+    const byInput = new Map();
+    for (const doc of docs) {
+      const inputKey = this._normalizeContentKey(doc.inputKeys);
+      const replyKey = this._normalizeContentKey(doc.replyKeys);
+      if (!inputKey || !replyKey) continue;
+      const scopeText = String(doc.rec.context?.after || '').trim();
+      const scopeKey = scopeText ? this._normalizeContentKey(this.keyList(scopeText)) : '';
+      const support = Math.max(1, doc.rec.support || 1);
+      let g = byInput.get(inputKey);
+      if (!g) { g = { inputKey, input: doc.rec.input, variants: new Map(), scopes: new Map() }; byInput.set(inputKey, g); }
+      let v = g.variants.get(replyKey);
+      if (!v) { v = { replyKey, reply: doc.rec.reply, docs: new Map(), scopes: new Map() }; g.variants.set(replyKey, v); }
+      v.docs.set(doc.id, { docId: doc.id, support, scopeKey, scopeText });
+      if (!v.scopes.has(scopeKey)) v.scopes.set(scopeKey, { support: 0, docIds: [] });
+      const vs = v.scopes.get(scopeKey);
+      vs.support += support;
+      if (!vs.docIds.includes(doc.id)) vs.docIds.push(doc.id);
+      let sc = g.scopes.get(scopeKey);
+      if (!sc) { sc = { scopeKey, scopeText: scopeKey ? scopeText : 'global', support: 0, docIds: [], replyKeys: new Set() }; g.scopes.set(scopeKey, sc); }
+      sc.support += support;
+      if (!sc.docIds.includes(doc.id)) sc.docIds.push(doc.id);
+      sc.replyKeys.add(replyKey);
+    }
+    const out = [];
+    for (const g of byInput.values()) {
+      if (g.variants.size < 2) continue;
+      const variants = [];
+      for (const v of g.variants.values()) {
+        const scopes = [...v.scopes.entries()].map(([scopeKey, info]) => ({
+          scopeKey: scopeKey || 'global', rawScopeKey: scopeKey, scopeText: scopeKey ? (g.scopes.get(scopeKey)?.scopeText || scopeKey) : 'global',
+          support: info.support, docIds: info.docIds.slice()
+        }));
+        const support = [...v.docs.values()].reduce((n, d) => n + d.support, 0);
+        variants.push({
+          replyKey: v.replyKey, reply: v.reply, support, docIds: [...v.docs.keys()],
+          scopes, scopeKeys: scopes.map(s => s.scopeKey)
+        });
+      }
+      variants.sort((a, b) => b.support - a.support || a.replyKey.localeCompare(b.replyKey));
+      const genuine = [];
+      for (const sc of g.scopes.values()) {
+        if (sc.replyKeys.size < 2) continue;
+        const scopedVariants = [];
+        for (const v of g.variants.values()) {
+          const info = v.scopes.get(sc.scopeKey);
+          if (!info || info.support <= 0) continue;
+          scopedVariants.push({ replyKey: v.replyKey, reply: v.reply, support: info.support, docIds: info.docIds.slice() });
+        }
+        scopedVariants.sort((a, b) => b.support - a.support || a.replyKey.localeCompare(b.replyKey));
+        const total = scopedVariants.reduce((n, x) => n + x.support, 0);
+        const minSupport = Math.min(...scopedVariants.map(x => x.support));
+        const minorityShare = minSupport / Math.max(1, total);
+        const resolved = minorityShare < 0.2;
+        genuine.push({
+          scopeKey: sc.scopeKey || 'global', rawScopeKey: sc.scopeKey, scopeText: sc.scopeKey ? sc.scopeText : 'global',
+          variants: scopedVariants, support: total, docIds: sc.docIds.slice(),
+          resolved, status: resolved ? 'resolved' : 'unresolved',
+          minorityShare: +minorityShare.toFixed(4), uncertainty: +(2 * minorityShare).toFixed(4), retained: true
+        });
+      }
+      genuine.sort((a, b) => (a.scopeKey === 'global' ? -1 : 0) - (b.scopeKey === 'global' ? -1 : 0) || b.support - a.support);
+      const exceptions = [];
+      for (let i = 0; i < variants.length; i++) {
+        for (let j = i + 1; j < variants.length; j++) {
+          const A = variants[i], B = variants[j];
+          const shared = A.scopeKeys.filter(k => B.scopeKeys.includes(k));
+          if (shared.length) continue;
+          if (A.scopeKeys.every(k => k === 'global') && B.scopeKeys.every(k => k === 'global')) continue;
+          exceptions.push({
+            variants: [A.replyKey, B.replyKey], scopes: [A.scopeKeys.slice(), B.scopeKeys.slice()],
+            docIds: [...new Set([...A.docIds, ...B.docIds])],
+            scopeTexts: [A.scopes.map(s => s.scopeText), B.scopes.map(s => s.scopeText)]
+          });
+        }
+      }
+      const kind = genuine.length && exceptions.length ? 'mixed-conflict-and-exception' : genuine.length ? 'genuine-conflict' : 'contextual-exception';
+      const unresolved = genuine.some(x => x.status === 'unresolved');
+      const status = genuine.length ? (unresolved ? 'unresolved' : 'resolved') : 'contextual-exception';
+      const docIds = [...new Set(variants.flatMap(v => v.docIds))];
+      const group = {
+        id: '', inputKey: g.inputKey, input: g.input, kind, status, comparable: genuine.length > 0, retained: true,
+        uncertainty: genuine.length ? Math.max(...genuine.map(x => x.uncertainty)) : 0,
+        genuine, exceptions, variants: variants.map(v => ({
+          replyKey: v.replyKey, reply: v.reply, support: v.support, docIds: v.docIds.slice(),
+          scopes: v.scopes.map(s => ({ ...s, scopeKeys: undefined }))
+        })), docIds, scopeCount: g.scopes.size
+      };
+      out.push(group);
+    }
+    out.sort((a, b) => (b.genuine.length ? 1 : 0) - (a.genuine.length ? 1 : 0) || a.inputKey.localeCompare(b.inputKey));
+    out.forEach((g, i) => { g.id = 'ctr_' + (i + 1); this._contradictionByInput.set(g.inputKey, g); });
+    this.contradictions = out.slice(0, 120);
+    return this.contradictions;
+  }
+
+  contradictionProfile(inputKeys, prevKeys = []) {
+    if (!this.features.contradictionDetection) {
+      return { mode: 'off', active: false, inputKey: null, groupId: null, kind: null, genuine: [], unresolved: false, resolved: false, uncertainty: 0, contextual: null, variants: [], maxSupport: 0 };
+    }
+    this.ensureContradictions();
+    const inputKey = this._normalizeContentKey(inputKeys);
+    const group = this._contradictionByInput.get(inputKey);
+    if (!group) return { mode: 'scoped', active: false, inputKey, groupId: null, kind: null, genuine: [], unresolved: false, resolved: false, uncertainty: 0, contextual: null, variants: [], maxSupport: 0 };
+    const prevContent = (prevKeys || []).filter(k => this._isLexicalKey(k));
+    let scopeMatch = null;
+    if (prevContent.length) {
+      for (const sc of group.variants.flatMap(v => v.scopes)) {
+        if (sc.scopeKey === 'global' || sc.scopeKey === '') continue;
+        const scopeToks = this.keyList(sc.scopeText).filter(k => this._isLexicalKey(k));
+        const sim = this.contextSimilarity(prevKeys, scopeToks);
+        if (sim >= 0.34 && (!scopeMatch || sim > scopeMatch.match || (sim === scopeMatch.match && sc.support > scopeMatch.support))) {
+          scopeMatch = { scopeKey: sc.scopeKey, scopeText: sc.scopeText, match: +sim.toFixed(4), support: sc.support };
+        }
+      }
+    }
+    const genuine = group.genuine.filter(g => g.rawScopeKey === '' || !prevContent.length || (scopeMatch && scopeMatch.scopeKey === g.scopeKey));
+    let contextual = null;
+    if (scopeMatch && group.exceptions.length) {
+      const matchedRaw = scopeMatch.scopeKey === 'global' ? '' : scopeMatch.scopeKey;
+      const allowedKeys = [], otherKeys = [], scopedVariants = [];
+      for (const v of group.variants) {
+        const inScope = v.scopes.find(s => (s.rawScopeKey ?? (s.scopeKey === 'global' ? '' : s.scopeKey)) === matchedRaw);
+        if (inScope) { allowedKeys.push(v.replyKey); scopedVariants.push({ replyKey: v.replyKey, reply: v.reply, support: inScope.support, docIds: inScope.docIds.slice() }); }
+        else otherKeys.push(v.replyKey);
+      }
+      contextual = {
+        active: allowedKeys.length > 0, scopeKey: scopeMatch.scopeKey, scopeText: scopeMatch.scopeText,
+        match: scopeMatch.match, allowedKeys, otherKeys, variants: scopedVariants,
+        scopes: [...new Set(group.variants.flatMap(v => v.scopes.map(s => s.scopeText)))].slice(0, 12)
+      };
+    }
+    const unresolved = genuine.some(g => g.status === 'unresolved');
+    const resolved = genuine.length > 0 && !unresolved;
+    const uncertainty = genuine.length ? Math.max(...genuine.map(g => g.uncertainty)) : 0;
+    const maxSupport = Math.max(...group.variants.map(v => v.support));
+    return {
+      mode: 'scoped', active: genuine.length > 0 || !!(contextual && contextual.active),
+      inputKey, groupId: group.id, kind: group.kind, genuine, unresolved, resolved, uncertainty: +uncertainty.toFixed(4),
+      contextual, maxSupport,
+      variants: group.variants.map(v => ({ replyKey: v.replyKey, reply: v.reply, support: v.support, docIds: v.docIds.slice(), scopes: v.scopes.map(s => ({ ...s })) }))
+    };
+  }
+
+  contradictionCandidate(candidateKeys, profile) {
+    if (!profile || profile.mode === 'off' || !profile.active) return null;
+    const ckey = this._normalizeContentKey(candidateKeys);
+    const variant = profile.variants.find(v => v.replyKey === ckey);
+    if (!variant) return null;
+    let factor = 1;
+    const info = {
+      factor: 1, matched: true, replyKey: ckey, reply: variant.reply, support: variant.support,
+      maxSupport: profile.maxSupport, kind: profile.kind, status: null, phase: null, scopeFit: null
+    };
+    if (profile.unresolved && profile.genuine.length) {
+      const g = profile.genuine[0];
+      const maxS = Math.max(...g.variants.map(x => x.support));
+      const mine = g.variants.find(x => x.replyKey === ckey)?.support ?? variant.support;
+      factor = Math.min(1.8, Math.sqrt(maxS / Math.max(1, mine)));
+      info.status = g.status;
+      info.uncertainty = g.uncertainty;
+      info.phase = 'balancing';
+      info.balanceFactor = +factor.toFixed(3);
+    } else if (profile.resolved && profile.genuine.length) {
+      const g = profile.genuine[0];
+      const maxS = Math.max(...g.variants.map(x => x.support), variant.support);
+      const mine = g.variants.find(x => x.replyKey === ckey)?.support ?? variant.support;
+      factor = 0.85 + 0.35 * (mine / Math.max(1, maxS));
+      info.status = 'resolved';
+      info.uncertainty = g.uncertainty;
+      info.phase = 'resolved';
+      info.balanceFactor = +factor.toFixed(3);
+    }
+    if (profile.contextual && profile.contextual.active) {
+      if (profile.contextual.allowedKeys.includes(ckey)) {
+        factor *= 1 + 0.4 * profile.contextual.match;
+        info.scopeFit = 'matched';
+      } else if (profile.contextual.otherKeys.includes(ckey)) {
+        factor *= 0.55;
+        info.scopeFit = 'mismatched';
+      }
+      info.scopeKey = profile.contextual.scopeKey;
+      info.scopeMatch = profile.contextual.match;
+    }
+    info.factor = +factor.toFixed(4);
+    return info;
+  }
+
+  contradictionSummary(inputKeys = [], prevKeys = []) {
+    if (!this.features.contradictionDetection) {
+      return { mode: 'off', groupCount: 0, genuineCount: 0, exceptionCount: 0, unresolvedCount: 0, resolvedCount: 0, groups: [], active: null, profile: null };
+    }
+    this.ensureContradictions();
+    const profile = this.contradictionProfile(inputKeys, prevKeys);
+    const genuineScopes = this.contradictions.flatMap(g => g.genuine);
+    return {
+      mode: 'scoped', groupCount: this.contradictions.length,
+      genuineCount: this.contradictions.filter(g => g.genuine.length > 0).length,
+      exceptionCount: this.contradictions.filter(g => g.exceptions.length > 0 && g.genuine.length === 0).length,
+      unresolvedCount: genuineScopes.filter(g => g.status === 'unresolved').length,
+      resolvedCount: genuineScopes.filter(g => g.status === 'resolved').length,
+      groups: this.contradictions.slice(0, 12).map(g => ({
+        id: g.id, inputKey: g.inputKey, input: g.input, kind: g.kind, status: g.status, comparable: g.comparable,
+        retained: g.retained, uncertainty: g.uncertainty, docIds: g.docIds.slice(),
+        genuine: g.genuine.map(x => ({
+          scopeKey: x.scopeKey, scopeText: x.scopeText, status: x.status, resolved: x.resolved,
+          uncertainty: x.uncertainty, minorityShare: x.minorityShare, support: x.support, docIds: x.docIds.slice(),
+          variants: x.variants.map(v => ({ replyKey: v.replyKey, reply: v.reply, support: v.support, docIds: v.docIds.slice() }))
+        })),
+        exceptions: g.exceptions.map(x => ({ variants: x.variants.slice(), scopes: x.scopes.map(s => s.slice()), docIds: x.docIds.slice(), scopeTexts: x.scopeTexts.map(s => s.slice()) })),
+        variants: g.variants.map(v => ({
+          replyKey: v.replyKey, reply: v.reply, support: v.support, docIds: v.docIds.slice(),
+          scopes: v.scopes.map(s => ({ scopeKey: s.scopeKey, scopeText: s.scopeText, support: s.support, docIds: s.docIds.slice() }))
+        }))
+      })),
+      active: profile.active ? {
+        groupId: profile.groupId, inputKey: profile.inputKey, kind: profile.kind, mode: profile.mode,
+        unresolved: profile.unresolved, resolved: profile.resolved, uncertainty: profile.uncertainty,
+        genuine: profile.genuine.map(g => ({ scopeKey: g.scopeKey, status: g.status, uncertainty: g.uncertainty, support: g.support, variants: g.variants.map(v => ({ replyKey: v.replyKey, support: v.support })) })),
+        contextual: profile.contextual ? { active: profile.contextual.active, scopeKey: profile.contextual.scopeKey, scopeText: profile.contextual.scopeText, match: profile.contextual.match, allowedKeys: profile.contextual.allowedKeys.slice(), otherKeys: profile.contextual.otherKeys.slice() } : null
+      } : null,
+      profile: {
+        mode: profile.mode, active: profile.active, inputKey: profile.inputKey, groupId: profile.groupId, kind: profile.kind,
+        unresolved: profile.unresolved, resolved: profile.resolved, uncertainty: profile.uncertainty,
+        variants: profile.variants.map(v => ({ replyKey: v.replyKey, reply: v.reply, support: v.support, docIds: v.docIds.slice() })),
+        contextual: profile.contextual
+      }
+    };
+  }
+
   // --- feature 10: analogical mapping ------------------------------------
   // Documents with the same input/output lengths and surface-identity mapping
   // shape are aligned even when their reply literal words differ. A schema
@@ -694,6 +942,8 @@ export class LanguageModel {
         if (schema.docIds.includes(target.doc.id)) continue;
         // Target clusters use their own literal words at closed source positions
         // and in non-mapped reply positions; open positions keep source openness.
+        const targetClusterSize = group.filter(v => v.replySkeletonKey === target.replySkeletonKey).length;
+        if (targetClusterSize >= schema.support) continue;
         const pattern = [];
         const alignments = [];
         for (let i = 0; i < target.ik.length; i++) {
@@ -708,6 +958,9 @@ export class LanguageModel {
             }
           }
         }
+        // An analogical frame needs structural literal anchors from the target;
+        // a pattern made only of open slots would match arbitrary inputs.
+        if (!pattern.some(p => p.type === 'literal')) continue;
         const replyText = target.doc.rec.reply;
         const parts = [];
         let cursor = 0;
@@ -729,7 +982,6 @@ export class LanguageModel {
           }
         }
         const openPositions = pattern.map((p, i) => p.type === 'open' ? i : -1).filter(i => i >= 0);
-        const targetClusterSize = group.filter(v => v.replySkeletonKey === target.replySkeletonKey).length;
         const uncertainty = {
           level: targetClusterSize < 2 ? 'high' : 'moderate',
           reason: targetClusterSize < 2 ? 'single-example-target-cluster' : 'smaller-target-cluster',
@@ -740,6 +992,7 @@ export class LanguageModel {
           sourceDocIds: schema.docIds.slice(), sourceSupport: schema.support,
           targetDocIds: [target.doc.id], targetSupport: targetClusterSize, targetDocId: target.doc.id,
           shapeKey: schema.shapeKey, pattern, replyParts: parts, openPositions, alignments, uncertainty,
+          targetInputKeys: target.ik.slice(),
           mappingPairs: schema.mappingPairs, inputLen: schema.inputLen, replyLen: schema.replyLen,
           patternText: pattern.map(p => p.type === 'literal' ? p.key : '_').join(' '),
           replyText: target.replySkeletonKeys.map(k => k === '*' ? '*' : k).join(' ')
@@ -1090,6 +1343,9 @@ export class LanguageModel {
       if (g.records.length < 2) continue;
       const support = g.records.length;
       const mappedPos = new Set(g.mapping.map(m => m.inputPos));
+      // Latent roles need at least one non-mapped position to act as an anchor
+      // or argument role; a fully mapped pattern has no latent role content.
+      if (mappedPos.size === g.inputLen) continue;
       const allKeys = new Set();
       for (const r of g.records) for (const k of r.ik) allKeys.add(k);
       const roles = [];
@@ -1173,6 +1429,15 @@ export class LanguageModel {
           // Swapped-role control: this key was only ever observed in a
           // different role of this frame, so the open role does not accept it.
           ok = false; break;
+        } else if ((role.kind === 'mapped-argument' || role.kind === 'open-role') && !role.keys.includes(k) && this.features.conceptAbstraction && role.keys.length) {
+          // Class conflict: a novel key whose learned abstract class disagrees
+          // with every known filler of the role is rejected by the role.
+          let sum = 0, n = 0;
+          for (const v of role.keys.slice(0, 12)) {
+            const fit = this.abstractionFit(v, k);
+            if (fit !== 0) { sum += fit; n++; }
+          }
+          if (n > 0 && sum / n < -0.5) { ok = false; break; }
         }
         roles.push({
           roleId: role.roleId, inputPos: role.inputPos, kind: role.kind, role: role.role, key: k,

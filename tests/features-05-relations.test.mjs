@@ -64,6 +64,9 @@ test('held-out object filler is answered only when typed relations are on', () =
 
   const offBrain = trained();
   offBrain.setFeature('typedRelations', false);
+  // Feature 08's latent roles learn the same two-predicate skeleton; disable
+  // it in this ablation so the test isolates feature 05's contribution.
+  offBrain.setFeature('latentRoles', false);
   for (let seed = 1; seed <= 8; seed++) {
     const { msg, brain: rb } = run(offBrain, 'kavo passes vemi', seed);
     if (msg.text === 'vemi smiles') offHit++;

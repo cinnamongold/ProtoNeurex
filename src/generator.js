@@ -84,6 +84,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   const senseProfile = typeof language.senseProfile === 'function'
     ? language.senseProfile(inputKeys, prevKeys)
     : null;
+  const contradictionProfile = typeof language.contradictionProfile === 'function'
+    ? language.contradictionProfile(inputKeys, prevKeys)
+    : null;
   const neuralCtx = neuralContext(neural, inputIds, { mode: neuralMode, seed });
   const activity = neuralCtx.activity;
   const rng = makeRng(seed >>> 0);
@@ -191,12 +194,21 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     if (!sig) return;
     if (seenText.has(sig)) {
       const prev = seenText.get(sig);
-      // Keep the strongest base score, merge provenance.
+      // Keep the strongest base score, merge provenance and structured
+      // evidence from later routes to the same reply.
       if (base > prev.base) prev.base = base;
       for (const id of experienceIds) if (id && !prev.experienceIds.includes(id)) prev.experienceIds.push(id);
       if (extra.origin && !prev.origins.includes(extra.origin)) prev.origins.push(extra.origin);
       if (extra.approximations) for (const a of extra.approximations) if (!prev.approximations.some(x => x.input === a.input && x.matched === a.matched)) prev.approximations.push(a);
       if (extra.paths) for (const p of extra.paths) if (!prev.paths.some(x => x.to === p.to && x.from === p.from)) prev.paths.push(p);
+      if (extra.applied?.length) {
+        for (const a of extra.applied) {
+          if (!prev.appliedCorrections.some(x => x.id === a.id)) prev.appliedCorrections.push(a);
+          if (a.id && !prev.correctionRuleIds.includes(a.id)) prev.correctionRuleIds.push(a.id);
+        }
+      }
+      if (extra.correctionRuleIds) for (const id of extra.correctionRuleIds) if (!prev.correctionRuleIds.includes(id)) prev.correctionRuleIds.push(id);
+      if ((extra.baseRelevance ?? 0) > prev.baseRelevance) prev.baseRelevance = extra.baseRelevance;
       return;
     }
     const entry = {
@@ -256,6 +268,28 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     }
   }
 
+  // 2c. Typed relationships: after related examples share a reply skeleton and
+  // substitution map, closed input positions are typed anchors and the open
+  // object slot can be filled by a new member. This runs before the later
+  // feature routes so a relation keeps its own structured evidence when
+  // another route proposes the same reply text.
+  if (typeof language.matchRelations === 'function') {
+    for (const { relation, closed, released, classFit = 0 } of language.matchRelations(inputKeys)) {
+      const text = language.applyRelation(relation, inputKeys, segByKey);
+      const topRel = focus[0]?.score || 0;
+      const relClassFactor = classFit > 0 ? 1 + cfg.abstractionGain * classFit : (classFit < 0 ? Math.max(0.35, 1 - cfg.abstractionGain * 0.5 * Math.abs(classFit)) : 1);
+      const base = (1.05 + 0.15 * Math.log1p(relation.support) + 0.1 * closed) * (1 + cfg.relationGain) * relClassFactor;
+      push(text, 'analogy', base, relation.docIds, {
+        origin: 'relation', baseRelevance: topRel, abstractionFit: classFit,
+        relation: {
+          id: relation.id, anchors: closed, support: relation.support, abstractionFit: +classFit.toFixed(2),
+          slots: relation.slots.map(s => ({ inputPos: s.inputPos, role: s.role, replyPositions: s.replyPositions.slice(), released: released.includes(s.inputPos) })),
+          docIds: relation.docIds.slice(0, 6), inputPattern: relation.inputPattern, replyPattern: relation.replyPattern
+        }
+      });
+    }
+  }
+
   // 2b2. Hierarchical phrase frames: learned phrase units are placed into a
   // generalized sentence pattern and expanded with learned followers.
   if (typeof language.matchPhraseFrames === 'function') {
@@ -278,7 +312,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   if (typeof language.matchLatentRoles === 'function') {
     for (const m of language.matchLatentRoles(inputKeys, { surfaceByKey: segByKey })) {
       const topRel = focus[0]?.score || 0;
-      const base = (1.05 + 0.15 * Math.log1p(m.frame.support) + 0.08 * m.openPositions.length) * (1 + cfg.roleGain);
+      const base = (1.0 + 0.1 * Math.log1p(m.frame.support) + 0.05 * m.openPositions.length) * (1 + 0.35 * cfg.roleGain);
       push(m.text, 'analogy', base, m.frame.docIds, {
         origin: 'latent-role', baseRelevance: topRel,
         role: {
@@ -297,7 +331,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   if (typeof language.matchAgreement === 'function') {
     for (const m of language.matchAgreement(inputKeys, { surfaceByKey: segByKey })) {
       const topRel = focus[0]?.score || 0;
-      const base = (1.05 + 0.15 * Math.log1p(m.frame.support) + 0.1 * m.dependencies.length) * (1 + cfg.agreementGain);
+      const base = (1.05 + 0.15 * Math.log1p(m.frame.support) + 0.1 * m.dependencies.length) * (1 + 0.35 * cfg.agreementGain);
       push(m.text, 'analogy', base, m.frame.docIds, {
         origin: 'agreement-frame', baseRelevance: topRel,
         agreement: {
@@ -314,7 +348,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   if (typeof language.matchAnalogies === 'function') {
     for (const m of language.matchAnalogies(inputKeys, { surfaceByKey: segByKey })) {
       const topRel = focus[0]?.score || 0;
-      const base = (1.05 + 0.15 * Math.log1p(m.frame.sourceSupport) + 0.08 * m.alignment.openPositions.length) * (1 + cfg.analogyGain);
+      const literalCount = (m.frame.pattern || []).filter(p => p.type === 'literal').length;
+      const base = (1.0 + 0.12 * Math.log1p(m.frame.sourceSupport) + 0.05 * m.alignment.openPositions.length + 0.08 * literalCount) * (1 + 0.12 * cfg.analogyGain);
       push(m.text, 'analogy', base, [...m.frame.sourceDocIds, ...m.frame.targetDocIds], {
         origin: 'analogical-map', baseRelevance: topRel,
         analogy: {
@@ -322,26 +357,6 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
           targetDocIds: m.frame.targetDocIds.slice(0, 6), sourceSupport: m.frame.sourceSupport, targetSupport: m.frame.targetSupport,
           patternText: m.frame.patternText, replyText: m.frame.replyText, mappingPairs: m.frame.mappingPairs,
           alignment: m.alignment, uncertainty: m.uncertainty, matched: m.matched
-        }
-      });
-    }
-  }
-
-  // 2c. Typed relationships: after related examples share a reply skeleton and
-  // substitution map, closed input positions are typed anchors and the open
-  // object slot can be filled by a new member.
-  if (typeof language.matchRelations === 'function') {
-    for (const { relation, closed, released, classFit = 0 } of language.matchRelations(inputKeys)) {
-      const text = language.applyRelation(relation, inputKeys, segByKey);
-      const topRel = focus[0]?.score || 0;
-      const relClassFactor = classFit > 0 ? 1 + cfg.abstractionGain * classFit : (classFit < 0 ? Math.max(0.35, 1 - cfg.abstractionGain * 0.5 * Math.abs(classFit)) : 1);
-      const base = (1.05 + 0.15 * Math.log1p(relation.support) + 0.1 * closed) * (1 + cfg.relationGain) * relClassFactor;
-      push(text, 'analogy', base, relation.docIds, {
-        origin: 'relation', baseRelevance: topRel, abstractionFit: classFit,
-        relation: {
-          id: relation.id, anchors: closed, support: relation.support, abstractionFit: +classFit.toFixed(2),
-          slots: relation.slots.map(s => ({ inputPos: s.inputPos, role: s.role, replyPositions: s.replyPositions.slice(), released: released.includes(s.inputPos) })),
-          docIds: relation.docIds.slice(0, 6), inputPattern: relation.inputPattern, replyPattern: relation.replyPattern
         }
       });
     }
@@ -562,6 +577,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     c.sense = senseProfile && typeof language.senseScoreForProfile === 'function'
       ? language.senseScoreForProfile(keys, senseProfile)
       : 0;
+    c.contradiction = typeof language.contradictionCandidate === 'function'
+      ? language.contradictionCandidate(keys, contradictionProfile)
+      : null;
     c.repetition = repetitionFactor(signature(c.text), recentSigs, { maxPenalty: cfg.maxPenalty, penaltyWindow: cfg.penaltyWindow });
     c.relevance = c.relevanceScore ?? 0;
     // One covered input key is ordinary alignment; only extra concepts that
@@ -575,10 +593,11 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       * correctionFactor
       * (1 + 0.22 * c.context)
       * (1 + cfg.senseGain * c.sense)
+      * (c.contradiction?.factor ?? 1)
       * (1 + cfg.phraseGain * (c.phrase ? 1.8 : 0))
-      * (1 + cfg.roleGain * (c.role ? 0.3 : 0))
-      * (1 + cfg.agreementGain * (c.agreement ? 0.35 : 0))
-      * (1 + cfg.analogyGain * (c.analogy ? 0.35 : 0))
+      * (1 + cfg.roleGain * (c.role ? 0.1 : 0))
+      * (1 + cfg.agreementGain * (c.agreement ? 0.2 : 0))
+      * (1 + cfg.analogyGain * (c.analogy ? 0.1 : 0))
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
   }
@@ -590,7 +609,10 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   const pool = candidates.slice(0, cfg.selectionPool);
   const top = pool[0].final;
   const topMargin = pool.length > 1 ? (top - pool[1].final) / (top || 1) : 1;
-  const ambiguous = pool.length > 1 && topMargin < 0.12 && signature(pool[0].text) !== signature(pool[1].text);
+  const unresolvedConflict = !!(contradictionProfile?.active && contradictionProfile.unresolved);
+  const poolVariantKeys = new Set(pool.map(c => c.contradiction?.matched ? c.contradiction.replyKey : null).filter(Boolean));
+  const conflicted = unresolvedConflict && poolVariantKeys.size >= 2;
+  const ambiguous = (pool.length > 1 && topMargin < 0.12 && signature(pool[0].text) !== signature(pool[1].text)) || conflicted;
   let chosen = pool[0];
   let chosenIndex = 0, chosenProbability = 1;
   // Evidence confidence lowers exploration temperature: strong guidance or
@@ -607,7 +629,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   const roleStrength = pool[0].role ? 1 : 0;
   const agreementStrength = pool[0].agreement ? 1 : 0;
   const analogyStrength = pool[0].analogy ? 1 : 0;
-  const confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength));
+  let confidence = Math.max(0, Math.min(1, 0.45 * guideMag + 0.8 * alignMag + 0.8 * senseStrength + 0.7 * relationStrength + 0.5 * bindingStrength + 0.5 * phraseStrength + 0.6 * roleStrength + 0.6 * agreementStrength + 0.6 * analogyStrength));
+  if (conflicted) confidence = Math.max(0, confidence - 0.5 * Math.max(0.2, contradictionProfile.uncertainty || 0.5));
+  else if (unresolvedConflict) confidence = Math.max(0, confidence - 0.15);
   const temp = Math.max(0.07, cfg.selectionTemperature * Math.exp(-3 * confidence));
   if (pool.length > 1) {
     const weights = pool.map((c, i) => Math.exp((c.final - top) / temp) / (1 + i * 0.08));
@@ -625,6 +649,12 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     selection: {
       poolSize: pool.length, chosenIndex, chosenProbability: +chosenProbability.toFixed(4),
       temperature: +temp.toFixed(4), confidence: +confidence.toFixed(4), ambiguous, topMargin: +topMargin.toFixed(4),
+      conflicted, variantsInPool: poolVariantKeys.size,
+      contradiction: contradictionProfile && contradictionProfile.active ? {
+        groupId: contradictionProfile.groupId, kind: contradictionProfile.kind,
+        unresolved: contradictionProfile.unresolved, resolved: contradictionProfile.resolved,
+        uncertainty: contradictionProfile.uncertainty, scope: contradictionProfile.contextual ? contradictionProfile.contextual.scopeKey : null
+      } : null,
       pool: pool.map(c => ({ text: c.text, final: +c.final.toFixed(4) }))
     },
     retrieval: { broadened, indirect: indirectEvidence.slice(0, 6), scoredDocs: scoredDocs.length },
@@ -640,6 +670,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     agreements: typeof language.agreementSummary === 'function' ? language.agreementSummary(inputKeys) : null,
     analogies: typeof language.analogySummary === 'function' ? language.analogySummary(inputKeys) : null,
     paths: typeof language.multiHopSummary === 'function' ? language.multiHopSummary(inputKeys) : null,
+    contradictions: typeof language.contradictionSummary === 'function' ? language.contradictionSummary(inputKeys, prevKeys) : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),
