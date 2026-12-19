@@ -124,7 +124,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     }
     const entry = {
       text: clean, kind, base, experienceIds: [...new Set(experienceIds.filter(Boolean))],
-      origins: [extra.origin || kind], verbatim: storedSigs.has(sig), tokenIds: clipTokens(tokenizer.segment(clean, { learn: false }).map(t => t.id))
+      origins: [extra.origin || kind], verbatim: storedSigs.has(sig), tokenIds: clipTokens(tokenizer.segment(clean, { learn: false }).map(t => t.id)),
+      appliedCorrections: extra.applied || [], correctionRuleIds: extra.correctionRuleIds || []
     };
     seenText.set(sig, entry);
     candidates.push(entry);
@@ -248,6 +249,27 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     push(chain.text, 'generated', 0.5 + 0.3 * (focus[0]?.score || 0), sources, { origin: 'transitions' });
   }
 
+  // 5b. Apply learned correction rewrites (bounded) to every candidate built so
+  // far, so a correction can transfer to new inputs through any structure.
+  if (language.editRules?.length) {
+    const baseCount = candidates.length;
+    for (let i = 0; i < baseCount; i++) {
+      const c = candidates[i];
+      const res = language.applyEditRules(c.text);
+      if (!res.applied.length) continue;
+      const ruleExps = [];
+      for (const a of res.applied) {
+        const rule = language.editRules.find(r => r.id === a.id);
+        if (rule) ruleExps.push(...rule.experiences);
+      }
+      const conf = Math.max(...res.applied.map(a => a.confidence || 0));
+      push(res.text, 'edited', c.base * (0.85 + 0.12 * conf), [...c.experienceIds, ...ruleExps], {
+        origin: 'correction-rule', applied: res.applied,
+        correctionRuleIds: res.applied.map(a => a.id)
+      });
+    }
+  }
+
   if (!candidates.length) {
     return {
       status: 'cannot-construct', chosen: null, candidates: [], seed,
@@ -262,10 +284,22 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     const keys = language.keyList(c.text);
     c.neuralAlignment = neuralAlignIds(c.tokenIds);
     c.guidance = language.guidanceScore(keys, guidanceKeys);
+    // Correction evidence: boosts corrected forms that match learned scope
+    // and discourages the mistaken form in the same scope (never a ban).
+    let corr = { score: 0, matches: [], mistakes: [] };
+    if (typeof language.correctionEvidence === 'function') {
+      try { corr = language.correctionEvidence(c.text); } catch { /* keep base */ }
+    }
+    const appliedBoost = (c.appliedCorrections || []).reduce((s, a) => s + 0.3 * (a.confidence || 0), 0);
+    c.correction = Math.max(-1, Math.min(1.5, corr.score + appliedBoost));
+    c.correctionEvidence = { applied: c.appliedCorrections || [], matches: corr.matches, mistakes: corr.mistakes };
+    const correctionFactor = Math.max(0.4, Math.min(1.8, 1 + 0.5 * c.correction));
     c.repetition = repetitionFactor(signature(c.text), recentSigs, { maxPenalty: cfg.maxPenalty, penaltyWindow: cfg.penaltyWindow });
+    c.relevance = c.relevanceScore ?? 0;
     c.final = c.base
       * (1 + 0.6 * c.neuralAlignment * (neuralMode === 'off' ? 0 : cfg.neuralGain))
       * (1 + cfg.guidanceGain * c.guidance)
+      * correctionFactor
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
   }

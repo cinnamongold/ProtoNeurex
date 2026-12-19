@@ -3,6 +3,7 @@
 // double-count and no second copy of user knowledge exists.
 
 import { BOS_ID, EOS_ID, UNK_ID } from './tokenizer.js';
+import { extractRewriteRules, alignmentTokens } from './differential.js';
 
 export class LanguageModel {
   constructor(tokenizer) {
@@ -24,6 +25,8 @@ export class LanguageModel {
     this.guidanceDocs = new Map();  // guidance key -> Set(experience id)
     this.equivParent = new Map();   // canonical surface key -> parent key
     this.vocabKeys = new Set();     // canonical reply/input keys observed
+    this.editRules = [];            // learned differential rewrite evidence
+    this.correctionStats = { corrections: 0, rules: 0, minor: 0, major: 0, punctuation: 0 };
     this.totals = { experiences: 0, replyTokens: 0, templates: 0, guidanceRecords: 0 };
   }
 
@@ -63,6 +66,29 @@ export class LanguageModel {
     return out;
   }
 
+  // Same tokenization as tokens(), with surface offsets and canonical keys.
+  tokensWithOffsets(text) {
+    const str = String(text ?? '');
+    const out = [];
+    for (const m of str.matchAll(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*|[^\p{L}\p{N}]+/gu)) {
+      const chunk = m[0];
+      const base = m.index ?? 0;
+      if (/^[\p{L}\p{N}]/u.test(chunk)) {
+        const known = this.tokenizer.byText.get(chunk);
+        out.push({ id: known ? known.id : UNK_ID, text: chunk, key: this.canonKey(chunk), start: base, end: base + chunk.length });
+      } else {
+        let filled = 0;
+        for (const t of this.tokenizer.segment(chunk, { learn: false })) {
+          const s = base + (Number.isInteger(t.start) ? t.start : filled);
+          const e = base + (Number.isInteger(t.end) ? t.end : filled + t.text.length);
+          out.push({ id: t.id, text: t.text, key: this.canonKey(t.text), start: s, end: e });
+          filled += t.text.length;
+        }
+      }
+    }
+    return out;
+  }
+
   keyList(text) {
     return this.tokens(text).map(t => t.key);
   }
@@ -95,10 +121,220 @@ export class LanguageModel {
       byPattern.get(tpl.pattern).add(tpl.experienceId);
     }
     for (const tpl of this.templates) tpl.patternSupport = byPattern.get(tpl.pattern).size;
+    this._buildEditRules(records);
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
     this.totals.guidanceRecords = this.docs.filter(d => d.guidanceKeys.length).length;
     return this;
+  }
+
+  // --- differential correction evidence ---------------------------------
+  // Group rewrite evidence by old->new surface change. Repeated evidence from
+  // different experiences promotes a context anchor to unconstrained; rare or
+  // single evidence stays contextual. Inverse rules are flagged as uncertain.
+  _buildEditRules(records) {
+    const groups = new Map();
+    const stats = { corrections: 0, rules: 0, minor: 0, major: 0, punctuation: 0 };
+    for (const rec of records) {
+      if (rec.kind === 'equivalence') continue;
+      const list = Array.isArray(rec.corrections) ? rec.corrections : [];
+      const seenInExp = new Set();
+      for (const entry of list) {
+        const analysis = entry && entry.analysis;
+        if (!analysis || !analysis.changed) continue;
+        stats.corrections++;
+        if (stats[analysis.magnitude] !== undefined) stats[analysis.magnitude]++;
+        for (const r of extractRewriteRules(analysis)) {
+          const key = r.oldKeys.join(' ') + '=>' + r.newKeys.join(' ');
+          const dedupe = rec.id + '|' + key;
+          if (seenInExp.has(dedupe)) continue;
+          seenInExp.add(dedupe);
+          let g = groups.get(key);
+          if (!g) {
+            g = {
+              key, oldKeys: r.oldKeys.slice(), newKeys: r.newKeys.slice(),
+              oldText: r.oldText, newText: r.newText, kind: r.kind,
+              experiences: new Set(), contexts: [], magnitudes: new Set()
+            };
+            groups.set(key, g);
+          }
+          g.experiences.add(rec.id);
+          g.contexts.push({ left: r.left ?? null, right: r.right ?? null, expId: rec.id });
+          g.magnitudes.add(r.magnitude);
+        }
+      }
+    }
+    const rules = [];
+    const byOld = new Map();
+    let idx = 0;
+    for (const g of groups.values()) {
+      const lefts = new Set(g.contexts.map(c => (c.left === null ? '<s>' : c.left)));
+      const rights = new Set(g.contexts.map(c => (c.right === null ? '<e>' : c.right)));
+      const leftConstraint = lefts.size === 1 ? g.contexts[0].left : '*';
+      const rightConstraint = rights.size === 1 ? g.contexts[0].right : '*';
+      const count = g.experiences.size;
+      const rule = {
+        id: 'rule_' + (++idx), key: g.key, kind: g.kind,
+        oldKeys: g.oldKeys, newKeys: g.newKeys, oldText: g.oldText, newText: g.newText,
+        left: leftConstraint, right: rightConstraint,
+        count, experiences: [...g.experiences],
+        contexts: g.contexts.slice(0, 8),
+        magnitudes: [...g.magnitudes],
+        confidence: count / (count + 1),
+        specificity: (leftConstraint === '*' ? 0 : 1) + (rightConstraint === '*' ? 0 : 1),
+        conflicted: false
+      };
+      rules.push(rule);
+      if (!byOld.has(rule.oldKeys.join(' '))) byOld.set(rule.oldKeys.join(' '), []);
+      byOld.get(rule.oldKeys.join(' ')).push(rule);
+    }
+    for (const rule of rules) {
+      const inverse = byOld.get(rule.newKeys.join(' ')) || [];
+      if (inverse.some(r => r.oldKeys.join(' ') === rule.newKeys.join(' ') && r.newKeys.join(' ') === rule.oldKeys.join(' '))) {
+        rule.conflicted = true;
+        rule.confidence *= 0.6;
+      }
+    }
+    rules.sort((a, b) => b.confidence - a.confidence || b.specificity - a.specificity || b.oldKeys.length - a.oldKeys.length || a.key.localeCompare(b.key));
+    this.editRules = rules.slice(0, 64);
+    stats.rules = this.editRules.length;
+    this.correctionStats = stats;
+  }
+
+  _neighborKey(keys, from, dir) {
+    for (let k = from; k >= 0 && k < keys.length; k += dir) {
+      if (!/^\s+$/.test(keys[k])) return keys[k];
+    }
+    return null;
+  }
+
+  // Check context constraints for a rule applied at token range [i, j).
+  // Whitespace tokens are skipped so anchors are content tokens.
+  _ruleFits(keys, i, j, rule) {
+    if (rule.left !== '*') {
+      const left = this._neighborKey(keys, i - 1, -1);
+      if (rule.left === null) { if (left !== null) return false; }
+      else if (left !== rule.left) return false;
+    }
+    if (rule.right !== '*') {
+      const right = this._neighborKey(keys, j, 1);
+      if (rule.right === null) { if (right !== null) return false; }
+      else if (right !== rule.right) return false;
+    }
+    return true;
+  }
+
+  _findRuleMatch(tokens, rule) {
+    const keys = tokens.map(t => t.key);
+    const L = rule.oldKeys.length;
+    if (L === 0) {
+      // Insertion: anchor after a concrete left token, or before a concrete right token.
+      if (rule.left === null) return { i: 0, j: 0 };
+      if (rule.left !== '*') {
+        const idx = keys.indexOf(rule.left);
+        if (idx >= 0) return { i: idx + 1, j: idx + 1 };
+      }
+      if (rule.right !== null && rule.right !== '*') {
+        const idx = keys.indexOf(rule.right);
+        if (idx >= 0 && (rule.left === '*' || idx > 0)) return { i: idx, j: idx };
+      }
+      return null;
+    }
+    for (let i = 0; i + L <= keys.length; i++) {
+      let ok = true;
+      for (let k = 0; k < L; k++) if (keys[i + k] !== rule.oldKeys[k]) { ok = false; break; }
+      if (!ok) continue;
+      if (!this._ruleFits(keys, i, i + L, rule)) continue;
+      return { i, j: i + L };
+    }
+    return null;
+  }
+
+  // Apply learned rewrite rules to a text. Bounded: at most 3 edits, one per rule.
+  applyEditRules(text) {
+    let current = String(text ?? '');
+    const applied = [];
+    if (!this.editRules.length) return { text: current, applied };
+    for (let guard = 0; guard < 3; guard++) {
+      let did = false;
+      for (const rule of this.editRules) {
+        if (rule.kind === 'reorder') continue; // reorders are stored as structural evidence only
+        if (applied.some(a => a.id === rule.id)) continue;
+        if (rule.count < 2 && rule.left === '*' && rule.right === '*') continue; // single wildcard evidence is too weak
+        const tokens = this.tokensWithOffsets(current);
+        const match = this._findRuleMatch(tokens, rule);
+        if (!match) continue;
+        const { i, j } = match;
+        let start, end;
+        if (rule.oldKeys.length === 0) {
+          if (i === 0) start = 0;
+          else start = tokens[i - 1].end;
+          end = start;
+        } else {
+          start = tokens[i].start; end = tokens[j - 1].end;
+        }
+        if (!Number.isInteger(start) || !Number.isInteger(end)) continue;
+        let next = current.slice(0, start) + rule.newText + current.slice(end);
+        if (rule.oldKeys.length === 0 && rule.newText) {
+          // Keep word boundaries readable on insertion.
+          const before = current.slice(0, start), after = current.slice(end);
+          const addBefore = /[\p{L}\p{N}]$/u.test(before) && /^[\p{L}\p{N}]/u.test(rule.newText) ? ' ' : '';
+          const addAfter = /^[\p{L}\p{N}]/u.test(after) && /[\p{L}\p{N}]$/u.test(rule.newText) ? ' ' : '';
+          next = before + addBefore + rule.newText + addAfter + after;
+        } else if (rule.newText === '') {
+          // Collapse a doubled space left by deleting a whole word.
+          next = next.replace(/(\S) {2,}(\S)/g, '$1 $2');
+        }
+        if (next === current) continue;
+        current = next;
+        applied.push({ id: rule.id, kind: rule.kind, oldText: rule.oldText, newText: rule.newText, count: rule.count, confidence: +rule.confidence.toFixed(3) });
+        did = true;
+        break;
+      }
+      if (!did) break;
+    }
+    return { text: current, applied };
+  }
+
+  // Score evidence for a candidate: corrected forms raise the score, the
+  // mistaken form in a matching context lowers it. Never a hard ban.
+  correctionEvidence(text) {
+    let score = 0;
+    const matches = [], mistakes = [];
+    if (!this.editRules.length) return { score: 0, matches, mistakes };
+    const tokens = this.tokensWithOffsets(text);
+    const keys = tokens.map(t => t.key);
+    for (const rule of this.editRules) {
+      if (!rule.newKeys.length || rule.kind === 'reorder') continue;
+      // Corrected form present with matching evidence context?
+      for (let i = 0; i + rule.newKeys.length <= keys.length; i++) {
+        let ok = true;
+        for (let k = 0; k < rule.newKeys.length; k++) if (keys[i + k] !== rule.newKeys[k]) { ok = false; break; }
+        if (!ok) continue;
+        // Context anchors in the corrected form must match when a concrete
+        // anchor exists; wildcard and boundary rules stay as learned.
+        let ctxOk = true;
+        if (rule.left !== '*' && rule.left !== null) ctxOk = this._neighborKey(keys, i - 1, -1) === rule.left;
+        if (ctxOk && rule.right !== '*' && rule.right !== null) ctxOk = this._neighborKey(keys, i + rule.newKeys.length, 1) === rule.right;
+        if (!ctxOk) continue;
+        score += 0.5 * rule.confidence;
+        matches.push({ id: rule.id, from: rule.oldText, to: rule.newText, count: rule.count, confidence: +rule.confidence.toFixed(3) });
+        break;
+      }
+      // Mistaken old form still present in a matching context?
+      if (rule.oldKeys.length) {
+        for (let i = 0; i + rule.oldKeys.length <= keys.length; i++) {
+          let ok = true;
+          for (let k = 0; k < rule.oldKeys.length; k++) if (keys[i + k] !== rule.oldKeys[k]) { ok = false; break; }
+          if (!ok) continue;
+          if (!this._ruleFits(keys, i, i + rule.oldKeys.length, rule)) continue;
+          score -= 0.4 * rule.confidence;
+          mistakes.push({ id: rule.id, from: rule.oldText, to: rule.newText, count: rule.count, confidence: +rule.confidence.toFixed(3) });
+          break;
+        }
+      }
+    }
+    return { score: Math.max(-1, Math.min(1.5, score)), matches, mistakes };
   }
 
   _inc(map, key, weight) {

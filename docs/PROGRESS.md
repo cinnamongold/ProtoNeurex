@@ -15,7 +15,7 @@ git push -u origin HEAD
 ## Milestones
 
 - [x] M0: `.gitignore`, local Phase 1 commit, baseline measurement harness and baseline metrics.
-- [ ] M1: Differential learning from corrections (item 2).
+- [x] M1: Differential learning from corrections (item 2). New `src/differential.js`, stored analyses per correction in `corrections`, learned context-scoped rewrite rules, rewritten candidate variants and correction scoring. Tests in `tests/differential.test.mjs` (7). 61/61 pass.
 - [ ] M2: Guidance changes inference (item 4).
 - [ ] M3: Unfamiliar input and progressive inference (item 5).
 - [ ] M4: Generation engine, context, structure and reinforcement (items 6, 7, 8).
@@ -24,4 +24,4 @@ git push -u origin HEAD
 
 ## Next
 
-Write and run the baseline harness, then commit Phase 1.
+M2: guidance must change actual inference (guidance profile with evidence weights, scope, conflict and uncertainty, feature targets, construction bias, paired-brain tests).

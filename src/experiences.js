@@ -4,6 +4,7 @@
 // storage and never becomes dialogue or a retrievable reply.
 
 import { parseGuidance, guidanceText } from './guidance.js';
+import { analyzeCorrection } from './differential.js';
 
 export const EXPERIENCE_SCHEMA = 1;
 export const EXPERIENCE_LIMIT = 4096;
@@ -63,6 +64,7 @@ export class ExperienceStore {
       guidanceSource: guidanceText(parsed.guidance),
       context: { after: String(context || '') },
       revisions: [{ at: now, reply: dialogue, guidance: parsed.guidance, reason: 'taught' }],
+      corrections: [],
       provenance: { origin: source, createdAt: now, updatedAt: now },
       support: 1,
       confirmations: [now]
@@ -89,7 +91,9 @@ export class ExperienceStore {
 
   // Correct a displayed answer. Keeps the original reply and revision lineage.
   // An already-corrected displayed answer updated again does not add support.
-  correct({ experienceId = null, input, displayedReply, correctionText, context = '', scopeAfter = false, now = new Date().toISOString() }) {
+  // Each real text change stores a differential analysis (spans with context)
+  // so the language model can learn transferable edits and their scope.
+  correct({ experienceId = null, input, displayedReply, correctionText, context = '', scopeAfter = false, prevText = '', tokenize = null, now = new Date().toISOString() }) {
     const parsed = parseGuidance(correctionText);
     if (parsed.guidanceOnly) return { ok: false, reason: 'guidance-only', guidance: parsed.guidance };
     const dialogue = parsed.dialogue.trim();
@@ -102,6 +106,11 @@ export class ExperienceStore {
         !r.context?.after) || null;
     }
     if (!rec) {
+      const ctxAfter = scopeAfter ? String(context || '') : '';
+      const analysis = analyzeCorrection(String(displayedReply || ''), dialogue, {
+        input: String(input || ''), context: ctxAfter, prevText, tokenize
+      });
+      analysis.at = now;
       rec = {
         id: this._id(),
         kind: 'corrected',
@@ -110,32 +119,45 @@ export class ExperienceStore {
         originalReply: String(displayedReply || ''),
         guidance: parsed.guidance,
         guidanceSource: guidanceText(parsed.guidance),
-        context: { after: scopeAfter ? String(context || '') : '' },
+        context: { after: ctxAfter },
         revisions: [{
           at: now, reply: String(displayedReply || ''), guidance: [],
           reason: 'original-displayed'
         }, { at: now, reply: dialogue, guidance: parsed.guidance, reason: 'correction' }],
+        corrections: analysis.changed ? [{ at: now, revisionIndex: 1, analysis }] : [],
         provenance: { origin: 'correction', createdAt: now, updatedAt: now },
         support: 1,
         confirmations: [now]
       };
       if (this.size >= EXPERIENCE_LIMIT) return { ok: false, reason: 'storage-full' };
       this._push(rec);
-      return { ok: true, record: rec, created: true, changed: true };
+      return { ok: true, record: rec, created: true, changed: true, analysis };
     }
     const last = rec.revisions[rec.revisions.length - 1];
     const changed = normalizeKey(rec.reply) !== normalizeKey(dialogue) ||
       !sameGuidance(rec.guidance, parsed.guidance) ||
       (scopeAfter && normalizeKey(rec.context?.after || '') !== normalizeKey(context));
     if (!changed) return { ok: true, record: rec, created: false, changed: false };
+    const prevReply = rec.reply;
+    const nextContext = scopeAfter ? String(context || '') : (rec.context?.after || '');
+    const analysis = analyzeCorrection(prevReply, dialogue, {
+      input: String(rec.input || input || ''), context: nextContext, prevText, tokenize
+    });
+    const revisionIndex = rec.revisions.length;
     rec.revisions.push({ at: now, reply: dialogue, guidance: parsed.guidance, reason: 'correction' });
+    if (!Array.isArray(rec.corrections)) rec.corrections = [];
+    if (analysis.changed) {
+      analysis.at = now;
+      rec.corrections.push({ at: now, revisionIndex, analysis });
+      if (rec.corrections.length > 32) rec.corrections.shift();
+    }
     rec.reply = dialogue;
     rec.guidance = parsed.guidance;
     rec.guidanceSource = guidanceText(parsed.guidance);
     if (scopeAfter) rec.context = { after: String(context || '') };
     rec.provenance.updatedAt = now;
     // Support counts independent confirmations of the example, not edits.
-    return { ok: true, record: rec, created: false, changed: true };
+    return { ok: true, record: rec, created: false, changed: true, analysis };
   }
 
   // Apply a guidance-only change to an existing experience (no new dialogue).
@@ -172,6 +194,7 @@ export class ExperienceStore {
       if (!['taught', 'corrected', 'equivalence'].includes(r.kind)) return false;
       if (typeof r.input !== 'string' || typeof r.reply !== 'string' || typeof r.originalReply !== 'string') return false;
       if (!Array.isArray(r.revisions) || !Array.isArray(r.guidance)) return false;
+      if (r.corrections !== undefined && !Array.isArray(r.corrections)) return false;
       if (!Array.isArray(r.confirmations) || typeof r.support !== 'number') return false;
       if (!r.context || typeof r.context.after !== 'string') return false;
     }
@@ -184,7 +207,11 @@ export class ExperienceStore {
     store.nextId = raw.nextId;
     store.order = raw.order.slice();
     store.records = new Map();
-    for (const rec of raw.records) store.records.set(rec.id, JSON.parse(JSON.stringify(rec)));
+    for (const rec of raw.records) {
+      const copy = JSON.parse(JSON.stringify(rec));
+      if (!Array.isArray(copy.corrections)) copy.corrections = [];
+      store.records.set(rec.id, copy);
+    }
     return store;
   }
 }

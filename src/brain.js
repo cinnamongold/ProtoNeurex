@@ -244,11 +244,25 @@ export class Brain {
       turn: this.seq, seed: useSeed, status: result.status,
       candidates: (result.candidates || []).map(c => ({
         text: c.text, kind: c.kind, origins: c.origins, base: +c.base.toFixed(4),
+        relevance: +(c.relevanceScore ?? 0).toFixed(4),
         neural: +c.neuralAlignment.toFixed(4), guidance: +c.guidance.toFixed(4),
+        correction: +(c.correction ?? 0).toFixed(4),
+        correctionEvidence: c.correctionEvidence ? {
+          applied: (c.correctionEvidence.applied || []).map(a => ({ id: a.id, kind: a.kind, from: a.oldText, to: a.newText, count: a.count, confidence: a.confidence })),
+          matches: (c.correctionEvidence.matches || []).map(m => ({ id: m.id, from: m.from, to: m.to, count: m.count, confidence: m.confidence })),
+          mistakes: (c.correctionEvidence.mistakes || []).map(m => ({ id: m.id, from: m.from, to: m.to, count: m.count, confidence: m.confidence }))
+        } : { applied: [], matches: [], mistakes: [] },
         repetition: +c.repetition.toFixed(4), final: +c.final.toFixed(4),
         verbatim: c.verbatim, experiences: c.experienceIds
       })),
       guidanceKeys: result.guidanceKeys || [],
+      guidance: result.guidance || null,
+      correctionRules: (this.language.editRules || []).map(r => ({
+        id: r.id, kind: r.kind, from: r.oldText, to: r.newText, left: r.left, right: r.right,
+        count: r.count, confidence: +r.confidence.toFixed(3), conflicted: r.conflicted, experiences: r.experiences
+      })),
+      unfamiliar: result.unfamiliar || [],
+      selection: result.selection || null,
       neural: result.neural || { mode: this.settings.neuralMode }
     };
     if (result.status !== 'ok' || !result.chosen) {
@@ -268,7 +282,8 @@ export class Brain {
       kind: 'generated', subtype: chosen.kind, text: chosen.text, at: now, replyKind: chosen.kind,
       experienceId, provenance: chosen.experienceIds, seed: useSeed,
       neural: { mode: this.settings.neuralMode, alignment: +chosen.neuralAlignment.toFixed(4) },
-      guidance: +chosen.guidance.toFixed(4), repetition: +chosen.repetition.toFixed(4)
+      guidance: +chosen.guidance.toFixed(4), correction: +(chosen.correction ?? 0).toFixed(4),
+      repetition: +chosen.repetition.toFixed(4)
     });
   }
 
@@ -299,6 +314,8 @@ export class Brain {
       correctionText: text,
       context: scopeToPrevious ? priorUser : '',
       scopeAfter: !!scopeToPrevious && !!priorUser,
+      prevText: priorUser,
+      tokenize: t => this.language.tokensWithOffsets(t),
       now
     });
     if (!res.ok) return res;
@@ -370,6 +387,8 @@ export class Brain {
       corrections: corrections.length,
       guidanceRecords: guidanceRecords.length,
       guideLines: guidanceRecords.reduce((n, r) => n + r.guidance.length, 0),
+      correctionsAnalyzed: this.language.correctionStats?.corrections || 0,
+      editRules: (this.language.editRules || []).length,
       chatTurns: this.chat.length,
       vocabulary: this.tokenizer.tokens.filter(t => t.kind !== 'special').length,
       merges: this.tokenizer.merges.length,
