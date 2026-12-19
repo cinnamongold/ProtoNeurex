@@ -25,6 +25,8 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   abstractionMismatchPenalty: 0.6,
   beliefStalePenalty: 0.65,
   beliefConfidenceGain: 0.25,
+  sourceReliabilityGain: 0.8,
+  sourceNeutral: 0.65,
   selectionTemperature: 0.48
 });
 
@@ -635,6 +637,14 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       }
     }
     c.beliefFactor = +beliefFactor.toFixed(4);
+    // Source reliability weights supporting citations by their observed
+    // confirmation/correction history. Unknown or uncited sources stay 1.
+    const source = language.features?.sourceReliability && typeof language.sourceWeightFor === 'function'
+      ? language.sourceWeightFor(c.experienceIds, { gain: cfg.sourceReliabilityGain, neutral: cfg.sourceNeutral }, c.text)
+      : { factor: 1, reliability: cfg.sourceNeutral, sources: [] };
+    c.sourceFactor = source.factor;
+    c.sourceReliability = source.reliability;
+    c.sources = source.sources;
     // Bound frame variables are role substitutions, not class slots; do not
     // apply the mismatch penalty to repeated-variable binding frames.
     const abstractionFactor = c.abstractionFit < 0 && language.features?.conceptAbstraction && !(c.bindings && c.bindings.length)
@@ -657,6 +667,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       * (1 + cfg.agreementGain * (c.agreement ? 0.2 : 0))
       * (1 + cfg.analogyGain * (c.analogy ? 0.1 : 0))
       * beliefFactor
+      * source.factor
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
   }
@@ -750,6 +761,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     paths: typeof language.multiHopSummary === 'function' ? language.multiHopSummary(inputKeys) : null,
     contradictions: typeof language.contradictionSummary === 'function' ? language.contradictionSummary(inputKeys, prevKeys) : null,
     beliefs: typeof language.beliefSummary === 'function' ? language.beliefSummary() : null,
+    sources: typeof language.sourceSummary === 'function' ? language.sourceSummary() : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),

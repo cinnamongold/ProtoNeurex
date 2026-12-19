@@ -84,6 +84,8 @@ export class LanguageModel {
     this.beliefs = new Map();       // belief claim id -> revised claim + audit history
     this.beliefsByInput = new Map(); // canonical input key -> claim group
     this.beliefEvents = [];
+    this.sources = new Map();       // source label -> reliability evidence
+    this.sourceOfRecord = new Map(); // experience id -> source label
     this.totals = { experiences: 0, replyTokens: 0, templates: 0, guidanceRecords: 0 };
   }
 
@@ -2211,6 +2213,7 @@ export class LanguageModel {
       .filter(r => r && !r.withdrawn && r.kind !== 'equivalence');
     this._buildEditRules(ruleRecords);
     this._buildBeliefs();
+    this._buildSources();
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
     this.totals.guidanceRecords = this.docs.filter(d => d.guidanceKeys.length).length;
@@ -2386,6 +2389,107 @@ export class LanguageModel {
         revised: !!this.beliefsByInput.get(c.inputKey)?.revised, experiences: c.activeRecordIds.slice(0, 6)
       }))
     };
+  }
+
+  // --- feature 14: source reliability learning --------------------------
+  // Reliability is estimated only from observed history: Laplace-smoothed
+  // confirmation rate per source label. Clean claims are independent
+  // confirmations; changed corrections and withdrawals count as errors. No
+  // source name gets special treatment and an unseen source stays neutral.
+  _buildSources() {
+    this.sources = new Map();
+    this.sourceOfRecord = new Map();
+    if (!this.features.sourceReliability) return;
+    for (const rec of this._allRecords || []) {
+      if (!rec || rec.kind === 'equivalence') continue;
+      const source = String(rec.provenance?.origin || 'unknown');
+      this.sourceOfRecord.set(rec.id, source);
+      let s = this.sources.get(source);
+      if (!s) {
+        s = {
+          source, confirmations: 0, errors: 0, reliability: 0.5,
+          experiences: [], correctedExperiences: [], withdrawnExperiences: []
+        };
+        this.sources.set(source, s);
+      }
+      if (!s.experiences.includes(rec.id)) s.experiences.push(rec.id);
+      // A record created by the correction workflow is the user's confirmed
+      // repair, not an error of that label's prior claims.
+      if (source === 'correction') {
+        s.confirmations += Math.max(1, Number(rec.support) || 1);
+        continue;
+      }
+      if (!rec.withdrawn) s.confirmations += Math.max(1, Number(rec.support) || 1);
+      const revs = Array.isArray(rec.revisions) ? rec.revisions : [];
+      let previous = null;
+      let changed = 0;
+      for (const rev of revs) {
+        const reply = String(rev?.reply ?? '').replace(/\s+/g, ' ').trim();
+        if (previous !== null && reply !== previous) changed++;
+        previous = reply;
+      }
+      if (changed > 0) {
+        s.errors += changed;
+        s.correctedExperiences.push(rec.id);
+      }
+      if (rec.withdrawn) {
+        s.errors += 1;
+        s.withdrawnExperiences.push(rec.id);
+      }
+    }
+    for (const s of this.sources.values()) {
+      s.reliability = (s.confirmations + 1) / (s.confirmations + s.errors + 2);
+      s.uncertainty = 1 / Math.sqrt(s.confirmations + s.errors + 3);
+    }
+  }
+
+  sourceSummary() {
+    if (!this.features.sourceReliability) return { mode: 'off', sources: [], neutral: 0.65, recordCount: 0 };
+    return {
+      mode: 'history', neutral: 0.65,
+      recordCount: this.sourceOfRecord.size,
+      sources: [...this.sources.values()]
+        .sort((a, b) => b.reliability - a.reliability || a.source.localeCompare(b.source))
+        .map(s => ({
+          source: s.source, confirmations: s.confirmations, errors: s.errors,
+          reliability: +s.reliability.toFixed(4), uncertainty: +s.uncertainty.toFixed(4),
+          experiences: s.experiences.slice(0, 8),
+          correctedExperiences: s.correctedExperiences.slice(0, 8),
+          withdrawnExperiences: s.withdrawnExperiences.slice(0, 8)
+        }))
+    };
+  }
+
+  // Weighted estimate for the sources that support a candidate. Missing
+  // citations or unknown sources produce a neutral factor of exactly 1.
+  sourceWeightFor(experienceIds = [], { gain = 0.8, neutral = 0.65, min = 0.55, max = 1.3 } = {}, candidateText = null) {
+    if (!this.features.sourceReliability) return { factor: 1, reliability: neutral, sources: [] };
+    // A stored reply credits the source(s) that actually taught that reply;
+    // composed candidates with no stored exact reply credit their cited docs.
+    let cited = (experienceIds || []).filter(id => this.sourceOfRecord.has(id));
+    if (candidateText != null) {
+      const replyKey = this.keyList(candidateText).join(' ');
+      const exact = this.docs
+        .filter(d => this.keyList(d.rec.reply).join(' ') === replyKey)
+        .map(d => d.id)
+        .filter(id => this.sourceOfRecord.has(id));
+      if (exact.length) cited = exact;
+    }
+    const ids = cited;
+    if (!ids.length) return { factor: 1, reliability: neutral, sources: [] };
+    const labels = [];
+    let total = 0;
+    for (const id of ids) {
+      const label = this.sourceOfRecord.get(id);
+      const s = this.sources.get(label);
+      if (!s) continue;
+      labels.push(label);
+      total += s.reliability;
+    }
+    if (!labels.length) return { factor: 1, reliability: neutral, sources: [] };
+    const reliability = total / labels.length;
+    const factor = Math.max(min, Math.min(max, 1 + gain * (reliability - neutral)));
+    return { factor: +factor.toFixed(4), reliability: +reliability.toFixed(4), sources: [...new Set(labels)], citedIds: ids.slice(0, 12) };
   }
 
   // --- differential correction evidence ---------------------------------

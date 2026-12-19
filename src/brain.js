@@ -319,6 +319,7 @@ export class Brain {
         abstraction: +(c.abstractionFit ?? 0).toFixed(2), bindings: c.bindings || [],
         relation: c.relation || null, phrase: c.phrase || null, role: c.role || null, agreement: c.agreement || null, analogy: c.analogy || null, contradiction: c.contradiction || null,
         belief: c.belief || null, beliefFactor: c.beliefFactor ?? 1,
+        sourceFactor: c.sourceFactor ?? 1, sourceReliability: +(c.sourceReliability ?? 0.65).toFixed(4), sources: c.sources || [],
         correction: +(c.correction ?? 0).toFixed(4), context: +(c.context ?? 0).toFixed(4),
         correctionEvidence: c.correctionEvidence ? {
           applied: (c.correctionEvidence.applied || []).map(a => ({ id: a.id, kind: a.kind, from: a.oldText, to: a.newText, count: a.count, confidence: a.confidence })),
@@ -346,6 +347,7 @@ export class Brain {
       paths: result.paths || null,
       contradictions: result.contradictions || null,
       beliefs: result.beliefs || null,
+      sources: result.sources || null,
       correctionRules: (this.language.editRules || []).map(r => ({
         id: r.id, kind: r.kind, from: r.oldText, to: r.newText, left: r.left, right: r.right,
         count: r.count, confidence: +r.confidence.toFixed(3), conflicted: r.conflicted, experiences: r.experiences
@@ -518,6 +520,7 @@ export class Brain {
       guideLines: guidanceRecords.reduce((n, r) => n + r.guidance.length, 0),
       correctionsAnalyzed: this.language.correctionStats?.corrections || 0,
       beliefs: this.language.beliefSummary ? this.language.beliefSummary() : null,
+      sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       editRules: (this.language.editRules || []).length,
       frames: (this.language.frames || []).length,
       contradictoryInputs,
