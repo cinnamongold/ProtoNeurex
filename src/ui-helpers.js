@@ -46,7 +46,7 @@ export function messageLabel(msg) {
   if (msg.kind === 'tool') return 'computed';
   if (msg.kind === 'corrected') return 'corrected' + (msg.revisionCount > 1 ? ' · rev ' + msg.revisionCount : '');
   const sub = msg.replyKind || msg.subtype;
-  const names = { analogy: 'from learned structure', reuse: 'from a learned example', composed: 'composed from examples', generated: 'generated from learned language', transitions: 'generated from learned language' };
+  const names = { analogy: 'from learned structure', reuse: 'from a learned example', composed: 'composed from examples', generated: 'generated from learned language', transitions: 'generated from learned language', edited: 'rewritten by a learned correction' };
   const label = names[sub] || 'generated';
   const bits = [label];
   if (typeof msg.seed === 'number') bits.push('seed ' + msg.seed);

@@ -201,7 +201,15 @@ function evalSuiteD() {
   // Teach explicit correction for two experiences whose wrong form is stored.
   const recs = b.store.all().filter(r => r.reply.includes('zup') && r.input !== 'kora lim' && r.input !== 'sena lim');
   for (const rec of recs) {
-    b.store.correct({ experienceId: rec.id, input: rec.input, displayedReply: rec.reply, correctionText: rec.reply.replace('zup', 'zub') });
+    const res = b.store.correct({
+      experienceId: rec.id, input: rec.input, displayedReply: rec.reply,
+      correctionText: rec.reply.replace('zup', 'zub'), tokenize: t => b.language.tokensWithOffsets(t)
+    });
+    if (res.changed) {
+      b.tokenizer.observe(rec.input);
+      b.tokenizer.observe(res.record.reply);
+      b.rebuild();
+    }
   }
   b.rebuild();
   // Held-out inputs sharing the learned structural context.
@@ -298,14 +306,14 @@ function evalSuiteF() {
   return out;
 }
 
-const report = {
-  generatedAt: new Date().toISOString(),
-  suiteA_structural: evalSuiteA(),
-  suiteB_unfamiliar: evalSuiteB(),
-  suiteC_guidance: evalSuiteC(),
-  suiteD_correctionTransfer: evalSuiteD(),
-  suiteE_correctionBasics: evalSuiteE(),
-  suiteF_performance: evalSuiteF()
-};
+const ONLY = process.env.BENCH_ONLY ? process.env.BENCH_ONLY.split(',').map(s => s.trim().toUpperCase()) : null;
+const want = name => !ONLY || ONLY.includes(name);
+const report = { generatedAt: new Date().toISOString() };
+if (want('A')) report.suiteA_structural = evalSuiteA();
+if (want('B')) report.suiteB_unfamiliar = evalSuiteB();
+if (want('C')) report.suiteC_guidance = evalSuiteC();
+if (want('D')) report.suiteD_correctionTransfer = evalSuiteD();
+if (want('E')) report.suiteE_correctionBasics = evalSuiteE();
+if (want('F')) report.suiteF_performance = evalSuiteF();
 if (outPath) writeFileSync(outPath, JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report, null, 2));

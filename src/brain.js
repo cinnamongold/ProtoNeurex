@@ -113,6 +113,8 @@ export class Brain {
     // Unfamiliar terms seen in conversation: contextual observations only,
     // never definitions. Bounded; oldest least-seen entries are evicted.
     this.unfamiliar = new Map();
+    this.hypotheses = [];
+    this.selfGeneratedTurns = 0;
   }
 
   _observeUnfamiliar(text, prevText, now) {
@@ -231,7 +233,13 @@ export class Brain {
   respond(text, { seed = null, now = this._now() } = {}) {
     const raw = String(text ?? '').trim();
     if (!raw) return null;
-    const priorUser = [...this.chat].reverse().find(m => m.role === 'user')?.text || '';
+    // Preceding user turns (up to two) are contextual evidence for this turn.
+    const priorUsers = [];
+    for (let i = this.chat.length - 1; i >= 0 && priorUsers.length < 2; i--) {
+      if (this.chat[i].role === 'user') priorUsers.push(this.chat[i].text);
+    }
+    const priorUser = priorUsers[0] || '';
+    const prevPrevUser = priorUsers[1] || '';
     this._pushChat({ id: this._id(), role: 'user', text: raw, at: now });
 
     // 1. Explicit equivalence command.
@@ -269,7 +277,7 @@ export class Brain {
     const useSeed = Number.isFinite(seed) ? (seed >>> 0) : freshSeed();
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
-      inputText: raw, prevText: priorUser, seed: useSeed, recentOutputs: this.recentOutputs,
+      inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
       neuralMode: this.settings.neuralMode,
       options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain }
     });
@@ -279,7 +287,7 @@ export class Brain {
         text: c.text, kind: c.kind, origins: c.origins, base: +c.base.toFixed(4),
         relevance: +(c.relevanceScore ?? 0).toFixed(4),
         neural: +c.neuralAlignment.toFixed(4), guidance: +c.guidance.toFixed(4),
-        correction: +(c.correction ?? 0).toFixed(4),
+        correction: +(c.correction ?? 0).toFixed(4), context: +(c.context ?? 0).toFixed(4),
         correctionEvidence: c.correctionEvidence ? {
           applied: (c.correctionEvidence.applied || []).map(a => ({ id: a.id, kind: a.kind, from: a.oldText, to: a.newText, count: a.count, confidence: a.confidence })),
           matches: (c.correctionEvidence.matches || []).map(m => ({ id: m.id, from: m.from, to: m.to, count: m.count, confidence: m.confidence })),
@@ -315,6 +323,11 @@ export class Brain {
       if (match) experienceId = match.id;
     }
     this._rememberOutput(chosen.text);
+    // A generated reply is a hypothesis, not evidence: it is recorded in a
+    // transient list and never added to the store, support counts or learning.
+    this.selfGeneratedTurns = (this.selfGeneratedTurns || 0) + 1;
+    this.hypotheses.push({ text: chosen.text, kind: chosen.kind, seed: useSeed, at: now });
+    while (this.hypotheses.length > 24) this.hypotheses.shift();
     return this._reply({
       kind: 'generated', subtype: chosen.kind, text: chosen.text, at: now, replyKind: chosen.kind,
       experienceId, provenance: chosen.experienceIds, seed: useSeed,
@@ -389,6 +402,7 @@ export class Brain {
       chat: this.chat.map(m => ({ ...m })),
       recentOutputs: this.recentOutputs.slice(),
       unfamiliar: [...this.unfamiliar.values()].map(e => ({ ...e, contexts: e.contexts.slice() })),
+      selfGeneratedTurns: this.selfGeneratedTurns || 0,
       seq: this.seq,
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
@@ -410,6 +424,7 @@ export class Brain {
     brain.created = save.created || brain.created;
     brain.chat = save.chat.map(m => ({ ...m }));
     brain.recentOutputs = save.recentOutputs.slice();
+    brain.selfGeneratedTurns = Number.isInteger(save.selfGeneratedTurns) ? save.selfGeneratedTurns : 0;
     brain.unfamiliar = new Map();
     for (const e of Array.isArray(save.unfamiliar) ? save.unfamiliar : []) {
       if (!e || typeof e.key !== 'string' || !e.key) continue;
@@ -430,6 +445,16 @@ export class Brain {
     const active = this.store.all().filter(r => r.kind !== 'equivalence');
     const corrections = active.filter(r => r.kind === 'corrected' || r.revisions.length > 1);
     const guidanceRecords = active.filter(r => r.guidance.length > 0);
+    // Contradictory inputs: the same input has two or more distinct learned
+    // replies. Both are kept; the count is reported as ambiguity, not error.
+    const byInput = new Map();
+    for (const doc of this.language.docs) {
+      const key = doc.inputKeys.join(' ');
+      if (!byInput.has(key)) byInput.set(key, new Set());
+      byInput.get(key).add(doc.replyKeys.join(' '));
+    }
+    let contradictoryInputs = 0;
+    for (const set of byInput.values()) if (set.size > 1) contradictoryInputs++;
     return {
       experiences: active.length,
       equivalences: this.store.all().length - active.length,
@@ -438,6 +463,9 @@ export class Brain {
       guideLines: guidanceRecords.reduce((n, r) => n + r.guidance.length, 0),
       correctionsAnalyzed: this.language.correctionStats?.corrections || 0,
       editRules: (this.language.editRules || []).length,
+      frames: (this.language.frames || []).length,
+      contradictoryInputs,
+      selfGeneratedTurns: this.selfGeneratedTurns || 0,
       unfamiliarTerms: this.unfamiliar.size,
       unfamiliarObservations: [...this.unfamiliar.values()].reduce((n, e) => n + e.count, 0),
       chatTurns: this.chat.length,

@@ -67,7 +67,12 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   const inputIds = inputSeg.filter(t => t.id !== UNK_ID).map(t => t.id);
   const inputKeys = language.keyList(inputText);
   const inputConcept = language.conceptVector(inputKeys);
-  const prevKeys = prevText ? language.keyList(prevText) : [];
+  // Preceding context: the last one or two user turns, so contextual evidence
+  // can match learned similarity across turns rather than exact strings.
+  const prevKeys = [
+    ...(prevText ? language.keyList(prevText) : []),
+    ...(prevPrevText ? language.keyList(prevPrevText) : [])
+  ];
   const neuralCtx = neuralContext(neural, inputIds, { mode: neuralMode, seed });
   const activity = neuralCtx.activity;
   const rng = makeRng(seed >>> 0);
@@ -167,7 +172,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   // 2. Structural template substitution (learned from aligned examples).
   const segByKey = new Map();
   for (const t of language.tokens(inputText)) if (!segByKey.has(language.canonKey(t.text))) segByKey.set(language.canonKey(t.text), t.text);
-  for (const { tpl, newKey, approx = [], minSim = 1 } of language.matchTemplates(inputKeys)) {
+  for (const { tpl, newKey, approx = [], minSim = 1 } of language.matchTemplates(inputKeys, { prevKeys })) {
     const replacement = segByKey.get(newKey) || newKey;
     const text = language.applyTemplate(tpl, replacement);
     const topRel = focus[0]?.score || 0;
@@ -179,6 +184,26 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     push(text, 'analogy', (0.95 + 0.1 * Math.log1p(tpl.support) + structural + 0.45 * topRel + novelty) * approxFactor, [tpl.experienceId], {
       origin: approx.length ? 'fuzzy-template' : 'template', approximations: approx.slice(), baseRelevance: topRel
     });
+  }
+
+  // 2b. Multi-slot frames: fixed wording from a learned example with every
+  // slot filled from the matching input position. This composes replies with
+  // two or more substituted parts from a single structure.
+  if (typeof language.matchFrames === 'function') {
+    for (const { frame, replacements, approx = [], minSim = 1 } of language.matchFrames(inputKeys, { prevKeys, surfaceByKey: segByKey })) {
+      const text = language.applyFrame(frame, replacements);
+      const topRel = focus[0]?.score || 0;
+      const structural = 0.12 * Math.log1p(Math.max(0, (frame.patternSupport || 1) - 1));
+      const approxFactor = approx.length ? 0.72 + 0.28 * minSim : 1;
+      const novelSlots = frame.slots.reduce((n, s) => {
+        const inp = inputKeys[s.inputPos];
+        return n + (inp !== s.key && !language.docs.some(d => d.inputKeys.includes(inp)) ? 1 : 0);
+      }, 0);
+      const base = (0.92 + 0.1 * Math.log1p(frame.support) + structural + 0.45 * topRel + 0.08 * novelSlots) * approxFactor;
+      push(text, 'analogy', base, [frame.experienceId], {
+        origin: approx.length ? 'fuzzy-frame' : 'frame', approximations: approx.slice(), baseRelevance: topRel
+      });
+    }
   }
 
   // 3. Reuse of relevant experiences (natural phrase reuse).
@@ -219,10 +244,26 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
 
   // 5. Associative generation from learned transitions guided by input
   // associations, neural readout and the seed. This is the novel-composition path.
+  // Start-token associations: direct input->reply evidence plus one-hop
+  // concept neighbors so unfamiliar inputs still find a supported opening.
   const inputAssoc = new Map();
-  for (const k of new Set(inputKeys)) {
+  const inputContent = [...new Set(language.contentKeys(inputKeys))].slice(0, 8);
+  for (const k of inputContent) {
     const row = language.inputReply.get('r:' + k);
     if (row) for (const [rk, w] of row) inputAssoc.set(rk, (inputAssoc.get(rk) || 0) + Math.log1p(w));
+  }
+  for (const k of inputContent) {
+    const neighbors = language.concepts.get(k);
+    if (!neighbors) continue;
+    const top = [...neighbors].filter(([n, w]) => n.trim() && w > 0 && !inputContent.includes(n))
+      .sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const rowMax = top.length ? top[0][1] : 1;
+    for (const [n, w] of top) {
+      const row = language.inputReply.get('r:' + n);
+      if (!row) continue;
+      const discount = 0.35 * (Math.log1p(w) / Math.log1p(rowMax));
+      for (const [rk, rw] of row) inputAssoc.set(rk, (inputAssoc.get(rk) || 0) + discount * Math.log1p(rw));
+    }
   }
   const keyToId = new Map();
   const idToKey = new Map();
@@ -366,12 +407,14 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     c.correction = Math.max(-1, Math.min(1.5, corr.score + appliedBoost));
     c.correctionEvidence = { applied: c.appliedCorrections || [], matches: corr.matches, mistakes: corr.mistakes };
     const correctionFactor = Math.max(0.4, Math.min(1.8, 1 + 0.5 * c.correction));
+    c.context = typeof language.contextBias === 'function' ? language.contextBias(keys, prevKeys) : 0;
     c.repetition = repetitionFactor(signature(c.text), recentSigs, { maxPenalty: cfg.maxPenalty, penaltyWindow: cfg.penaltyWindow });
     c.relevance = c.relevanceScore ?? 0;
     c.final = c.base
       * (1 + 0.6 * c.neuralAlignment * (neuralMode === 'off' ? 0 : cfg.neuralGain))
       * (1 + cfg.guidanceGain * c.guidance)
       * correctionFactor
+      * (1 + 0.22 * c.context)
       * c.repetition
       * (c.verbatim ? 0.94 : 1);
   }
@@ -379,6 +422,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
 
   // 7. Seeded exploration among the strongest supported candidates.
   const pool = candidates.slice(0, cfg.selectionPool);
+  const topMargin = pool.length > 1 ? (pool[0].final - pool[1].final) / (pool[0].final || 1) : 1;
+  const ambiguous = pool.length > 1 && topMargin < 0.12 && signature(pool[0].text) !== signature(pool[1].text);
   let chosen = pool[0];
   let chosenIndex = 0, chosenProbability = 1;
   if (pool.length > 1) {
@@ -399,7 +444,8 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     candidates: candidates.slice(0, 24),
     selection: {
       poolSize: pool.length, chosenIndex, chosenProbability: +chosenProbability.toFixed(4),
-      temperature: 0.35, pool: pool.map(c => ({ text: c.text, final: +c.final.toFixed(4) }))
+      temperature: 0.35, ambiguous, topMargin: +topMargin.toFixed(4),
+      pool: pool.map(c => ({ text: c.text, final: +c.final.toFixed(4) }))
     },
     retrieval: { broadened, indirect: indirectEvidence.slice(0, 6), scoredDocs: scoredDocs.length },
     unfamiliar,

@@ -12,6 +12,10 @@ function correctStored(brain, input, from, to, extra = {}) {
   assert.ok(rec, 'stored example exists: ' + input + ' → ' + from);
   const res = brain.store.correct({ experienceId: rec.id, input, displayedReply: from, correctionText: to, tokenize: tokOf(brain), ...extra });
   assert.equal(res.changed, true);
+  // Mirror the production path: learned surface is added, then derived state.
+  brain.tokenizer.observe(input);
+  brain.tokenizer.observe(res.record.reply);
+  for (const g of res.record.guidance) brain.tokenizer.learn(g.text);
   brain.rebuild();
   return res;
 }

@@ -20,7 +20,9 @@ export class LanguageModel {
     this.inputReply = new Map();    // input key -> Map(reply key -> weight)
     this.replyInput = new Map();
     this.concepts = new Map();      // token key -> Map(neighbor key -> weight)
-    this.templates = [];            // substitution structures from aligned examples
+    this.templates = [];            // single-slot substitution structures from aligned examples
+    this.frames = [];               // multi-slot position frames from aligned examples
+    this.contextAssoc = new Map();  // context key -> Map(reply key -> weight)
     this.guidanceAssoc = new Map(); // guidance key -> Map(reply key -> weight)
     this.guidanceDocs = new Map();  // guidance key -> Set(experience id)
     this.guidanceInput = new Map(); // guidance key -> Map(input key -> weight)
@@ -233,6 +235,12 @@ export class LanguageModel {
       byPattern.get(tpl.pattern).add(tpl.experienceId);
     }
     for (const tpl of this.templates) tpl.patternSupport = byPattern.get(tpl.pattern).size;
+    const framePatterns = new Map();
+    for (const fr of this.frames) {
+      if (!framePatterns.has(fr.pattern)) framePatterns.set(fr.pattern, new Set());
+      framePatterns.get(fr.pattern).add(fr.experienceId);
+    }
+    for (const fr of this.frames) fr.patternSupport = framePatterns.get(fr.pattern).size;
     this._buildEditRules(records);
     this.totals.experiences = this.docs.length;
     this.totals.templates = this.templates.length;
@@ -466,9 +474,11 @@ export class LanguageModel {
     const outToks = this.tokens(rec.reply);
     const ctxToks = rec.context?.after ? this.tokens(rec.context.after) : [];
     const guidanceToks = rec.guidance?.length ? this.tokens(rec.guidance.map(g => g.text).join(' ')) : [];
-    const validOut = outToks.filter(t => t.id !== UNK_ID);
-    const outKeys = validOut.map(t => t.key);
-    const outIds = validOut.map(t => t.id);
+    // Keys and surface texts keep every reply token (including a word the
+    // tokenizer has not learned yet), so positional structures stay aligned.
+    // N-gram statistics use only tokens with stable ids.
+    const outKeys = outToks.map(t => t.key);
+    const outIds = outToks.filter(t => t.id !== UNK_ID).map(t => t.id);
     const inKeys = inToks.map(t => t.key);
     const inIds = inToks.filter(t => t.id !== UNK_ID).map(t => t.id);
     // Whitespace tokens are structure for templates, not evidence features.
@@ -526,6 +536,7 @@ export class LanguageModel {
     }
     // Structural templates: input token appearing exactly once in the reply
     // becomes a replaceable slot. No grammar or word list is involved.
+    const contextContent = [...new Set(ctxToks.map(t => t.key).filter(k => k.trim()))];
     for (let j = 0; j < inKeys.length; j++) {
       const token = inKeys[j];
       if (!token) continue;
@@ -544,8 +555,55 @@ export class LanguageModel {
         replyKeys: outKeys,
         support: rec.support || 1,
         weight,
-        guidanceKeys
+        guidanceKeys,
+        contextKeys: contextContent
       });
+    }
+    // Frames: every content input token that occurs exactly once in the input
+    // and exactly once in the reply becomes a positional slot. Two or more
+    // slots allow multi-slot composition in a fixed order and position, learned
+    // only from token identity, with no grammar rules.
+    const inCounts = new Map(), outCounts = new Map();
+    for (const k of inKeys) if (/[\p{L}\p{N}]/u.test(k)) inCounts.set(k, (inCounts.get(k) || 0) + 1);
+    for (const k of outKeys) if (/[\p{L}\p{N}]/u.test(k)) outCounts.set(k, (outCounts.get(k) || 0) + 1);
+    const slots = [];
+    for (let j = 0; j < inKeys.length; j++) {
+      const k = inKeys[j];
+      if (!/[\p{L}\p{N}]/u.test(k)) continue;
+      if (inCounts.get(k) !== 1 || outCounts.get(k) !== 1) continue;
+      const replyIndex = outKeys.indexOf(k);
+      if (replyIndex < 0) continue;
+      slots.push({ inputPos: j, key: k, replyIndex });
+    }
+    if (slots.length >= 2) {
+      const pattern = inKeys.map((k, i) => (slots.some(s => s.inputPos === i) ? '*' : k));
+      // A frame with no fixed content token (only spaces or punctuation stay
+      // fixed) would match any input of that length, so it is not a structure.
+      const fixedContent = pattern.some((k, i) => !slots.some(s => s.inputPos === i) && /[\p{L}\p{N}]/u.test(k));
+      if (fixedContent) {
+        this.frames.push({
+          experienceId: rec.id,
+          pattern: pattern.join(' '),
+          patternKeys: pattern,
+          inputKeys: inKeys.slice(),
+          slots,
+          replyKeys: outKeys,
+          replyTexts: outToks.map(t => t.text),
+          support: rec.support || 1,
+          weight,
+          guidanceKeys,
+          contextKeys: contextContent
+        });
+      }
+    }
+    // Context -> reply associations from scoped or contextual examples. These
+    // let preceding turns bias replies for ambiguous inputs, using learned
+    // similarity rather than exact matching.
+    if (contextContent.length) {
+      const outContent = [...new Set(outKeys.filter(k => k.trim()))];
+      for (const ck of contextContent) {
+        for (const ok of outContent) this._inc2(this.contextAssoc, ck, ok, weight);
+      }
     }
     // Guidance -> reply, input and outcome-feature associations. These are
     // learned evidence about what replies looked like when a guidance comment
@@ -815,9 +873,11 @@ export class LanguageModel {
     const prevDice = prevKeys?.length ? this.dice(prevKeys, doc.contextKeys) : 0;
     let contextScore = 0;
     if (doc.contextKey) {
-      // Scoped examples only count when the preceding context matches.
-      let contextMatch = prevKeys?.length ? Math.max(this.dice(prevKeys, doc.contextKeys), 0.75 * this.softDice(prevKeys, doc.contextKeys).score) : 0;
-      if (contextMatch < 0.5) return { score: 0, lexical, directLexical, fuzzy, concept, indirect: 0, paths: [], approximations, contextScore: 0, scoped: true, eligible: false, broadened: false };
+      // Scoped examples only count when the preceding context is similar
+      // enough. Similarity uses learned lexical and concept evidence, not
+      // exact string matching alone.
+      const contextMatch = this.contextSimilarity(prevKeys, doc.contextKeys);
+      if (contextMatch < 0.34) return { score: 0, lexical, directLexical, fuzzy, concept, indirect: 0, paths: [], approximations, contextScore: 0, scoped: true, eligible: false, broadened: false };
       contextScore = contextMatch;
     }
     let indirect = 0, paths = [];
@@ -843,13 +903,47 @@ export class LanguageModel {
     };
   }
 
+  // Similarity of the preceding conversation to a stored context. Uses exact
+  // overlap, then lexical near-matches, then learned concept overlap.
+  contextSimilarity(prevKeys, docKeys) {
+    const P = this.contentKeys(prevKeys), D = this.contentKeys(docKeys);
+    if (!P.length || !D.length) return 0;
+    let s = this.dice(P, D);
+    if (s < 0.5) s = Math.max(s, 0.75 * this.softDice(P, D).score);
+    if (s < 0.34) {
+      const c = this.cosineMaps(this.conceptVector(P), this.conceptVector(D));
+      s = Math.max(s, 0.6 * c);
+    }
+    return Math.min(1, s);
+  }
+
+  // Contextual reply evidence from preceding turns: how strongly candidate
+  // tokens are associated with the current preceding context in learned data.
+  contextBias(candidateKeys, prevKeys) {
+    if (!prevKeys?.length || !this.contextAssoc.size) return 0;
+    const prevContent = [...new Set(this.contentKeys(prevKeys))].slice(0, 8);
+    if (!prevContent.length) return 0;
+    const rows = [];
+    for (const pk of prevContent) {
+      const row = this.contextAssoc.get(pk);
+      if (row) rows.push(row);
+    }
+    if (!rows.length) return 0;
+    const cand = [...new Set(this.contentKeys(candidateKeys))];
+    if (!cand.length) return 0;
+    let sum = 0;
+    for (const row of rows) for (const k of cand) if (row.has(k)) sum += Math.log1p(row.get(k));
+    return sum / (Math.sqrt(rows.length) * (1 + Math.sqrt(cand.length)));
+  }
+
   // Substitution candidates from structural templates. Fixed pattern tokens
   // may match lexically close input tokens (edit distance) with a discount and
   // a reported approximation; this is not semantic equivalence.
-  matchTemplates(inputKeys, { fuzzy = true, threshold = 0.7 } = {}) {
+  matchTemplates(inputKeys, { fuzzy = true, threshold = 0.7, prevKeys = [] } = {}) {
     const results = [];
     for (const tpl of this.templates) {
       if (tpl.patternKeys.length !== inputKeys.length) continue;
+      if (tpl.contextKeys?.length && this.contextSimilarity(prevKeys, tpl.contextKeys) < 0.34) continue;
       let mismatch = -1, ok = true;
       const approx = [];
       for (let i = 0; i < inputKeys.length; i++) {
@@ -875,6 +969,62 @@ export class LanguageModel {
     }
     results.sort((a, b) => b.minSim - a.minSim || b.tpl.weight - a.tpl.weight);
     return results;
+  }
+
+  // Multi-slot frames: fixed wording stays, every slot is filled from the
+  // matching input position. At least one slot must differ from the learned
+  // example, so a pure copy is left to reuse.
+  matchFrames(inputKeys, { prevKeys = [], surfaceByKey = new Map(), fuzzy = true, threshold = 0.7 } = {}) {
+    const results = [];
+    for (const frame of this.frames) {
+      if (frame.patternKeys.length !== inputKeys.length) continue;
+      if (frame.contextKeys?.length && this.contextSimilarity(prevKeys, frame.contextKeys) < 0.34) continue;
+      const slotAt = new Map(frame.slots.map(s => [s.inputPos, s]));
+      let ok = true, anyNovel = false;
+      const approximations = [];
+      const replacements = new Map();
+      for (let i = 0; i < inputKeys.length; i++) {
+        const slot = slotAt.get(i);
+        if (slot) {
+          const inp = inputKeys[i];
+          if (!inp || !/[\p{L}\p{N}]/u.test(inp)) { ok = false; break; }
+          replacements.set(i, surfaceByKey.get(inp) || inp);
+          if (inp !== slot.key) anyNovel = true;
+          continue;
+        }
+        const p = frame.patternKeys[i];
+        if (p === inputKeys[i]) continue;
+        if (fuzzy) {
+          const a = p, b = inputKeys[i];
+          if (a.trim() && b.trim() && /[\p{L}\p{N}]/u.test(a) && /[\p{L}\p{N}]/u.test(b)) {
+            const sim = this.lexicalSimilarity(b, a);
+            if (sim >= threshold) {
+              approximations.push({ position: i, input: b, learned: a, similarity: +sim.toFixed(3) });
+              continue;
+            }
+          }
+        }
+        ok = false; break;
+      }
+      if (!ok || !anyNovel) continue;
+      const minSim = approximations.length ? Math.min(...approximations.map(a => a.similarity)) : 1;
+      results.push({ frame, replacements, approx: approximations, minSim });
+    }
+    results.sort((a, b) => b.minSim - a.minSim || b.frame.weight - a.frame.weight);
+    return results;
+  }
+
+  applyFrame(frame, replacements) {
+    const tokens = frame.replyTexts.slice();
+    for (const slot of frame.slots) {
+      const rep = replacements.get(slot.inputPos);
+      if (rep === undefined) continue;
+      let text = rep;
+      const original = tokens[slot.replyIndex] || '';
+      if (original && /^\p{Lu}/u.test(original) && text && /^\p{Ll}/u.test(text)) text = text[0].toUpperCase() + text.slice(1);
+      tokens[slot.replyIndex] = text;
+    }
+    return tokens.join('');
   }
 
   applyTemplate(tpl, replacementText) {
