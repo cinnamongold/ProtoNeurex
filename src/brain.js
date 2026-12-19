@@ -299,7 +299,7 @@ export class Brain {
         text: c.text, kind: c.kind, origins: c.origins, base: +c.base.toFixed(4),
         relevance: +(c.relevanceScore ?? 0).toFixed(4),
         neural: +c.neuralAlignment.toFixed(4), guidance: +c.guidance.toFixed(4),
-        assoc: +(c.assoc ?? 0).toFixed(4),
+        assoc: +(c.assoc ?? 0).toFixed(4), coverage: c.coverage ?? 0,
         correction: +(c.correction ?? 0).toFixed(4), context: +(c.context ?? 0).toFixed(4),
         correctionEvidence: c.correctionEvidence ? {
           applied: (c.correctionEvidence.applied || []).map(a => ({ id: a.id, kind: a.kind, from: a.oldText, to: a.newText, count: a.count, confidence: a.confidence })),

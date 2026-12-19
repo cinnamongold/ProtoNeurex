@@ -12,7 +12,8 @@ export const GENERATOR_DEFAULTS = Object.freeze({
   penaltyWindow: 8,
   selectionPool: 6,
   associationGain: 0.9,
-  selectionTemperature: 0.42
+  compositionGain: 0.6,
+  selectionTemperature: 0.48
 });
 
 // Normalized surface signature used for duplicate detection and repetition.
@@ -412,6 +413,15 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   }
 
   // 6. Score all candidates.
+  // Coverage bonus: a novel candidate that explains more input content keys
+  // than any verbatim stored reply earns a composition bonus.
+  const coverageKeys = [...new Set(language.contentKeys(inputKeys))];
+  let bestVerbatimCoverage = 0;
+  for (const c of candidates) {
+    const replySet = new Set(language.contentKeys(language.keyList(c.text)));
+    c.coverage = coverageKeys.reduce((n, k) => n + (replySet.has(k) ? 1 : 0), 0);
+    if (c.verbatim && c.coverage > bestVerbatimCoverage) bestVerbatimCoverage = c.coverage;
+  }
   const recentSigs = recentOutputs.map(signature);
   for (const c of candidates) {
     const keys = language.keyList(c.text);
@@ -432,10 +442,14 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     c.assoc = typeof language.associationScore === 'function' ? language.associationScore(c.text, inputKeys) : 0;
     c.repetition = repetitionFactor(signature(c.text), recentSigs, { maxPenalty: cfg.maxPenalty, penaltyWindow: cfg.penaltyWindow });
     c.relevance = c.relevanceScore ?? 0;
+    // One covered input key is ordinary alignment; only extra concepts that
+    // no single verbatim reply explains together earn the composition bonus.
+    const coverageBonus = 1 + cfg.compositionGain * Math.max(0, c.coverage - Math.max(1, bestVerbatimCoverage));
     c.final = c.base
       * (1 + 1.8 * c.neuralAlignment * (neuralMode === 'off' ? 0 : cfg.neuralGain))
       * (1 + cfg.guidanceGain * c.guidance)
       * (1 + cfg.associationGain * c.assoc)
+      * coverageBonus
       * correctionFactor
       * (1 + 0.22 * c.context)
       * c.repetition
