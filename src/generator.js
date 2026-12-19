@@ -61,7 +61,7 @@ function clipTokens(ids, max = 16) {
 }
 
 // Build and score candidates. Returns { status, chosen, candidates, ... }.
-export function buildCandidates({ language, tokenizer, neural, inputText, prevText = '', seed = 1, recentOutputs = [], neuralMode = 'on', options = {} }) {
+export function buildCandidates({ language, tokenizer, neural, inputText, prevText = '', prevPrevText = '', seed = 1, recentOutputs = [], neuralMode = 'on', options = {} }) {
   const cfg = { ...GENERATOR_DEFAULTS, ...options };
   const inputSeg = tokenizer.segment(inputText, { learn: false });
   const inputIds = inputSeg.filter(t => t.id !== UNK_ID).map(t => t.id);
@@ -104,7 +104,12 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   }
   scoredDocs.sort((a, b) => b.score - a.score || (b.doc.rec.support || 1) - (a.doc.rec.support || 1) || (a.doc.id < b.doc.id ? -1 : 1));
   const focus = scoredDocs.slice(0, 5);
-  const guidanceKeys = [...new Set(focus.slice(0, 4).flatMap(f => f.doc.guidanceKeys || []))];
+  const profile = typeof language.guidanceProfile === 'function'
+    ? language.guidanceProfile(scoredDocs, inputKeys)
+    : null;
+  const guidanceKeys = profile && profile.keys.length
+    ? profile.keys.map(k => k.key)
+    : [];
 
   const storedSigs = new Set(language.docs.map(d => signature(d.rec.reply)));
   const candidates = [];
@@ -185,12 +190,26 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     if (row) for (const [rk, w] of row) inputAssoc.set(rk, (inputAssoc.get(rk) || 0) + Math.log1p(w));
   }
   const keyToId = new Map();
+  const idToKey = new Map();
   for (const doc of language.docs) {
     for (const tok of doc.replyTokens) {
       if (tok.id !== UNK_ID && !keyToId.has(tok.key)) keyToId.set(tok.key, tok.id);
       if (tok.id !== UNK_ID && !keyToId.has(tok.text)) keyToId.set(tok.text, tok.id);
+      if (tok.id !== UNK_ID && !idToKey.has(tok.id)) idToKey.set(tok.id, tok.key);
+      if (tok.id !== UNK_ID && !idToKey.has(tok.id) && tok.key !== tok.text) idToKey.set(tok.id, tok.text);
     }
   }
+  const guideBias = id => {
+    if (!profile || !profile.keys || !profile.keys.length) return 0;
+    const key = idToKey.get(id);
+    return key ? (profile.tokenBias.get(key) || 0) : 0;
+  };
+  const hasGuideTarget = !!(profile && profile.keys && profile.keys.length && profile.length && profile.length.target !== null && profile.length.target !== undefined);
+  const lengthFitFor = count => {
+    if (!hasGuideTarget) return 0.5;
+    const tol = profile.length.tolerance ?? 1;
+    return Math.exp(-Math.abs(count - profile.length.target) / (tol + 1));
+  };
   const allIds = [...new Set(language.docs.flatMap(d => d.replyIds))];
   const generateChain = (streamSeed) => {
     const r = makeRng(streamSeed);
@@ -198,10 +217,19 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     let prev2 = null, prev1 = null;
     // Pick a start token from learned input associations first, else from
     // learned unigram evidence (never EOS/BOS).
+    // Candidate construction uses the guidance profile: start tokens can come
+    // from guidance-associated reply tokens, and each step adds a bounded
+    // guidance token bias. This is construction, not only re-scoring.
     const startWeights = [];
     for (const [key, w] of inputAssoc) {
       const id = keyToId.get(key);
-      if (id !== undefined) startWeights.push([id, 0.4 + w]);
+      if (id !== undefined) startWeights.push([id, 0.4 + w + 0.8 * (profile?.tokenBias.get(key) || 0)]);
+    }
+    if (!startWeights.length && profile && profile.keys.length) {
+      for (const [key, b] of profile.tokenBias) {
+        const id = keyToId.get(key);
+        if (id !== undefined) startWeights.push([id, 0.4 + 1.2 * b]);
+      }
     }
     if (!startWeights.length) {
       for (const [key, w] of language.unigram) {
@@ -228,7 +256,14 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
       const list = options.map(([id, w]) => {
         const neuralBias = cfg.neuralGain * neuralAlignIds([id]);
         const rep = outIds.includes(id) ? -0.8 : 0;
-        return [id, 0.45 * Math.log1p(w) + 0.9 * neuralBias + rep];
+        // Guidance-conditioned chain: learned guidance associations bias the
+        // next token, and the learned length target steers the stop choice.
+        if (id === EOS_ID) {
+          const eos = hasGuideTarget ? 1.4 * (lengthFitFor(outIds.length) - 0.5) : 0.15;
+          return [id, 0.45 * Math.log1p(w) + eos];
+        }
+        const gb = 0.9 * cfg.guidanceGain * guideBias(id);
+        return [id, 0.45 * Math.log1p(w) + 0.9 * neuralBias + gb + rep];
       });
       const next = softPick(list);
       if (next === EOS_ID) break;
@@ -283,7 +318,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
   for (const c of candidates) {
     const keys = language.keyList(c.text);
     c.neuralAlignment = neuralAlignIds(c.tokenIds);
-    c.guidance = language.guidanceScore(keys, guidanceKeys);
+    c.guidance = language.guidanceScore(keys, guidanceKeys, profile);
     // Correction evidence: boosts corrected forms that match learned scope
     // and discourages the mistaken form in the same scope (never a ban).
     let corr = { score: 0, matches: [], mistakes: [] };
@@ -322,6 +357,12 @@ export function buildCandidates({ language, tokenizer, neural, inputText, prevTe
     chosen,
     candidates: candidates.slice(0, 24),
     guidanceKeys,
+    guidance: profile ? {
+      keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),
+      conflict: profile.conflict, uncertainty: profile.uncertainty, strength: profile.strength,
+      targetLength: profile.length.target, lengthTolerance: profile.length.tolerance,
+      targetClauses: profile.clauses.target, sources: profile.sources
+    } : null,
     seed,
     neural: {
       mode: neuralMode,

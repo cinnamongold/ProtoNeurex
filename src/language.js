@@ -23,6 +23,9 @@ export class LanguageModel {
     this.templates = [];            // substitution structures from aligned examples
     this.guidanceAssoc = new Map(); // guidance key -> Map(reply key -> weight)
     this.guidanceDocs = new Map();  // guidance key -> Set(experience id)
+    this.guidanceInput = new Map(); // guidance key -> Map(input key -> weight)
+    this.guidanceStats = new Map(); // guidance key -> outcome statistics (distinct docs)
+    this._caches = { ngram: new Map(), key: new Map() };
     this.equivParent = new Map();   // canonical surface key -> parent key
     this.vocabKeys = new Set();     // canonical reply/input keys observed
     this.editRules = [];            // learned differential rewrite evidence
@@ -359,7 +362,8 @@ export class LanguageModel {
     const outIds = validOut.map(t => t.id);
     const inKeys = inToks.map(t => t.key);
     const inIds = inToks.filter(t => t.id !== UNK_ID).map(t => t.id);
-    const guidanceKeys = [...new Set(guidanceToks.map(t => t.key))];
+    // Whitespace tokens are structure for templates, not evidence features.
+    const guidanceKeys = [...new Set(guidanceToks.map(t => t.key).filter(k => k.trim()))];
     const doc = {
       id: rec.id,
       rec,
@@ -389,18 +393,22 @@ export class LanguageModel {
         this._inc(this.trigram, seq[i] + '|' + seq[i + 1] + '|' + seq[i + 2], weight);
       }
     }
-    // Input -> reply associations (translation evidence).
-    for (const ik of new Set(inKeys)) {
+    // Input -> reply associations (translation evidence). Whitespace tokens
+    // are not evidence: every message has spaces, so they would link every
+    // input to every reply and contaminate concepts.
+    const assocIn = [...new Set(inKeys.filter(k => k.trim()))];
+    const assocOut = [...new Set(outKeys.filter(k => k.trim()))];
+    for (const ik of assocIn) {
       const r = 'r:' + ik;
-      for (const ok of new Set(outKeys)) {
+      for (const ok of assocOut) {
         this._inc2(this.inputReply, r, ok, weight);
         this._inc2(this.replyInput, ok, ik, weight);
-        this.vocabKeys.add(ok);
       }
     }
-    for (const ik of new Set(inKeys)) this.vocabKeys.add(ik);
+    for (const k of assocIn) this.vocabKeys.add(k);
+    for (const k of assocOut) this.vocabKeys.add(k);
     // Distributional co-occurrence over the full exchange.
-    const allKeys = [...inKeys, ...outKeys];
+    const allKeys = [...assocIn, ...assocOut];
     for (let i = 0; i < allKeys.length; i++) {
       for (let j = Math.max(0, i - 3); j <= Math.min(allKeys.length - 1, i + 3); j++) {
         if (i === j || allKeys[i] === allKeys[j]) continue;
@@ -430,19 +438,231 @@ export class LanguageModel {
         guidanceKeys
       });
     }
-    // Guidance -> reply associations (learned evidence, not instructions).
+    // Guidance -> reply, input and outcome-feature associations. These are
+    // learned evidence about what replies looked like when a guidance comment
+    // was present. They are never read as instructions or emitted as text.
     if (guidanceKeys.length) {
+      const feats = this.textFeatures(rec.reply, inKeys);
+      const outContent = [...new Set(outKeys.filter(k => k.trim()))];
+      const inContent = [...new Set(inKeys.filter(k => k.trim()))];
       for (const g of guidanceKeys) {
         if (!this.guidanceDocs.has(g)) this.guidanceDocs.set(g, new Set());
         this.guidanceDocs.get(g).add(rec.id);
-        for (const ok of new Set(outKeys)) this._inc2(this.guidanceAssoc, g, ok, weight);
+        for (const ok of outContent) this._inc2(this.guidanceAssoc, g, ok, weight);
+        for (const ik of inContent) this._inc2(this.guidanceInput, g, ik, weight);
+        let st = this.guidanceStats.get(g);
+        if (!st) {
+          st = { docs: new Set(), replyDocs: new Map(), outcomes: new Map() };
+          this.guidanceStats.set(g, st);
+        }
+        st.docs.add(rec.id);
+        for (const ok of outContent) {
+          if (!st.replyDocs.has(ok)) st.replyDocs.set(ok, new Set());
+          st.replyDocs.get(ok).add(rec.id);
+        }
+        // One outcome per experience, so repeated copies of the same example
+        // (support > 1) do not count as independent confirmation.
+        st.outcomes.set(rec.id, { keys: outContent, features: feats });
       }
     }
   }
 
+  // Surface features used as guidance outcome evidence. Computed from tokens
+  // and punctuation only; no word lists or language-specific rules.
+  textFeatures(text, inputKeys = []) {
+    const keys = this.keyList(text);
+    const nonSpace = keys.filter(k => k.trim());
+    const content = nonSpace.filter(k => /[\p{L}\p{N}]/u.test(k));
+    const str = String(text ?? '').trim();
+    const punctTokens = nonSpace.filter(k => /^[.!?…]$/.test(k));
+    const last = nonSpace.length ? nonSpace[nonSpace.length - 1] : '';
+    const endsPunct = /^[.!?…]$/.test(last);
+    const clauses = Math.max(1, punctTokens.length + (endsPunct ? 0 : 1));
+    const terminal = endsPunct ? last : 'none';
+    const inputSet = new Set(inputKeys.filter(k => /[\p{L}\p{N}]/u.test(k)));
+    const novelty = content.length ? content.filter(k => !inputSet.has(k)).length / content.length : 0;
+    return {
+      length: content.length, clauses, terminal,
+      novelty: +novelty.toFixed(4), question: terminal === '?',
+      wordCount: str ? str.split(/\s+/).filter(Boolean).length : 0
+    };
+  }
+
+  // Consistency of outcomes across distinct experiences that share guidance.
+  // Token overlap and structural feature similarity both count; low values
+  // mean the same guidance was followed by different kinds of replies.
+  _guidanceConsistency(g) {
+    const st = this.guidanceStats.get(g);
+    if (!st || st.outcomes.size < 2) return { consistency: 1, docs: st ? st.outcomes.size : 0 };
+    const list = [...st.outcomes.values()];
+    let sum = 0, worst = 1, pairs = 0;
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j];
+        const sa = new Set(a.keys), sb = new Set(b.keys);
+        let shared = 0;
+        for (const k of sa) if (sb.has(k)) shared++;
+        const union = sa.size + sb.size - shared;
+        const jac = union ? shared / union : 1;
+        const fa = a.features, fb = b.features;
+        const lenClose = 1 - Math.min(1, Math.abs(fa.length - fb.length) / Math.max(2, fa.length, fb.length));
+        const clauseClose = 1 - Math.min(1, Math.abs(fa.clauses - fb.clauses) / Math.max(2, fa.clauses, fb.clauses));
+        const termClose = fa.terminal === fb.terminal ? 1 : 0;
+        const novClose = 1 - Math.min(1, Math.abs(fa.novelty - fb.novelty));
+        const fsim = 0.3 * lenClose + 0.25 * clauseClose + 0.2 * termClose + 0.25 * novClose;
+        const sim = 0.45 * jac + 0.55 * fsim;
+        sum += sim;
+        worst = Math.min(worst, sim);
+        pairs++;
+      }
+    }
+    // Worst pair decides conflict: even one opposed pair means the guidance
+    // does not identify one outcome, while a few divergent content words with
+    // the same shape still count as consistent strategy.
+    return { consistency: pairs ? worst : 1, mean: pairs ? sum / pairs : 1, docs: list.length };
+  }
+
+  // Build the guidance evidence profile for this input from the guided
+  // experiences that are relevant to it. Weights depend on relevance, idf and
+  // reliability (how many distinct examples carry the guidance). Conflicts
+  // keep their scope and lower the profile confidence.
+  guidanceProfile(scoredDocs = [], inputKeys = []) {
+    const empty = {
+      keys: [], weights: new Map(), tokenBias: new Map(), conflict: [], uncertainty: 1, strength: 0,
+      length: { target: null, tolerance: null }, clauses: { target: null }, terminal: new Map(), novelty: null,
+      sources: [], inputContent: new Set(inputKeys.filter(k => /[\p{L}\p{N}]/u.test(k)))
+    };
+    const top = (scoredDocs || []).filter(s => s && s.doc && s.score > 0).slice(0, 8);
+    if (!top.length) return empty;
+    const guidedCount = Math.max(1, this.totals.guidanceRecords);
+    const gWeights = new Map();
+    const sources = [];
+    let guidedDocsSeen = 0;
+    for (const s of top) {
+      const doc = s.doc;
+      const gk = doc.guidanceKeys || [];
+      if (!gk.length) continue;
+      guidedDocsSeen++;
+      const rel = Math.max(0.05, s.score);
+      sources.push({ id: doc.id, relevance: +rel.toFixed(4), keys: gk.slice(0, 8) });
+      for (const g of gk) {
+        const st = this.guidanceStats.get(g);
+        const docsN = st ? st.docs.size : 1;
+        const idf = Math.log(1 + (guidedCount + 1) / (docsN + 0.5));
+        const reliability = docsN / (docsN + 1);
+        const cur = gWeights.get(g) || { raw: 0, docs: docsN, idf: 0, reliability: 0 };
+        cur.raw += rel * Math.max(0.25, idf) * reliability * (1 + 0.1 * Math.log1p(doc.rec?.support || 1));
+        cur.idf = Math.max(cur.idf, idf);
+        cur.reliability = Math.max(cur.reliability, reliability);
+        gWeights.set(g, cur);
+      }
+    }
+    if (!gWeights.size) return empty;
+    const rawSum = [...gWeights.values()].reduce((n, x) => n + x.raw, 0) || 1;
+    const nKeys = gWeights.size;
+    const keys = [];
+    let wSum = 0, uncertainSum = 0, conflict = [];
+    let nLen = 0, lenSum = 0, lenAbs = 0, nClause = 0, clauseSum = 0, nNov = 0, novSum = 0;
+    const terminal = new Map();
+    for (const [g, info] of gWeights) {
+      const nw = Math.max(0.1, Math.min(3, info.raw / (rawSum / nKeys)));
+      const { consistency, docs } = this._guidanceConsistency(g);
+      const conflicted = docs >= 2 && consistency < 0.4;
+      if (conflicted) conflict.push(g);
+      uncertainSum += nw * (1 - consistency);
+      wSum += nw;
+      keys.push({
+        key: g, weight: +nw.toFixed(4), raw: +info.raw.toFixed(4), docs, idf: +info.idf.toFixed(4),
+        reliability: +info.reliability.toFixed(4), consistency: +consistency.toFixed(4), conflicted
+      });
+      const st = this.guidanceStats.get(g);
+      if (st) {
+        for (const outcome of st.outcomes.values()) {
+          const f = outcome.features;
+          nLen++; lenSum += f.length;
+          nClause++; clauseSum += f.clauses;
+          nNov++; novSum += f.novelty;
+          terminal.set(f.terminal, (terminal.get(f.terminal) || 0) + 1);
+        }
+        // Tolerance uses the global spread of this guidance key's outcomes.
+        if (st.outcomes.size) {
+          const vals = [...st.outcomes.values()].map(o => o.features.length);
+          const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+          lenAbs += nw * (vals.reduce((a, b) => a + Math.abs(b - mean), 0) / vals.length + 0.5);
+        }
+      }
+    }
+    keys.sort((a, b) => b.weight - a.weight || a.key.localeCompare(b.key));
+    const uncertainty = Math.max(0, Math.min(1, wSum ? uncertainSum / wSum : 1));
+    const termProb = new Map();
+    for (const [t, n] of terminal) termProb.set(t, n / Math.max(1, nLen));
+    // Token bias used by candidate construction (transition sampling).
+    const tokenBias = new Map();
+    for (const k of keys) {
+      const row = this.guidanceAssoc.get(k.key);
+      if (!row) continue;
+      let rowSum = 0;
+      for (const w of row.values()) rowSum += w;
+      const denom = 1 + Math.log1p(rowSum);
+      for (const [rk, w] of row) {
+        if (!rk.trim()) continue;
+        tokenBias.set(rk, (tokenBias.get(rk) || 0) + k.weight * Math.log1p(w) / denom / Math.max(1, Math.sqrt(nKeys)));
+      }
+    }
+    const reliabilityMean = keys.reduce((n, k) => n + k.reliability, 0) / nKeys;
+    return {
+      keys, weights: new Map(keys.map(k => [k.key, k.weight])), tokenBias,
+      conflict, uncertainty: +uncertainty.toFixed(4),
+      strength: +(Math.min(1, nKeys / 2) * reliabilityMean * (1 - 0.5 * uncertainty)).toFixed(4),
+      length: { target: nLen ? lenSum / nLen : null, tolerance: nLen ? Math.max(0.75, lenAbs / wSum) : null },
+      clauses: { target: nClause ? clauseSum / nClause : null },
+      terminal: termProb, novelty: nNov ? novSum / nNov : null,
+      sources, inputContent: new Set(inputKeys.filter(k => /[\p{L}\p{N}]/u.test(k)))
+    };
+  }
+
+  // Compare a candidate against the guidance profile's response features.
+  // Returns a score roughly in [-0.5, +0.6]; positive means the candidate's
+  // shape fits the outcomes seen when this guidance was present.
+  _guidanceFeatureScore(candidateKeys, profile) {
+    if (!profile || !profile.keys || !profile.keys.length) return 0;
+    const nonSpace = candidateKeys.filter(k => k.trim());
+    const content = nonSpace.filter(k => /[\p{L}\p{N}]/u.test(k));
+    const len = content.length;
+    const last = nonSpace.length ? nonSpace[nonSpace.length - 1] : '';
+    const endsPunct = /^[.!?…]$/.test(last);
+    const punct = nonSpace.filter(k => /^[.!?…]$/.test(k)).length;
+    const clauses = Math.max(1, punct + (endsPunct ? 0 : 1));
+    const terminal = endsPunct ? last : 'none';
+    const inputSet = profile.inputContent || new Set();
+    const novelty = len ? content.filter(k => !inputSet.has(k)).length / len : 0;
+    let score = 0;
+    const target = profile.length.target;
+    const tol = profile.length.tolerance ?? 1;
+    if (target !== null && target !== undefined) {
+      const fit = Math.exp(-Math.abs(len - target) / (tol + 1));
+      score += 0.55 * (fit - 0.55);
+    }
+    if (profile.clauses.target !== null && profile.clauses.target !== undefined) {
+      const cfit = Math.exp(-Math.abs(clauses - profile.clauses.target) / 1.5);
+      score += 0.22 * (cfit - 0.6);
+    }
+    if (profile.terminal.size) {
+      const p = profile.terminal.get(terminal) || 0;
+      score += 0.18 * (p - 0.5);
+    }
+    if (profile.novelty !== null && profile.novelty !== undefined) {
+      score += 0.25 * ((1 - Math.min(1, Math.abs(novelty - profile.novelty))) - 0.6);
+    }
+    return score * profile.strength;
+  }
+
   // --- similarity helpers ------------------------------------------------
+  // Dice overlap over content keys. Whitespace tokens are ignored so every
+  // message does not look partly similar to every other message.
   dice(a, b) {
-    const A = new Set(a), B = new Set(b);
+    const A = new Set((a || []).filter(k => k && k.trim()));
+    const B = new Set((b || []).filter(k => k && k.trim()));
     if (!A.size || !B.size) return 0;
     let shared = 0;
     for (const x of A) if (B.has(x)) shared++;
@@ -527,15 +747,36 @@ export class LanguageModel {
     return [...out].sort((a, b) => b[1] - a[1]).slice(0, limit);
   }
 
-  guidanceScore(candidateKeys, guidanceKeys) {
-    if (!guidanceKeys.length || !candidateKeys.length) return 0;
+  // Guidance evidence for a candidate. With a profile from guidanceProfile(),
+  // each active guidance key is weighted by relevance, idf and reliability,
+  // response features add a bounded shape score, and unresolved conflict
+  // lowers confidence instead of forcing one interpretation.
+  guidanceScore(candidateKeys, guidanceKeys, profile = null) {
+    const hasProfile = profile && profile.keys && profile.keys.length > 0;
+    if ((!guidanceKeys || !guidanceKeys.length) && !hasProfile) return 0;
+    const content = [...new Set((candidateKeys || []).filter(k => k && k.trim()))];
+    if (!content.length) return 0;
     let sum = 0;
-    const cand = new Set(candidateKeys);
-    for (const g of guidanceKeys) {
-      const row = this.guidanceAssoc.get(g);
-      if (!row) continue;
-      for (const k of cand) if (row.has(k)) sum += Math.log1p(row.get(k));
+    if (hasProfile) {
+      for (const k of profile.keys) {
+        const row = this.guidanceAssoc.get(k.key);
+        if (!row) continue;
+        for (const ck of content) if (row.has(ck)) sum += k.weight * Math.log1p(row.get(ck));
+      }
+    } else {
+      for (const g of new Set(guidanceKeys)) {
+        const row = this.guidanceAssoc.get(g);
+        if (!row) continue;
+        for (const ck of content) if (row.has(ck)) sum += Math.log1p(row.get(ck));
+      }
     }
-    return sum / (Math.sqrt(candidateKeys.length) * (1 + Math.sqrt(guidanceKeys.length)));
+    const gCount = hasProfile ? profile.keys.length : new Set(guidanceKeys).size;
+    const tokenScore = sum / (Math.sqrt(content.length) * (1 + Math.sqrt(gCount)));
+    let score = tokenScore;
+    if (hasProfile) {
+      score = Math.max(0, score + this._guidanceFeatureScore(content, profile) * 0.9);
+      score *= Math.max(0.25, 1 - 0.6 * profile.uncertainty);
+    }
+    return score;
   }
 }
