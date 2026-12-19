@@ -1,16 +1,20 @@
-# Protoneuronz Next — Phase 2 Core Overhaul
+# Protoneuronz Next — Phase 3 Stress-Tested Core
 
 A from-scratch, fully client-side learned brain. No external model, no API, no build step.
 See [docs/INVENTORY.md](docs/INVENTORY.md) for the upstream study,
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for owners and interfaces, and
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for owners and interfaces,
 [docs/PHASE2_REPORT.md](docs/PHASE2_REPORT.md) for the Phase 2 requirement map, metrics, ablation
-results and limits.
+results and limits, and [docs/STRESS_REPORT.md](docs/STRESS_REPORT.md) for the Phase 3 learning
+curve, break attempts, fixes and remaining weak spots.
 
 ## Run
 
 ```bash
 npm start        # serves the app at http://localhost:3000
-npm test         # runs the Node test suite (88 tests)
+npm test         # runs the Node test suite (96 tests)
+node scripts/stress.mjs             # learning curve + 13 break scenarios
+node scripts/stress.mjs learning    # learning curve only
+node scripts/stress.mjs breaks      # break attempts only
 ```
 
 No dependencies are needed. `PORT=8080 npm start` changes the port. Opening `index.html` from a file
@@ -59,8 +63,9 @@ src/ui.js                   browser UI, guidance editor, dialogs, neuron map, me
 src/ui-helpers.js           pure UI helpers (seed parser, diagnostics report and redaction)
 scripts/benchmark.mjs       before/after measurement suites A–H (fixture text only in scripts)
 scripts/ablation-study.mjs  matched-state neural ablation study (on / off / frozen / shuffled)
-tests/*.test.mjs            Node test suite (88 tests)
-docs/                       INVENTORY, ARCHITECTURE, PROGRESS, PHASE2_REPORT, baseline/after JSON
+scripts/stress.mjs          Phase 3 learning-curve and 13 break-attempt stress harness
+tests/*.test.mjs            Node test suite (96 tests; includes stress regressions)
+docs/                       INVENTORY, ARCHITECTURE, PROGRESS, PHASE2_REPORT, STRESS_REPORT, baseline/after JSON
 reference/upstream/         read-only clone of upstream ProtoNeuronz v0.8.14 (never modified)
 ```
 
@@ -71,5 +76,5 @@ Versioned format `PNZNextBrain` v4 in `localStorage`; migrations from v1, v2, v3
 analyses from revision lineage and adds the unfamiliar-term log and self-generated turn counter.
 A less-developed save cannot overwrite a richer one. Nothing is sent off the device.
 
-Phase 2 is complete. Phases 3–4 (background features and surfaces/packaging) remain planned in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §6.
+Phases 1–2 and the Phase 3 stress hardening are complete. Background intelligence systems and
+Phase 4 surfaces/packaging remain planned in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §6.

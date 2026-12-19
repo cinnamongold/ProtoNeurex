@@ -7,8 +7,10 @@ no API, no CDN asset and no authored dialogue in production code.
 
 Phase 1 delivered the foundations. Phase 2 delivered the Core Overhaul (all 13 spec items); see
 [docs/PHASE2_REPORT.md](PHASE2_REPORT.md) for the requirement map, metrics, ablation results and
-limits. Phases 3–4 remain planned work; nothing here pretends to be one of the 40 features already
-finished.
+limits. Phase 3 delivered stress testing and hardening (learning curve, 13 break scenarios,
+regressions and weak-spot fixes); see [docs/STRESS_REPORT.md](STRESS_REPORT.md). Background
+intelligence systems and Phase 4 surfaces/packaging remain planned work; nothing here pretends to be
+one of the 40 features already finished.
 
 ## 1. Authoritative owners of learned state
 
@@ -45,14 +47,18 @@ Every learned item carries the same minimal shape:
 ```
 
 - **Candidate provenance** (`Brain.lastDiagnostics`, shown in Memory and Advanced Lab):
-  `{ text, kind, origins, base, neural, guidance, repetition, final, verbatim, experiences[] }`.
+  `{ text, kind, origins, base, neural, guidance, assoc, coverage, repetition, final, verbatim, experiences[] }`.
   Each score component is the number used in the final product (see `src/generator.js`):
-  `final = base × neuralFactor × guidanceFactor × correctionFactor × contextFactor × repetition × verbatimFactor`,
-  with `neuralFactor = 1 + 0.6·neural·neuralGain` (1 when mode is `off`),
-  `guidanceFactor = 1 + guidanceGain·guidance`, `contextFactor = 1 + 0.22·context`, and a bounded
-  correction factor that raises corrected forms in scope and lowers mistaken forms without banning them.
-  Diagnostics also expose origins, relevance, correction evidence (applied rules, matches, mistakes),
-  approximations, concept paths, selection pool/temperature/margin/ambiguity.
+  `final = base × neuralFactor × guidanceFactor × associationFactor × coverageFactor × correctionFactor × contextFactor × repetition × verbatimFactor`,
+  with `neuralFactor = 1 + 1.8·neural·neuralGain` (1 when mode is `off`),
+  `guidanceFactor = 1 + guidanceGain·guidance`, `associationFactor = 1 + 0.9·assoc`,
+  `coverageFactor = 1 + 0.6·max(0, coverage − max(1, bestVerbatimCoverage))`,
+  `contextFactor = 1 + 0.22·context`, and a bounded correction factor that raises corrected forms in
+  scope and lowers mistaken forms without banning them. `assoc` is learned input→reply co-occurrence
+  evidence; `coverage` counts distinct input content keys present in the candidate reply, and the
+  bonus only applies when a novel candidate covers more than any verbatim stored reply (and more than
+  one key). Diagnostics also expose origins, relevance, correction evidence (applied rules, matches,
+  mistakes), approximations, concept paths, and selection pool/temperature/confidence/margin/ambiguity.
 - **Learning feedback report** (`brain.lastNeuralFeedback`): `{ mode, trained, stimulated, spikes,
   dopamine, synapseDelta, readoutDelta, readoutTokens, readoutError }`. Diagnostics show real counts
   from the actual computation, not narrative text.
@@ -74,8 +80,8 @@ Every learned item carries the same minimal shape:
 1. `parseGuidance(text)` removes `#` lines (leading whitespace allowed) and turns `\#` at the start
    of a line into a literal leading `#` in dialogue. Guidance-only input returns
    `{ ok: false, reason: 'guidance-only' }` and creates no dialogue target.
-2. `ExperienceStore.teach()` dedupes identical examples by incrementing support and appending a
-   confirmation.
+2. `ExperienceStore.teach()` rejects an empty normalized input with `{ ok: false, reason: 'empty-input' }`,
+   then dedupes identical examples by incrementing support and appending a confirmation.
 3. `Tokenizer.observe()` learns dialogue characters and words; guidance text is tokenised with
    `Tokenizer.learn()` so guidance features exist, but it never enters dialogue counts.
 4. New records call `LanguageModel.appendExperience()` to add evidence, refresh pattern support and
@@ -109,22 +115,27 @@ Every learned item carries the same minimal shape:
    and transition-sampled chains biased by input associations, one-hop concept neighbors, context
    associations, guidance token bias and the neural readout. Unknown inputs can match templates
    fuzzily (discounted and reported) or fill slots by copying the unknown token; bounded multi-hop
-   concept paths with cycle prevention add discounted indirect evidence. Candidates are scored with
-   relevance, structural support, neural alignment, guidance evidence, correction evidence, context
-   similarity, bounded repetition factor and a small verbatim preference penalty. Contradictory
-   replies are kept and flagged when the top margin is small; self-generated replies are recorded as
-   transient hypotheses only and never change stores, tokenizer or weights.
-3. Selection is softmax over the top candidates with the turn seed (`crypto` seed by default,
-   explicit seed for tests/debug). The same seed and state give the same reply.
+   concept paths with cycle prevention add discounted indirect evidence.    Candidates are scored with
+   relevance, structural support, neural alignment, guidance evidence, learned input→reply
+   association evidence, composition coverage (novel candidates covering more input concepts than
+   any verbatim reply), correction evidence, context similarity, bounded repetition factor and a
+   small verbatim preference penalty. Contradictory replies are kept and flagged when the top margin
+   is small; self-generated replies are recorded as transient hypotheses only and never change
+   stores, tokenizer or weights.
+3. Selection is softmax over the top 6 candidates with the turn seed (`crypto` seed by default,
+   explicit seed for tests/debug). `selectionTemperature` defaults to 0.48; evidence confidence
+   (guidance magnitude and neural alignment) lowers the temperature, clamped at ≥ 0.07. The same seed
+   and state give the same reply.
 4. If the brain has no dialogue experience, it returns a `status` message explaining that it has no
    learned language. If learned language exists, it always explores learned vocabulary; it never
    emits authored fallback dialogue.
 
 ### Repetition penalty
-`repetitionFactor(sig, recent, {maxPenalty: 0.75, penaltyWindow: 8})` returns a multiplier in
-`[0.25, 1]`. Penalty decays with distance in the recent-output window and is reduced for answers of
+`repetitionFactor(sig, recent, {maxPenalty: 0.2, penaltyWindow: 8})` returns a multiplier in
+`[0.8, 1]`. Penalty decays with distance in the recent-output window and is reduced for answers of
 ≤2 tokens. It never reaches zero, so a reply is never banned, only discouraged while viable
-alternatives exist. Old replies remain candidates (asserted in tests).
+alternatives exist. Old replies remain candidates (asserted in tests). Signatures keep letters,
+numbers, combining marks, emoji/pictographs, ZWJ and VS16 so emoji replies are real signatures.
 
 ## 4. Persistence
 
@@ -187,7 +198,7 @@ Dependency order (all items delivered, with limits recorded in the report):
    enabled/disabled/frozen/shuffled; measure held-out response quality and transfer, not firing
    counts. Extend readout to phrase transition decisions; never fake contribution.
 
-### Phase 3 — Background intelligence systems (Spec 02 features 01–40)
+### Background intelligence systems (Spec 02 features 01–40; planned; separate from the Phase 3 stress pass)
 Foundations map to features as follows: tokenizer (01 incremental subword induction — extension of
 Phase 1), concepts (02 distributional representations, 03 sense separation, 04 abstraction),
 templates/transitions (05 typed relationships, 06 binding, 07 phrases, 08 latent roles),
@@ -206,11 +217,16 @@ memory measurements across brain sizes, complete 40-feature metric matrix and au
 ## 7. Known limits (current)
 
 - The matched-state neural ablation shows a causal contribution on a controlled held-out study
-  (enabled readout hit 0.70 vs off 0.60, frozen 0.15, shuffled 0.575; see the report). It does not
-  prove general conversational improvement.
+  (30 spread seeds: enabled readout hit 0.661 vs off 0.567, frozen 0.067, shuffled 0.328; see
+  `docs/STRESS_REPORT.md`). It does not prove general conversational improvement.
 - Guidance is statistical evidence about reply shape and vocabulary, not semantic understanding of
-  the comment. On the paired-choice benchmark its effect is smaller than Phase 1 (0.40 vs 0.50).
-- Selected novel composition remains unproven on suite A (`compositionChosenNovel: false`).
+  the comment. On the paired-choice benchmark its effect is back to the Phase 1 level (score delta
+  2.18, paired choice change 0.50, zero leaks); this is still a small fixture, not proof of
+  general guidance understanding.
+- Selected novel composition is now chosen on suite A (`compositionChosenNovel: true`), driven by
+  coverage of more input concepts than any verbatim reply. Composed splices can be ungrammatical
+  and coverage is statistical overlap, not semantic parsing. Confident prompts are steadier
+  (`distinctAcross24Seeds: 1`), so seeded variety is lower than Phase 1.
 - Learned structures need evidence: templates replace one repeated input token; frames need at least
   two repeated content tokens and at least one fixed content token.
 - Transition sampling can produce awkward or ungrammatical replies when the learned data is small.
@@ -222,4 +238,5 @@ memory measurements across brain sizes, complete 40-feature metric matrix and au
 - Browser UI interactions (double-tap timing, guidance mirror scrolling, modal behaviour, mobile
   keyboard, new Memory evidence sections) are implemented; see `docs/PHASE2_REPORT.md` for what was
   verified in a real browser in this environment and what was not.
-- Full Phase 2 limits and unproven claims are listed in `docs/PHASE2_REPORT.md`.
+- Full Phase 2 limits and unproven claims are listed in `docs/PHASE2_REPORT.md`; Phase 3 stress
+  coverage, fixes and remaining weak spots are listed in `docs/STRESS_REPORT.md`.
