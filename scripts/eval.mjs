@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { Brain } from '../src/brain.js';
+import { extractFactFromPair } from '../src/facts.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_CORPUS = resolve(ROOT, 'data/eval-corpus.json');
@@ -59,9 +60,9 @@ export function loadCorpus(path = DEFAULT_CORPUS) {
   return raw;
 }
 
-export function splitFacts(facts, { testFraction = 0.3 } = {}) {
+export function splitFacts(facts, { testFraction = 0.3, seed = 0 } = {}) {
   const ranked = facts
-    .map(fact => ({ fact, key: hashFactId(fact.id) }))
+    .map(fact => ({ fact, key: hashFactId(seed ? fact.id + ':' + seed : fact.id) }))
     .sort((a, b) => a.key - b.key || a.fact.id.localeCompare(b.fact.id));
   const testCount = Math.max(1, Math.round(facts.length * testFraction));
   const test = ranked.slice(0, testCount).map(x => x.fact);
@@ -99,7 +100,30 @@ function summarize(rows) {
   const correct = rows.filter(r => r.correct).length;
   const abstained = rows.filter(r => r.abstained).length;
   const wrong = rows.filter(r => r.wrong !== undefined ? r.wrong : (!r.correct && !r.abstained)).length;
-  return { correct, total: rows.length, accuracy: rate(correct, rows.length), abstained, wrong };
+  const answered = rows.length - abstained;
+  return {
+    correct, total: rows.length, accuracy: rate(correct, rows.length),
+    abstained, wrong, answered,
+    answeredRate: rate(answered, rows.length),
+    answeredAccuracy: rate(correct, answered)
+  };
+}
+
+function factRelation(fact) {
+  const base = fact.questions.find(q => q.kind === 'base') || fact.questions[0];
+  return extractFactFromPair(base.text, fact.answer)?.relation || 'unparsed';
+}
+
+function summarizeByRelation(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const rel = row.relation || 'unparsed';
+    if (!groups.has(rel)) groups.set(rel, []);
+    groups.get(rel).push(row);
+  }
+  const out = {};
+  for (const rel of [...groups.keys()].sort()) out[rel] = summarize(groups.get(rel));
+  return out;
 }
 
 function flagReply(msg, expected) {
@@ -109,8 +133,9 @@ function flagReply(msg, expected) {
   return { reply, abstained, correct, wrong: !abstained && !correct };
 }
 
-export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 1337, brainSeed = 7, verbose = false } = {}) {
-  const { train, test } = splitFacts(corpus.facts, { testFraction });
+export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 1337, brainSeed = 7, splitSeed = 0, verbose = false } = {}) {
+  const { train, test } = splitFacts(corpus.facts, { testFraction, seed: splitSeed });
+  const relationById = new Map(corpus.facts.map(f => [f.id, factRelation(f)]));
   const trainQuestions = train.flatMap(fact => fact.questions.map(q => ({ fact, ...q })));
   const testQuestions = test.flatMap(fact => fact.questions.map(q => ({ fact, ...q })));
   const majority = majorityBaseline(train);
@@ -142,7 +167,7 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
   for (const row of trainQuestions) {
     const a = ask(row.text, row.fact.answer);
     teachRows.push({
-      id: row.fact.id, kind: row.kind, text: row.text, expected: row.fact.answer,
+      id: row.fact.id, relation: relationById.get(row.fact.id), kind: row.kind, text: row.text, expected: row.fact.answer,
       reply: a.reply, echo: row.text, majority, hedged: a.hedged, unsure: a.unsure, confidence: a.confidence,
       abstained: a.abstained, factMatched: a.factMatched,
       correct: a.correct, wrong: a.wrong,
@@ -154,7 +179,7 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
   for (const row of testQuestions) {
     const a = ask(row.text, row.fact.answer);
     const entry = {
-      id: row.fact.id, topic: row.fact.topic, kind: row.kind, text: row.text,
+      id: row.fact.id, topic: row.fact.topic, relation: relationById.get(row.fact.id), kind: row.kind, text: row.text,
       expected: row.fact.answer, reply: a.reply, echo: row.text, majority,
       hedged: a.hedged, unsure: a.unsure, confidence: a.confidence,
       abstained: a.abstained, factMatched: a.factMatched,
@@ -219,7 +244,7 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     for (const q of fact.questions) {
       const a = askSnapshot(wordingSnapshot, q.text, fact.answer);
       const entry = {
-        id: fact.id, topic: fact.topic, kind: q.kind, text: q.text, expected: fact.answer,
+        id: fact.id, topic: fact.topic, relation: relationById.get(fact.id), kind: q.kind, text: q.text, expected: fact.answer,
         reply: a.reply, echo: q.text, majority: wordingMajority,
         hedged: a.hedged, unsure: a.unsure, confidence: a.confidence,
         abstained: a.abstained, factMatched: a.factMatched,
@@ -241,10 +266,20 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
       echo: summarize(kindRows.map(r => ({ correct: r.echoCorrect })))
     };
   }
+  const wordingByRelation = summarizeByRelation(wordingRows);
   const wordingSplit = {
     split: {
       by: 'wording', taughtKind: 'base', trainFacts: corpus.facts.length, testFacts: corpus.facts.length,
       taughtQuestions: wordingTaughtRows.length, testQuestions: wordingRows.length
+    },
+    perRelation: wordingByRelation,
+    relationCoverage: {
+      relationsPresent: Object.keys(wordingByRelation).length,
+      relationsAnswered: Object.values(wordingByRelation).filter(r => r.answered > 0).length,
+      total: wordingRows.length,
+      answered: wordingRows.length - wordingRows.filter(r => r.abstained).length,
+      abstained: wordingRows.filter(r => r.abstained).length,
+      wrong: wordingRows.filter(r => r.wrong).length
     },
     majorityAnswer: wordingMajority,
     taught: {
@@ -279,6 +314,7 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     questionCount: corpus.facts.reduce((n, f) => n + f.questions.length, 0),
     split: {
       by: 'fact-id-fnv1a',
+      seed: splitSeed,
       testFraction,
       trainFacts: train.length,
       testFacts: test.length,
@@ -292,6 +328,7 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     heldOut,
     exactTaught,
     heldOutByKind: byKind,
+    heldOutByRelation: summarizeByRelation(rows),
     heldOutByAnswerAvailability,
     heldOutHedged,
     heldOutAbstention,
@@ -300,6 +337,100 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     exactTaughtFailures: teachRows.filter(r => !r.brainCorrect),
     sampleHeldOut: rows.slice(0, 12)
   };
+  if (verbose) printReport(report);
+  return report;
+}
+
+function metricStat(values) {
+  const nums = values.filter(v => typeof v === 'number' && Number.isFinite(v));
+  if (!nums.length) return { mean: null, min: null, max: null, spread: null };
+  const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+  const min = Math.min(...nums);
+  const max = Math.max(...nums);
+  return { mean: +mean.toFixed(4), min: +min.toFixed(4), max: +max.toFixed(4), spread: +(max - min).toFixed(4) };
+}
+
+function aggregateRelations(reports, selector) {
+  const keys = new Set();
+  for (const report of reports) for (const key of Object.keys(selector(report) || {})) keys.add(key);
+  const out = {};
+  for (const key of [...keys].sort()) {
+    const values = reports.map(report => (selector(report) || {})[key] || {});
+    out[key] = {
+      total: metricStat(values.map(v => v.total)),
+      answered: metricStat(values.map(v => v.answered)),
+      correct: metricStat(values.map(v => v.correct)),
+      accuracy: metricStat(values.map(v => v.accuracy)),
+      answeredRate: metricStat(values.map(v => v.answeredRate)),
+      abstained: metricStat(values.map(v => v.abstained)),
+      wrong: metricStat(values.map(v => v.wrong))
+    };
+  }
+  return out;
+}
+
+function summarizeMulti(reports, { seeds, testFraction, seed, brainSeed }) {
+  const conditions = {};
+  const add = (name, selector) => { conditions[name] = metricStat(reports.map(selector)); };
+  for (const metric of ['accuracy', 'abstained', 'wrong', 'answered', 'answeredRate']) {
+    add('heldOut.brain.' + metric, r => r.heldOut.brain[metric]);
+    add('heldOut.majority.accuracy', r => r.heldOut.majority.accuracy);
+    add('heldOut.echo.accuracy', r => r.heldOut.echo.accuracy);
+    add('exactTaught.brain.' + metric, r => r.exactTaught.brain[metric]);
+    add('exactTaught.majority.accuracy', r => r.exactTaught.majority.accuracy);
+    add('exactTaught.echo.accuracy', r => r.exactTaught.echo.accuracy);
+    add('wordingAll.brain.' + metric, r => r.wordingSplit.heldOut.brain[metric]);
+    add('wordingAll.majority.accuracy', r => r.wordingSplit.heldOut.majority.accuracy);
+    add('wordingAll.echo.accuracy', r => r.wordingSplit.heldOut.echo.accuracy);
+  }
+  for (const kind of ['base', 'paraphrase', 'reordered', 'misspelling']) {
+    for (const metric of ['accuracy', 'abstained', 'wrong', 'answered', 'answeredRate']) {
+      add('heldOut.' + kind + '.brain.' + metric, r => r.heldOutByKind[kind][metric]);
+    }
+    add('heldOut.' + kind + '.majority.accuracy', r => r.heldOutByKind[kind].majority.accuracy);
+    add('heldOut.' + kind + '.echo.accuracy', r => r.heldOutByKind[kind].echo.accuracy);
+  }
+  for (const kind of ['paraphrase', 'reordered', 'misspelling']) {
+    for (const metric of ['accuracy', 'abstained', 'wrong', 'answered', 'answeredRate']) {
+      add('wording.' + kind + '.brain.' + metric, r => r.wordingSplit.byKind[kind][metric]);
+    }
+    add('wording.' + kind + '.majority.accuracy', r => r.wordingSplit.byKind[kind].majority.accuracy);
+    add('wording.' + kind + '.echo.accuracy', r => r.wordingSplit.byKind[kind].echo.accuracy);
+  }
+  return {
+    by: 'fact-id-fnv1a-with-split-seed',
+    seeds,
+    testFraction,
+    baseLearningSeed: seed,
+    baseBrainSeed: brainSeed,
+    definition: 'mean, min, max and spread (max - min) over fact-level splits; wording split uses all facts and a different brain seed per run',
+    perSeed: reports.map(r => ({
+      splitSeed: r.split.seed,
+      seed: r.settings.seed,
+      brainSeed: r.settings.brainSeed,
+      split: { trainFacts: r.split.trainFacts, testFacts: r.split.testFacts },
+      heldOut: r.heldOut.brain,
+      heldOutByKind: Object.fromEntries(Object.entries(r.heldOutByKind).map(([k, v]) => [k, { correct: v.correct, total: v.total, accuracy: v.accuracy, abstained: v.abstained, wrong: v.wrong, answered: v.answered, answeredRate: v.answeredRate }])),
+      exactTaught: r.exactTaught.brain,
+      wordingAll: r.wordingSplit.heldOut.brain,
+      wordingByKind: Object.fromEntries(Object.entries(r.wordingSplit.byKind).map(([k, v]) => [k, { correct: v.correct, total: v.total, accuracy: v.accuracy, abstained: v.abstained, wrong: v.wrong, answered: v.answered, answeredRate: v.answeredRate }])),
+      wordingRelationCoverage: r.wordingSplit.relationCoverage
+    })),
+    conditions,
+    perRelation: {
+      wording: aggregateRelations(reports, r => r.wordingSplit.perRelation),
+      heldOut: aggregateRelations(reports, r => r.heldOutByRelation)
+    }
+  };
+}
+
+export function evaluateMulti({ corpus = loadCorpus(), testFraction = 0.3, seeds = [0, 1, 2], seed = 1337, brainSeed = 7, verbose = false } = {}) {
+  const splitSeeds = Array.isArray(seeds) && seeds.length ? seeds : [0];
+  const reports = splitSeeds.map((splitSeed, i) => evaluate({
+    corpus, testFraction, splitSeed, seed: seed + i, brainSeed: brainSeed + i, verbose: false
+  }));
+  const report = reports[0];
+  report.multiSplit = summarizeMulti(reports, { seeds: splitSeeds, testFraction, seed, brainSeed });
   if (verbose) printReport(report);
   return report;
 }
@@ -335,6 +466,23 @@ export function printReport(report) {
     console.log(`  ${kind.padEnd(12)} brain ${row.correct}/${row.total} ${pct(row.accuracy)} | majority ${pct(row.majority.accuracy)} | echo ${pct(row.echo.accuracy)} | abstained ${row.abstained} wrong ${row.wrong}`);
   }
   console.log(`  Base wording sanity check: ${report.wordingSplit.taught.brain.correct}/${report.wordingSplit.taught.brain.total} ${pct(report.wordingSplit.taught.brain.accuracy)}`);
+  if (report.wordingSplit.relationCoverage) {
+    const c = report.wordingSplit.relationCoverage;
+    console.log(`  Relation coverage: ${c.relationsAnswered}/${c.relationsPresent} relations answered; ${c.answered}/${c.total} questions answered; ${c.abstained} abstained; ${c.wrong} wrong`);
+    for (const [rel, row] of Object.entries(report.wordingSplit.perRelation || {})) {
+      console.log(`    ${rel.padEnd(10)} ${row.correct}/${row.total} ${pct(row.accuracy)} | answered ${row.answered}/${row.total} ${pct(row.answeredRate)} | abstained ${row.abstained} wrong ${row.wrong}`);
+    }
+  }
+  console.log('');
+  if (report.multiSplit) {
+    console.log(`MULTI-SPLIT SUMMARY (fact split seeds: ${report.multiSplit.seeds.join(', ')}; mean, spread = max - min)`);
+    for (const [name, s] of Object.entries(report.multiSplit.conditions)) {
+      if (!name.endsWith('.accuracy') && !name.endsWith('.abstained') && !name.endsWith('.wrong') && !name.endsWith('.answeredRate')) continue;
+      const isRate = name.endsWith('.accuracy') || name.endsWith('.answeredRate');
+      const fmt = v => v == null ? 'n/a' : (isRate ? (v * 100).toFixed(1) + '%' : String(+v.toFixed(2)));
+      console.log(`  ${name.padEnd(44)} mean ${fmt(s.mean)} spread ${fmt(s.spread)} [${fmt(s.min)}..${fmt(s.max)}]`);
+    }
+  }
   console.log('');
   console.log('EXACT TAUGHT QUESTIONS (sanity check)');
   console.log(`  brain    ${report.exactTaught.brain.correct}/${report.exactTaught.brain.total}  ${pct(report.exactTaught.brain.accuracy)}`);
@@ -350,26 +498,31 @@ export function printReport(report) {
 }
 
 function parseArgs(argv) {
-  const opts = { corpusPath: DEFAULT_CORPUS, out: null, testFraction: 0.3, verbose: true };
+  const opts = { corpusPath: DEFAULT_CORPUS, out: null, testFraction: 0.3, splitSeeds: [0, 1, 2], verbose: true };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--out') opts.out = argv[++i];
     else if (arg === '--corpus') opts.corpusPath = resolve(process.cwd(), argv[++i]);
     else if (arg === '--test-fraction') opts.testFraction = Number(argv[++i]);
+    else if (arg === '--split-seeds') opts.splitSeeds = argv[++i].split(',').map(Number);
     else if (arg === '--quiet') opts.verbose = false;
     else throw new Error('unknown argument: ' + arg);
   }
   if (!Number.isFinite(opts.testFraction) || opts.testFraction <= 0 || opts.testFraction >= 1) {
     throw new Error('test fraction must be between 0 and 1');
   }
+  if (!opts.splitSeeds.length || opts.splitSeeds.some(n => !Number.isFinite(n))) {
+    throw new Error('split seeds must be a comma-separated list of numbers');
+  }
   return opts;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const opts = parseArgs(process.argv.slice(2));
-  const report = evaluate({
+  const report = evaluateMulti({
     corpus: loadCorpus(opts.corpusPath),
     testFraction: opts.testFraction,
+    seeds: opts.splitSeeds,
     verbose: opts.verbose
   });
   if (opts.out) writeFileSync(opts.out, JSON.stringify(report, null, 2));

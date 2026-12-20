@@ -2197,7 +2197,7 @@ export class Brain {
       for (const k of contentTokens(doc.rec?.reply || '')) known.add(k);
     }
     return matches.filter(m => {
-      const qTokens = new Set(contentTokens(m.querySubject || ''));
+      const qTokens = new Set(Array.isArray(m.queryTokens) ? m.queryTokens : contentTokens(m.querySubject || ''));
       const fTokens = new Set(contentTokens(m.subject || ''));
       for (const t of qTokens) {
         if (fTokens.has(t) || known.has(t)) continue;
@@ -2208,9 +2208,9 @@ export class Brain {
   }
 
   // Decide whether a question has enough learned support to answer. A typed
-  // fact, an exact taught pair, a learned construction for an unparsed question,
-  // or a nearby taught pair with matching subject overlap counts as support.
-  // Weak wording neighbours and different-subject pairs do not.
+  // fact match or an exact taught pair counts as support. An unparsed question,
+  // or a parsed question whose relation has no stored fact support, abstains
+  // instead of guessing from a nearby wording or a composed sentence.
   _questionSupport(raw, result, factMatches) {
     const queries = extractQuestionQueries(raw);
     if (!isQuestionLike(raw)) return { abstain: false, reason: 'not-question', support: 'dialogue', queries };
@@ -2221,60 +2221,17 @@ export class Brain {
       return { abstain: false, reason: 'fact-match', support: 'fact', factCount: factMatches.length, queries };
     }
     const candidates = result && result.status === 'ok' ? (result.candidates || []) : [];
-    const subjectKeys = new Set();
-    for (const q of queries) for (const k of contentTokens(q.subject || '')) subjectKeys.add(k);
-    // A parsed question with a named subject must find that subject in a
-    // learned pair. A structurally similar reply about another subject is not
-    // support for this question.
-    const parsedWithSubject = queries.length > 0 && subjectKeys.size > 0;
-    if (!parsedWithSubject) {
-      if (candidates.some(c => c.directMatch && (c.directMatch.tier === 'exact' || c.directMatch.tier === 'near'))) {
-        return { abstain: false, reason: 'direct-taught-pair', support: 'direct', queries };
-      }
-      for (const c of candidates) {
-        if (c.fragmentary) continue;
-        const origins = Array.isArray(c.origins) ? c.origins : [];
-        const structured = origins.find(o => QUESTION_SUPPORT_ORIGINS.has(o));
-        if (structured) return { abstain: false, reason: 'learned-structure', support: 'structure', origin: structured, queries };
-        if (!c.verbatim) {
-          const composed = origins.find(o => ['composed', 'splice', 'clauses', 'transitions', 'generated'].includes(o));
-          if (composed) return { abstain: false, reason: 'novel-composition', support: 'composition', origin: composed, queries };
-        }
-      }
-    } else if (candidates.some(c => c.directMatch?.tier === 'exact')) {
-      return { abstain: false, reason: 'direct-taught-pair', support: 'direct', queries };
+    const exactDirect = candidates.some(c => c.directMatch?.tier === 'exact');
+    if (!queries.length) {
+      if (exactDirect) return { abstain: false, reason: 'direct-taught-pair', support: 'direct', queries };
+      return { abstain: true, reason: 'unparsed-question', support: null, queries };
     }
-    const chosen = result && result.status === 'ok' ? result.chosen : null;
-    if (chosen) {
-      const qKeys = new Set(contentTokens(raw));
-      for (const id of [...new Set(chosen.experienceIds || [])].slice(0, 8)) {
-        const doc = this.language.docs.find(d => d.id === id);
-        if (!doc) continue;
-        const dKeys = new Set(contentTokens(doc.rec?.input || ''));
-        const dSubjectKeys = new Set(contentTokens(doc.rec?.fact?.subject || doc.rec?.input || ''));
-        let subjectShared = 0;
-        for (const k of subjectKeys) if (dSubjectKeys.has(k)) subjectShared++;
-        if (parsedWithSubject) {
-          if (!subjectShared) continue;
-          const qSubCoverage = subjectShared / subjectKeys.size;
-          const dSubCoverage = dSubjectKeys.size ? subjectShared / dSubjectKeys.size : 0;
-          // A nearby pair counts only when it is about the same subject, not
-          // merely a related phrase that shares a word such as "gate".
-          if (Math.min(qSubCoverage, dSubCoverage) < 0.8) continue;
-        }
-        let shared = 0;
-        for (const k of qKeys) if (dKeys.has(k)) shared++;
-        const minSize = Math.min(qKeys.size, dKeys.size);
-        if (minSize > 0 && ((shared >= 2 && shared / minSize >= 0.5) || (shared >= 1 && minSize <= 1))) {
-          return { abstain: false, reason: 'nearby-taught-pair', support: 'nearby', sharedKeys: shared, subjectShared, queries };
-        }
-      }
+    const knownRelations = new Set((this.factEntries || []).map(f => f.relation));
+    if (!queries.some(q => knownRelations.has(q.relation))) {
+      return { abstain: true, reason: 'parsed-relation-has-no-stored-support', support: null, queries };
     }
-    return {
-      abstain: true,
-      reason: candidates.length ? 'no-fact-and-no-subject-matching-pair' : 'no-fact-or-nearby-pair',
-      support: null, queries
-    };
+    if (exactDirect) return { abstain: false, reason: 'direct-taught-pair', support: 'direct', queries };
+    return { abstain: true, reason: 'no-fact-match-for-parsed-question', support: null, queries };
   }
 
   setFeature(name, value) {

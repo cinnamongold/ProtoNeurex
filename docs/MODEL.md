@@ -2,7 +2,7 @@
 
 This file describes what the brain stores, how a reply is built, and which parts
 changed in the declarative-fact phase. Numbers come from the offline evaluation
-in `docs/EVAL.md` and `docs/eval.phase14.json`.
+in `docs/EVAL.md` and `docs/eval.phase15.json`.
 
 ## What the model is
 
@@ -51,16 +51,23 @@ save that has no `fact` field derives facts from the stored input/reply pairs.
 ### 2. Retrieval by fact, not wording
 
 When a question arrives, `extractQuestionQueries()` gets candidate
-`(subject, relation)` queries from plain-English question patterns.
-`lookupFacts()` then compares the subject content tokens with the recorded
-facts and requires the same relation. Matching is token-based and
-morphology-light (simple singularization, stop-word removal), so a new
-sentence wording for the same subject and relation finds the same fact.
+`(subject, relation)` queries from general grammar rules and reordered-clause
+patterns. `lookupFacts()` compares the subject tokens with the recorded facts
+and requires the same relation. Matching uses simple singularization,
+stop-word removal and a small set of relation-verb noise words. When an exact
+subject token is missing, it allows bounded edit distance (1 edit for 4-6
+character tokens, 2 for longer tokens, exact only for shorter tokens). An exact
+known token is never rewritten, and a tie between two nearest stored tokens or
+two different tied subjects aborts to abstention. A subject-head check and a
+fuzzy-aware safety guard stop a modifier or another subject from matching a
+different stored thing (for example a lock on a gate when only the gate was
+taught).
 
-`Brain._filterFactMatches()` is a safety guard: if the asked subject adds a
-word the brain has never learned, the fact match is dropped. That word may name
-a different thing (for example a lock on a gate when only the gate was taught).
-It is better to abstain than to answer about the wrong subject.
+Fact candidates are injected into the generator with origin `fact` and a high
+base score. When all fact matches give the same reply, that reply is put in a
+dedicated direct pool. When several facts match with different objects, they
+stay separate candidates with no forced direct tier, so the existing scoring
+and confidence path choose or hedge between them.
 
 Fact candidates are injected into the generator with origin `fact` and a high
 base score. When all fact matches give the same reply, that reply is put in a
@@ -73,93 +80,97 @@ and confidence path choose or hedge between them.
 For question-like input only, `Brain._questionSupport()` decides whether there
 is support:
 
-- a typed fact match;
-- an exact taught question;
-- a learned construction for an unparsed question (template, frame, relation,
-  role, agreement, analogy, phrase frame, correction rule, composition);
-- a nearby taught pair whose recorded subject matches the asked subject.
+- a typed fact match for the parsed subject and relation;
+- an exact taught question/answer pair.
 
-If none holds, the brain returns a status message:
+If a question cannot be parsed into a subject and relation, if the parsed
+relation has no stored fact at all, or if a parsed query has no matching fact
+and no exact taught pair, the brain returns a status message:
 
 `I do not know that yet. Please teach me.`
 
 The message has `kind: 'status'`, `replyKind: 'unsupported-question'` and
 `abstained: true`. Diagnostics record `status: 'abstained'` and the reason.
-Non-question dialogue keeps the old status and generation behaviour, and a
-brand-new brain with no language still returns its existing
+Learned-structure, nearby-pair and composition fallbacks no longer support
+question-like input. Non-question dialogue keeps the old status and generation
+behaviour, and a brand-new brain with no language still returns its existing
 `insufficient-language` status.
 
 ### 4. Wording-held-out evaluation
 
-`scripts/eval.mjs` now runs two separate evaluations:
+`scripts/eval.mjs` now runs three fact-level split seeds (`0`, `1`, `2`) and
+reports mean and spread for each condition:
 
-- **Fact split** (from phase 13): 84 facts taught under all their wordings and
-  36 facts never taught. Measures unseen-fact accuracy and abstention.
-- **Wording split** (new): all 120 facts taught in their base wording only;
+- **Fact split**: 84 facts taught under all their wordings and 36 facts never
+  taught. Measures unseen-fact accuracy and abstention.
+- **Wording split**: all 120 facts taught in their base wording only;
   paraphrase, reordered and misspelled wordings are tested. Measures wording
   generalization apart from unseen-fact accuracy.
 
-Both keep the majority and echo baselines. Replies are also counted as correct,
-abstained, or wrong.
+Both keep the majority and echo baselines. Replies are counted as correct,
+abstained, or wrong, with answered counts and per-relation coverage.
 
 ## Current numbers
 
-Corpus: 120 invented facts, 360 questions. Deterministic seed; strict
-normalized exact match.
+Corpus: 120 invented facts, 360 questions. Mean over split seeds 0, 1 and 2;
+spread is max minus min. Strict normalized exact match.
 
 ### Wording held out (base wording taught for every fact)
 
-| Test wording | Brain | Majority | Echo | Brain abstained | Brain wrong |
+| Test wording | Brain mean | Majority | Echo | Brain abstained | Brain wrong |
 |---|---:|---:|---:|---:|---:|
-| Paraphrase (120) | 94/120 (78.3%) | 9/120 (7.5%) | 0/120 (0.0%) | 26 | 0 |
-| Reordered (60) | 25/60 (41.7%) | 4/60 (6.7%) | 0/60 (0.0%) | 32 | 3 |
-| Misspelling (60) | 5/60 (8.3%) | 5/60 (8.3%) | 0/60 (0.0%) | 54 | 1 |
-| All non-base (240) | 124/240 (51.7%) | 18/240 (7.5%) | 0/240 (0.0%) | 112 | 4 |
+| Paraphrase (120) | 120/120 (100.0% ± 0.0) | 9/120 (7.5%) | 0/120 (0.0%) | 0 | 0 |
+| Reordered (60) | 56/60 (93.3% ± 0.0) | 4/60 (6.7%) | 0/60 (0.0%) | 4 | 0 |
+| Misspelling (60) | 49/60 (81.7% ± 0.0) | 5/60 (8.3%) | 0/60 (0.0%) | 11 | 0 |
+| All non-base (240) | 225/240 (93.8% ± 0.0) | 18/240 (7.5%) | 0/240 (0.0%) | 15 | 0 |
 
-Base wording sanity check: 120/120 (100.0%) exact taught.
+Base wording sanity check: 120/120 (100.0%) exact taught. All 13 relation
+types that occur in the corpus came up in the wording split and all 13 were
+answered at least once; overall 225/240 answered and 0 wrong.
 
 ### Unseen facts (all wordings of 36 facts held out)
 
-| Condition | Brain | Majority (`blue`) | Echo |
+| Condition | Brain mean | Majority mean | Echo |
 |---|---:|---:|---:|
-| All held-out questions (108) | 0/108 (0.0%); 106 abstained, 2 wrong | 9/108 (8.3%) | 0/108 (0.0%) |
-| Paraphrase (36) | 0/36; 36 abstained, 0 wrong | 3/36 (8.3%) | 0/36 (0.0%) |
-| Reordered (19) | 0/19; 18 abstained, 1 wrong | 2/19 (10.5%) | 0/19 (0.0%) |
-| Misspelling (17) | 0/17; 17 abstained, 0 wrong | 1/17 (5.9%) | 0/17 (0.0%) |
+| All held-out questions (108) | 0/108 (0.0%); 108 abstained, 0 wrong | 2.8% (range 0.0-8.3%) | 0/108 (0.0%) |
+| Paraphrase (36) | 0/36; 36 abstained, 0 wrong | 2.8% (range 0.0-8.3%) | 0/36 (0.0%) |
+| Reordered (mean 17.0) | 0/17.0; 17.0 abstained (±3.0), 0 wrong | 3.5% (range 0.0-10.5%) | 0/17.0 (0.0%) |
+| Misspelling (mean 19.0) | 0/19.0; 19.0 abstained (±3.0), 0 wrong | 2.0% (range 0.0-5.9%) | 0/19.0 (0.0%) |
 
 Held-out fact questions are unsupported questions by construction. The brain
-abstains on 106/108 (98.1%) and gives a wrong answer on 2/108 (1.9%). For the
-36 held-out paraphrases it abstains on all 36.
+abstains on 108/108 (100.0%) in every split and gives 0 wrong answers.
 
 ## What the results mean
 
-- The wording split shows that fact retrieval, not wording memorization, now
-  carries paraphrase accuracy: 94/120 (78.3%) against a 7.5% majority baseline
-  and a 0% echo baseline, with zero wrong paraphrase answers.
+- Fact retrieval, not wording memorization, carries held-out wording accuracy:
+  93.8% overall against a 7.5% majority baseline and a 0% echo baseline, with
+  zero wrong answers in every wording condition.
 - The unseen-fact split stays at 0/108 accuracy, as expected: the brain cannot
-  know a fact that was never taught. It now mostly says so instead of guessing.
-- Reordered and misspelled wordings are weaker than paraphrases. They often use
-  question forms the query extractor does not yet recognize, or a misspelled
-  subject that does not exactly match a recorded subject, so the brain abstains.
-  This is safe but lowers coverage.
-- Wording misspellings tie the majority baseline because most are abstentions.
-  Paraphrases are the target metric and clearly beat both baselines.
+  know a fact that was never taught. It now says so on every held-out
+  question instead of guessing.
+- Reordered and misspelled wordings still have 4 and 11 abstentions. They use
+  omitted-subject clauses, postposed patterns, or short-token typos that the
+  safe matcher does not resolve. None gives a wrong answer.
+- Misspellings now beat majority and echo because bounded spelling similarity
+  resolves known subjects without mapping a known different subject.
+- The multi-split spread is zero for wording and abstention counts; the
+  held-out majority baseline varies with which answers happen to be in the
+  training split.
 
 ## Honest weaknesses and next fixes
 
-1. **Question pattern coverage.** 19 of 120 paraphrase wordings still miss the
-   fact parser and abstain. Add general patterns for more verb and clause forms
-   (`begin`/`start`, passive relatives, `what number of ...`).
-2. **Subject matching is token exact after singularization.** Small typos in a
-   known subject prevent fact lookup. Add bounded spelling similarity for
-   subject tokens.
-3. **Two unsupported questions were still answered.** Both came from weak
-   wording or unparsed-question paths that bypassed the parsed-subject check.
-   Tighten support for unparsed question forms.
-4. **Case and negation are not modelled.** A negated statement or a question
-   asking what something is *not* is not represented in the fact schema.
-5. **Single seed and small corpus.** One deterministic split and mostly
-   single-word answers. Longer answers and multiple seeds would make the
-   result more robust.
+1. **Fifteen wording abstentions remain.** Four reordered forms omit the
+   subject or use a postposed clause; eleven misspellings use short tokens,
+   weird plurals, or a tie between two close stored words. They abstain safely.
+2. **Short-token typos are conservative.** Tokens under 4 characters need an
+   exact match; that prevents different short words from mapping onto each
+   other but leaves the short-token misspellings unresolved.
+3. **No negation or multi-fact inference.** The fact schema still has one
+   subject, one relation and one object. Negation, tense and combining facts
+   are not modelled.
+4. **Wording split has zero spread.** All 120 facts are taught in that split;
+   repeated runs produced the same wording counts.
+5. **Small corpus and single-word answers.** Per-relation held-out counts are
+   small, and most answers are one word.
 
 The live app uses the same `Brain` code as the offline evaluation.

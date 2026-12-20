@@ -10,15 +10,17 @@ metacognitive failure detection, incremental self-supervised learning, resource-
 scheduling, and continual evaluation plus rollback. Production `src/` contains no fixture strings or
 answer tables (`tests/anti-hardcoding.test.mjs`, 3/3 pass).
 
-Machine-readable numbers: `docs/features.phase14.json` (produced by
-`node scripts/features-study.mjs docs/features.phase14.json`) is the current phase 14 behavioural
-pass output; the status table ablation values below use it. Phase 14 adds the declarative fact layer
-and truthful abstention (`docs/MODEL.md`, `docs/EVAL.md`, `docs/eval.phase14.json`): wording-held-out
-paraphrases 94/120 (78.3%) vs majority 9/120 (7.5%) and echo 0/120; unsupported held-out questions
-abstained 106/108 with 2 wrong; exact taught 252/252. Features 27, 31,
+Machine-readable numbers: `docs/features.phase15.json` (produced by
+`node scripts/features-study.mjs docs/features.phase15.json`) is the current phase 15 behavioural
+pass output; the status table ablation values below use it. Phase 15 closes fact-matching and
+grammar generalization gaps (`docs/MODEL.md`, `docs/EVAL.md`, `docs/eval.phase15.json`): over three
+fact splits, wording-held-out paraphrases 120/120 (100.0%) vs majority 9/120 (7.5%) and echo 0/120;
+reordered 56/60 (93.3%); misspelling 49/60 (81.7%); unsupported held-out 108/108 abstained with 0
+wrong; exact taught 252/252. Features 27, 31,
 32, 35, 36 and the chemistry ablation use non-exact reordered probes so exact-taught priority does
-not mask their isolated feature effect. Stress snapshot `docs/stress.phase14.json` (13/13).
-Earlier snapshots remain: `docs/features.phase13.json`, `docs/eval.phase13.json`,
+not mask their isolated feature effect. Stress snapshot `docs/stress.phase15.json` (13/13).
+Earlier snapshots remain: `docs/features.phase14.json`, `docs/eval.phase14.json`,
+`docs/stress.phase14.json`, `docs/features.phase13.json`, `docs/eval.phase13.json`,
 `docs/stress.phase13.json`, `docs/features.phase12.json`, `docs/stress.phase12.json`,
 `docs/features.phase11.json`, `docs/stress.phase11.json`, `docs/features.chemistry.json` (full 01–40 study plus the owner-extra
 chemistry entry; produced by `node scripts/features-study.mjs docs/features.chemistry.json`),

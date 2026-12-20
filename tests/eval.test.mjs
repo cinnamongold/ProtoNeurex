@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import {
-  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, hashFactId, DEFAULT_CORPUS
+  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, hashFactId, DEFAULT_CORPUS
 } from '../scripts/eval.mjs';
 
 const toyCorpus = {
@@ -146,6 +146,26 @@ test('evaluate reports brain, baselines and every required breakdown on a held-o
   assert.equal(typeof report.majorityAnswer, 'string');
   assert.equal(report.failures.length + report.heldOut.brain.correct, 6, 'failures list matches accuracy');
   assert.equal(report.exactTaughtFailures.length, 0);
+});
+
+test('multi-split evaluation reports mean, spread, abstentions and per-relation coverage', () => {
+  const report = evaluateMulti({ corpus: toyCorpus, testFraction: 0.34, seeds: [0, 1], seed: 3, brainSeed: 7, verbose: false });
+  assert.deepEqual(report.multiSplit.seeds, [0, 1]);
+  assert.equal(report.multiSplit.perSeed.length, 2);
+  assert.ok(report.multiSplit.conditions['heldOut.brain.accuracy']);
+  assert.equal(typeof report.multiSplit.conditions['heldOut.brain.accuracy'].mean, 'number');
+  assert.equal(typeof report.multiSplit.conditions['heldOut.brain.accuracy'].spread, 'number');
+  assert.ok(report.multiSplit.conditions['heldOut.brain.abstained']);
+  assert.ok(report.multiSplit.conditions['wording.paraphrase.brain.accuracy']);
+  assert.ok(report.multiSplit.conditions['exactTaught.brain.accuracy']);
+  assert.ok(report.wordingSplit.perRelation.color, 'per-relation wording coverage present');
+  assert.equal(report.wordingSplit.relationCoverage.relationsPresent >= 1, true);
+  assert.equal(report.wordingSplit.perRelation.color.answered, report.wordingSplit.perRelation.color.total - report.wordingSplit.perRelation.color.abstained);
+  assert.ok(report.multiSplit.perRelation.wording.color);
+  assert.ok(report.multiSplit.perRelation.heldOut.color);
+  const a = splitFacts(toyCorpus.facts, { testFraction: 0.34, seed: 0 });
+  const b = splitFacts(toyCorpus.facts, { testFraction: 0.34, seed: 1 });
+  assert.notDeepEqual(a.test.map(f => f.id).sort(), b.test.map(f => f.id).sort(), 'a split seed changes held-out facts');
 });
 
 test('corpus validator rejects missing files, empty facts and duplicate questions', () => {
