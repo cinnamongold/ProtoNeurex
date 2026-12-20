@@ -1,4 +1,9 @@
-# ProtoNeurex Release Audit — Phase 11
+# ProtoNeurex Release Audit — Phase 11, plus hard-to-spot failures audit
+
+Historical Phase 11 snapshot (2026-12-19) is kept below; the current pass is in
+[Hard-to-spot failures](#hard-to-spot-failures) at the end. Where this older text says the app
+makes no outbound requests or quotes 398 tests, that describes the Phase 11 build, not the
+current optional-sync build.
 
 Audit date: 2026-12-19
 App code: work branch `freebuff/ae209b63ba3ba8ecbb39ef78` at `ec28d09`; live build `gh-pages` at `b508e2c`.
@@ -21,8 +26,9 @@ long contracts and history. This file records what a close inspection would actu
 - `tests/anti-hardcoding.test.mjs` fails the build if any file in `src/` contains
   `fetch(`, `XMLHttpRequest`, `WebSocket`, `EventSource` or any `http://` / `https://` URL.
 - The live site returns 404 for `/src/web.js`. The Settings dialog has no web controls.
-- The app makes no outbound network requests. It only loads its own HTML, CSS and ES modules
-  from the same origin. Saves stay in `localStorage`.
+- In this Phase 11 build the app made no outbound network requests. The current app adds
+  optional Supabase account sync (`src/sync.js`, see `docs/SYNC.md`): it sends requests only
+  while signed in. Local saves still stay in `localStorage`.
 
 ## 2. What is actually solid
 
@@ -35,7 +41,8 @@ long contracts and history. This file records what a close inspection would actu
 - Deterministic candidate generator with seeded selection. The same seed gives the same reply.
 - The UI is a thin shell. Anti-hardcoding proves production `src/` contains no fixture dialogue,
   answer tables or keyword-intent maps.
-- `tests/anti-hardcoding.test.mjs` 3/3 pass. Full suite 398/398 pass.
+- `tests/anti-hardcoding.test.mjs` 3/3 pass. At Phase 11 the full suite was 398/398 pass; the
+  current count is in the hard-to-spot failures section.
 - Stress harness: 13/13 break scenarios pass; learning curve is
   `0.6417 → 0.8833 → 0.9583 → 1.00 → 1.00`.
 
@@ -137,8 +144,9 @@ Steps 01–25 were taken on the removal build before UI fixes (they show the bug
 ### Console and network
 
 - Console errors: none.
-- Outbound requests: none. Network log contains only same-origin requests to
-  `https://cinnamongold.github.io/ProtoNeurex/` and its `src/*.js` / `src/styles.css`.
+- Outbound requests: none in that Phase 11 signed-out walkthrough. Network log contained only
+  same-origin requests to `https://cinnamongold.github.io/ProtoNeurex/` and its `src/*.js` /
+  `src/styles.css`. The current build sends Supabase requests only when an account is signed in.
 - `src/web.js` on the live site: HTTP 404.
 - No Web badge, source link, Settings toggle or web-search text exists in the DOM.
 
@@ -201,12 +209,13 @@ noted metric).
 ### Test count check by feature group
 
 The 40 feature test files contain 293 tests. Chemistry adds 8 tests. With the core, UI-helper,
-stress, server and anti-hardcoding tests, the full suite is **398 tests, 398 pass, 0 fail**
-(`docs/audit.npm-test.txt`, fresh after the final UI commit).
+stress, server and anti-hardcoding tests, the Phase 11 full suite was **398 tests, 398 pass,
+0 fail** (`docs/audit.npm-test.txt`, fresh after the final UI commit). Current counts are at the
+end of this file.
 
 ## 6. Fresh audit outputs in `docs/`
 
-- `docs/audit.npm-test.txt` — fresh `npm test`: 398 tests, 398 pass, 0 fail.
+- `docs/audit.npm-test.txt` — fresh Phase 11 `npm test`: 398 tests, 398 pass, 0 fail.
 - `docs/audit.anti-hardcoding.txt` — fresh `node --test tests/anti-hardcoding.test.mjs`: 3/3 pass.
 - `docs/stress.phase11.json` — fresh `node scripts/stress.mjs "" docs/stress.phase11.json`:
   curve `0.6417 → 0.8833 → 0.9583 → 1 → 1`, breaks `13/13`.

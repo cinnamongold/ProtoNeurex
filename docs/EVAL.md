@@ -124,8 +124,7 @@ scored from the fact layer, so the result is the same across split seeds.
 
 Held-out fact questions have no taught fact and no matching nearby taught pair
 by construction. The brain abstains on **108/108 (100.0%)** held-out questions
-in every split and gives **0 wrong answers** (phase 14: 2 wrong). Fourteen
-relation types occur in the corpus; the held-out splits cover nine of them
+in every split and gives **0 wrong answers** (phase 14: 2 wrong). Thirteen relation types occur in the corpus; the held-out splits cover nine of them
 (`action`, `color`, `location`, `material`, `name`, `origin`, `property`,
 `quantity`, `time`), and all nine are answered 0 times with 0 wrong answers.
 `multiSplit.perRelation.heldOut` records the mean and spread of questions and
@@ -249,7 +248,7 @@ not on corpus-specific phrases:
    taught in that split, and changing the split seed or neural seed did not
    change a single wording result. It is a fixed 240-question measurement, not
    an independent sample.
-4. **Held-out relation coverage varies with the split seed.** Nine of the 14
+4. **Held-out relation coverage varies with the split seed.** Nine of the 13
    relation types appear in each held-out split, but the counts per relation
    vary (for example `time` has 9-18 questions). Wrong answers stay zero in
    every split, but per-relation held-out rates have small denominators.

@@ -1,6 +1,29 @@
 // Pure UI helpers, importable from Node tests.
 import { parseGuidance } from './guidance.js';
 
+// Set both the visible state and the accessibility state of the + menu.
+export function setLearningMenuOpen(menu, button, open) {
+  const next = !!open;
+  if (menu) menu.hidden = !next;
+  if (button && typeof button.setAttribute === 'function') button.setAttribute('aria-expanded', String(next));
+  return next;
+}
+
+// Validate the chat input before a turn. Empty input needs a visible reply.
+export function composerSubmission(raw) {
+  const text = String(raw ?? '').trim();
+  return text ? { text, error: '' } : { text: '', error: 'Type a message first.' };
+}
+
+// Return the message the owner should see after a load attempt.
+export function loadNotice(loaded) {
+  if (!loaded) return '';
+  if (!loaded.ok) return loaded.reason === 'corrupt' ? 'Saved brain was unreadable; starting fresh.' : '';
+  if (loaded.fromBackup) return loaded.warning || 'Previous save restored.';
+  if (loaded.migrated) return 'Save migrated: ' + (loaded.steps || []).join(', ');
+  return '';
+}
+
 // Parse the Response seeds editor. Blocks are separated by blank lines.
 // Each line is "message → reply" (or "=>"). Reply lines starting with '#'
 // are guidance and attach to the preceding exchange's reply. Subsequent

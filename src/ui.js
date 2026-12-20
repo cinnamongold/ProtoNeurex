@@ -2,7 +2,7 @@
 import { Brain } from './brain.js';
 import { BrainStorage, MemoryBackend, importBackup, SAVE_VERSION } from './persistence.js';
 import { parseGuidance, guidanceLineMask, formatGuidanceForDisplay } from './guidance.js';
-import { parseSeeds, messageLabel, isCorrectable, buildDiagnosticsReport } from './ui-helpers.js';
+import { parseSeeds, messageLabel, isCorrectable, buildDiagnosticsReport, setLearningMenuOpen, composerSubmission, loadNotice } from './ui-helpers.js';
 import { createSyncClient } from './sync.js';
 
 const $ = id => document.getElementById(id);
@@ -206,8 +206,9 @@ function bindFixGestures(el, messageId) {
 $('composerForm').addEventListener('submit', ev => {
   ev.preventDefault();
   const input = $('text');
-  const text = input.value.trim();
-  if (!text) return;
+  const submission = composerSubmission(input.value);
+  if (submission.error) { notify(submission.error); return; }
+  const text = submission.text;
   input.value = '';
   try {
     const seed = debugSeed === null ? null : debugSeed;
@@ -223,15 +224,11 @@ $('composerForm').addEventListener('submit', ev => {
 });
 
 $('moreButton').addEventListener('click', () => {
-  const menu = $('extras');
-  const open = menu.hidden;
-  menu.hidden = !open;
-  $('moreButton').setAttribute('aria-expanded', String(open));
+  setLearningMenuOpen($('extras'), $('moreButton'), $('extras').hidden);
 });
 document.addEventListener('click', ev => {
   if (!$('extras').hidden && !ev.target.closest('#extras,#moreButton')) {
-    $('extras').hidden = true;
-    $('moreButton').setAttribute('aria-expanded', 'false');
+    setLearningMenuOpen($('extras'), $('moreButton'), false);
   }
 });
 
@@ -309,7 +306,7 @@ function openTeach() {
   $('teachDialog').showModal();
   $('teachInput').focus();
 }
-$('teachOpen').addEventListener('click', () => { $('extras').hidden = true; openTeach(); });
+$('teachOpen').addEventListener('click', () => { setLearningMenuOpen($('extras'), $('moreButton'), false); openTeach(); });
 $('teachSave').addEventListener('click', () => {
   const input = $('teachInput').value.trim();
   const replyText = teachEditor.value;
@@ -328,7 +325,7 @@ $('teachSave').addEventListener('click', () => {
 
 // ---------- Seeds modal -------------------------------------------------------
 $('seedOpen').addEventListener('click', () => {
-  $('extras').hidden = true;
+  setLearningMenuOpen($('extras'), $('moreButton'), false);
   $('seedText').value = '';
   $('seedInfo').textContent = '';
   $('seedDialog').showModal();
@@ -642,7 +639,7 @@ function renderLab() {
   if (document.activeElement?.id !== 'debugSeed') $('debugSeed').value = debugSeed === null ? '' : String(debugSeed);
 }
 function openLab() {
-  $('extras').hidden = true;
+  setLearningMenuOpen($('extras'), $('moreButton'), false);
   renderLab();
   $('labDialog').showModal();
 }
@@ -828,8 +825,6 @@ function boot() {
   if (loaded.ok) {
     try {
       brain = Brain.fromSave(loaded.save);
-      if (loaded.migrated) notify('Save migrated: ' + (loaded.steps || []).join(', '));
-      if (loaded.fromBackup) notify(loaded.warning || 'Previous save restored.');
     } catch (err) {
       brain = new Brain();
       notify('Saved brain could not be loaded: ' + err.message);
@@ -837,6 +832,7 @@ function boot() {
   }
   syncClient = createSyncClient({
     storage: storage.backend,
+    onState: renderAccount,
     getSnapshot: () => brain.exportSnapshot(),
     applySnapshot: (snapshot) => {
       const restored = Brain.importSnapshot(snapshot);
@@ -854,6 +850,8 @@ function boot() {
   $('storageLine').textContent = loaded.ok
     ? 'Loaded saved brain (schema v' + SAVE_VERSION + ').'
     : loaded.reason === 'corrupt' ? 'Saved brain was unreadable; starting fresh.' : 'Starting a fresh brain. Data stays in this browser.';
+  const loadMessage = loadNotice(loaded);
+  if (loadMessage) notify(loadMessage, loaded.ok ? 3200 : 6000);
   const redirect = syncClient.handleAuthRedirect();
   renderAccount();
   if (redirect.ok) {

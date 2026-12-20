@@ -37,14 +37,94 @@ function response(status, body) {
   };
 }
 
+function validateRequestContract(call) {
+  const u = new URL(call.url);
+  const method = String(call.init.method || '').toUpperCase();
+  const headers = call.init.headers;
+  const headerNames = Object.keys(headers).sort();
+  const queryNames = [...u.searchParams.keys()].sort();
+  const bodyKeys = expected => {
+    const body = JSON.parse(call.init.body);
+    assert.deepEqual(Object.keys(body).sort(), [...expected].sort(), 'body keys for ' + method + ' ' + u.pathname);
+    return body;
+  };
+  assert.equal(u.origin, SUPABASE_URL, 'request origin');
+  assert.equal(u.hash, '', 'no hash in request URL');
+  assert.equal(headers.apikey, SUPABASE_PUBLISHABLE_KEY, 'apikey header');
+
+  if (method === 'POST' && u.pathname === '/auth/v1/token') {
+    assert.deepEqual(headerNames, ['Content-Type', 'apikey']);
+    assert.equal(headers['Content-Type'], 'application/json');
+    assert.deepEqual(queryNames, ['grant_type']);
+    assert.equal(u.searchParams.get('grant_type'), 'refresh_token');
+    const body = bodyKeys(['refresh_token']);
+    assert.equal(typeof body.refresh_token, 'string');
+    assert.ok(body.refresh_token.length > 0);
+    return;
+  }
+  if (method === 'GET' && u.pathname === '/auth/v1/user') {
+    assert.deepEqual(headerNames, ['Authorization', 'apikey']);
+    assert.match(headers.Authorization, /^Bearer ./);
+    assert.deepEqual(queryNames, []);
+    assert.equal(call.init.body, undefined, 'GET /auth/v1/user must not send a body');
+    return;
+  }
+  if (method === 'POST' && u.pathname === '/auth/v1/otp') {
+    assert.deepEqual(headerNames, ['Content-Type', 'apikey']);
+    assert.equal(headers['Content-Type'], 'application/json');
+    assert.deepEqual(queryNames, ['redirect_to'], 'otp query must only have redirect_to');
+    assert.ok(u.searchParams.get('redirect_to'), 'redirect_to must be in the query string');
+    const body = bodyKeys(['email', 'create_user', 'gotrue_meta_security']);
+    assert.equal(typeof body.email, 'string');
+    assert.match(body.email, /@/);
+    assert.equal(body.create_user, true);
+    assert.deepEqual(body.gotrue_meta_security, {});
+    return;
+  }
+  if (method === 'GET' && u.pathname === '/rest/v1/sync_state') {
+    assert.deepEqual(headerNames, ['Accept', 'Authorization', 'apikey']);
+    assert.match(headers.Authorization, /^Bearer ./);
+    assert.equal(headers.Accept, 'application/vnd.pgrst.object+json');
+    assert.deepEqual(queryNames, ['select', 'user_id']);
+    assert.equal(u.searchParams.get('select'), 'snapshot,revision,updated_at');
+    assert.match(u.searchParams.get('user_id'), /^eq\.[A-Za-z0-9-]+$/);
+    assert.equal(call.init.body, undefined, 'sync_state GET must not send a body');
+    return;
+  }
+  if (method === 'POST' && u.pathname === '/rest/v1/sync_state') {
+    assert.deepEqual(headerNames, ['Authorization', 'Content-Type', 'Prefer', 'apikey']);
+    assert.equal(headers['Content-Type'], 'application/json');
+    assert.equal(headers.Prefer, 'resolution=merge-duplicates');
+    assert.match(headers.Authorization, /^Bearer ./);
+    assert.deepEqual(queryNames, []);
+    const body = bodyKeys(['user_id', 'snapshot', 'revision', 'updated_at']);
+    assert.equal(typeof body.user_id, 'string');
+    assert.ok(body.user_id.length > 0);
+    assert.ok(body.snapshot && typeof body.snapshot === 'object' && !Array.isArray(body.snapshot));
+    assert.ok(Number.isInteger(body.revision) && body.revision >= 1);
+    assert.ok(Number.isFinite(Date.parse(body.updated_at)));
+    return;
+  }
+  throw new Error('unexpected request ' + method + ' ' + u.pathname + u.search);
+}
+
 function mockFetch(handler) {
   const calls = [];
+  const errors = [];
   const fn = async (url, init = {}) => {
     const call = { url: String(url), init: { ...init, headers: { ...(init.headers || {}) } }, index: calls.length };
     calls.push(call);
+    try {
+      validateRequestContract(call);
+    } catch (error) {
+      errors.push(error.message);
+      return response(500, { msg: 'mock contract violation: ' + error.message });
+    }
     return handler(call);
   };
   fn.calls = calls;
+  fn.errors = errors;
+  fn.assertClean = () => assert.deepEqual(errors, [], 'mock saw requests outside the exact service contract');
   return fn;
 }
 
@@ -107,6 +187,7 @@ test('magic link request puts redirect_to in the query string and rejects the ol
   assert.equal(state.checkEmail, true);
   assert.equal(state.pendingEmail, 'user@example.com');
   assert.match(state.message, /check your email/i);
+  fetchImpl.assertClean();
 });
 
 test('magic link redirect keeps /ProtoNeurex/ and strips hash and auth query params', async () => {
@@ -128,6 +209,7 @@ test('magic link redirect keeps /ProtoNeurex/ and strips hash and auth query par
   const result = await client.sendMagicLink('user@example.com');
   assert.equal(result.ok, true);
   assert.equal(fetchImpl.calls.length, 1);
+  fetchImpl.assertClean();
 });
 
 test('magic link surfaces a redirect error from the service instead of failing silently', async () => {
@@ -145,6 +227,7 @@ test('magic link surfaces a redirect error from the service instead of failing s
   assert.equal(state.status, 'error');
   assert.equal(state.checkEmail, false);
   assert.equal(state.message, result.message);
+  fetchImpl.assertClean();
 });
 
 test('magic link validates email and reports rate limits clearly', async () => {
@@ -156,6 +239,7 @@ test('magic link validates email and reports rate limits clearly', async () => {
     assert.match(result.message, /valid email/i);
   }
   assert.equal(invalidFetch.calls.length, 0, 'invalid email sends no request');
+  invalidFetch.assertClean();
 
   const limitedFetch = mockFetch(() => response(429, { msg: 'email rate limit exceeded' }));
   const limited = createSyncClient({ fetchImpl: limitedFetch, storage: memoryStorage(), location: fakeLocation(), history: fakeHistory(), now: () => T });
@@ -164,12 +248,14 @@ test('magic link validates email and reports rate limits clearly', async () => {
   assert.equal(out.reason, 'rate-limited');
   assert.match(out.message, /too many/i);
   assert.equal(limited.getState().status, 'error');
+  limitedFetch.assertClean();
 
   const serverInvalidFetch = mockFetch(() => response(400, { msg: 'Unable to validate email address: invalid format' }));
   const serverInvalid = createSyncClient({ fetchImpl: serverInvalidFetch, storage: memoryStorage(), location: fakeLocation(), history: fakeHistory(), now: () => T });
   const serverOut = await serverInvalid.sendMagicLink('user@example.com');
   assert.equal(serverOut.ok, false);
   assert.match(serverOut.message, /valid email address/i);
+  serverInvalidFetch.assertClean();
 });
 
 test('hash tokens are parsed and stored, the hash is removed, and code/error links fail plainly', () => {
@@ -223,6 +309,7 @@ test('hash tokens are parsed and stored, the hash is removed, and code/error lin
   assert.equal(liveHistory.calls[0][2], '/ProtoNeurex/?v=phase15');
   assert.equal(JSON.parse(liveStorage.getItem(SYNC_AUTH_KEY)).access_token, access);
   assert.equal(liveClient.getState().signedIn, true);
+  fetchImpl.assertClean();
 });
 
 test('an expiring token refreshes before read, and a 406 single-object read means no cloud state', async () => {
@@ -265,6 +352,7 @@ test('an expiring token refreshes before read, and a 406 single-object read mean
   assert.equal(stored.access_token, newToken);
   assert.equal(stored.refresh_token, 'ref-new');
   assert.equal(stored.expires_at, Math.floor((now + 3600000) / 1000) * 1000);
+  fetchImpl.assertClean();
 });
 
 test('upsert sends the exact row, merge-duplicates header and monotonic revision', async () => {
@@ -291,6 +379,7 @@ test('upsert sends the exact row, merge-duplicates header and monotonic revision
     revision: 4,
     updated_at: new Date(T).toISOString()
   });
+  fetchImpl.assertClean();
 });
 
 test('conflict rule pushes local when there is no cloud row or local revision is higher or equal', async () => {
@@ -325,6 +414,7 @@ test('conflict rule pushes local when there is no cloud row or local revision is
     assert.equal(client.getState().lastDirection, 'push');
     assert.equal(JSON.parse(storage.getItem(SYNC_META_KEY)).revision, 1);
     assert.match(client.getState().message, /pushed local state/i);
+    fetchImpl.assertClean();
   }
 
   // Local revision higher than cloud: push local and increase revision.
@@ -349,6 +439,7 @@ test('conflict rule pushes local when there is no cloud row or local revision is
     assert.equal(applied, null);
     assert.deepEqual(JSON.parse(fetchImpl.calls[1].init.body).snapshot, { marker: 'local newer' });
     assert.equal(JSON.parse(storage.getItem(SYNC_META_KEY)).revision, 6);
+    fetchImpl.assertClean();
   }
 
   // Equal revisions: push local with the next revision.
@@ -370,6 +461,7 @@ test('conflict rule pushes local when there is no cloud row or local revision is
     assert.equal(out.reason, 'local-revision-equal');
     assert.equal(out.revision, 3);
     assert.deepEqual(JSON.parse(fetchImpl.calls[1].init.body).snapshot, { marker: 'local equal' });
+    fetchImpl.assertClean();
   }
 });
 
@@ -399,6 +491,7 @@ test('conflict rule loads newer cloud state and applies it through the import pa
   const meta = JSON.parse(storage.getItem(SYNC_META_KEY));
   assert.equal(meta.revision, 2);
   assert.equal(meta.direction, 'pull');
+  fetchImpl.assertClean();
 });
 
 test('no network happens while signed out, and sign out clears tokens and cancels timers', () => {
@@ -438,6 +531,7 @@ test('no network happens while signed out, and sign out clears tokens and cancel
     assert.equal(signedClient.getState().signedIn, false);
     assert.equal(signedClient.scheduleSync(), false);
     assert.equal(fetchImpl.calls.length, 0);
+    fetchImpl.assertClean();
   })();
 });
 
@@ -463,6 +557,155 @@ test('debounced autosync runs the normal conflict sync after the delay', async (
   assert.equal(fetchImpl.calls.length, 2, 'GET then POST after debounce');
   assert.equal(fetchImpl.calls[0].init.method, 'GET');
   assert.equal(fetchImpl.calls[1].init.method, 'POST');
+  fetchImpl.assertClean();
+});
+
+test('the strict mock rejects a redirect placed only in the JSON body', async () => {
+  const legacyFetch = mockFetch(() => response(200, {}));
+  const result = await legacyFetch(SUPABASE_URL + '/auth/v1/otp', {
+    method: 'POST',
+    headers: { apikey: SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'user@example.com',
+      create_user: true,
+      gotrue_meta_security: {},
+      options: { email_redirect_to: 'http://localhost:3000/' }
+    })
+  });
+  assert.equal(result.status, 500, 'old body-only shape is rejected by the mock');
+  assert.match(legacyFetch.errors[0], /otp query|query keys|redirect_to|body keys/);
+});
+
+test('refresh rejection clears the session and reports the expired session', async () => {
+  const storage = memoryStorage();
+  seedAuth(storage, { refresh_token: 'ref-old', expires_at: T + 1000 });
+  const fetchImpl = mockFetch(() => response(400, { code: 400, error_code: 'validation_failed', msg: 'Refresh token is not valid' }));
+  const client = createSyncClient({ fetchImpl, storage, location: fakeLocation(), history: fakeHistory(), now: () => T });
+  const out = await client.syncNow();
+  assert.equal(out.ok, false);
+  assert.equal(out.reason, 'session-expired');
+  assert.match(out.message, /session expired|new sign-in link/i);
+  const state = client.getState();
+  assert.equal(state.signedIn, false);
+  assert.equal(state.status, 'error');
+  assert.match(state.message, /session expired|new sign-in link/i);
+  assert.equal(storage.getItem(SYNC_AUTH_KEY), null, 'rejected refresh clears stored tokens');
+  assert.equal(fetchImpl.calls.length, 1);
+  fetchImpl.assertClean();
+});
+
+test('refresh server failure keeps tokens and shows the service error', async () => {
+  const storage = memoryStorage();
+  seedAuth(storage, { refresh_token: 'ref-old', expires_at: T + 1000 });
+  const fetchImpl = mockFetch(() => response(500, { message: 'refresh upstream down' }));
+  const client = createSyncClient({ fetchImpl, storage, location: fakeLocation(), history: fakeHistory(), now: () => T });
+  const out = await client.syncNow();
+  assert.equal(out.ok, false);
+  assert.match(out.message, /refresh upstream down/i);
+  assert.equal(client.getState().status, 'error');
+  assert.equal(client.getState().message, out.message);
+  assert.ok(storage.getItem(SYNC_AUTH_KEY), 'tokens kept for retry after a server failure');
+  assert.equal(fetchImpl.calls.length, 1);
+  fetchImpl.assertClean();
+});
+
+test('read and write failures show the service error and leave local state alone', async () => {
+  // Read failure: no snapshot is applied and the error reaches the state.
+  {
+    const storage = memoryStorage();
+    seedAuth(storage);
+    let applied = null, snapshots = 0;
+    const fetchImpl = mockFetch(() => response(500, { message: 'database read failed' }));
+    const client = createSyncClient({
+      fetchImpl, storage, location: fakeLocation(), history: fakeHistory(), now: () => T,
+      getSnapshot: () => { snapshots++; return { marker: 'local' }; },
+      applySnapshot: s => { applied = s; }
+    });
+    const out = await client.syncNow();
+    assert.equal(out.ok, false);
+    assert.match(out.message, /database read failed/i);
+    assert.equal(client.getState().status, 'error');
+    assert.equal(client.getState().message, out.message);
+    assert.equal(applied, null);
+    assert.equal(snapshots, 0, 'no push attempted after read failure');
+    assert.equal(fetchImpl.calls.length, 1);
+    fetchImpl.assertClean();
+  }
+  // Write failure: no revision is saved and the error reaches the state.
+  {
+    const storage = memoryStorage();
+    seedAuth(storage);
+    const fetchImpl = mockFetch(({ init }) => {
+      if (init.method === 'GET') return response(406, { message: 'no rows' });
+      return response(500, { message: 'database write failed' });
+    });
+    const client = createSyncClient({
+      fetchImpl, storage, location: fakeLocation(), history: fakeHistory(), now: () => T,
+      getSnapshot: () => ({ marker: 'local' }), applySnapshot: () => {}
+    });
+    const out = await client.syncNow();
+    assert.equal(out.ok, false);
+    assert.match(out.message, /database write failed/i);
+    assert.equal(client.getState().status, 'error');
+    assert.equal(client.getState().message, out.message);
+    const metaAfterFailure = JSON.parse(storage.getItem(SYNC_META_KEY) || '{}');
+    assert.equal(metaAfterFailure.revision, 0, 'failed write keeps old revision');
+    assert.equal(metaAfterFailure.lastSyncAt, undefined, 'failed write does not record a sync time');
+    assert.equal(fetchImpl.calls.length, 2);
+    fetchImpl.assertClean();
+  }
+});
+
+test('a 401 read refreshes the token and retries the same read once', async () => {
+  const now = T;
+  const oldToken = jwt({ sub: 'user-123', email: 'user@example.com' });
+  const newToken = jwt({ sub: 'user-123', email: 'user@example.com', session: 'retry' });
+  const storage = memoryStorage();
+  seedAuth(storage, { access_token: oldToken, refresh_token: 'ref-old', expires_at: now + 3600000 });
+  let reads = 0;
+  const fetchImpl = mockFetch(({ url, init }) => {
+    if (url.startsWith(SUPABASE_URL + '/rest/v1/sync_state?')) {
+      reads++;
+      if (reads === 1) return response(401, { message: 'JWT expired' });
+      assert.equal(init.headers.Authorization, 'Bearer ' + newToken);
+      return response(200, { snapshot: { marker: 'cloud after refresh' }, revision: 2, updated_at: '2026-12-20T11:00:00.000Z' });
+    }
+    if (url === SUPABASE_URL + '/auth/v1/token?grant_type=refresh_token') {
+      return response(200, { access_token: newToken, refresh_token: 'ref-new', expires_at: Math.floor((now + 3600000) / 1000) });
+    }
+    throw new Error('unexpected call: ' + url);
+  });
+  const client = createSyncClient({ fetchImpl, storage, location: fakeLocation(), history: fakeHistory(), now: () => now });
+  const cloud = await client.readCloudState();
+  assert.deepEqual(cloud.snapshot, { marker: 'cloud after refresh' });
+  assert.equal(cloud.revision, 2);
+  assert.equal(reads, 2);
+  assert.equal(fetchImpl.calls.length, 3);
+  assert.equal(JSON.parse(storage.getItem(SYNC_AUTH_KEY)).access_token, newToken);
+  fetchImpl.assertClean();
+});
+
+test('network failures show a plain message for sign-in and sync', async () => {
+  const offline = mockFetch(() => { throw new Error('offline'); });
+  const anon = createSyncClient({ fetchImpl: offline, storage: memoryStorage(), location: fakeLocation(), history: fakeHistory(), now: () => T });
+  const otp = await anon.sendMagicLink('user@example.com');
+  assert.equal(otp.ok, false);
+  assert.match(otp.message, /could not reach the sync service/i);
+  assert.equal(anon.getState().status, 'error');
+  assert.equal(anon.getState().message, otp.message);
+  offline.assertClean();
+
+  const storage = memoryStorage();
+  seedAuth(storage);
+  const offlineSync = mockFetch(() => { throw new Error('offline'); });
+  const client = createSyncClient({ fetchImpl: offlineSync, storage, location: fakeLocation(), history: fakeHistory(), now: () => T });
+  const out = await client.syncNow();
+  assert.equal(out.ok, false);
+  assert.match(out.message, /could not reach the sync service/i);
+  assert.equal(client.getState().status, 'error');
+  assert.equal(client.getState().message, out.message);
+  assert.ok(storage.getItem(SYNC_AUTH_KEY), 'network failure keeps the signed-in tokens');
+  offlineSync.assertClean();
 });
 
 test('Brain exportSnapshot and importSnapshot reuse the existing validation path', () => {

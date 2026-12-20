@@ -26,8 +26,10 @@ package or SDK.
   shows a plain error and asks for a new sign-in link. It does not crash and it
   does not try to exchange a PKCE code.
 - **Token refresh:** before a request, the client refreshes the access token
-  when it is within 60 seconds of expiry. If refresh fails, the stored tokens
-  are cleared and the app asks for a new sign-in link.
+  when it is within 60 seconds of expiry. If the service rejects the refresh
+  (HTTP 400, 401 or 403), the stored tokens are cleared and the app asks for a
+  new sign-in link. A network error or other server error (for example 5xx)
+  keeps the stored tokens for a retry and shows the error in the Account panel.
 - **Sign out:** clears the stored tokens, cancels any scheduled sync and stops
   all sync. Local learned data stays in this browser.
 

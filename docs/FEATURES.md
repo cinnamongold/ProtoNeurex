@@ -571,7 +571,7 @@ sentence generation of next turn (only learned shared cue keys), heuristic confi
 - **Stress**: phase8 learning curve `0.6583 -> 0.875 -> 0.9583 -> 1.00 -> 1.00` (candidates
   `0.9167 -> 1.00` from 50 docs onward, final group A/B 1.00/1.00, 0 status turns); break
   attempts 13/13 pass. Full `docs/stress.phase8.json` matches `tests/stress.test.mjs`.
-- **Tests**: `npm test` passes 309/309 at final check; targeted feature suites 01–30 all pass
+- **Tests**: Phase 8 final check: `npm test` passed 309/309; targeted feature suites 01–30 all pass
   alone; anti-hardcoding 3/3. Phase 8 added 52 focused tests across features 25–30 (8/8/11/8/9/8)
   including regressions for conflicting constraints, temporal-baseline preservation, guidance
   paired-choice preservation, clone isolation and outcome abstention/bounds.
@@ -674,7 +674,8 @@ factors; bounded/NaN/long-run checks pass (6,000 mixed updates/tick + 6,000 tick
 baseline). Limits: bounded proxy, hand-set constants, invented fixture, repeated duplicate teaches
 used as confirmations, coarse coverage gate, no continuous time, support counts stored examples
 not truth, no biological/clinical claim. `tests/chemistry.test.mjs` has 8 tests; full `npm test`
-is 401 tests. See `docs/AUDIT.md` for the Phase 11 release audit and honest status table.
+is 445 tests. See `docs/AUDIT.md` for the Phase 11 release audit and the
+current hard-to-spot failure audit, with the honest status table.
 
 ## Honest limitations and what remains weak
 
