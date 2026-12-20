@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import {
-  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, hashFactId, DEFAULT_CORPUS
+  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, evaluateCategory, hashFactId, DEFAULT_CORPUS
 } from '../scripts/eval.mjs';
 
 const toyCorpus = {
@@ -224,6 +224,41 @@ test('repo corpus has a separate safe comparison reasoning section with 30+ ques
   for (const part of corpus.reasoning.cases) {
     for (const row of part.teach) assert.equal(src.includes(row.input), false, 'reasoning teach statement stays out of src: ' + row.input);
   }
+});
+
+test('repo corpus has a separate safe category section with 30+ questions and traps and no source copies', () => {
+  const corpus = loadCorpus(DEFAULT_CORPUS);
+  assert.ok(corpus.category, 'category section exists');
+  const caseQuestions = corpus.category.cases.flatMap(part => part.questions);
+  assert.ok(caseQuestions.length >= 30, 'about 30 category questions');
+  assert.ok(corpus.category.cases.length >= 5, 'several category cases');
+  assert.ok(corpus.category.traps.attempts.length >= 3, 'loop and conflict traps exist');
+  assert.ok(caseQuestions.some(q => q.kind === 'override'), 'override question exists');
+  assert.ok(caseQuestions.some(q => q.kind === 'negative-property'), 'negative property trap exists');
+  assert.ok(caseQuestions.some(q => q.kind === 'unmodelled'), 'unmodelled rule trap exists');
+  assert.ok(corpus.facts.length === 120, 'original fact split is unchanged');
+  const report = evaluateCategory(corpus, { seed: 1337, brainSeed: 7 });
+  assert.equal(report.setupFailures.length, 0);
+  assert.equal(report.total, 36);
+  assert.equal(report.correct, 36);
+  assert.equal(report.wrong, 0);
+  assert.equal(report.abstained, 7);
+  assert.equal(report.traps.refused, corpus.category.traps.attempts.length);
+  assert.equal(report.traps.wrong, 0);
+  assert.equal(report.traps.storedUnchanged, true);
+  for (const kind of ['one-step', 'two-step', 'three-step', 'kind-of', 'what-is', 'property', 'override', 'negative-property', 'unmodelled', 'untaught', 'category-trap']) {
+    assert.ok(report.byKind[kind] && report.byKind[kind].total > 0, 'category kind covered: ' + kind);
+    assert.equal(report.byKind[kind].wrong, 0, 'category kind has no wrong answers: ' + kind);
+  }
+  const src = readdirSync(new URL('../src/', import.meta.url))
+    .filter(f => f.endsWith('.js'))
+    .map(f => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8')).join('\n');
+  for (const q of caseQuestions) assert.equal(src.includes(q.text), false, 'category question stays out of src: ' + q.text);
+  for (const part of corpus.category.cases) {
+    for (const row of part.teach) assert.equal(src.includes(row.input), false, 'category teach statement stays out of src: ' + row.input);
+  }
+  for (const q of corpus.category.traps.questions) assert.equal(src.includes(q.text), false, 'category trap question stays out of src: ' + q.text);
+  for (const q of corpus.category.traps.attempts) assert.equal(src.includes(q.input), false, 'category trap statement stays out of src: ' + q.input);
 });
 
 test('corpus validator rejects missing files, empty facts and duplicate questions', () => {

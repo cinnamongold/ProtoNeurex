@@ -52,6 +52,10 @@ import {
   parseComparisonStatement, parseComparisonQuestion, comparisonCycle, comparisonCycleMessage,
   answerComparisonQuestion, comparisonChainCount
 } from './comparisons.js';
+import {
+  parseCategoryStatement, parseCategoryQuestion, categoryLoop, categoryLoopMessage,
+  categoryConflict, categoryConflictMessage, answerCategoryQuestion, categoryLinkCount
+} from './categories.js';
 
 const MAX_CHAT = 150;
 const MAX_RECENT = 12;
@@ -2171,7 +2175,8 @@ export class Brain {
     this.language.rebuild(this.store);
     this.factEntries = collectFacts(this.store, {
       negativePolarity: !!this.settings.features.negativepolarity,
-      transitiveComparison: !!this.settings.features.transitivecomparison
+      transitiveComparison: !!this.settings.features.transitivecomparison,
+      categoryInference: !!this.settings.features.categoryinference
     });
     if (this.tokenizer && typeof this.tokenizer.setAutoSubwords === 'function') {
       this.tokenizer.setAutoSubwords(!!this.settings.features.subwordInduction);
@@ -2181,6 +2186,21 @@ export class Brain {
 
   listFacts() {
     return this.factEntries.map(f => ({ ...f }));
+  }
+
+  categorySummary() {
+    const active = !!this.settings.features.categoryinference;
+    const facts = active ? (this.factEntries || []).filter(f => f && (f.relation === 'category' || f.relation === 'category-property')) : [];
+    const links = facts.filter(f => f.relation === 'category');
+    const properties = facts.filter(f => f.relation === 'category-property');
+    return {
+      mode: active ? 'category-inference' : 'off',
+      active,
+      categoryLinks: categoryLinkCount(facts),
+      propertyFacts: properties.length,
+      members: new Set(links.map(f => f.subjectKey).filter(Boolean)).size,
+      categories: new Set(links.map(f => f.objectKey).filter(Boolean)).size
+    };
   }
 
   comparisonSummary() {
@@ -2331,6 +2351,30 @@ export class Brain {
   teach({ input, replyText, context = '', source = 'teach', now = this._now() }) {
     const negativePolarity = !!this.settings.features.negativepolarity;
     const transitiveComparison = !!this.settings.features.transitivecomparison;
+    const categoryInference = !!this.settings.features.categoryinference;
+    if (categoryInference) {
+      const parsed = parseGuidance(replyText);
+      const dialogue = parsed.dialogue.trim();
+      const candidate = dialogue && input ? parseCategoryStatement(input) : null;
+      if (candidate && candidate.relation === 'category') {
+        const loop = categoryLoop(this.factEntries, candidate);
+        if (loop) {
+          return {
+            ok: false, reason: 'category-loop',
+            message: categoryLoopMessage(candidate, loop),
+            category: { incoming: { ...candidate }, chain: loop.path.map(e => e.text), self: !!loop.self }
+          };
+        }
+        const conflict = categoryConflict(this.factEntries, candidate);
+        if (conflict) {
+          return {
+            ok: false, reason: 'category-conflict',
+            message: categoryConflictMessage(candidate, conflict),
+            category: { incoming: { ...candidate }, existing: { ...conflict.existing.fact } }
+          };
+        }
+      }
+    }
     if (transitiveComparison) {
       const parsed = parseGuidance(replyText);
       const dialogue = parsed.dialogue.trim();
@@ -2351,7 +2395,7 @@ export class Brain {
     if (negativePolarity) {
       const parsed = parseGuidance(replyText);
       const dialogue = parsed.dialogue.trim();
-      const candidate = dialogue && input ? extractFactFromPair(input, dialogue, { negativePolarity: true }) : null;
+      const candidate = dialogue && input ? extractFactFromPair(input, dialogue, { negativePolarity: true, categoryInference }) : null;
       const conflict = candidate ? this._findFactConflict(candidate) : null;
       if (conflict) {
         return {
@@ -2361,7 +2405,7 @@ export class Brain {
         };
       }
     }
-    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity, transitiveComparison });
+    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity, transitiveComparison, categoryInference });
     if (!res.ok) return res;
     const chemistryOn = !!this.settings.features.neurochemistry;
     const chemistryNovelty = chemistryOn ? this._chemistryNoveltyShare(input) : 0;
@@ -2374,7 +2418,7 @@ export class Brain {
     // existing record's weight, so that case rebuilds from the store.
     if (!res.deduped) this.language.appendExperience(res.record);
     else this.rebuild();
-    this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison });
+    this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison, categoryInference });
     let chemistryEncoding = null, chemistryOutcome = null;
     if (chemistryOn) {
       chemistryEncoding = this._applyChemistryEncoding({ novelty: chemistryNovelty, source: res.deduped ? 'confirmation' : 'teach', turn: this.seq, at: now });
@@ -2601,7 +2645,7 @@ export class Brain {
     if (teachCmd) {
       const res = this.teach({ input: teachCmd[1].trim(), replyText: teachCmd[2], source: 'teach-command', now });
       if (!res.ok) {
-        const message = (res.reason === 'fact-conflict' || res.reason === 'comparison-cycle') ? res.message
+        const message = (res.reason === 'fact-conflict' || res.reason === 'comparison-cycle' || res.reason === 'category-loop' || res.reason === 'category-conflict') ? res.message
           : res.reason === 'guidance-only'
             ? 'Guidance lines were kept separate, but no dialogue target was given.'
             : 'Nothing was learned: the example was empty or storage is full.';
@@ -2662,6 +2706,43 @@ export class Brain {
           turn: this.seq, seed: useSeed, status: 'abstained', statusText: ABSTAIN_TEXT,
           candidates: [], facts: this.factSummary(), factMatches: [],
           abstention: { abstain: true, reason: inferred?.reason || 'comparison-abstain', support: null, queries: [] }
+        };
+        return message;
+      }
+    }
+    const categoryOn = !!this.settings.features.categoryinference;
+    if (categoryOn) {
+      const categoryQuestion = parseCategoryQuestion(raw);
+      if (categoryQuestion) {
+        const inferred = answerCategoryQuestion(this.factEntries, categoryQuestion);
+        if (inferred && inferred.status === 'answer') {
+          const categoryInference = {
+            type: categoryQuestion.type, inferred: true, chain: inferred.chain || [],
+            answer: inferred.answer || inferred.text, override: !!inferred.override,
+            memberFact: !!inferred.memberFact, query: categoryQuestion.wording,
+            subject: categoryQuestion.subject,
+            ...(categoryQuestion.object ? { object: categoryQuestion.object } : {}),
+            ...(categoryQuestion.property ? { property: categoryQuestion.property, form: categoryQuestion.form, polarity: categoryQuestion.polarity } : {})
+          };
+          const message = this._reply({
+            kind: 'generated', subtype: 'category-inference', text: inferred.text, at: now,
+            replyKind: 'category-inference', provenance: inferred.recordIds || [],
+            categoryInference
+          });
+          this.lastDiagnostics = {
+            turn: this.seq, seed: useSeed, status: 'ok', candidates: [],
+            facts: this.factSummary(), factMatches: [], categoryInference
+          };
+          return message;
+        }
+        const message = this._reply({
+          kind: 'status', text: ABSTAIN_TEXT, at: now, replyKind: 'unsupported-question',
+          abstained: true, factQuery: null
+        });
+        this.lastDiagnostics = {
+          turn: this.seq, seed: useSeed, status: 'abstained', statusText: ABSTAIN_TEXT,
+          candidates: [], facts: this.factSummary(), factMatches: [],
+          abstention: { abstain: true, reason: inferred?.reason || 'category-abstain', support: null, queries: [] }
         };
         return message;
       }
@@ -3075,7 +3156,8 @@ export class Brain {
       tokenize: t => this.language.tokensWithOffsets(t),
       now,
       negativePolarity: !!this.settings.features.negativepolarity,
-      transitiveComparison: !!this.settings.features.transitivecomparison
+      transitiveComparison: !!this.settings.features.transitivecomparison,
+      categoryInference: !!this.settings.features.categoryinference
     });
     if (!res.ok) return res;
     if (!res.changed) return { ok: true, changed: false, record: res.record };

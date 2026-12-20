@@ -1,6 +1,6 @@
 // Single source of truth for the owner-facing Features panel.
 // FEATURE_KEYS in features.js defines the runtime flags; every flag must have
-// exactly one catalog entry here, in one of the eight theme groups.
+// exactly one catalog entry here, in one of the nine theme groups.
 
 export const FEATURE_GROUPS = Object.freeze([
   {
@@ -83,8 +83,15 @@ export const FEATURE_GROUPS = Object.freeze([
     id: 'language-honesty',
     title: 'Language honesty',
     items: [
-      { key: 'negativepolarity', number: '41', name: 'Negative polarity and tense', description: 'Stores negative statements as negative, refuses conflicts and says when a question is past or future.' },
-      { key: 'transitivecomparison', number: '42', name: 'Transitive comparison', description: 'Infers safe comparison chains on one scale and shows the chain it used.' }
+      { key: 'negativepolarity', number: '41', name: 'Negative polarity and tense', description: 'Stores negative statements as negative, refuses conflicts and says when a question is past or future.' }
+    ]
+  },
+  {
+    id: 'reasoning',
+    title: 'Reasoning',
+    items: [
+      { key: 'transitivecomparison', number: '42', name: 'Transitive comparison', description: 'Infers safe comparison chains on one scale and shows the chain it used.' },
+      { key: 'categoryinference', number: '43', name: 'Category inference', description: 'Infers safe category links and category properties and shows the chain it used.' }
     ]
   },
   {
@@ -157,6 +164,11 @@ export function featureReadout(brain, key) {
     const summary = brain.comparisonSummary ? brain.comparisonSummary() : { chainsReady: 0 };
     return (brain.settings.features.transitivecomparison ? 'on' : 'off') + ' · ' + summary.chainsReady + ' ' +
       (summary.chainsReady === 1 ? 'chain' : 'chains') + ' ready';
+  }
+  if (key === 'categoryinference') {
+    const summary = brain.categorySummary ? brain.categorySummary() : { categoryLinks: 0 };
+    return (brain.settings.features.categoryinference ? 'on' : 'off') + ' · ' + summary.categoryLinks + ' category ' +
+      (summary.categoryLinks === 1 ? 'link' : 'links');
   }
   if (key === 'neurochemistry') {
     const summary = brain.chemistrySummary();

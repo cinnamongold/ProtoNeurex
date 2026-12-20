@@ -94,6 +94,40 @@ export function loadCorpus(path = DEFAULT_CORPUS) {
       }
     }
   }
+  if (raw.category !== undefined) {
+    if (!raw.category || typeof raw.category !== 'object' || !Array.isArray(raw.category.cases)) {
+      throw new Error('category section must be an object with cases');
+    }
+    for (const part of raw.category.cases) {
+      if (!part || typeof part.id !== 'string' || !Array.isArray(part.teach) || !Array.isArray(part.questions) || !part.questions.length) {
+        throw new Error('category case needs id, teach and questions arrays');
+      }
+      for (const row of part.teach) {
+        if (!row || typeof row.input !== 'string' || !row.input.trim() || typeof row.replyText !== 'string' || !row.replyText.trim()) {
+          throw new Error('category ' + part.id + ' teach row is incomplete');
+        }
+      }
+      for (const row of part.questions) {
+        if (!row || typeof row.text !== 'string' || !row.text.trim() || typeof row.expected !== 'string' || !row.expected.trim()) {
+          throw new Error('category ' + part.id + ' question is incomplete');
+        }
+      }
+    }
+    const traps = raw.category.traps;
+    if (!traps || !Array.isArray(traps.teach) || !Array.isArray(traps.attempts) || !Array.isArray(traps.questions)) {
+      throw new Error('category traps needs teach, attempts and questions arrays');
+    }
+    for (const row of traps.attempts) {
+      if (!row || typeof row.input !== 'string' || !row.input.trim() || typeof row.expectedReason !== 'string' || !row.expectedReason.trim()) {
+        throw new Error('category trap attempt is incomplete');
+      }
+    }
+    for (const row of traps.questions) {
+      if (!row || typeof row.text !== 'string' || !row.text.trim() || typeof row.expected !== 'string' || !row.expected.trim()) {
+        throw new Error('category trap question is incomplete');
+      }
+    }
+  }
   for (const fact of raw.facts) {
     if (!fact || typeof fact.id !== 'string' || !fact.id) throw new Error('fact id missing');
     if (seenIds.has(fact.id)) throw new Error('duplicate fact id: ' + fact.id);
@@ -321,6 +355,93 @@ export function evaluateReasoning(corpus, { seed = 1337, brainSeed = 7 } = {}) {
   };
 }
 
+// Small fixed safe-category checks kept separate from the 120-fact split.
+export function evaluateCategory(corpus, { seed = 1337, brainSeed = 7 } = {}) {
+  const section = corpus?.category;
+  if (!section) return null;
+  const rows = [];
+  const setupFailures = [];
+  const cases = [];
+  const askSnapshot = (snapshot, q) => {
+    const b = Brain.fromSave(JSON.parse(JSON.stringify(snapshot)));
+    b.chat = []; b.recentOutputs = [];
+    const msg = b.respond(q.text, { seed: brainSeed });
+    const reply = msg ? String(msg.text ?? '') : '';
+    const abstained = !!(msg && msg.kind === 'status' && (msg.abstained || msg.replyKind === 'unsupported-question'));
+    const expectsAbstain = q.expected === ABSTAIN_TEXT;
+    const correct = expectsAbstain
+      ? (abstained && isCorrect(reply, q.expected))
+      : (!abstained && isCorrect(reply, q.expected));
+    const wrong = !abstained && !correct;
+    const chain = msg?.categoryInference?.chain || [];
+    return {
+      id: q.id || null, text: q.text, kind: q.kind || 'category', expected: q.expected, reply,
+      abstained, correct, wrong, replyKind: msg?.replyKind || null,
+      inferred: !!msg?.categoryInference?.inferred,
+      override: !!msg?.categoryInference?.override,
+      chain
+    };
+  };
+  for (const part of section.cases) {
+    const brain = new Brain({ seed });
+    for (const row of part.teach) {
+      const res = brain.teach({ input: row.input, replyText: row.replyText, source: 'eval-category' });
+      if (!res.ok) setupFailures.push({ case: part.id, id: row.id || null, input: row.input, reason: res.reason || 'setup-failed', message: res.message || null });
+    }
+    const snapshot = JSON.parse(JSON.stringify(brain.snapshot()));
+    const caseRows = part.questions.map(q => ({ case: part.id, domain: part.domain || null, ...askSnapshot(snapshot, q) }));
+    rows.push(...caseRows);
+    cases.push({ id: part.id, domain: part.domain || null, ...summarize(caseRows), rows: caseRows });
+  }
+  const traps = section.traps;
+  const trapBrain = new Brain({ seed });
+  for (const row of traps.teach) {
+    const res = trapBrain.teach({ input: row.input, replyText: row.replyText, source: 'eval-category-trap' });
+    if (!res.ok) setupFailures.push({ case: 'traps', id: row.id || null, input: row.input, reason: res.reason || 'setup-failed', message: res.message || null });
+  }
+  const factsBefore = JSON.stringify(trapBrain.listFacts());
+  const attemptRows = traps.attempts.map(q => {
+    const res = trapBrain.teach({ input: q.input, replyText: 'noted', source: 'eval-category-trap' });
+    const reply = res.message || '';
+    const refused = !res.ok && res.reason === q.expectedReason;
+    const messageOk = !q.expectedMessage || isCorrect(reply, q.expectedMessage);
+    const correct = refused && messageOk;
+    return {
+      id: q.id || null, text: q.input, kind: 'category-trap', expected: q.expectedMessage || q.expectedReason,
+      reply, abstained: false, correct, wrong: !correct, replyKind: res.reason || null,
+      refused, expectedReason: q.expectedReason
+    };
+  });
+  const factsAfter = JSON.stringify(trapBrain.listFacts());
+  const storedUnchanged = factsBefore === factsAfter;
+  const trapSnapshot = JSON.parse(JSON.stringify(trapBrain.snapshot()));
+  const questionRows = traps.questions.map(q => ({ case: 'traps', domain: 'traps', ...askSnapshot(trapSnapshot, q) }));
+  rows.push(...attemptRows, ...questionRows);
+  if (!storedUnchanged) {
+    rows.push({ id: 'category-stored-change', kind: 'stored-change', expected: 'stored facts unchanged', reply: 'stored facts changed', abstained: false, correct: false, wrong: true, replyKind: 'stored-change' });
+  }
+  const summary = summarize(rows);
+  const kinds = [...new Set(rows.map(r => r.kind))].sort();
+  const byKind = Object.fromEntries(kinds.map(kind => [kind, summarize(rows.filter(r => r.kind === kind))]));
+  return {
+    about: section.about || '',
+    ...summary,
+    setupFailures,
+    cases,
+    traps: {
+      attempts: attemptRows.length,
+      refused: attemptRows.filter(r => r.refused).length,
+      correct: attemptRows.filter(r => r.correct).length,
+      wrong: attemptRows.filter(r => !r.correct).length,
+      storedUnchanged,
+      rows: [...attemptRows, ...questionRows]
+    },
+    byKind,
+    rows,
+    failures: rows.filter(r => !r.correct)
+  };
+}
+
 export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 1337, brainSeed = 7, splitSeed = 0, verbose = false } = {}) {
   const { train, test } = splitFacts(corpus.facts, { testFraction, seed: splitSeed });
   const relationById = new Map(corpus.facts.map(f => [f.id, factRelation(f)]));
@@ -523,6 +644,7 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     wordingSplit,
     polarity: evaluatePolarity(corpus, { seed, brainSeed }),
     reasoning: evaluateReasoning(corpus, { seed, brainSeed }),
+    category: evaluateCategory(corpus, { seed, brainSeed }),
     failures,
     exactTaughtFailures: teachRows.filter(r => !r.brainCorrect),
     sampleHeldOut: rows.slice(0, 12)
@@ -586,6 +708,12 @@ function summarizeMulti(reports, { seeds, testFraction, seed, brainSeed }) {
     add('reasoning.wrong', r => r.reasoning.wrong);
     add('reasoning.cycleTraps.refused', r => r.reasoning.cycleTraps.refused);
     add('reasoning.cycleTraps.wrong', r => r.reasoning.cycleTraps.wrong);
+  }
+  if (reports.every(r => r.category)) {
+    add('category.accuracy', r => r.category.accuracy);
+    add('category.wrong', r => r.category.wrong);
+    add('category.traps.refused', r => r.category.traps.refused);
+    add('category.traps.wrong', r => r.category.traps.wrong);
   }
   for (const kind of ['base', 'paraphrase', 'reordered', 'misspelling']) {
     for (const metric of ['accuracy', 'abstained', 'wrong', 'answered', 'answeredRate']) {
@@ -708,6 +836,17 @@ export function printReport(report) {
       console.log(`    ${kind.padEnd(16)} ${row.correct}/${row.total} ${pct(row.accuracy)} | abstained ${row.abstained} wrong ${row.wrong}`);
     }
     for (const f of rs.failures.slice(0, 12)) console.log(`    [${f.kind}] ${f.text} => got "${String(f.reply).replace(/\n/g, ' / ')}" want "${String(f.expected).replace(/\n/g, ' / ')}"`);
+  }
+  console.log('');
+  if (report.category) {
+    const cs = report.category, tr = cs.traps;
+    console.log('SAFE CATEGORY INFERENCE (separate section, not part of the 120-fact split)');
+    console.log(`  category  ${cs.correct}/${cs.total} ${pct(cs.accuracy)} | abstained ${cs.abstained} wrong ${cs.wrong} | setup failures ${cs.setupFailures.length}`);
+    console.log(`  traps     refused ${tr.refused}/${tr.attempts} | wrong ${tr.wrong} | stored facts unchanged ${tr.storedUnchanged ? 'yes' : 'no'}`);
+    for (const [kind, row] of Object.entries(cs.byKind)) {
+      console.log(`    ${kind.padEnd(20)} ${row.correct}/${row.total} ${pct(row.accuracy)} | abstained ${row.abstained} wrong ${row.wrong}`);
+    }
+    for (const f of cs.failures.slice(0, 12)) console.log(`    [${f.kind}] ${f.text} => got "${String(f.reply).replace(/\n/g, ' / ')}" want "${String(f.expected).replace(/\n/g, ' / ')}"`);
   }
   console.log('');
   console.log('EXACT TAUGHT QUESTIONS (sanity check)');

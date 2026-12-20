@@ -46,12 +46,24 @@ cycle, and then asks one question to confirm that the stored facts are
 unchanged. Expected non-abstaining answers include the chain line. None of the
 reasoning question or teaching text appears in `src/`.
 
+The file also has a separate top-level `category` section for safe category
+inference. It is not part of the 120-fact split and does not change the 360
+original questions. It has six cases (animals, penguin override, sea animals,
+duck override, plants and tools) with **31 questions**: one-step, two-step,
+three-step, kind-of, what-is, property, override, negative-property, untaught
+and unmodelled-rule forms. A small `traps` part teaches a three-item category
+chain, tries a loop, a self loop and a conflicting category (all refused at
+teaching time), and then asks two questions to confirm that the stored facts are
+unchanged and untaught properties still abstain. Expected non-abstaining answers
+include the chain line or the member-own-fact line. None of the category
+question or teaching text appears in `src/`.
+
 ## Protocol
 
 Run with:
 
 ```sh
-node scripts/eval.mjs --out docs/eval.phase18.json
+node scripts/eval.mjs --out docs/eval.phase19.json
 ```
 
 The eval runs **three fact-level splits**, with split seeds `0`, `1` and `2`
@@ -111,8 +123,9 @@ held-out score.
 ## Results
 
 All numbers below are **mean over three fact-level splits (seeds 0, 1, 2);
-spread is max minus min in percentage points**. `docs/eval.phase17.json` has the
-current per-seed rows, aggregate values and new `polarity` section;
+spread is max minus min in percentage points**. `docs/eval.phase19.json` has the
+current per-seed rows, aggregate values and the separate `polarity`, `reasoning`
+and `category` sections;
 `docs/eval.phase16.json` keeps the earlier 120-fact baseline (235/240 wording);
 `docs/eval.phase15.json` keeps the 225/240 baseline before that.
 
@@ -195,6 +208,19 @@ answers. The twelve question kinds (`one-step`, `two-step`, `three-step`, `rever
 attempts are refused with the expected plain message and the stored facts stay
 unchanged. Setup failures are 0. All 120-fact numbers and the negation/tense
 numbers are unchanged.
+
+### Safe category inference (separate section)
+
+These checks use a fresh brain for each case taught only the small setup list
+in the `category` section. They are reported outside the 120-fact split. All 36
+scored rows (31 case questions, 3 trap attempts and 2 post-trap questions) are
+correct in the primary run (7 of them are expected abstentions: untaught
+members/properties, an unmodelled `all` rule, a negative-property question and
+the post-trap abstention), with 0 wrong answers. All 14 question kinds have
+zero wrong answers. All 3 traps are refused with the expected plain messages
+(2 loops including a self loop, 1 conflicting category) and the stored facts
+stay unchanged. Setup failures are 0. All 120-fact numbers, the negation/tense
+numbers and the comparison reasoning numbers are unchanged.
 
 ### Per-relation coverage (primary split, wording held out)
 
@@ -315,9 +341,11 @@ New tests in `tests/generalization.test.mjs` cover every rule with positive
 cases and negative guards: the `suop` tie must abstain, a 2-letter typo must
 not match, a 3-letter substitution must not match, omitted subjects must stay
 abstained, and normal words such as `oven`, `wall` and `glass` must not be
-changed. `docs/eval.phase18.json` is the current output and includes the separate
-`reasoning` section. That section adds 34 scale-case questions and three cycle
-trap rows; it does not change the 120-fact split.
+changed. `docs/eval.phase19.json` is the current output and includes the separate
+`reasoning` and `category` sections. The comparison section adds 34 scale-case
+questions and three cycle trap rows; the category section adds 31 case
+questions, three refusal traps and two post-trap questions. Neither changes the
+120-fact split.
 
 ## Honest weaknesses
 
@@ -339,12 +367,13 @@ trap rows; it does not change the 120-fact split.
    vary (for example `time` has 9-18 questions). Wrong answers stay zero in
    every split, but per-relation held-out rates have small denominators.
 5. **Narrow multi-fact scope.** The fact schema has one subject, one relation
-   and one object, plus polarity and comparison metadata. The only multi-fact
-   inference is safe same-scale comparison chains (one relation family).
-   Negation, simple tense and comparison cover only the listed patterns.
-   There are no event times, no inference across time, no arithmetic from
-   facts, no numbers and no inference combining comparisons with other
-   relations.
+   and one object, plus polarity, comparison and category metadata. Multi-fact
+   inference is limited to safe same-scale comparison chains and safe category
+   links with nearest-category properties. Negation, simple tense, comparison
+   and category inference cover only the listed patterns. There are no general
+   rules with `all` or `most`, no multi-property chaining beyond the shown
+   chain, no event times, no inference across time, no arithmetic from facts,
+   no numbers and no inference combining these with other relations.
 6. **Short-token typos are intentionally conservative.** Exact matching for
    2-letter words, no substitution-only matching for 3-letter words, unresolved
    short ties and hard abstention on long ties avoid mapping different short

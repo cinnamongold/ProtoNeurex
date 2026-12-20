@@ -21,7 +21,9 @@ wrong; exact taught 252/252. Features 27, 31,
 not mask their isolated feature effect. Stress snapshot `docs/stress.phase15.json` (13/13).
 Phase 18 snapshot `docs/features.phase18.json` keeps the same 41 feature-study entries and stress
 curve (13/13); `docs/eval.phase18.json` adds the separate safe-comparison reasoning section
-(37/37 correct, 0 wrong, both cycles refused, stored facts unchanged).
+(37/37 correct, 0 wrong, both cycles refused, stored facts unchanged). Phase 19 snapshots
+`docs/features.phase19.json` and `docs/eval.phase19.json` add the separate safe-category section
+(36/36 correct, 0 wrong, all 3 traps refused, stored facts unchanged).
 Earlier snapshots remain: `docs/features.phase14.json`, `docs/eval.phase14.json`,
 `docs/stress.phase14.json`, `docs/features.phase13.json`, `docs/eval.phase13.json`,
 `docs/stress.phase13.json`, `docs/features.phase12.json`, `docs/stress.phase12.json`,
@@ -677,7 +679,7 @@ factors; bounded/NaN/long-run checks pass (6,000 mixed updates/tick + 6,000 tick
 baseline). Limits: bounded proxy, hand-set constants, invented fixture, repeated duplicate teaches
 used as confirmations, coarse coverage gate, no continuous time, support counts stored examples
 not truth, no biological/clinical claim. `tests/chemistry.test.mjs` has 8 tests; full `npm test`
-is 474 tests. See `docs/AUDIT.md` for the Phase 11 release audit and the
+is 483 tests. See `docs/AUDIT.md` for the Phase 11 release audit and the
 current hard-to-spot failure audit, with the honest status table.
 
 ## Negative polarity and simple tense (flag 41, default on)
@@ -721,10 +723,10 @@ only and does not add event times to the fact schema.
 
 ## Transitive comparison (flag 42, default on)
 
-`transitivecomparison` is the second row in the **Language honesty** group of
-the Features panel (43 runtime flags including chemistry). Its live readout is
-`on · N chains ready` or `off · 0 chains ready`, where N counts ordered
-comparable pairs reachable from stored same-scale comparison facts. A
+`transitivecomparison` is in the new **Reasoning** group of the Features panel
+alongside `categoryinference` (44 runtime flags including chemistry). Its live
+readout is `on · N chains ready` or `off · 0 chains ready`, where N counts
+ordered comparable pairs reachable from stored same-scale comparison facts. A
 four-item ordered chain shows `6 chains ready`.
 
 When on, `src/comparisons.js` parses plain statements such as
@@ -763,6 +765,55 @@ facts with other relations, learned scale vocabulary, or comparisons across
 different scales. Superlative questions need all listed candidates to be
 connected by taught same-scale facts.
 
+## Category inference (flag 43, default on)
+
+`categoryinference` is the second row in the **Reasoning** group of the
+Features panel. Its live readout is `on · N category links` or
+`off · 0 category links`, where N counts stored member-to-category links.
+
+When on, `src/categories.js` parses plain "is a" statements (`a robin is a
+bird`, `a robin is a kind of bird`, `a bird is an animal`, `a whale is a
+mammal`) as category links from member to category. Each link stores the
+subject label, object label and normalized keys. A loop such as `a robin is a
+bird` plus `a bird is a robin` (or a self link) is refused at teaching time
+with a plain message and stores nothing. Two unrelated taught categories for
+the same member (`a robin is a bird` and `a robin is a fish`) are refused at
+teaching time. The stored facts stay unchanged after both refusals.
+
+`is a` questions follow the links and show the chain, for example
+`Yes, a robin is an animal.` with second line
+`a robin is a bird, and a bird is an animal`. `what is a robin?` lists the
+direct category and the chain:
+`A robin is a bird.` then `Direct category: a bird. Chain: a robin is a bird, and a bird is an animal`.
+A member with no path to the asked category, an unknown member, or a question
+that needs an unmodelled rule (`all ...`, `most ...`) abstains with the normal
+plain abstention text.
+
+Category properties are parsed from `birds can fly`, `a bird has feathers`,
+`birds cannot swim` and member statements such as `the penguin cannot fly`.
+A property question (`can a robin fly?`, `does a robin have feathers?`) uses
+the nearest category along the clear chain that has that property and shows the
+links plus the property fact, for example
+`Yes, a robin can fly.` with
+`a robin is a bird, and birds can fly`. A member's own property wins when it
+differs from its category property, and the reply says
+`No, a penguin cannot fly.` then
+`The penguin has its own fact: the penguin cannot fly.` A positive category
+property is never used to answer a negative question and a negative category
+property is never used to answer a positive question; the reverse also
+abstains. With the flag off, category statements use the older property path
+and all category inference, readout and refusal checks are skipped.
+
+Fixtures live only in `tests/categories.test.mjs` and the separate `category`
+section of `data/eval-corpus.json`; no fixture question text appears in `src/`.
+Tests: 8 new category tests plus one eval corpus test.
+
+What is **not** modelled: general rules with `all`, `every` or `most`, numeric
+or fuzzy membership, multi-property chaining beyond the single chain shown,
+inference over time, inference across other relations, or guessing for unknown
+members and untaught properties. Category and property patterns are a fixed
+list, not learned.
+
 ## Honest limitations and what remains weak
 
 - All held-out fixtures are small invented vocabularies. They show the mechanisms change behaviour
@@ -771,8 +822,9 @@ connected by taught same-scale facts.
   tokens, positional skeletons and n-grams; no parser, morphology, semantic role labelling,
   coreference or paraphrase robustness beyond fuzzy token similarity. Negation and simple tense
   are now handled only by the narrow `negativepolarity` fact-layer rules described above. Multi-fact inference is
-  limited to safe same-scale comparison chains under `transitivecomparison`; there are no numbers, no inference
-  over time and no inference across other relations.
+  limited to safe same-scale comparison chains under `transitivecomparison` and safe category links with nearest-category
+  properties under `categoryinference`; there are no general rules with `all` or `most`, no numbers, no multi-property
+  chaining beyond the shown chain, no inference over time and no inference across other relations.
 - Thresholds (support floors, 0.5/0.45 cosine, 0.34 context similarity, 0.2 conflict resolution,
   gains, caps) were tuned on invented fixtures; they are documented heuristics, not subject
   knowledge, and larger corpora will need calibration.

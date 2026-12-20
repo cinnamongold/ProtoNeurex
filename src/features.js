@@ -45,6 +45,7 @@ export const FEATURE_KEYS = Object.freeze([
   'continualEvaluation',
   'negativepolarity',
   'transitivecomparison',
+  'categoryinference',
   'neurochemistry'
 ]);
 
@@ -91,6 +92,7 @@ export const FEATURE_DEFAULTS = Object.freeze({
   continualEvaluation: true,
   negativepolarity: true,
   transitivecomparison: true,
+  categoryinference: true,
   neurochemistry: true
 });
 

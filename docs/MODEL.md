@@ -1,8 +1,9 @@
 # Model and Learning Notes
 
 This file describes what the brain stores, how a reply is built, and which parts
-changed in the declarative-fact and polarity phases. Numbers come from the
-offline evaluation in `docs/EVAL.md` and `docs/eval.phase17.json`.
+changed in the declarative-fact, polarity, comparison and category phases.
+Numbers come from the offline evaluation in `docs/EVAL.md` and
+`docs/eval.phase19.json`.
 
 ## What the model is
 
@@ -224,6 +225,48 @@ ownership or causation. Superlative questions need all named candidates to be
 connected by taught comparisons; an unconnected candidate makes the question
 abstain. Opposite words and scales are a fixed curated list, not learned.
 
+## Safe category inference
+
+When the `categoryinference` flag is on (default on), `src/categories.js`
+parses plain "is a" statements (`a robin is a bird`, `a robin is a kind of
+bird`, `a bird is an animal`) as category links from member to category. It
+stores each link as one fact with subject, object and normalized keys. A
+member has at most one direct category unless another taught category is its
+ancestor or descendant; two unrelated taught categories for the same member
+are refused at teaching time. A link that would close a loop (including a self
+link) is also refused at teaching time with a plain message and stores nothing.
+The stored facts stay unchanged after both kinds of refusal.
+
+An "is a" question follows member-to-category edges and answers `Yes, a robin
+is an animal.` with the chain on a second line, for example
+`a robin is a bird, and a bird is an animal`. `what is a robin?` gives
+`A robin is a bird.` and then `Direct category: a bird. Chain: ...` to the top
+category through the clear chain. A member with no path to the asked category,
+an unknown member, or an unmodelled rule abstains with normal abstention text.
+
+Category properties are stored from statements such as `birds can fly`,
+`a bird has feathers`, `birds cannot swim` and member statements such as
+`the penguin cannot fly`. A property question (`can a robin fly?`,
+`does a robin have feathers?`) uses a member's own property first. If that own
+property differs from the nearest category property, the member's own fact
+wins and the reply says `The penguin has its own fact: the penguin cannot fly.`
+Otherwise the nearest category along the member's clear chain that has that
+property is used, and the chain line lists the category links plus the property
+statement. A property is only used with the polarity that was taught: a
+positive category property never answers a negative question, and a negative
+category property never answers a positive question. A nearer category
+property with the opposite polarity blocks an older ancestor property and the
+question abstains. No property is inferred across an unclear or branching
+chain.
+
+The honest limits: there are no general rules with `all`, `every` or `most`,
+no numeric or fuzzy membership scores, no multi-property chaining beyond the
+single category chain shown, no guessing for unknown members or untaught
+properties, and no inference across other relations or over time. The
+recognized category patterns and question shapes are a fixed set, not learned.
+With the flag off, category statements fall back to the older plain property
+behavior and all category inference, readout and refusal checks are skipped.
+
 ## Honest weaknesses and next fixes
 
 1. **Fifteen wording abstentions remain.** Four reordered forms omit the
@@ -233,11 +276,13 @@ abstain. Opposite words and scales are a fixed curated list, not learned.
    exact match; that prevents different short words from mapping onto each
    other but leaves the short-token misspellings unresolved.
 3. **Narrow multi-fact inference only.** The fact schema has one subject, one
-   relation and one object, plus polarity and comparison metadata. The only
-   multi-fact inference is safe same-scale comparison chains. There are no
-   event times, no inference across time, no numbers and no inference that
-   combines comparisons with other relation types. Negation, simple tense and
-   comparison cover only the narrow patterns described above.
+   relation and one object, plus polarity, comparison and category metadata.
+   The only multi-fact inference is safe same-scale comparison chains and safe
+   category links with nearest-category properties. There are no general rules
+   with `all` or `most`, no inference across time, no numbers, no multi-property
+   chaining beyond the shown chain, and no inference combining these with other
+   relation types. Negation, simple tense, comparison and category inference
+   cover only the narrow patterns described above.
 4. **Wording split has zero spread.** All 120 facts are taught in that split;
    repeated runs produced the same wording counts.
 5. **Small corpus and single-word answers.** Per-relation held-out counts are

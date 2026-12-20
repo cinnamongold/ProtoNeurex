@@ -3089,5 +3089,390 @@
         }
       ]
     }
+  },
+  "category": {
+    "about": "Small separate safe-category inference checks. These do not change the 120-fact split. Cases teach \"is a\" links and category/member properties and ask is-a, what-is, kind-of, property, override, negative-property, untaught and unmodelled-rule questions. Traps cover loops, self loops and conflicting categories that must be refused at teaching time with stored facts unchanged.",
+    "cases": [
+      {
+        "id": "animal",
+        "domain": "animals",
+        "teach": [
+          {
+            "input": "a robin is a bird",
+            "replyText": "noted"
+          },
+          {
+            "input": "a bird is an animal",
+            "replyText": "noted"
+          },
+          {
+            "input": "birds can fly",
+            "replyText": "noted"
+          },
+          {
+            "input": "a bird has feathers",
+            "replyText": "noted"
+          },
+          {
+            "input": "all animals need water",
+            "replyText": "noted"
+          },
+          {
+            "input": "most birds fly",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "cat-01",
+            "kind": "one-step",
+            "text": "is a robin a bird?",
+            "expected": "Yes, a robin is a bird.\na robin is a bird"
+          },
+          {
+            "id": "cat-02",
+            "kind": "two-step",
+            "text": "is a robin an animal?",
+            "expected": "Yes, a robin is an animal.\na robin is a bird, and a bird is an animal"
+          },
+          {
+            "id": "cat-03",
+            "kind": "kind-of",
+            "text": "is a robin a kind of animal?",
+            "expected": "Yes, a robin is an animal.\na robin is a bird, and a bird is an animal"
+          },
+          {
+            "id": "cat-04",
+            "kind": "what-is",
+            "text": "what is a robin?",
+            "expected": "A robin is a bird.\nDirect category: a bird. Chain: a robin is a bird, and a bird is an animal"
+          },
+          {
+            "id": "cat-05",
+            "kind": "property",
+            "text": "can a robin fly?",
+            "expected": "Yes, a robin can fly.\na robin is a bird, and birds can fly"
+          },
+          {
+            "id": "cat-06",
+            "kind": "property",
+            "text": "does a robin have feathers?",
+            "expected": "Yes, a robin has feathers.\na robin is a bird, and a bird has feathers"
+          },
+          {
+            "id": "cat-07",
+            "kind": "unmodelled",
+            "text": "does a robin need water?",
+            "expected": "I do not know that yet. Please teach me."
+          },
+          {
+            "id": "cat-08",
+            "kind": "untaught",
+            "text": "is a robin a fish?",
+            "expected": "I do not know that yet. Please teach me."
+          },
+          {
+            "id": "cat-09",
+            "kind": "untaught",
+            "text": "can a robin swim?",
+            "expected": "I do not know that yet. Please teach me."
+          },
+          {
+            "id": "cat-10",
+            "kind": "negative-property",
+            "text": "can a robin not fly?",
+            "expected": "I do not know that yet. Please teach me."
+          }
+        ]
+      },
+      {
+        "id": "penguin",
+        "domain": "override",
+        "teach": [
+          {
+            "input": "a penguin is a bird",
+            "replyText": "noted"
+          },
+          {
+            "input": "birds can fly",
+            "replyText": "noted"
+          },
+          {
+            "input": "the penguin cannot fly",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "cat-11",
+            "kind": "override",
+            "text": "can a penguin fly?",
+            "expected": "No, a penguin cannot fly.\nThe penguin has its own fact: the penguin cannot fly."
+          },
+          {
+            "id": "cat-12",
+            "kind": "one-step",
+            "text": "is a penguin a bird?",
+            "expected": "Yes, a penguin is a bird.\na penguin is a bird"
+          },
+          {
+            "id": "cat-13",
+            "kind": "what-is",
+            "text": "what is a penguin?",
+            "expected": "A penguin is a bird.\nDirect category: a bird. Chain: a penguin is a bird"
+          },
+          {
+            "id": "cat-14",
+            "kind": "override-negative-question",
+            "text": "can a penguin not fly?",
+            "expected": "Yes, a penguin cannot fly.\nThe penguin has its own fact: the penguin cannot fly."
+          }
+        ]
+      },
+      {
+        "id": "sea",
+        "domain": "animals",
+        "teach": [
+          {
+            "input": "a whale is a mammal",
+            "replyText": "noted"
+          },
+          {
+            "input": "a mammal is an animal",
+            "replyText": "noted"
+          },
+          {
+            "input": "a dolphin is a mammal",
+            "replyText": "noted"
+          },
+          {
+            "input": "whales can swim",
+            "replyText": "noted"
+          },
+          {
+            "input": "a mammal has lungs",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "cat-15",
+            "kind": "two-step",
+            "text": "is a whale an animal?",
+            "expected": "Yes, a whale is an animal.\na whale is a mammal, and a mammal is an animal"
+          },
+          {
+            "id": "cat-16",
+            "kind": "two-step",
+            "text": "is a dolphin an animal?",
+            "expected": "Yes, a dolphin is an animal.\na dolphin is a mammal, and a mammal is an animal"
+          },
+          {
+            "id": "cat-17",
+            "kind": "what-is",
+            "text": "what is a whale?",
+            "expected": "A whale is a mammal.\nDirect category: a mammal. Chain: a whale is a mammal, and a mammal is an animal"
+          },
+          {
+            "id": "cat-18",
+            "kind": "property",
+            "text": "can a whale swim?",
+            "expected": "Yes, a whale can swim.\nwhales can swim"
+          },
+          {
+            "id": "cat-19",
+            "kind": "property",
+            "text": "does a dolphin have lungs?",
+            "expected": "Yes, a dolphin has lungs.\na dolphin is a mammal, and a mammal has lungs"
+          },
+          {
+            "id": "cat-20",
+            "kind": "untaught",
+            "text": "can a dolphin breathe?",
+            "expected": "I do not know that yet. Please teach me."
+          }
+        ]
+      },
+      {
+        "id": "duck",
+        "domain": "override",
+        "teach": [
+          {
+            "input": "a duck is a bird",
+            "replyText": "noted"
+          },
+          {
+            "input": "birds cannot swim",
+            "replyText": "noted"
+          },
+          {
+            "input": "the duck can swim",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "cat-21",
+            "kind": "override",
+            "text": "can a duck swim?",
+            "expected": "Yes, a duck can swim.\nThe duck has its own fact: the duck can swim."
+          },
+          {
+            "id": "cat-22",
+            "kind": "override-negative-question",
+            "text": "can a duck not swim?",
+            "expected": "No, a duck can swim.\nThe duck has its own fact: the duck can swim."
+          }
+        ]
+      },
+      {
+        "id": "plants",
+        "domain": "plants",
+        "teach": [
+          {
+            "input": "a rose is a flower",
+            "replyText": "noted"
+          },
+          {
+            "input": "a flower is a plant",
+            "replyText": "noted"
+          },
+          {
+            "input": "a plant is a living thing",
+            "replyText": "noted"
+          },
+          {
+            "input": "plants can grow",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "cat-23",
+            "kind": "three-step",
+            "text": "is a rose a living thing?",
+            "expected": "Yes, a rose is a living thing.\na rose is a flower, a flower is a plant, and a plant is a living thing"
+          },
+          {
+            "id": "cat-24",
+            "kind": "two-step",
+            "text": "is a rose a plant?",
+            "expected": "Yes, a rose is a plant.\na rose is a flower, and a flower is a plant"
+          },
+          {
+            "id": "cat-25",
+            "kind": "what-is",
+            "text": "what is a rose?",
+            "expected": "A rose is a flower.\nDirect category: a flower. Chain: a rose is a flower, a flower is a plant, and a plant is a living thing"
+          },
+          {
+            "id": "cat-26",
+            "kind": "property",
+            "text": "can a rose grow?",
+            "expected": "Yes, a rose can grow.\na rose is a flower, a flower is a plant, and plants can grow"
+          }
+        ]
+      },
+      {
+        "id": "tools",
+        "domain": "objects",
+        "teach": [
+          {
+            "input": "a hammer is a tool",
+            "replyText": "noted"
+          },
+          {
+            "input": "a tool is an object",
+            "replyText": "noted"
+          },
+          {
+            "input": "a chisel is a tool",
+            "replyText": "noted"
+          },
+          {
+            "input": "tools have handles",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "cat-27",
+            "kind": "one-step",
+            "text": "is a hammer a tool?",
+            "expected": "Yes, a hammer is a tool.\na hammer is a tool"
+          },
+          {
+            "id": "cat-28",
+            "kind": "two-step",
+            "text": "is a chisel an object?",
+            "expected": "Yes, a chisel is an object.\na chisel is a tool, and a tool is an object"
+          },
+          {
+            "id": "cat-29",
+            "kind": "property",
+            "text": "does a hammer have handles?",
+            "expected": "Yes, a hammer has handles.\na hammer is a tool, and tools have handles"
+          },
+          {
+            "id": "cat-30",
+            "kind": "what-is",
+            "text": "what is a chisel?",
+            "expected": "A chisel is a tool.\nDirect category: a tool. Chain: a chisel is a tool, and a tool is an object"
+          },
+          {
+            "id": "cat-31",
+            "kind": "untaught",
+            "text": "can a hammer think?",
+            "expected": "I do not know that yet. Please teach me."
+          }
+        ]
+      }
+    ],
+    "traps": {
+      "teach": [
+        {
+          "input": "a robin is a bird",
+          "replyText": "noted"
+        },
+        {
+          "input": "a bird is an animal",
+          "replyText": "noted"
+        }
+      ],
+      "attempts": [
+        {
+          "id": "cat-loop-01",
+          "input": "an animal is a robin",
+          "expectedReason": "category-loop",
+          "expectedMessage": "That conflicts with what I know. A robin is a bird, and a bird is an animal, so an animal cannot be a robin."
+        },
+        {
+          "id": "cat-loop-02",
+          "input": "a bird is a bird",
+          "expectedReason": "category-loop",
+          "expectedMessage": "That conflicts with what I know. A bird cannot be a bird."
+        },
+        {
+          "id": "cat-conflict-01",
+          "input": "a robin is a fish",
+          "expectedReason": "category-conflict",
+          "expectedMessage": "That conflicts with what I know. A robin is already a bird, so it cannot also be a fish."
+        }
+      ],
+      "questions": [
+        {
+          "id": "cat-trap-q1",
+          "kind": "trap-unchanged",
+          "text": "is a robin an animal?",
+          "expected": "Yes, a robin is an animal.\na robin is a bird, and a bird is an animal"
+        },
+        {
+          "id": "cat-trap-q2",
+          "kind": "trap-abstain",
+          "text": "can a robin fly?",
+          "expected": "I do not know that yet. Please teach me."
+        }
+      ]
+    }
   }
 }
