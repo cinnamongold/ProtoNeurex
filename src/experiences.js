@@ -5,6 +5,7 @@
 
 import { parseGuidance, guidanceText } from './guidance.js';
 import { analyzeCorrection } from './differential.js';
+import { extractFactFromPair, FACT_RELATIONS } from './facts.js';
 
 export const EXPERIENCE_SCHEMA = 1;
 export const EXPERIENCE_LIMIT = 4096;
@@ -55,12 +56,14 @@ export class ExperienceStore {
       return { ok: true, record: existing, deduped: true };
     }
     if (this.size >= EXPERIENCE_LIMIT) return { ok: false, reason: 'storage-full' };
+    const fact = extractFactFromPair(input, dialogue);
     const rec = {
       id: this._id(),
       kind: source === 'seed' ? 'taught' : 'taught',
       input: String(input),
       reply: dialogue,
       originalReply: dialogue,
+      ...(fact ? { fact } : {}),
       guidance: parsed.guidance,
       guidanceSource: guidanceText(parsed.guidance),
       context: { after: String(context || '') },
@@ -112,12 +115,14 @@ export class ExperienceStore {
         input: String(input || ''), context: ctxAfter, prevText, tokenize
       });
       analysis.at = now;
+      const createdFact = extractFactFromPair(String(input || ''), dialogue);
       rec = {
         id: this._id(),
         kind: 'corrected',
         input: String(input || ''),
         reply: dialogue,
         originalReply: String(displayedReply || ''),
+        ...(createdFact ? { fact: createdFact } : {}),
         guidance: parsed.guidance,
         guidanceSource: guidanceText(parsed.guidance),
         context: { after: ctxAfter },
@@ -155,6 +160,8 @@ export class ExperienceStore {
     rec.reply = dialogue;
     rec.guidance = parsed.guidance;
     rec.guidanceSource = guidanceText(parsed.guidance);
+    const nextFact = extractFactFromPair(rec.input, dialogue);
+    if (nextFact) rec.fact = nextFact; else delete rec.fact;
     if (scopeAfter) rec.context = { after: String(context || '') };
     rec.provenance.updatedAt = now;
     // Support counts independent confirmations of the example, not edits.
@@ -221,6 +228,13 @@ export class ExperienceStore {
       if (r.withdrawn !== undefined && typeof r.withdrawn !== 'boolean') return false;
       if (r.withdrawnAt !== undefined && typeof r.withdrawnAt !== 'string') return false;
       if (r.withdrawnReason !== undefined && typeof r.withdrawnReason !== 'string') return false;
+      if (r.fact !== undefined) {
+        const f = r.fact;
+        if (!f || typeof f !== 'object' || Array.isArray(f) ||
+          typeof f.subject !== 'string' || !f.subject || typeof f.relation !== 'string' || !FACT_RELATIONS.includes(f.relation) ||
+          typeof f.object !== 'string' || !f.object || typeof f.wording !== 'string' || !f.wording ||
+          !['statement', 'question'].includes(f.kind)) return false;
+      }
     }
     return raw.order.every(id => ids.has(id));
   }
@@ -235,6 +249,10 @@ export class ExperienceStore {
       const copy = JSON.parse(JSON.stringify(rec));
       if (!Array.isArray(copy.corrections)) copy.corrections = [];
       copy.corrections = copy.corrections.slice(-32);
+      if (copy.kind !== 'equivalence' && copy.fact === undefined) {
+        const fact = extractFactFromPair(copy.input, copy.reply);
+        if (fact) copy.fact = fact;
+      }
       store.records.set(rec.id, copy);
     }
     return store;

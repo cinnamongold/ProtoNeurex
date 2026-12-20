@@ -651,6 +651,10 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       }
       if (extra.correctionRuleIds) for (const id of extra.correctionRuleIds) if (!prev.correctionRuleIds.includes(id)) prev.correctionRuleIds.push(id);
       if ((extra.baseRelevance ?? 0) > prev.baseRelevance) prev.baseRelevance = extra.baseRelevance;
+      if (extra.factMatch) {
+        prev.factMatch = true;
+        if (!prev.fact) prev.fact = extra.fact || null;
+      }
       return;
     }
     const entry = {
@@ -658,6 +662,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       origins: [extra.origin || kind], verbatim: storedSigs.has(sig), fragmentary: !!extra.fragmentary,
       tokenIds: clipTokens(tokenizer.segment(clean, { learn: false }).map(t => t.id)),
       contentIds: clipTokens(tokenizer.segment(clean, { learn: false }).filter(t => t.id !== UNK_ID && t.text.trim()).map(t => t.id)),
+      fact: extra.fact || null, factMatch: !!extra.factMatch,
       appliedCorrections: extra.applied || [], correctionRuleIds: extra.correctionRuleIds || [],
       approximations: extra.approximations || [], paths: extra.paths || [], baseRelevance: extra.baseRelevance ?? 0,
       abstractionFit: extra.abstractionFit ?? 0, bindings: extra.bindings || [], relation: extra.relation || null,
@@ -666,6 +671,23 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     seenText.set(sig, entry);
     candidates.push(entry);
   };
+
+  // 1a. Typed fact retrieval. A question that names a learned subject and
+  // relation gets the recorded object as a candidate before any wording
+  // neighbour. Multiple matching facts stay separate so the normal candidate
+  // scoring, selection and confidence path resolve them.
+  const factMatches = Array.isArray(options.factMatches) ? options.factMatches : [];
+  for (const fm of factMatches) {
+    const factBase = 3.1 + 0.7 * (Number(fm.score) || 0) + 0.05 * Math.log1p(Math.max(1, Number(fm.support) || 1));
+    push(fm.object, 'fact', factBase, [fm.recordId], {
+      origin: 'fact', factMatch: true, baseRelevance: fm.score ?? 0,
+      fact: {
+        subject: fm.subject, relation: fm.relation, object: fm.object, wording: fm.wording,
+        kind: fm.kind, recordId: fm.recordId, score: fm.score ?? null,
+        queryPattern: fm.queryPattern || null, querySubject: fm.querySubject || null
+      }
+    });
+  }
 
   // 1b. Historical recall: when a query names a timestamp, claims whose
   // validity interval covers it are proposed with their record provenance.
@@ -1032,7 +1054,15 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     }
     directTiers.set(replySig, entry);
   }
-  for (const c of candidates) c.directMatch = directTiers.get(signature(c.text)) || null;
+  const factSigs = new Set(candidates.filter(c => c.factMatch).map(c => signature(c.text)));
+  for (const c of candidates) {
+    c.directMatch = directTiers.get(signature(c.text)) || null;
+    // A single distinct fact answer is direct evidence. Conflicting fact
+    // answers keep directMatch empty so the normal confidence path decides.
+    if (!c.directMatch && c.factMatch && factSigs.size === 1) {
+      c.directMatch = { tier: 'fact', docIds: c.experienceIds.slice() };
+    }
+  }
 
   if (!candidates.length) {
     return {
@@ -1461,8 +1491,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   // still operate inside the matched tier.
   const primaryCandidates = candidates.filter(c => !c.fragmentary);
   const exactDirect = primaryCandidates.filter(c => c.directMatch?.tier === 'exact');
-  const nearDirect = exactDirect.length ? [] : primaryCandidates.filter(c => c.directMatch?.tier === 'near');
-  const directPool = exactDirect.length ? exactDirect : (nearDirect.length ? nearDirect : null);
+  const factDirect = primaryCandidates.filter(c => c.factMatch);
+  const nearDirect = exactDirect.length || factDirect.length ? [] : primaryCandidates.filter(c => c.directMatch?.tier === 'near');
+  const directPool = exactDirect.length ? exactDirect : (factDirect.length ? factDirect : (nearDirect.length ? nearDirect : null));
   // When every input key is unknown there is no learned frame to protect, so
   // fragmentary chains remain selectable alternatives for exploration. If any
   // input key is known, only coherent BOS-started candidates are primary.
@@ -1668,7 +1699,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       confidence: +confidence.toFixed(4), ambiguous, topMargin: +topMargin.toFixed(4),
       calibratedConfidence: calibration.confidence, uncertaintyLevel, unsure, hedged,
       hedgeSuppressed: calibration.hedgeSuppressed ?? null,
-      directMatch: chosen.directMatch || null, poolTier: directPool ? chosen.directMatch.tier : null,
+      directMatch: chosen.directMatch || null, poolTier: directPool ? (chosen.directMatch?.tier || 'fact') : null,
       conflicted, variantsInPool: poolVariantKeys.size,
       competition: competition ? {
         mode: competition.mode, active: !!competition.active, decisive: !!competition.decisive,

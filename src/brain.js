@@ -43,9 +43,15 @@ import {
   CHEMISTRY_BOUNDS, emptyChemistryState, restoreChemistryState, chemistryObserveExample, chemistryOutcomeUpdate,
   chemistryTick, chemistryNeuralReward, summarizeChemistry
 } from './chemistry.js';
+import { collectFacts, lookupFacts, extractQuestionQueries, isQuestionLike, contentTokens } from './facts.js';
 
 const MAX_CHAT = 150;
 const MAX_RECENT = 12;
+const QUESTION_SUPPORT_ORIGINS = new Set([
+  'fact', 'template', 'fuzzy-template', 'frame', 'fuzzy-frame', 'relation', 'latent-role',
+  'agreement-frame', 'analogical-map', 'phrase-frame', 'correction-rule'
+]);
+export const ABSTAIN_TEXT = 'I do not know that yet. Please teach me.';
 
 // Explicit arithmetic command. Pure numeric evaluator; no word knowledge.
 export function evaluateArithmetic(raw) {
@@ -137,6 +143,7 @@ export class Brain {
     this.seq = 1;
     this.lastDiagnostics = null;
     this.lastNeuralFeedback = null;
+    this.factEntries = [];
     // Unfamiliar terms seen in conversation: contextual observations only,
     // never definitions. Bounded; oldest least-seen entries are evicted.
     this.unfamiliar = new Map();
@@ -2154,10 +2161,120 @@ export class Brain {
   rebuild() {
     this.language.setFeatures(this.settings.features);
     this.language.rebuild(this.store);
+    this.factEntries = collectFacts(this.store);
     if (this.tokenizer && typeof this.tokenizer.setAutoSubwords === 'function') {
       this.tokenizer.setAutoSubwords(!!this.settings.features.subwordInduction);
     }
     return this;
+  }
+
+  listFacts() {
+    return this.factEntries.map(f => ({ ...f }));
+  }
+
+  factSummary() {
+    const byRelation = {};
+    for (const f of this.factEntries) byRelation[f.relation] = (byRelation[f.relation] || 0) + 1;
+    return {
+      count: this.factEntries.length,
+      byRelation,
+      entries: this.factEntries.slice(0, 12).map(f => ({
+        recordId: f.recordId, subject: f.subject, relation: f.relation, object: f.object,
+        wording: f.wording, kind: f.kind, support: f.support
+      }))
+    };
+  }
+
+  // A fact subject match is unsafe when the asked subject adds a word the
+  // brain never learned: that word may name a different thing (for example a
+  // lock on the gate when only the gate was taught). Learned extra words are
+  // context or modifiers and remain usable.
+  _filterFactMatches(raw, matches) {
+    if (!matches || !matches.length) return [];
+    const known = new Set();
+    for (const doc of this.language.docs) {
+      for (const k of contentTokens(doc.rec?.input || '')) known.add(k);
+      for (const k of contentTokens(doc.rec?.reply || '')) known.add(k);
+    }
+    return matches.filter(m => {
+      const qTokens = new Set(contentTokens(m.querySubject || ''));
+      const fTokens = new Set(contentTokens(m.subject || ''));
+      for (const t of qTokens) {
+        if (fTokens.has(t) || known.has(t)) continue;
+        return false;
+      }
+      return true;
+    });
+  }
+
+  // Decide whether a question has enough learned support to answer. A typed
+  // fact, an exact taught pair, a learned construction for an unparsed question,
+  // or a nearby taught pair with matching subject overlap counts as support.
+  // Weak wording neighbours and different-subject pairs do not.
+  _questionSupport(raw, result, factMatches) {
+    const queries = extractQuestionQueries(raw);
+    if (!isQuestionLike(raw)) return { abstain: false, reason: 'not-question', support: 'dialogue', queries };
+    if (!result || result.status === 'insufficient-language') {
+      return { abstain: false, reason: 'no-language-yet', support: 'dialogue', queries };
+    }
+    if (Array.isArray(factMatches) && factMatches.length) {
+      return { abstain: false, reason: 'fact-match', support: 'fact', factCount: factMatches.length, queries };
+    }
+    const candidates = result && result.status === 'ok' ? (result.candidates || []) : [];
+    const subjectKeys = new Set();
+    for (const q of queries) for (const k of contentTokens(q.subject || '')) subjectKeys.add(k);
+    // A parsed question with a named subject must find that subject in a
+    // learned pair. A structurally similar reply about another subject is not
+    // support for this question.
+    const parsedWithSubject = queries.length > 0 && subjectKeys.size > 0;
+    if (!parsedWithSubject) {
+      if (candidates.some(c => c.directMatch && (c.directMatch.tier === 'exact' || c.directMatch.tier === 'near'))) {
+        return { abstain: false, reason: 'direct-taught-pair', support: 'direct', queries };
+      }
+      for (const c of candidates) {
+        if (c.fragmentary) continue;
+        const origins = Array.isArray(c.origins) ? c.origins : [];
+        const structured = origins.find(o => QUESTION_SUPPORT_ORIGINS.has(o));
+        if (structured) return { abstain: false, reason: 'learned-structure', support: 'structure', origin: structured, queries };
+        if (!c.verbatim) {
+          const composed = origins.find(o => ['composed', 'splice', 'clauses', 'transitions', 'generated'].includes(o));
+          if (composed) return { abstain: false, reason: 'novel-composition', support: 'composition', origin: composed, queries };
+        }
+      }
+    } else if (candidates.some(c => c.directMatch?.tier === 'exact')) {
+      return { abstain: false, reason: 'direct-taught-pair', support: 'direct', queries };
+    }
+    const chosen = result && result.status === 'ok' ? result.chosen : null;
+    if (chosen) {
+      const qKeys = new Set(contentTokens(raw));
+      for (const id of [...new Set(chosen.experienceIds || [])].slice(0, 8)) {
+        const doc = this.language.docs.find(d => d.id === id);
+        if (!doc) continue;
+        const dKeys = new Set(contentTokens(doc.rec?.input || ''));
+        const dSubjectKeys = new Set(contentTokens(doc.rec?.fact?.subject || doc.rec?.input || ''));
+        let subjectShared = 0;
+        for (const k of subjectKeys) if (dSubjectKeys.has(k)) subjectShared++;
+        if (parsedWithSubject) {
+          if (!subjectShared) continue;
+          const qSubCoverage = subjectShared / subjectKeys.size;
+          const dSubCoverage = dSubjectKeys.size ? subjectShared / dSubjectKeys.size : 0;
+          // A nearby pair counts only when it is about the same subject, not
+          // merely a related phrase that shares a word such as "gate".
+          if (Math.min(qSubCoverage, dSubCoverage) < 0.8) continue;
+        }
+        let shared = 0;
+        for (const k of qKeys) if (dKeys.has(k)) shared++;
+        const minSize = Math.min(qKeys.size, dKeys.size);
+        if (minSize > 0 && ((shared >= 2 && shared / minSize >= 0.5) || (shared >= 1 && minSize <= 1))) {
+          return { abstain: false, reason: 'nearby-taught-pair', support: 'nearby', sharedKeys: shared, subjectShared, queries };
+        }
+      }
+    }
+    return {
+      abstain: true,
+      reason: candidates.length ? 'no-fact-and-no-subject-matching-pair' : 'no-fact-or-nearby-pair',
+      support: null, queries
+    };
   }
 
   setFeature(name, value) {
@@ -2228,6 +2345,7 @@ export class Brain {
     // existing record's weight, so that case rebuilds from the store.
     if (!res.deduped) this.language.appendExperience(res.record);
     else this.rebuild();
+    this.factEntries = collectFacts(this.store);
     let chemistryEncoding = null, chemistryOutcome = null;
     if (chemistryOn) {
       chemistryEncoding = this._applyChemistryEncoding({ novelty: chemistryNovelty, source: res.deduped ? 'confirmation' : 'teach', turn: this.seq, at: now });
@@ -2484,6 +2602,7 @@ export class Brain {
     const schedulerPlan = this._planInference();
     const buildStart = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
     const chemistryTurn = this._tickChemistry({ turn: this.seq, at: now });
+    const factMatches = this._filterFactMatches(raw, lookupFacts(this.factEntries, raw));
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
@@ -2493,10 +2612,23 @@ export class Brain {
         calibrationOutcome: this._calibrationOutcome(), attributionState: this.attributionState,
         creditState: this.creditState, strategyState: this.strategyState, explorationState: this.explorationState,
         selfSupervisedState: this.selfSupervisedState, scheduler: schedulerPlan,
-        chemistryState: this.chemistryState
+        chemistryState: this.chemistryState, factMatches
       }
     });
     const buildMs = Math.max(0, ((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now()) - buildStart);
+    const questionSupport = this._questionSupport(raw, result, factMatches);
+    if (questionSupport.abstain) {
+      const message = this._reply({
+        kind: 'status', text: ABSTAIN_TEXT, at: now, replyKind: 'unsupported-question',
+        abstained: true, factQuery: questionSupport.queries?.[0] || null
+      });
+      this.lastDiagnostics = {
+        turn: this.seq, seed: useSeed, status: 'abstained', statusText: ABSTAIN_TEXT,
+        candidates: [], retrieval: result?.retrieval || null,
+        facts: this.factSummary(), factMatches: [], abstention: questionSupport
+      };
+      return message;
+    }
     // Feature 38: remember real user wording as unlabeled experience for
     // future predictions. Generated output is never observed or stored.
     const currentUserMsg = [...this.chat].reverse().find(m => m.role === 'user');
@@ -2535,6 +2667,7 @@ export class Brain {
       candidates: (result.candidates || []).map(c => ({
         text: c.text, kind: c.kind, origins: c.origins, base: +c.base.toFixed(4),
         directMatch: c.directMatch || null, fragmentary: !!c.fragmentary,
+        fact: c.fact || null, factMatch: !!c.factMatch,
         relevance: +(c.relevanceScore ?? 0).toFixed(4),
         neural: +c.neuralAlignment.toFixed(4), guidance: +c.guidance.toFixed(4),
         assoc: +(c.assoc ?? 0).toFixed(4), coverage: c.coverage ?? 0, sense: +(c.sense ?? 0).toFixed(4),
@@ -2585,6 +2718,11 @@ export class Brain {
       })),
       guidanceKeys: result.guidanceKeys || [],
       guidance: result.guidance || null,
+      facts: this.factSummary(),
+      factMatches: (factMatches || []).slice(0, 8).map(f => ({
+        recordId: f.recordId, subject: f.subject, relation: f.relation, object: f.object,
+        wording: f.wording, score: f.score, queryPattern: f.queryPattern
+      })),
       retrieval: result.retrieval || { broadened: 0, indirect: [], scoredDocs: 0 },
       episodic: result.episodic || null,
       concepts: result.concepts || null,
@@ -3080,6 +3218,7 @@ export class Brain {
       workingMemory: this.workingMemorySummary(),
       episodicIndex: this.language.episodicSummary ? this.language.episodicSummary() : null,
       editRules: (this.language.editRules || []).length,
+      facts: this.factSummary(),
       frames: (this.language.frames || []).length,
       contradictoryInputs,
       selfGeneratedTurns: this.selfGeneratedTurns || 0,

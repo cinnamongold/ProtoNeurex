@@ -97,7 +97,16 @@ function rate(correct, total) {
 
 function summarize(rows) {
   const correct = rows.filter(r => r.correct).length;
-  return { correct, total: rows.length, accuracy: rate(correct, rows.length) };
+  const abstained = rows.filter(r => r.abstained).length;
+  const wrong = rows.filter(r => r.wrong !== undefined ? r.wrong : (!r.correct && !r.abstained)).length;
+  return { correct, total: rows.length, accuracy: rate(correct, rows.length), abstained, wrong };
+}
+
+function flagReply(msg, expected) {
+  const reply = msg ? String(msg.text ?? '') : '';
+  const abstained = !!(msg && msg.kind === 'status' && (msg.abstained || msg.replyKind === 'unsupported-question'));
+  const correct = !abstained && isCorrect(reply, expected);
+  return { reply, abstained, correct, wrong: !abstained && !correct };
 }
 
 export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 1337, brainSeed = 7, verbose = false } = {}) {
@@ -112,43 +121,48 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
   }
   const baseSnapshot = JSON.parse(JSON.stringify(brain.snapshot()));
 
-  const ask = (text) => {
-    const b = Brain.fromSave(JSON.parse(JSON.stringify(baseSnapshot)));
+  const askSnapshot = (snapshot, text, expected) => {
+    const b = Brain.fromSave(JSON.parse(JSON.stringify(snapshot)));
     b.chat = [];
     b.recentOutputs = [];
     const msg = b.respond(text, { seed: brainSeed });
     const sel = b.lastDiagnostics?.selection || {};
+    const flags = flagReply(msg, expected);
     return {
-      reply: msg ? String(msg.text ?? '') : '',
+      ...flags,
       hedged: !!sel.hedged, unsure: !!sel.unsure,
-      confidence: Number.isFinite(sel.calibratedConfidence) ? sel.calibratedConfidence : null
+      confidence: Number.isFinite(sel.calibratedConfidence) ? sel.calibratedConfidence : null,
+      factMatched: !!(b.lastDiagnostics?.factMatches && b.lastDiagnostics.factMatches.length)
     };
   };
+  const ask = (text, expected) => askSnapshot(baseSnapshot, text, expected);
 
   const rows = [];
   const teachRows = [];
   for (const row of trainQuestions) {
-    const a = ask(row.text);
+    const a = ask(row.text, row.fact.answer);
     teachRows.push({
       id: row.fact.id, kind: row.kind, text: row.text, expected: row.fact.answer,
       reply: a.reply, echo: row.text, majority, hedged: a.hedged, unsure: a.unsure, confidence: a.confidence,
-      correct: isCorrect(a.reply, row.fact.answer),
-      brainCorrect: isCorrect(a.reply, row.fact.answer),
+      abstained: a.abstained, factMatched: a.factMatched,
+      correct: a.correct, wrong: a.wrong,
+      brainCorrect: a.correct,
       majorityCorrect: isCorrect(majority, row.fact.answer),
       echoCorrect: isCorrect(row.text, row.fact.answer)
     });
   }
   for (const row of testQuestions) {
-    const a = ask(row.text);
+    const a = ask(row.text, row.fact.answer);
     const entry = {
       id: row.fact.id, topic: row.fact.topic, kind: row.kind, text: row.text,
       expected: row.fact.answer, reply: a.reply, echo: row.text, majority,
       hedged: a.hedged, unsure: a.unsure, confidence: a.confidence,
-      brainCorrect: isCorrect(a.reply, row.fact.answer),
-      majorityCorrect: isCorrect(majority, row.fact.answer),
+      abstained: a.abstained, factMatched: a.factMatched,
+      brainCorrect: a.correct, majorityCorrect: isCorrect(majority, row.fact.answer),
       echoCorrect: isCorrect(row.text, row.fact.answer)
     };
     entry.correct = entry.brainCorrect;
+    entry.wrong = a.wrong;
     rows.push(entry);
   }
 
@@ -189,6 +203,73 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     total: rows.length
   };
 
+  // Wording split: every fact is taught in its base wording only. Test rows
+  // are other wordings of the same facts, so a correct answer cannot come from
+  // memorizing the taught sentence.
+  const wordingBrain = new Brain({ seed });
+  for (const fact of corpus.facts) {
+    const base = fact.questions.find(q => q.kind === 'base');
+    wordingBrain.teach({ input: base.text, replyText: fact.answer });
+  }
+  const wordingSnapshot = JSON.parse(JSON.stringify(wordingBrain.snapshot()));
+  const wordingMajority = majorityBaseline(corpus.facts);
+  const wordingRows = [];
+  const wordingTaughtRows = [];
+  for (const fact of corpus.facts) {
+    for (const q of fact.questions) {
+      const a = askSnapshot(wordingSnapshot, q.text, fact.answer);
+      const entry = {
+        id: fact.id, topic: fact.topic, kind: q.kind, text: q.text, expected: fact.answer,
+        reply: a.reply, echo: q.text, majority: wordingMajority,
+        hedged: a.hedged, unsure: a.unsure, confidence: a.confidence,
+        abstained: a.abstained, factMatched: a.factMatched,
+        brainCorrect: a.correct, wrong: a.wrong,
+        majorityCorrect: isCorrect(wordingMajority, fact.answer),
+        echoCorrect: isCorrect(q.text, fact.answer)
+      };
+      entry.correct = entry.brainCorrect;
+      if (q.kind === 'base') wordingTaughtRows.push(entry);
+      else wordingRows.push(entry);
+    }
+  }
+  const wordingByKind = {};
+  for (const kind of ['paraphrase', 'reordered', 'misspelling']) {
+    const kindRows = wordingRows.filter(r => r.kind === kind);
+    wordingByKind[kind] = {
+      ...summarize(kindRows),
+      majority: summarize(kindRows.map(r => ({ correct: r.majorityCorrect }))),
+      echo: summarize(kindRows.map(r => ({ correct: r.echoCorrect })))
+    };
+  }
+  const wordingSplit = {
+    split: {
+      by: 'wording', taughtKind: 'base', trainFacts: corpus.facts.length, testFacts: corpus.facts.length,
+      taughtQuestions: wordingTaughtRows.length, testQuestions: wordingRows.length
+    },
+    majorityAnswer: wordingMajority,
+    taught: {
+      brain: summarize(wordingTaughtRows),
+      majority: summarize(wordingTaughtRows.map(r => ({ correct: r.majorityCorrect }))),
+      echo: summarize(wordingTaughtRows.map(r => ({ correct: r.echoCorrect })))
+    },
+    heldOut: {
+      brain: summarize(wordingRows),
+      majority: summarize(wordingRows.map(r => ({ correct: r.majorityCorrect }))),
+      echo: summarize(wordingRows.map(r => ({ correct: r.echoCorrect })))
+    },
+    paraphrase: wordingByKind.paraphrase,
+    byKind: wordingByKind,
+    failures: wordingRows.filter(r => !r.brainCorrect)
+  };
+
+  const heldOutAbstention = {
+    tag: 'unsupported questions: fact held out and not near a taught pair',
+    ...summarize(rows),
+    byKind: Object.fromEntries(Object.entries(byKind).map(([kind, row]) => [kind, {
+      total: row.total, abstained: row.abstained, wrong: row.wrong, correct: row.correct
+    }]))
+  };
+
   const failures = rows.filter(r => !r.brainCorrect);
   const report = {
     generatedAt: new Date().toISOString(),
@@ -213,6 +294,8 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     heldOutByKind: byKind,
     heldOutByAnswerAvailability,
     heldOutHedged,
+    heldOutAbstention,
+    wordingSplit,
     failures,
     exactTaughtFailures: teachRows.filter(r => !r.brainCorrect),
     sampleHeldOut: rows.slice(0, 12)
@@ -242,6 +325,16 @@ export function printReport(report) {
     console.log(`  ${name.padEnd(16)} brain ${row.correct}/${row.total} ${pct(row.accuracy)} | majority ${pct(row.majority.accuracy)}`);
   }
   console.log(`  Hedged replies: ${report.heldOutHedged.hedged}/${report.heldOutHedged.total} (correct among hedged ${report.heldOutHedged.hedgedCorrect}, among unhedged ${report.heldOutHedged.unhedgedCorrect}/${report.heldOutHedged.unhedged})`);
+  console.log(`  Abstention on unsupported questions: ${report.heldOutAbstention.abstained}/${report.heldOutAbstention.total} (correct ${report.heldOutAbstention.correct}, wrong ${report.heldOutAbstention.wrong})`);
+  console.log('');
+  console.log('WORDING HELD OUT (base wording taught, other wordings tested)');
+  console.log(`  brain    ${report.wordingSplit.heldOut.brain.correct}/${report.wordingSplit.heldOut.brain.total}  ${pct(report.wordingSplit.heldOut.brain.accuracy)}  abstained ${report.wordingSplit.heldOut.brain.abstained}  wrong ${report.wordingSplit.heldOut.brain.wrong}`);
+  console.log(`  majority ${report.wordingSplit.heldOut.majority.correct}/${report.wordingSplit.heldOut.majority.total}  ${pct(report.wordingSplit.heldOut.majority.accuracy)}`);
+  console.log(`  echo     ${report.wordingSplit.heldOut.echo.correct}/${report.wordingSplit.heldOut.echo.total}  ${pct(report.wordingSplit.heldOut.echo.accuracy)}`);
+  for (const [kind, row] of Object.entries(report.wordingSplit.byKind)) {
+    console.log(`  ${kind.padEnd(12)} brain ${row.correct}/${row.total} ${pct(row.accuracy)} | majority ${pct(row.majority.accuracy)} | echo ${pct(row.echo.accuracy)} | abstained ${row.abstained} wrong ${row.wrong}`);
+  }
+  console.log(`  Base wording sanity check: ${report.wordingSplit.taught.brain.correct}/${report.wordingSplit.taught.brain.total} ${pct(report.wordingSplit.taught.brain.accuracy)}`);
   console.log('');
   console.log('EXACT TAUGHT QUESTIONS (sanity check)');
   console.log(`  brain    ${report.exactTaught.brain.correct}/${report.exactTaught.brain.total}  ${pct(report.exactTaught.brain.accuracy)}`);
