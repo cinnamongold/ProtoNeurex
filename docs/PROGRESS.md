@@ -1,5 +1,9 @@
 # Progress
 
+## Changelog rule
+
+Every new piece must add a new entry at the top of `src/changelog.js` before it ships. An entry needs a real date, a short plain title, and one or two short plain lines a non-coder can read. Do not put commit hashes in the visible text. The in-app What's new page and its unread dot read that single file. `tests/changelog.test.mjs` fails if the visible entry list is unsorted, missing a date, or has an empty line.
+
 Phase 1 is accepted. Phase 2 (Core Overhaul, all 13 spec items) is delivered. Phase 3 stress testing
 and hardening is delivered. Phase 4 delivered intelligence features 01–06; Phase 5 delivered
 features 07–12 (hierarchical phrase discovery, latent grammatical roles, agreement/dependency

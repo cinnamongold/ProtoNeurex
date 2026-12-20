@@ -1,6 +1,7 @@
 // DOM builder for the owner-facing Features panel. Kept free of browser-only
 // globals so Node tests can drive it with a small fake document.
 import { FEATURE_GROUPS, FEATURE_PANEL_ITEMS, featureReadout } from './feature-catalog.js';
+import { iconMarkup } from './icons.js';
 
 export function featurePanelCountText(brain) {
   const on = FEATURE_PANEL_ITEMS.filter(item => !!brain.settings.features[item.key]).length;
@@ -80,7 +81,8 @@ export function createFeaturePanel({ document, host, brain, countEl = null, rese
       const value = !!brain.settings.features[key];
       row.button.setAttribute('aria-checked', String(value));
       row.button.dataset.state = value ? 'on' : 'off';
-      row.button.textContent = value ? 'On' : 'Off';
+      row.button.innerHTML = iconMarkup(value ? 'check' : 'x') + '<span class="btn-label">' + (value ? 'On' : 'Off') + '</span>';
+      row.button.title = value ? 'Turn ' + row.item.name + ' off' : 'Turn ' + row.item.name + ' on';
       row.readout.textContent = featureReadout(brain, key);
       row.row.dataset.state = value ? 'on' : 'off';
     }

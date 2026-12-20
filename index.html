@@ -9,31 +9,55 @@
 <link rel="stylesheet" href="./src/styles.css">
 </head>
 <body>
+<svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
+  <defs>
+    <symbol id="i-account" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.5 3-6 7-6s7 2.5 7 6"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.2 7.2l7.6.6M7.4 8.2l3.2 7.6M16.4 10.2l-3.1 5.7"/></symbol>
+    <symbol id="i-memory" viewBox="0 0 24 24"><path d="M5 4.5h10a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10M9 8h6"/></symbol>
+    <symbol id="i-features" viewBox="0 0 24 24"><path d="M4 7h4M12 7h8M4 12h8M16 12h4M4 17h2M10 17h10"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="12" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></symbol>
+    <symbol id="i-news" viewBox="0 0 24 24"><path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 8h3v9a2 2 0 0 1-2 2h-1"/><path d="M7 9h7M7 12h7M7 15h4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></symbol>
+    <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4"/><path d="M4 16l8 4 8-4"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.4"/><path d="M4 4v4.4h4.4"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l4.5-1 9.8-9.8a2.1 2.1 0 0 0-3-3L5.5 16z"/><path d="M13.5 7.5l3 3"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="i-lab" viewBox="0 0 24 24"><path d="M9 4h6M10 4v5l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V4"/><path d="M7.5 15h9"/></symbol>
+  </defs>
+</svg>
 <main id="app">
   <header class="topbar">
     <div class="brand"><span class="mark" aria-hidden="true"></span><div><h1>Protoneuronz <small>next · phase 1</small></h1><small id="statusLine">starting</small></div></div>
     <div class="bar-actions">
-      <button class="round" id="accountButton" aria-label="Account and sync" title="Account">◌</button>
-      <button class="round" id="mapButton" aria-label="Neuron map" title="Neuron map">◉</button>
-      <button class="round" id="memoryButton" aria-label="Memory browser" title="Memory">▤</button>
-      <button class="round" id="featuresButton" aria-label="Features" title="Features">▦</button>
-      <button class="round" id="settingsButton" aria-label="Settings" title="Settings">⚙</button>
+      <button class="round bar-btn" id="accountButton" type="button" aria-label="Account and sync" title="Account and sync"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-account"></use></svg><span class="btn-label">Account</span></button>
+      <button class="round bar-btn" id="mapButton" type="button" aria-label="Neuron map" title="Show or hide the neuron map"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-map"></use></svg><span class="btn-label">Map</span></button>
+      <button class="round bar-btn" id="memoryButton" type="button" aria-label="Memory browser" title="Open the memory browser"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-memory"></use></svg><span class="btn-label">Memory</span></button>
+      <button class="round bar-btn" id="featuresButton" type="button" aria-label="Features" title="Open the Features panel"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-features"></use></svg><span class="btn-label">Features</span></button>
+      <button class="round bar-btn" id="settingsButton" type="button" aria-label="Settings" title="Open settings and What's new"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-settings"></use></svg><span class="btn-label">Settings</span><span id="settingsUnreadDot" class="unread-dot" hidden aria-hidden="true"></span></button>
     </div>
   </header>
 
   <section id="messages" aria-live="polite" aria-label="Conversation">
-    <div class="empty" id="emptyNote">No messages yet. Teach the brain an example with <b>+</b>, then talk to it.</div>
+    <div class="empty" id="emptyNote">No messages yet. Use the add button to teach an example, then talk to it.</div>
   </section>
 
   <section id="neuronPanel" class="panel" hidden aria-label="Neuron map">
-    <div class="panel-head"><h2>Neuron map</h2><button data-close="neuronPanel" aria-label="Close neuron map">×</button></div>
+    <div class="panel-head"><h2>Neuron map</h2><button type="button" class="close-btn" data-close="neuronPanel" aria-label="Close neuron map" title="Close neuron map"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
     <canvas id="neuronCanvas" width="640" height="320" tabindex="0" aria-label="Spiking network map. Click a cell to inspect it."></canvas>
     <div class="map-controls">
       <span id="mapScale"></span>
-      <button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomFit">Fit all</button>
+      <button id="zoomOut" type="button" aria-label="Zoom out" title="Zoom out"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-zoom-out"></use></svg><span class="btn-label">Zoom out</span></button><button id="zoomIn" type="button" aria-label="Zoom in" title="Zoom in"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-zoom-in"></use></svg><span class="btn-label">Zoom in</span></button><button id="zoomFit" type="button" title="Fit the whole map in view">Fit all</button>
       <span class="cell-nav">
         <label>Neuron <select id="cellSelect" aria-label="Select neuron"></select></label>
-        <button id="prevCell" aria-label="Previous neuron">‹</button><button id="nextCell" aria-label="Next neuron">›</button>
+        <button id="prevCell" type="button" aria-label="Previous neuron" title="Previous neuron"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-left"></use></svg><span class="btn-label">Prev</span></button><button id="nextCell" type="button" aria-label="Next neuron" title="Next neuron"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron-right"></use></svg><span class="btn-label">Next</span></button>
       </span>
     </div>
     <div id="cellInfo" class="muted">Select a neuron.</div>
@@ -43,21 +67,21 @@
 
   <footer class="composer">
     <div id="extras" class="menu" hidden>
-      <button id="teachOpen" type="button">Teach an example</button>
-      <button id="seedOpen" type="button">Response seeds</button>
-      <button id="labOpenFromMenu" type="button">Advanced Lab</button>
+      <button id="teachOpen" type="button" title="Teach the brain an example"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-pencil"></use></svg><span>Teach an example</span></button>
+      <button id="seedOpen" type="button" title="Learn from a list of examples"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-list"></use></svg><span>Response seeds</span></button>
+      <button id="labOpenFromMenu" type="button" title="Open Advanced Lab"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-lab"></use></svg><span>Advanced Lab</span></button>
     </div>
     <form id="composerForm">
-      <button class="round" id="moreButton" type="button" aria-label="Learning options" aria-expanded="false">+</button>
+      <button class="round" id="moreButton" type="button" aria-label="Learning options" aria-expanded="false" title="Open learning options: teach an example, seeds, or Advanced Lab"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg></button>
       <input id="text" type="text" maxlength="1500" autocomplete="off" placeholder="What's on your mind?" enterkeyhint="send" aria-label="Message">
-      <button class="send" id="send" type="submit" aria-label="Send">↑</button>
+      <button class="send" id="send" type="submit" aria-label="Send message" title="Send message"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-send"></use></svg></button>
     </form>
   </footer>
 </main>
 
 <dialog id="teachDialog" class="sheet" aria-label="Teach an example">
   <div class="sheet-inner">
-    <div class="sheet-title"><h2>Teach an example</h2><button type="button" data-close="teachDialog" aria-label="Close">×</button></div>
+    <div class="sheet-title"><h2>Teach an example</h2><button type="button" class="close-btn" data-close="teachDialog" aria-label="Close teach dialog" title="Close teach dialog"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
     <label class="field">Message<input id="teachInput" type="text" maxlength="600" autocomplete="off" placeholder="The user message"></label>
     <label class="field" id="teachWhenLine">When<small>Optional context, for example “when I ask at night” or “when we talk about the box”.</small><input id="teachWhen" type="text" maxlength="200" autocomplete="off" placeholder="Only when a context is needed"></label>
     <label class="field">Reply<small>Lines that start with # are guidance comments. Write \# for a literal leading #.</small></label>
@@ -69,7 +93,7 @@
 
 <dialog id="seedDialog" class="sheet" aria-label="Response seeds">
   <div class="sheet-inner">
-    <div class="sheet-title"><h2>Response seeds</h2><button type="button" data-close="seedDialog" aria-label="Close">×</button></div>
+    <div class="sheet-title"><h2>Response seeds</h2><button type="button" class="close-btn" data-close="seedDialog" aria-label="Close response seeds" title="Close response seeds"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
     <p class="muted">One exchange per line as <code>message → reply</code>. Follow-up lines in the same block use the previous message as context. A blank line starts a new conversation. # lines are guidance.</p>
     <textarea id="seedText" rows="8" maxlength="16000" spellcheck="false" placeholder="message → reply&#10;follow-up → reply&#10;&#10;message → another reply"></textarea>
     <p class="muted" id="seedInfo" role="status"></p>
@@ -79,7 +103,7 @@
 
 <dialog id="fixDialog" class="sheet" aria-label="Fix this answer">
   <div class="sheet-inner">
-    <div class="sheet-title"><h2>Fix this answer</h2><button type="button" data-close="fixDialog" aria-label="Close">×</button></div>
+    <div class="sheet-title"><h2>Fix this answer</h2><button type="button" class="close-btn" data-close="fixDialog" aria-label="Close fix dialog" title="Close fix dialog"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
     <p class="muted" id="fixPromptLine"></p>
     <div class="prior" id="fixPriorLine"></div>
     <label class="field" id="fixWhenLine">When<small>Optional context, for example “when I ask at night” or “when we talk about the box”. Leave blank to keep today's context.</small><input id="fixWhen" type="text" maxlength="200" autocomplete="off" placeholder="when I ask at night"></label>
@@ -93,7 +117,7 @@
 
 <dialog id="layersDialog" class="sheet" aria-label="Reply layers">
   <div class="sheet-inner">
-    <div class="sheet-title"><h2>Reply layers</h2><button type="button" data-close="layersDialog" aria-label="Close">×</button></div>
+    <div class="sheet-title"><h2>Reply layers</h2><button type="button" class="close-btn" data-close="layersDialog" aria-label="Close reply layers" title="Close reply layers"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
     <p class="muted" id="layersPromptLine"></p>
     <div id="layersList" class="layers-list"></div>
     <p class="muted" id="layersInfo" role="status"></p>
@@ -102,7 +126,7 @@
 
 <dialog id="memoryDialog" class="sheet" aria-label="Memory browser">
   <div class="sheet-inner">
-    <div class="sheet-title"><h2>Memory</h2><button type="button" data-close="memoryDialog" aria-label="Close">×</button></div>
+    <div class="sheet-title"><h2>Memory</h2><button type="button" class="close-btn" data-close="memoryDialog" aria-label="Close memory browser" title="Close memory browser"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
     <input id="memoryFilter" type="search" placeholder="Search memory" aria-label="Search memory">
     <div id="memoryList"></div>
   </div>
@@ -110,10 +134,10 @@
 
 <dialog id="featuresDialog" class="sheet features-sheet" aria-label="Features">
   <div class="sheet-inner">
-    <div class="sheet-title"><h2>Features</h2><button type="button" data-close="featuresDialog" aria-label="Close">×</button></div>
+    <div class="sheet-title"><h2>Features</h2><button type="button" class="close-btn" data-close="featuresDialog" aria-label="Close Features" title="Close Features"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
     <div class="features-bar">
       <p class="features-count" id="featuresCount" role="status"></p>
-      <button type="button" id="featuresReset">Reset all to on</button>
+      <button type="button" id="featuresReset" title="Turn every feature back on"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-reset"></use></svg><span class="btn-label">Reset all to on</span></button>
     </div>
     <div id="featuresList" class="features-list"></div>
   </div>
@@ -121,7 +145,11 @@
 
 <dialog id="settingsDialog" class="sheet" aria-label="Settings">
   <div class="sheet-inner">
-    <div class="sheet-title"><h2>Settings</h2><button type="button" data-close="settingsDialog" aria-label="Close">×</button></div>
+    <div class="sheet-title"><h2>Settings</h2><button type="button" class="close-btn" data-close="settingsDialog" aria-label="Close settings" title="Close settings"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
+    <h3>What's new</h3>
+    <div class="group">
+      <button id="changelogOpen" type="button" aria-label="What's new" title="Read the changelog: what changed and when"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-news"></use></svg><span class="btn-label">What's new</span><span id="changelogOpenDot" class="unread-dot" hidden aria-hidden="true"></span><svg class="icon icon-end" aria-hidden="true" focusable="false"><use href="#i-chevron-right"></use></svg></button>
+    </div>
     <h3>Neural integration</h3>
     <div class="group">
       <label>Neural mode
@@ -146,13 +174,13 @@
       <label class="check"><input type="checkbox" id="diagChat"> Include conversation in diagnostics export</label>
     </div>
     <p class="muted" id="storageLine" role="status"></p>
-    <div class="group"><button id="openLab" type="button">Advanced Lab ›</button></div>
+    <div class="group"><button id="openLab" type="button" title="Open Advanced Lab tools"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-lab"></use></svg><span class="btn-label">Advanced Lab</span><svg class="icon icon-end" aria-hidden="true" focusable="false"><use href="#i-chevron-right"></use></svg></button></div>
   </div>
 </dialog>
 
 <dialog id="accountDialog" class="sheet" aria-label="Account and sync">
   <div class="sheet-inner">
-    <div class="sheet-title"><h2>Account &amp; sync</h2><button type="button" data-close="accountDialog" aria-label="Close">×</button></div>
+    <div class="sheet-title"><h2>Account &amp; sync</h2><button type="button" class="close-btn" data-close="accountDialog" aria-label="Close account and sync" title="Close account and sync"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
     <p class="muted">Optional sync with your Supabase account. The app works offline and signed out.</p>
     <p class="muted" id="accountSummary" role="status">Signed out</p>
     <p class="muted" id="accountInfo" role="status"></p>
@@ -172,7 +200,7 @@
 
 <dialog id="labDialog" class="sheet" aria-label="Advanced Lab">
   <div class="sheet-inner">
-    <div class="sheet-title"><h2>Advanced Lab</h2><button type="button" data-close="labDialog" aria-label="Close">×</button></div>
+    <div class="sheet-title"><h2>Advanced Lab</h2><button type="button" class="close-btn" data-close="labDialog" aria-label="Close Advanced Lab" title="Close Advanced Lab"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
     <div id="labStats" class="stats"></div>
     <h3>Diagnostics · last turn</h3>
     <div id="labDiagnostics" class="diagnostics"></div>
@@ -183,6 +211,14 @@
       <button id="liveNeural" type="button">Step spiking network</button>
     </div>
     <p class="muted" id="labInfo" role="status"></p>
+  </div>
+</dialog>
+
+<dialog id="changelogDialog" class="sheet changelog-sheet" aria-label="What's new">
+  <div class="sheet-inner">
+    <div class="sheet-title"><h2>What's new</h2><button type="button" class="close-btn" data-close="changelogDialog" aria-label="Close What's new" title="Close What's new"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
+    <p class="muted changelog-intro">Short notes about what changed in Protoneuronz Next. Newest first.</p>
+    <ol id="changelogList" class="changelog-list"></ol>
   </div>
 </dialog>
 

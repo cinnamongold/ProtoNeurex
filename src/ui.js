@@ -5,6 +5,8 @@ import { parseGuidance, guidanceLineMask, formatGuidanceForDisplay } from './gui
 import { parseSeeds, messageLabel, isCorrectable, buildDiagnosticsReport, setLearningMenuOpen, composerSubmission, loadNotice } from './ui-helpers.js';
 import { createSyncClient } from './sync.js';
 import { createFeaturePanel } from './feature-panel.js';
+import { CHANGELOG, formatChangelogDate, isChangelogUnread, readSeenChangelogId, markChangelogSeen } from './changelog.js';
+import { iconMarkup } from './icons.js';
 
 const $ = id => document.getElementById(id);
 
@@ -185,8 +187,9 @@ function buildMessageElement(msg) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'layer-open';
-        btn.textContent = 'Layers (' + layers.length + ')';
+        btn.innerHTML = iconMarkup('layers') + '<span>Layers (' + layers.length + ')</span>';
         btn.setAttribute('aria-label', 'Show ' + layers.length + ' reply layers for this message');
+        btn.title = 'Show ' + layers.length + ' reply layers for this message';
         btn.addEventListener('click', ev => { ev.stopPropagation(); openLayersDialog(msg.id); });
         note.append(btn);
       }
@@ -236,7 +239,7 @@ function renderChat() {
   if (!brain.chat.length) {
     const note = document.createElement('div');
     note.className = 'empty';
-    note.innerHTML = 'No messages yet. Teach the brain an example with <b>+</b>, then talk to it.';
+    note.textContent = 'No messages yet. Use the add button to teach an example, then talk to it.';
     host.append(note);
     return;
   }
@@ -573,6 +576,60 @@ $('featuresDialog').addEventListener('click', ev => {
   if (ev.clientX < rect.left || ev.clientX > rect.right || ev.clientY < rect.top || ev.clientY > rect.bottom) dialog.close();
 });
 
+// ---------- What's new (changelog) ---------------------------------------------
+function updateChangelogDot() {
+  const unread = isChangelogUnread(readSeenChangelogId(storage.backend));
+  for (const id of ['settingsUnreadDot', 'changelogOpenDot']) {
+    const dot = $(id);
+    if (dot) dot.hidden = !unread;
+  }
+  const settings = $('settingsButton');
+  if (settings) {
+    settings.setAttribute('aria-label', unread ? "Settings, new What's new entries" : 'Settings');
+    settings.title = unread ? "Open settings and What's new (new entries)" : "Open settings and What's new";
+  }
+  const open = $('changelogOpen');
+  if (open) {
+    open.setAttribute('aria-label', unread ? "What's new, new entries" : "What's new");
+    open.title = unread ? "Read the changelog: new entries are waiting" : "Read the changelog: what changed and when";
+  }
+  return unread;
+}
+
+function renderChangelog() {
+  const list = $('changelogList');
+  list.replaceChildren();
+  for (const entry of CHANGELOG) {
+    const item = document.createElement('li');
+    item.className = 'changelog-entry';
+    const head = document.createElement('div');
+    head.className = 'changelog-head';
+    const title = document.createElement('h3');
+    title.textContent = entry.title;
+    const time = document.createElement('time');
+    time.dateTime = entry.date;
+    time.textContent = formatChangelogDate(entry.date);
+    head.append(title, time);
+    item.append(head);
+    for (const line of entry.lines) {
+      const p = document.createElement('p');
+      p.textContent = line;
+      item.append(p);
+    }
+    list.append(item);
+  }
+}
+
+function openChangelog() {
+  renderChangelog();
+  markChangelogSeen(storage.backend);
+  if ($('settingsDialog').open) $('settingsDialog').close();
+  $('changelogDialog').showModal();
+  updateChangelogDot();
+}
+$('changelogOpen').addEventListener('click', openChangelog);
+$('changelogDialog').addEventListener('close', updateChangelogDot);
+
 // ---------- Settings & backups -------------------------------------------------
 function syncSettingsControls() {
   $('neuralMode').value = brain.settings.neuralMode;
@@ -580,7 +637,7 @@ function syncSettingsControls() {
   $('guidanceGain').value = String(brain.settings.guidanceGain);
   updateStatus();
 }
-$('settingsButton').addEventListener('click', () => { syncSettingsControls(); $('backupStatus').textContent = ''; $('settingsDialog').showModal(); });
+$('settingsButton').addEventListener('click', () => { updateChangelogDot(); syncSettingsControls(); $('backupStatus').textContent = ''; $('settingsDialog').showModal(); });
 $('neuralMode').addEventListener('change', () => { brain.setNeuralMode($('neuralMode').value); persist(); });
 $('neuralGain').addEventListener('input', () => { brain.setSetting('neuralGain', $('neuralGain').value); persist(); });
 $('guidanceGain').addEventListener('input', () => { brain.setSetting('guidanceGain', $('guidanceGain').value); persist(); });
@@ -962,6 +1019,7 @@ function boot() {
   });
   renderChat();
   updateStatus();
+  updateChangelogDot();
   $('storageLine').textContent = loaded.ok
     ? 'Loaded saved brain (schema v' + SAVE_VERSION + ').'
     : loaded.reason === 'corrupt' ? 'Saved brain was unreadable; starting fresh.' : 'Starting a fresh brain. Data stays in this browser.';

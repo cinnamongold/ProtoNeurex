@@ -1,0 +1,160 @@
+// RULE: Every new piece must add a new entry at the TOP of CHANGELOG before it
+// ships. Each entry needs a real date (YYYY-MM-DD), a short plain title, and one
+// or two short plain lines a non-coder can read. Do not put commit hashes in
+// visible text. tests/changelog.test.mjs fails if the list is unsorted, a date
+// is missing, or a line is empty.
+
+export const CHANGELOG = [
+  {
+    id: 'clear-icons-changelog-2026-12-20',
+    date: '2026-12-20',
+    title: 'Clear icons and a changelog',
+    lines: [
+      'Buttons now show simple drawn icons with plain names.',
+      "Settings has a What's new page you can read on your phone."
+    ]
+  },
+  {
+    id: 'single-reply-2026-12-20',
+    date: '2026-12-20',
+    title: 'One answer at a time',
+    lines: [
+      'The brain no longer joins two answers with a slash when it is unsure.',
+      'It gives one answer and puts other ideas in the details.'
+    ]
+  },
+  {
+    id: 'layered-replies-2026-12-20',
+    date: '2026-12-20',
+    title: 'Replies that fit the moment',
+    lines: [
+      'A message can now have more than one learned reply for different times or topics.',
+      'The brain picks the best match and keeps the other replies saved.'
+    ]
+  },
+  {
+    id: 'conversational-learning-2026-12-20',
+    date: '2026-12-20',
+    title: 'Learns from normal chat',
+    lines: [
+      'The brain now learns useful wording and facts from ordinary messages.',
+      'It can learn short reply habits, such as how to say it does not know.'
+    ]
+  },
+  {
+    id: 'quantity-reasoning-2026-12-20',
+    date: '2026-12-20',
+    title: 'Careful amount questions',
+    lines: [
+      'Questions about sizes, weights and units now get careful answers.',
+      'Unsafe or unsupported sums are refused and saved facts are left unchanged.'
+    ]
+  },
+  {
+    id: 'category-inference-2026-12-20',
+    date: '2026-12-20',
+    title: 'Groups and shared properties',
+    lines: [
+      'The brain can answer questions about groups and the properties they share.',
+      'It respects exceptions and refuses loops or conflicting claims.'
+    ]
+  },
+  {
+    id: 'transitive-comparison-2026-12-20',
+    date: '2026-12-20',
+    title: 'Comparisons through a chain',
+    lines: [
+      'The brain can compare things through several known facts, such as A before B and B before C.',
+      'It refuses loops and keeps saved facts unchanged.'
+    ]
+  },
+  {
+    id: 'negation-tense-2026-12-20',
+    date: '2026-12-20',
+    title: 'Not and past-tense questions',
+    lines: [
+      'Questions with "not" and questions about the past now get honest answers.',
+      'The brain says when it only knows how things stand now.'
+    ]
+  },
+  {
+    id: 'features-panel-2026-12-20',
+    date: '2026-12-20',
+    title: 'Features panel',
+    lines: [
+      'A new Features panel lists every learned ability with a live readout.',
+      'You can turn each one on or off and reset all to on.'
+    ]
+  },
+  {
+    id: 'facts-and-answers-2026-12-20',
+    date: '2026-12-20',
+    title: 'Facts and honest "I do not know"',
+    lines: [
+      'The brain now learns facts from your examples and answers fact questions in new wordings.',
+      'If it has no support, it says it does not know yet instead of guessing.'
+    ]
+  },
+  {
+    id: 'account-sync-2026-12-20',
+    date: '2026-12-20',
+    title: 'Optional account sync',
+    lines: [
+      'You can sign in by email to sync your brain between devices.',
+      'The app still works offline and while signed out.'
+    ]
+  },
+  {
+    id: 'chemistry-helper-2026-12-19',
+    date: '2026-12-19',
+    title: 'A small chemistry helper',
+    lines: [
+      'A bounded messenger layer now nudges the brain toward recent and well-supported answers.',
+      'It is an internal helper, not a claim about real brain chemistry.'
+    ]
+  },
+  {
+    id: 'first-build-2026-12-19',
+    date: '2026-12-19',
+    title: 'First working build',
+    lines: [
+      'The first browser version of Protoneuronz Next was built.',
+      'It learns examples you teach, saves them in your browser, and builds replies from what it learned.'
+    ]
+  }
+];
+
+export const CHANGELOG_STORAGE_KEY = 'pnz.changelogSeen';
+
+export function latestChangelogId(entries = CHANGELOG) {
+  return entries.length ? entries[0].id : '';
+}
+
+export function isChangelogUnread(seenId, entries = CHANGELOG) {
+  const latest = latestChangelogId(entries);
+  return !!latest && seenId !== latest;
+}
+
+export function readSeenChangelogId(backend) {
+  try {
+    return backend?.getItem?.(CHANGELOG_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function markChangelogSeen(backend, entries = CHANGELOG) {
+  const latest = latestChangelogId(entries);
+  try {
+    if (latest) backend?.setItem?.(CHANGELOG_STORAGE_KEY, latest);
+  } catch {
+    // A browser with storage disabled can still read the changelog.
+  }
+  return latest;
+}
+
+export function formatChangelogDate(iso) {
+  const date = new Date(iso + 'T00:00:00Z');
+  if (Number.isNaN(date.getTime())) return String(iso || '');
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
