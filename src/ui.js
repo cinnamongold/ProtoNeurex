@@ -108,10 +108,24 @@ function buildMessageElement(msg) {
   div.className = 'message ' + (msg.role === 'user' ? 'user' : 'brain') +
     (msg.kind === 'status' ? ' status' : msg.kind === 'teaching' ? ' teaching' : msg.kind === 'tool' ? ' tool' : msg.kind === 'corrected' ? ' corrected' : '');
   div.dataset.id = msg.id;
+  const notice = msg.systemNotice && typeof msg.systemNotice === 'object' ? msg.systemNotice : null;
   const text = document.createElement('span');
   text.className = 'msg-text';
   text.textContent = msg.text;
-  div.append(text);
+  if (notice && msg.text === notice.text) {
+    const n = document.createElement('span');
+    n.className = 'system-notice';
+    n.textContent = notice.text;
+    div.append(n);
+  } else {
+    div.append(text);
+    if (notice) {
+      const n = document.createElement('span');
+      n.className = 'system-notice';
+      n.textContent = String(notice.text || '');
+      div.append(n);
+    }
+  }
   const label = messageLabel(msg);
   if (label) {
     const meta = document.createElement('span');
@@ -124,6 +138,7 @@ function buildMessageElement(msg) {
     div.tabIndex = 0;
     div.title = 'Double-click, double-tap, or press Enter to fix this answer';
     div.setAttribute('aria-label', 'Brain reply: ' + msg.text.slice(0, 120) + '. Press Enter to fix this answer.');
+    if (notice) div.title = 'Double-click, double-tap, or press Enter to teach the wording for this reply';
     bindFixGestures(div, msg.id);
   }
   return div;
@@ -255,7 +270,7 @@ function openFix(messageId) {
   $('fixInfo').textContent = '';
   $('fixSave').disabled = false;
   const rec = msg.experienceId ? brain.store.get(msg.experienceId) : null;
-  const prefill = rec ? rec.reply + (rec.guidance.length ? '\n' + formatGuidanceForDisplay(rec.guidance) : '') : msg.text;
+  const prefill = rec ? rec.reply + (rec.guidance.length ? '\n' + formatGuidanceForDisplay(rec.guidance) : '') : (msg.systemNotice ? '' : msg.text);
   fixEditor.value = prefill;
   $('fixDialog').showModal();
   fixEditor.focus();

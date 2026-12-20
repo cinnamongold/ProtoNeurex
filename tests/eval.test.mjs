@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import {
-  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, evaluateCategory, evaluateQuantities, hashFactId, DEFAULT_CORPUS
+  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, evaluateCategory, evaluateQuantities, evaluateConversational, hashFactId, DEFAULT_CORPUS
 } from '../scripts/eval.mjs';
 
 const toyCorpus = {
@@ -300,6 +300,32 @@ test('repo corpus has a separate safe quantities section with 30+ questions and 
   }
   for (const q of corpus.quantities.traps.questions) assert.equal(src.includes(q.text), false, 'quantity trap question stays out of src: ' + q.text);
   for (const row of corpus.quantities.traps.teach) assert.equal(src.includes(row.input), false, 'quantity trap statement stays out of src: ' + row.input);
+});
+
+test('repo corpus has a separate conversational learning section with 30 cases, 0 wrong and no source copies', () => {
+  const corpus = loadCorpus(DEFAULT_CORPUS);
+  assert.ok(corpus.conversational, 'conversational section exists');
+  assert.equal(corpus.conversational.cases.length, 30);
+  const report = evaluateConversational(corpus, { seed: 1337, brainSeed: 7 });
+  assert.equal(report.setupFailures, undefined);
+  assert.equal(report.total, 30);
+  assert.equal(report.correct, 30);
+  assert.equal(report.wrong, 0);
+  assert.equal(report.failures.length, 0);
+  for (const cat of ['facts-from-chat', 'clarify-once', 'corrections-winning', 'teach-line-boost', 'reply-kind-wording']) {
+    assert.ok(report.byCategory[cat] && report.byCategory[cat].total > 0, 'conversational category covered: ' + cat);
+    assert.equal(report.byCategory[cat].wrong, 0, 'conversational category has no wrong cases: ' + cat);
+  }
+  const src = readdirSync(new URL('../src/', import.meta.url))
+    .filter(f => f.endsWith('.js'))
+    .map(f => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8'))
+    .join('\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  for (const part of corpus.conversational.cases) {
+    for (const step of part.steps) {
+      const text = step.text || step.wording || '';
+      if (text && text.length >= 8) assert.equal(src.includes(text), false, 'conversational eval text stays out of src: ' + text);
+    }
+  }
 });
 
 test('corpus validator rejects missing files, empty facts and duplicate questions', () => {

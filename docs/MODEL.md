@@ -305,6 +305,62 @@ unknown words, not arbitrary number words or derived measurements. With the
 flag off, quantity statements and questions fall back to the earlier parser and
 reply path, so earlier behaviour is restored exactly.
 
+## Conversational learning
+
+When the `conversationallearning` flag is on (default on), ordinary owner chat
+is the main learning channel. The Brain keeps a bounded, persisted
+`conversation` state in the snapshot (`src/conversational.js`). It records
+words, observed plural and verb forms, statement and question skeletons, tone
+(punctuation, capitalization, emoji, message count) and a small favorite-word
+list. These are observed language data, not facts: language learning never
+creates or changes a fact. Forms are only normalized when both the base word
+and the inflected form were observed in owner messages, and only in fact-query
+lookup, so unseen words are never guessed.
+
+A plain owner statement that parses as a typed fact is stored with the same
+experience/fact record a teach line uses, with provenance
+`origin: 'conversation-passive'`, `priority: 'passive'`, `boost: 1`. The owner
+gets a short acknowledgement composed from their own statement, styled with
+the learned capitalization, punctuation and favorite words. Explicit
+`teach:` lines still work and carry `priority: 'explicit'`, `boost: 3`; a line
+that confirms an existing passive fact raises its support (for example 1 to
+2). Corrections (`no, ...`, `actually, ...`, `correction: ...`, pronoun
+forms such as `no, it is ...`) override the previous fact with the same
+subject and relation: the old record is withdrawn but kept in lineage, the
+new record is marked `kind: 'corrected'`, `priority: 'correction'`,
+`boost: 5`, and both correction metadata and the conversation correction list
+remember the change. Later passive old values (and explicit teach lines for
+the old value) are refused as conflicts, so the correction stays strongest.
+
+Unclear statements (no subject such as `is cold`, two meanings such as
+`the box is red or blue`, a question inside such as `the box is red? maybe
+blue`) ask one short question composed from the owner's wording and store
+nothing. The pending clarification is persisted; a clear answer resolves it
+once and stores the fact, an unclear answer keeps it pending and stores
+nothing, and cancelling clears it.
+
+Reply kinds stay behind the scenes as `does-not-know`, `conflicts` and
+`refused`. Each kind has its own learned wording list. Until a kind has
+wording, messages of that kind keep their existing legacy status text and
+carry `systemNotice` with `The system doesn't know how to respond.
+Double-tap to teach it`. Double-tap/fix on such a message teaches wording for
+that kind only; later replies of that kind use the learned wording and keep
+their honesty flags (`abstained`, `refused`, conflict metadata). No new fixed
+reply sentence frames were added. With the flag off, the original response
+path runs unchanged and no conversation state is updated.
+
+Scripted conversation evidence (`tests/conversational.test.mjs`, 20 owner
+turns with invented words/forms and mostly lowercase `!` tone, plus `wow`/
+`neat`): before the conversation an unseen plural question (`what color are
+the lorbexes?`) was understood 0/1, vocabulary 0, learned forms 0, sentence
+patterns 0, question patterns 0, style learned false, reply tone/vocabulary
+match 0/0 and 0/0. After it the same plural question was understood 1/1,
+vocabulary 21, learned forms 6 (plural and verb), sentence patterns 6,
+question patterns 2, style learned true (lowercase, `!`), and the later reply
+matched the owner tone and added an owner favorite word (1/1 and 1/1).
+Honest limit: this is observable morphology, pattern and style mimicry from
+owner messages; it is not semantic understanding of arbitrary unknown words.
+
 ## Honest weaknesses and next fixes
 
 1. **Fifteen wording abstentions remain.** Four reordered forms omit the

@@ -142,3 +142,5 @@ input[type=text],input[type=email],input[type=search],#seedText,.g-input{width:1
   .composer{padding-left:8px;padding-right:8px}
   #composerForm{gap:4px;padding:5px}
 }
+
+.system-notice{display:block;margin-top:6px;font-size:12px;line-height:1.35;opacity:.82;overflow-wrap:anywhere}

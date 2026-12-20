@@ -3898,5 +3898,703 @@
         }
       ]
     }
+  },
+  "conversational": {
+    "about": "Separate conversational learning section: owner chat facts, one clarifying question, corrections winning, teach-line boost and per-reply-kind wording learned after teaching. All names and values are invented test data.",
+    "cases": [
+      {
+        "id": "conv-fact-color-lorbex",
+        "category": "facts-from-chat",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the lorbex is blue",
+            "expectFacts": 1
+          },
+          {
+            "do": "ask",
+            "text": "what color is the lorbex?",
+            "expected": "blue"
+          }
+        ]
+      },
+      {
+        "id": "conv-fact-color-quokka",
+        "category": "facts-from-chat",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the quokka is green",
+            "expectFacts": 1
+          },
+          {
+            "do": "ask",
+            "text": "what color is the quokka?",
+            "expected": "green"
+          }
+        ]
+      },
+      {
+        "id": "conv-fact-material",
+        "category": "facts-from-chat",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the glimble is made of wood",
+            "expectFacts": 1
+          },
+          {
+            "do": "ask",
+            "text": "what is the glimble made of?",
+            "expected": "wood"
+          }
+        ]
+      },
+      {
+        "id": "conv-fact-capital",
+        "category": "facts-from-chat",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the capital of zorland is quex",
+            "expectFacts": 1
+          },
+          {
+            "do": "ask",
+            "text": "what is the capital of zorland?",
+            "expected": "quex"
+          }
+        ]
+      },
+      {
+        "id": "conv-fact-property-warm",
+        "category": "facts-from-chat",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the lorbex is warm",
+            "expectFacts": 1
+          },
+          {
+            "do": "ask",
+            "text": "what is the lorbex like?",
+            "expected": "warm"
+          }
+        ]
+      },
+      {
+        "id": "conv-fact-color-zorble",
+        "category": "facts-from-chat",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the zorble is red",
+            "expectFacts": 1
+          },
+          {
+            "do": "ask",
+            "text": "what color is the zorble?",
+            "expected": "red"
+          }
+        ]
+      },
+      {
+        "id": "conv-fact-location",
+        "category": "facts-from-chat",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the gimble lives in a cave",
+            "expectFacts": 1
+          },
+          {
+            "do": "ask",
+            "text": "where does the gimble live?",
+            "expected": "a cave"
+          }
+        ]
+      },
+      {
+        "id": "conv-fact-owner",
+        "category": "facts-from-chat",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the gimble belongs to mira",
+            "expectFacts": 1
+          },
+          {
+            "do": "ask",
+            "text": "who owns the gimble?",
+            "expected": "mira"
+          }
+        ]
+      },
+      {
+        "id": "conv-clarify-no-subject",
+        "category": "clarify-once",
+        "steps": [
+          {
+            "do": "say",
+            "text": "is cold",
+            "expectQuestion": true,
+            "expectFacts": 0,
+            "expectPending": true
+          },
+          {
+            "do": "ask",
+            "text": "the soup is cold",
+            "expectFacts": 1,
+            "expectPending": false
+          },
+          {
+            "do": "ask",
+            "text": "what is the soup like?",
+            "expected": "cold"
+          }
+        ]
+      },
+      {
+        "id": "conv-clarify-two-meanings",
+        "category": "clarify-once",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the box is red or blue",
+            "expectQuestion": true,
+            "expectFacts": 0,
+            "expectPending": true
+          },
+          {
+            "do": "ask",
+            "text": "the box is red",
+            "expectFacts": 1,
+            "expectPending": false
+          },
+          {
+            "do": "ask",
+            "text": "what color is the box?",
+            "expected": "red"
+          }
+        ]
+      },
+      {
+        "id": "conv-clarify-question-inside",
+        "category": "clarify-once",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the lamp is green? maybe blue",
+            "expectQuestion": true,
+            "expectFacts": 0,
+            "expectPending": true
+          },
+          {
+            "do": "ask",
+            "text": "the lamp is green",
+            "expectFacts": 1,
+            "expectPending": false
+          },
+          {
+            "do": "ask",
+            "text": "what color is the lamp?",
+            "expected": "green"
+          }
+        ]
+      },
+      {
+        "id": "conv-clarify-cancel",
+        "category": "clarify-once",
+        "steps": [
+          {
+            "do": "say",
+            "text": "is cold",
+            "expectQuestion": true,
+            "expectFacts": 0
+          },
+          {
+            "do": "say",
+            "text": "never mind",
+            "expectFacts": 0,
+            "expectPending": false
+          }
+        ]
+      },
+      {
+        "id": "conv-clarify-unclear-then-answer",
+        "category": "clarify-once",
+        "steps": [
+          {
+            "do": "say",
+            "text": "is cold",
+            "expectQuestion": true,
+            "expectFacts": 0
+          },
+          {
+            "do": "say",
+            "text": "maybe",
+            "expectFacts": 0,
+            "expectPending": true
+          },
+          {
+            "do": "ask",
+            "text": "the tea is hot",
+            "expectFacts": 1,
+            "expectPending": false
+          },
+          {
+            "do": "ask",
+            "text": "what is the tea like?",
+            "expected": "hot"
+          }
+        ]
+      },
+      {
+        "id": "conv-clarify-are-red",
+        "category": "clarify-once",
+        "steps": [
+          {
+            "do": "say",
+            "text": "are red",
+            "expectQuestion": true,
+            "expectFacts": 0,
+            "expectPending": true
+          },
+          {
+            "do": "ask",
+            "text": "the apple is red",
+            "expectFacts": 1,
+            "expectPending": false
+          },
+          {
+            "do": "ask",
+            "text": "what color is the apple?",
+            "expected": "red"
+          }
+        ]
+      },
+      {
+        "id": "conv-correction-color",
+        "category": "corrections-winning",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the lorbex is blue",
+            "expectFacts": 1
+          },
+          {
+            "do": "say",
+            "text": "no, the lorbex is green",
+            "expectCorrection": 1,
+            "expectKind": null
+          },
+          {
+            "do": "ask",
+            "text": "what color is the lorbex?",
+            "expected": "green"
+          }
+        ]
+      },
+      {
+        "id": "conv-correction-actually",
+        "category": "corrections-winning",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the lorbex is blue",
+            "expectFacts": 1
+          },
+          {
+            "do": "say",
+            "text": "actually, the lorbex is yellow",
+            "expectCorrection": 1
+          },
+          {
+            "do": "ask",
+            "text": "what color is the lorbex?",
+            "expected": "yellow"
+          }
+        ]
+      },
+      {
+        "id": "conv-correction-pronoun",
+        "category": "corrections-winning",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the quokka is warm",
+            "expectFacts": 1
+          },
+          {
+            "do": "say",
+            "text": "no, it is cold",
+            "expectCorrection": 1
+          },
+          {
+            "do": "ask",
+            "text": "what is the quokka like?",
+            "expected": "cold"
+          }
+        ]
+      },
+      {
+        "id": "conv-correction-cue",
+        "category": "corrections-winning",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the cup is red",
+            "expectFacts": 1
+          },
+          {
+            "do": "say",
+            "text": "correction: the cup is blue",
+            "expectCorrection": 1
+          },
+          {
+            "do": "ask",
+            "text": "what color is the cup?",
+            "expected": "blue"
+          }
+        ]
+      },
+      {
+        "id": "conv-correction-old-value-refused",
+        "category": "corrections-winning",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the lorbex is blue",
+            "expectFacts": 1
+          },
+          {
+            "do": "say",
+            "text": "no, the lorbex is green",
+            "expectCorrection": 1
+          },
+          {
+            "do": "say",
+            "text": "the lorbex is blue",
+            "expectKind": "conflicts",
+            "expectNotice": true,
+            "expectFacts": 1
+          },
+          {
+            "do": "ask",
+            "text": "what color is the lorbex?",
+            "expected": "green"
+          }
+        ]
+      },
+      {
+        "id": "conv-correction-teach-old-refused",
+        "category": "corrections-winning",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the lorbex is blue",
+            "expectFacts": 1
+          },
+          {
+            "do": "say",
+            "text": "no, the lorbex is green",
+            "expectCorrection": 1
+          },
+          {
+            "do": "teach",
+            "text": "teach: the lorbex is blue => the lorbex is blue",
+            "expectTeachOk": false
+          },
+          {
+            "do": "ask",
+            "text": "what color is the lorbex?",
+            "expected": "green"
+          }
+        ]
+      },
+      {
+        "id": "conv-teach-confirms-passive",
+        "category": "teach-line-boost",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the orb is red",
+            "expectFacts": 1,
+            "expectSupport": 1
+          },
+          {
+            "do": "teach",
+            "text": "teach: the orb is red => the orb is red",
+            "expectTeachOk": true
+          },
+          {
+            "do": "check",
+            "expectSupport": 2,
+            "expectPriority": "explicit",
+            "expectBoost": 3
+          },
+          {
+            "do": "ask",
+            "text": "what color is the orb?",
+            "expected": "red"
+          }
+        ]
+      },
+      {
+        "id": "conv-teach-fresh-fact",
+        "category": "teach-line-boost",
+        "steps": [
+          {
+            "do": "teach",
+            "text": "teach: the lantern is blue => blue",
+            "expectTeachOk": true
+          },
+          {
+            "do": "check",
+            "expectSupport": 1,
+            "expectPriority": "explicit",
+            "expectBoost": 3
+          },
+          {
+            "do": "ask",
+            "text": "what color is the lantern?",
+            "expected": "blue"
+          }
+        ]
+      },
+      {
+        "id": "conv-teach-stronger-than-passive",
+        "category": "teach-line-boost",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the cup is red",
+            "expectFacts": 1
+          },
+          {
+            "do": "check",
+            "expectPriority": "passive",
+            "expectBoost": 1
+          },
+          {
+            "do": "teach",
+            "text": "teach: the cup is red => the cup is red",
+            "expectTeachOk": true
+          },
+          {
+            "do": "check",
+            "expectPriority": "explicit",
+            "expectBoost": 3,
+            "expectSupport": 2
+          }
+        ]
+      },
+      {
+        "id": "conv-teach-then-passive-conflict",
+        "category": "teach-line-boost",
+        "steps": [
+          {
+            "do": "teach",
+            "text": "teach: the orb is red => red",
+            "expectTeachOk": true
+          },
+          {
+            "do": "say",
+            "text": "the orb is blue",
+            "expectKind": "conflicts",
+            "expectNotice": true,
+            "expectFacts": 1
+          },
+          {
+            "do": "ask",
+            "text": "what color is the orb?",
+            "expected": "red"
+          }
+        ]
+      },
+      {
+        "id": "conv-kind-unknown-notice-fix",
+        "category": "reply-kind-wording",
+        "steps": [
+          {
+            "do": "ask",
+            "text": "what color is the moon?",
+            "expectKind": "does-not-know",
+            "expectNotice": true
+          },
+          {
+            "do": "fix",
+            "wording": "no idea yet, teach me"
+          },
+          {
+            "do": "ask",
+            "text": "what color is the star?",
+            "expectKind": "does-not-know",
+            "expectNotice": false,
+            "expectText": "no idea yet, teach me"
+          }
+        ]
+      },
+      {
+        "id": "conv-kind-conflicts-notice-teach",
+        "category": "reply-kind-wording",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the ball is red",
+            "expectFacts": 1
+          },
+          {
+            "do": "say",
+            "text": "the ball is not red",
+            "expectKind": "conflicts",
+            "expectNotice": true
+          },
+          {
+            "do": "teachKind",
+            "kind": "conflicts",
+            "wording": "that clashes with what i know"
+          },
+          {
+            "do": "say",
+            "text": "the ball is not red",
+            "expectKind": "conflicts",
+            "expectNotice": false,
+            "expectText": "that clashes with what i know"
+          }
+        ]
+      },
+      {
+        "id": "conv-kind-refused-notice-teach",
+        "category": "reply-kind-wording",
+        "steps": [
+          {
+            "do": "teach",
+            "text": "teach: the box weighs 5 kg => noted",
+            "expectTeachOk": true
+          },
+          {
+            "do": "teach",
+            "text": "teach: the bottle holds 3 litres => noted",
+            "expectTeachOk": true
+          },
+          {
+            "do": "ask",
+            "text": "how many litres are in 5 kg?",
+            "expectKind": "refused",
+            "expectNotice": true
+          },
+          {
+            "do": "teachKind",
+            "kind": "refused",
+            "wording": "i cannot mix those units"
+          },
+          {
+            "do": "ask",
+            "text": "how many kg are in 3 litres?",
+            "expectKind": "refused",
+            "expectNotice": false,
+            "expectText": "i cannot mix those units"
+          }
+        ]
+      },
+      {
+        "id": "conv-kind-teach-one-leaves-other-notice",
+        "category": "reply-kind-wording",
+        "steps": [
+          {
+            "do": "ask",
+            "text": "what color is the moon?",
+            "expectKind": "does-not-know",
+            "expectNotice": true
+          },
+          {
+            "do": "fix",
+            "wording": "no idea yet, teach me"
+          },
+          {
+            "do": "say",
+            "text": "the ball is red",
+            "expectFacts": 1
+          },
+          {
+            "do": "say",
+            "text": "the ball is not red",
+            "expectKind": "conflicts",
+            "expectNotice": true
+          },
+          {
+            "do": "ask",
+            "text": "what color is the star?",
+            "expectKind": "does-not-know",
+            "expectNotice": false,
+            "expectText": "no idea yet, teach me"
+          }
+        ]
+      },
+      {
+        "id": "conv-kind-conflicts-leaves-unknown",
+        "category": "reply-kind-wording",
+        "steps": [
+          {
+            "do": "say",
+            "text": "the ball is red",
+            "expectFacts": 1
+          },
+          {
+            "do": "teachKind",
+            "kind": "conflicts",
+            "wording": "that clashes with what i know"
+          },
+          {
+            "do": "say",
+            "text": "the ball is not red",
+            "expectKind": "conflicts",
+            "expectNotice": false,
+            "expectText": "that clashes with what i know"
+          },
+          {
+            "do": "ask",
+            "text": "what color is the moon?",
+            "expectKind": "does-not-know",
+            "expectNotice": true
+          }
+        ]
+      },
+      {
+        "id": "conv-kind-refused-leaves-unknown",
+        "category": "reply-kind-wording",
+        "steps": [
+          {
+            "do": "teach",
+            "text": "teach: the box weighs 5 kg => noted",
+            "expectTeachOk": true
+          },
+          {
+            "do": "teach",
+            "text": "teach: the bottle holds 3 litres => noted",
+            "expectTeachOk": true
+          },
+          {
+            "do": "teachKind",
+            "kind": "refused",
+            "wording": "i cannot mix those units"
+          },
+          {
+            "do": "ask",
+            "text": "how many litres are in 5 kg?",
+            "expectKind": "refused",
+            "expectNotice": false,
+            "expectText": "i cannot mix those units"
+          },
+          {
+            "do": "ask",
+            "text": "what color is the moon?",
+            "expectKind": "does-not-know",
+            "expectNotice": true
+          }
+        ]
+      }
+    ]
   }
 }

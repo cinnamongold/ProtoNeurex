@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { Brain, ABSTAIN_TEXT } from '../src/brain.js';
 import { extractFactFromPair } from '../src/facts.js';
+import { SYSTEM_NOTICE_TEXT } from '../src/conversational.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_CORPUS = resolve(ROOT, 'data/eval-corpus.json');
@@ -157,6 +158,30 @@ export function loadCorpus(path = DEFAULT_CORPUS) {
     for (const row of traps.questions) {
       if (!row || typeof row.text !== 'string' || !row.text.trim() || typeof row.expected !== 'string' || !row.expected.trim()) {
         throw new Error('quantities trap question is incomplete');
+      }
+    }
+  }
+  if (raw.conversational !== undefined) {
+    if (!raw.conversational || typeof raw.conversational !== 'object' || !Array.isArray(raw.conversational.cases)) {
+      throw new Error('conversational section must be an object with cases');
+    }
+    for (const part of raw.conversational.cases) {
+      if (!part || typeof part.id !== 'string' || !part.id || typeof part.category !== 'string' || !part.category) {
+        throw new Error('conversational case needs id and category');
+      }
+      if (!Array.isArray(part.steps) || !part.steps.length) throw new Error('conversational case needs steps: ' + part.id);
+      for (const step of part.steps) {
+        const allowed = ['say', 'ask', 'fix', 'teachKind', 'teach', 'check'];
+        if (!step || !allowed.includes(step.do)) throw new Error('unknown conversational step in ' + part.id);
+        if (['say', 'ask', 'teach'].includes(step.do) && (typeof step.text !== 'string' || !step.text.trim())) {
+          throw new Error('conversational step needs text: ' + part.id);
+        }
+        if (step.do === 'fix' && (typeof step.wording !== 'string' || !step.wording.trim())) {
+          throw new Error('fix step needs wording: ' + part.id);
+        }
+        if (step.do === 'teachKind' && (typeof step.kind !== 'string' || !step.kind.trim() || typeof step.wording !== 'string' || !step.wording.trim())) {
+          throw new Error('teachKind step needs kind and wording: ' + part.id);
+        }
       }
     }
   }
@@ -548,6 +573,121 @@ export function evaluateQuantities(corpus, { seed = 1337, brainSeed = 7 } = {}) 
   };
 }
 
+export function evaluateConversational(corpus, { seed = 1337, brainSeed = 7 } = {}) {
+  const section = corpus?.conversational;
+  if (!section) return null;
+  const rows = [];
+  const cases = [];
+  const factValue = f => (f ? String(f.object ?? '') : '');
+  for (const part of section.cases) {
+    const brain = new Brain({ seed });
+    const failures = [];
+    const stepRows = [];
+    let lastMsg = null;
+    const fail = (step, message, detail) => {
+      failures.push({ step, message, detail: detail || null });
+      stepRows.push({ ok: false, step, message, detail: detail || null });
+    };
+    const pass = (step, detail) => stepRows.push({ ok: true, step, detail: detail || null });
+    const checkMessage = (step, msg, kind) => {
+      if (step.expectQuestion !== undefined) {
+        const ok = /\?\s*$/.test(String(msg.text || '')) === !!step.expectQuestion;
+        if (!ok) fail(kind, 'clarifying question expectation failed: ' + msg.text, msg.text);
+      }
+      if (step.expectKind !== undefined && step.expectKind !== null) {
+        const ok = msg.replyKindCanonical === step.expectKind;
+        if (!ok) fail(kind, 'expected reply kind ' + step.expectKind + ' got ' + msg.replyKindCanonical, msg.text);
+      }
+      if (step.expectNotice !== undefined) {
+        const has = !!(msg.systemNotice && msg.systemNotice.text === SYSTEM_NOTICE_TEXT);
+        if (has !== !!step.expectNotice) fail(kind, 'system notice expectation failed', msg.text);
+      }
+      if (step.expectText !== undefined) {
+        const ok = normalize(msg.text) === normalize(step.expectText);
+        if (!ok) fail(kind, 'expected wording "' + step.expectText + '" got "' + msg.text + '"', msg.text);
+      }
+      if (step.expected !== undefined) {
+        const ok = isCorrect(msg.text, step.expected);
+        if (!ok) fail(kind, 'expected answer "' + step.expected + '" got "' + msg.text + '"', msg.text);
+      }
+      if (step.expectFacts !== undefined) {
+        const n = brain.listFacts().length;
+        if (n !== step.expectFacts) fail(kind, 'expected ' + step.expectFacts + ' facts got ' + n, n);
+      }
+      if (step.expectCorrection !== undefined) {
+        const n = brain.conversationSummary().correctionCount;
+        if (n !== step.expectCorrection) fail(kind, 'expected ' + step.expectCorrection + ' corrections got ' + n, n);
+      }
+      if (step.expectPending !== undefined) {
+        const pending = !!brain.conversationSummary().pendingClarification;
+        if (pending !== !!step.expectPending) fail(kind, 'pending clarification expectation failed', pending);
+      }
+      if (step.expectSupport !== undefined) {
+        const rec = brain.store.all().filter(r => !r.withdrawn).slice(-1)[0];
+        const n = rec ? rec.support : null;
+        if (n !== step.expectSupport) fail(kind, 'expected support ' + step.expectSupport + ' got ' + n, n);
+      }
+    };
+    for (const step of part.steps) {
+      if (step.do === 'say') {
+        lastMsg = brain.respond(step.text, { seed: brainSeed });
+        checkMessage(step, lastMsg, 'say:' + step.text);
+        if (step.expectKind === null || (step.expectNotice === undefined && step.expectQuestion === undefined && step.expected === undefined && step.expectText === undefined)) {
+          // Only structural expectations were checked.
+        }
+        pass('say:' + step.text, lastMsg?.text || '');
+      } else if (step.do === 'ask') {
+        lastMsg = brain.respond(step.text, { seed: brainSeed });
+        checkMessage(step, lastMsg, 'ask:' + step.text);
+        pass('ask:' + step.text, lastMsg?.text || '');
+      } else if (step.do === 'fix') {
+        const res = lastMsg ? brain.fixAnswer({ messageId: lastMsg.id, text: step.wording }) : { ok: false, reason: 'no-message' };
+        if (!res.ok) fail('fix', 'fixAnswer failed: ' + (res.reason || 'unknown'), null);
+        else pass('fix', step.wording);
+      } else if (step.do === 'teachKind') {
+        const res = brain.teachReplyKind(step.kind, step.wording);
+        if (!res.ok) fail('teachKind', 'teachReplyKind failed: ' + (res.reason || 'unknown'), step.kind);
+        else pass('teachKind', step.kind + ': ' + step.wording);
+      } else if (step.do === 'teach') {
+        lastMsg = brain.respond(step.text, { seed: brainSeed });
+        const ok = lastMsg?.kind === 'teaching';
+        if (step.expectTeachOk !== undefined && ok !== !!step.expectTeachOk) {
+          fail('teach', 'teach command expected ok=' + step.expectTeachOk + ' got ' + lastMsg?.kind + ' ' + lastMsg?.replyKind, lastMsg?.text || '');
+        } else pass('teach', lastMsg?.text || '');
+      } else if (step.do === 'check') {
+        const rec = brain.store.all().filter(r => !r.withdrawn).slice(-1)[0] || null;
+        if (step.expectSupport !== undefined && (rec?.support ?? null) !== step.expectSupport) {
+          fail('check', 'expected support ' + step.expectSupport + ' got ' + (rec?.support ?? null), null);
+        }
+        if (step.expectPriority !== undefined && (rec?.provenance?.priority ?? null) !== step.expectPriority) {
+          fail('check', 'expected priority ' + step.expectPriority + ' got ' + (rec?.provenance?.priority ?? null), null);
+        }
+        if (step.expectBoost !== undefined && (rec?.provenance?.boost ?? null) !== step.expectBoost) {
+          fail('check', 'expected boost ' + step.expectBoost + ' got ' + (rec?.provenance?.boost ?? null), null);
+        }
+        pass('check', step.expectPriority || step.expectSupport || '');
+      }
+    }
+    const row = {
+      id: part.id, category: part.category, abstained: false,
+      correct: failures.length === 0, wrong: failures.length > 0,
+      steps: stepRows, failures
+    };
+    rows.push(row);
+    cases.push({ ...row });
+  }
+  const summary = summarize(rows);
+  const categories = [...new Set(rows.map(r => r.category))].sort();
+  const byCategory = Object.fromEntries(categories.map(cat => [cat, summarize(rows.filter(r => r.category === cat))]));
+  return { about: section.about || '', ...summary, byCategory, cases, rows, failures: failuresAll(rows) };
+}
+
+function failuresAll(rows) {
+  const out = [];
+  for (const row of rows) for (const f of row.failures || []) out.push({ id: row.id, category: row.category, ...f });
+  return out;
+}
+
 export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 1337, brainSeed = 7, splitSeed = 0, verbose = false } = {}) {
   const { train, test } = splitFacts(corpus.facts, { testFraction, seed: splitSeed });
   const relationById = new Map(corpus.facts.map(f => [f.id, factRelation(f)]));
@@ -752,6 +892,7 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     reasoning: evaluateReasoning(corpus, { seed, brainSeed }),
     category: evaluateCategory(corpus, { seed, brainSeed }),
     quantities: evaluateQuantities(corpus, { seed, brainSeed }),
+    conversational: evaluateConversational(corpus, { seed, brainSeed }),
     failures,
     exactTaughtFailures: teachRows.filter(r => !r.brainCorrect),
     sampleHeldOut: rows.slice(0, 12)
@@ -827,6 +968,10 @@ function summarizeMulti(reports, { seeds, testFraction, seed, brainSeed }) {
     add('quantities.wrong', r => r.quantities.wrong);
     add('quantities.traps.correct', r => r.quantities.traps.correct);
     add('quantities.traps.wrong', r => r.quantities.traps.wrong);
+  }
+  if (reports.some(r => r.conversational)) {
+    add('conversational.accuracy', r => r.conversational?.accuracy ?? null);
+    add('conversational.wrong', r => r.conversational?.wrong ?? null);
   }
   for (const kind of ['base', 'paraphrase', 'reordered', 'misspelling']) {
     for (const metric of ['accuracy', 'abstained', 'wrong', 'answered', 'answeredRate']) {
@@ -960,6 +1105,16 @@ export function printReport(report) {
       console.log(`    ${kind.padEnd(20)} ${row.correct}/${row.total} ${pct(row.accuracy)} | abstained ${row.abstained} wrong ${row.wrong}`);
     }
     for (const f of cs.failures.slice(0, 12)) console.log(`    [${f.kind}] ${f.text} => got "${String(f.reply).replace(/\n/g, ' / ')}" want "${String(f.expected).replace(/\n/g, ' / ')}"`);
+  }
+  console.log('');
+  if (report.conversational) {
+    const cv = report.conversational;
+    console.log('CONVERSATIONAL LEARNING (separate section, not part of the 120-fact split)');
+    console.log(`  conversational ${cv.correct}/${cv.total} ${pct(cv.accuracy)} | wrong ${cv.wrong}`);
+    for (const [cat, row] of Object.entries(cv.byCategory)) {
+      console.log(`    ${cat.padEnd(24)} ${row.correct}/${row.total} ${pct(row.accuracy)} | wrong ${row.wrong}`);
+    }
+    for (const f of cv.failures.slice(0, 12)) console.log(`    [${f.category}:${f.id}] ${f.step} => ${f.message}`);
   }
   console.log('');
   if (report.quantities) {

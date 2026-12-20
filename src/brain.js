@@ -45,7 +45,7 @@ import {
 } from './chemistry.js';
 import {
   collectFacts, lookupFacts, extractQuestionQueries, isQuestionLike, contentTokens,
-  extractFactFromPair, factPolarity, factConflictMessage, lookupNegativeFacts,
+  extractFactFromPair, extractFactFromStatement, factPolarity, factConflictMessage, lookupNegativeFacts,
   hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply
 } from './facts.js';
 import {
@@ -59,6 +59,13 @@ import {
 import {
   parseQuantityQuestion, answerQuantityQuestion, quantityCount
 } from './quantities.js';
+import {
+  SYSTEM_NOTICE_TEXT, CONVERSATION_BOUNDS, emptyConversationState, restoreConversationState,
+  observeOwnerMessage, summarizeConversation, composeOwnerReply, canonicalReplyKind, noteKindNotice,
+  normalizeWithLearnedForms, teachReplyKind as teachConversationReplyKind, replyKindWording,
+  isQuestionMessage, isCommandMessage, detectAmbiguousStatement, detectCorrection, parseCorrectionFact,
+  resolvePendingFact, isCancelMessage, factSummary, normalizeReplyKind
+} from './conversational.js';
 
 const MAX_CHAT = 150;
 const MAX_RECENT = 12;
@@ -181,6 +188,7 @@ export class Brain {
     this.continualState = emptyContinualState();
     this._continualBusy = false;
     this.chemistryState = emptyChemistryState();
+    this.conversationState = emptyConversationState();
   }
 
   // --- feature 24: information-seeking behavior ----------------------------
@@ -2370,6 +2378,29 @@ export class Brain {
     const transitiveComparison = !!this.settings.features.transitivecomparison;
     const categoryInference = !!this.settings.features.categoryinference;
     const quantityReasoning = !!this.settings.features.quantityreasoning;
+    if (this.settings.features.conversationallearning && source !== 'conversation-passive' && source !== 'conversation-correction') {
+      const initialParsed = parseGuidance(replyText);
+      const initialDialogue = initialParsed.dialogue.trim();
+      if (input && initialDialogue) {
+        const candidate = extractFactFromPair(input, initialDialogue, { negativePolarity, categoryInference, quantityReasoning });
+        if (candidate) {
+          const incomingKey = contentTokens(candidate.object).join(' ').toLowerCase() || String(candidate.object || '').trim().toLowerCase();
+          const existingFact = (this.factEntries || []).find(f => f && f.subjectKey === candidate.subjectKey && f.relation === candidate.relation && (() => {
+            const rec = this.store.get(f.recordId);
+            if (rec?.provenance?.priority !== 'correction') return false;
+            if (factPolarity(f) !== factPolarity(candidate)) return true;
+            const key = contentTokens(f.object).join(' ').toLowerCase() || String(f.object || '').trim().toLowerCase();
+            return key !== incomingKey;
+          })());
+          if (existingFact) {
+            return {
+              ok: false, reason: 'fact-conflict', message: factConflictMessage(existingFact),
+              conflict: { existing: { ...existingFact }, incoming: { ...candidate } }
+            };
+          }
+        }
+      }
+    }
     if (categoryInference) {
       const parsed = parseGuidance(replyText);
       const dialogue = parsed.dialogue.trim();
@@ -2425,6 +2456,11 @@ export class Brain {
     }
     const res = this.store.teach({ input, replyText, context, source, now, negativePolarity, transitiveComparison, categoryInference, quantityReasoning });
     if (!res.ok) return res;
+    if (this.settings.features.conversationallearning && res.record?.provenance) {
+      if (source === 'conversation-passive') { res.record.provenance.priority = 'passive'; res.record.provenance.boost = 1; }
+      else if (source === 'conversation-correction') { res.record.provenance.priority = 'correction'; res.record.provenance.boost = 5; }
+      else if (source === 'teach-command' || source === 'teach') { res.record.provenance.priority = 'explicit'; res.record.provenance.boost = 3; }
+    }
     const chemistryOn = !!this.settings.features.neurochemistry;
     const chemistryNovelty = chemistryOn ? this._chemistryNoveltyShare(input) : 0;
     // Tokenizer learns dialogue only; guidance text is learned as tokens for
@@ -2596,7 +2632,292 @@ export class Brain {
   }
 
   // Main chat turn. Commands are deterministic; conversation is generated.
+  // --- conversational learning -------------------------------------------
+  conversationSummary() {
+    const on = !!this.settings.features.conversationallearning;
+    return summarizeConversation(this.conversationState || emptyConversationState(), { active: on });
+  }
+
+  conversationSnapshot() { return JSON.parse(JSON.stringify(this.conversationState || emptyConversationState())); }
+
+  _restoreConversation(raw) { this.conversationState = restoreConversationState(raw); }
+
+  convFactOptions() {
+    return {
+      negativePolarity: !!this.settings.features.negativepolarity,
+      transitiveComparison: !!this.settings.features.transitivecomparison,
+      categoryInference: !!this.settings.features.categoryinference,
+      quantityReasoning: !!this.settings.features.quantityreasoning
+    };
+  }
+
+  teachReplyKind(kind, text, { now = this._now() } = {}) {
+    return teachConversationReplyKind(this.conversationState || emptyConversationState(), kind, text, {
+      at: now, turn: this.seq, source: 'teach-reply-kind'
+    });
+  }
+
+  _conversationObserve(raw, now) {
+    // New words live in the bounded conversation state; the existing tokenizer
+    // and experience store are not silently trained by ordinary chat.
+    this.conversationState = observeOwnerMessage(this.conversationState || emptyConversationState(), raw, { turn: this.seq, at: now });
+  }
+
+  _conversationPushUser(raw, now) {
+    this._pushChat({ id: this._id(), role: 'user', text: raw, at: now });
+  }
+
+  _applyConversationKind(msg) {
+    const kind = canonicalReplyKind(msg);
+    if (!kind) return msg;
+    msg.replyKindCanonical = kind;
+    const wording = noteKindNotice(this.conversationState, kind);
+    if (wording) {
+      msg.text = wording;
+      msg.replyKindWording = true;
+      delete msg.systemNotice;
+    } else {
+      msg.systemNotice = { kind, text: SYSTEM_NOTICE_TEXT };
+    }
+    return msg;
+  }
+
+  _conversationNotice(kind, now, fields = {}) {
+    const k = normalizeReplyKind(kind) || 'does-not-know';
+    const wording = noteKindNotice(this.conversationState, k);
+    return this._reply({
+      kind: 'status', at: now, replyKind: k, replyKindCanonical: k,
+      ...(wording ? { text: wording, replyKindWording: true } : { text: SYSTEM_NOTICE_TEXT, systemNotice: { kind: k, text: SYSTEM_NOTICE_TEXT } }),
+      ...fields
+    });
+  }
+
+  _conversationConflictReply(res, now, extra = {}) {
+    const reason = res.reason || 'fact-conflict';
+    const conflicts = /conflict|cycle|loop/.test(reason);
+    const msg = this._reply({
+      kind: 'status', at: now, text: res.message || ABSTAIN_TEXT, replyKind: reason,
+      ...(conflicts ? { conflict: res.conflict ? { existing: res.conflict.existing ? { ...res.conflict.existing } : undefined, incoming: res.conflict.incoming ? { ...res.conflict.incoming } : undefined } : true } : { refused: true }),
+      ...extra
+    });
+    return this._applyConversationKind(msg);
+  }
+
+  _conversationStoreFact(fact, statement, { now, source = 'passive', old = null } = {}) {
+    const state = this.conversationState;
+    if (source !== 'correction') {
+      const incomingKey = contentTokens(fact.object).join(' ').toLowerCase() || String(fact.object || '').trim().toLowerCase();
+      const existing = (this.factEntries || []).find(f => {
+        if (!f || f.subjectKey !== fact.subjectKey || f.relation !== fact.relation) return false;
+        if (factPolarity(f) !== factPolarity(fact)) return true;
+        const key = contentTokens(f.object).join(' ').toLowerCase() || String(f.object || '').trim().toLowerCase();
+        return key !== incomingKey;
+      });
+      if (existing) {
+        return {
+          ok: false, reason: 'fact-conflict', message: factConflictMessage(existing),
+          conflict: { existing: { ...existing }, incoming: { ...fact } }
+        };
+      }
+    }
+    if (source === 'correction' && old) {
+      const oldIds = [...new Set((this.factEntries || [])
+        .filter(f => f.subjectKey === fact.subjectKey && f.relation === fact.relation)
+        .map(f => f.recordId).filter(Boolean))];
+      for (const id of oldIds) {
+        try { this.withdrawExperience(id, { reason: 'conversation-correction', now }); } catch { /* keep going */ }
+      }
+    }
+    const res = this.teach({ input: statement, replyText: statement, source: source === 'correction' ? 'conversation-correction' : 'conversation-passive', now });
+    if (!res.ok) return res;
+    const rec = res.record;
+    if (source === 'correction') {
+      rec.kind = 'corrected';
+      rec.originalReply = old ? (old.object || rec.reply) : rec.reply;
+      rec.corrections = [...(Array.isArray(rec.corrections) ? rec.corrections : []), {
+        at: now, source: 'conversation-correction',
+        from: old ? factSummary(old) : null, to: factSummary(rec.fact || fact)
+      }];
+      if (rec.provenance) {
+        rec.provenance.correctedFrom = old?.recordId || null;
+        rec.provenance.priority = 'correction'; rec.provenance.boost = 5;
+      }
+      this.rebuild();
+      state.correctionCount += 1;
+      state.corrections.push({ at: now, turn: this.seq, from: old ? factSummary(old) : null, to: factSummary(rec.fact || fact), recordId: rec.id, strongest: true });
+      while (state.corrections.length > CONVERSATION_BOUNDS.maxCorrections) state.corrections.shift();
+    } else {
+      if (rec.provenance) { rec.provenance.priority = 'passive'; rec.provenance.boost = 1; }
+      state.passiveFacts += 1;
+    }
+    state.lastFact = { fact: rec.fact || fact, recordId: rec.id, source, turn: this.seq, at: now };
+    state.events.push({ type: source === 'correction' ? 'fact-corrected' : 'fact-picked-up', turn: this.seq, at: now, detail: (fact.subject + ' ' + fact.relation + ' ' + fact.object).slice(0, 80) });
+    while (state.events.length > CONVERSATION_BOUNDS.maxEvents) state.events.shift();
+    return res;
+  }
+
+  _conversationLearnPassiveFact(raw, fact, msg, now) {
+    const res = this._conversationStoreFact(fact, raw, { now, source: 'passive' });
+    if (!res.ok) {
+      if (['fact-conflict', 'category-conflict', 'category-loop', 'comparison-cycle'].includes(res.reason)) {
+        const conflicts = /conflict|cycle|loop/.test(res.reason || '');
+        msg.kind = 'status'; msg.text = res.message || ABSTAIN_TEXT; msg.replyKind = res.reason;
+        if (conflicts) {
+          msg.conflict = res.conflict ? { existing: res.conflict.existing ? { ...res.conflict.existing } : undefined, incoming: res.conflict.incoming ? { ...res.conflict.incoming } : undefined } : true;
+          delete msg.refused;
+        } else {
+          msg.refused = true;
+          delete msg.conflict;
+        }
+        msg.abstained = false; delete msg.systemNotice; delete msg.experienceId; delete msg.provenance; delete msg.seed; delete msg.conversationFact;
+        this.lastDiagnostics = {
+          turn: this.seq, seed: null, status: 'refused', statusText: msg.text, candidates: [],
+          facts: this.factSummary(), factMatches: [], conflict: msg.conflict || null
+        };
+      }
+      return res;
+    }
+    const rec = res.record;
+    const summary = factSummary(rec.fact || fact);
+    const generic = msg.kind !== 'tool' && msg.kind !== 'teaching' && msg.kind !== 'corrected';
+    if (generic) {
+      const ack = composeOwnerReply(this.conversationState, raw, { question: false });
+      msg.kind = 'generated'; msg.subtype = 'conversation-pickup'; msg.replyKind = 'conversation-pickup';
+      delete msg.replyKindCanonical; msg.text = ack; msg.abstained = false; msg.refused = false; delete msg.conflict;
+      delete msg.factQuery; delete msg.systemNotice;
+      msg.experienceId = rec.id; msg.provenance = [rec.id];
+      msg.conversationFact = { ...summary, recordId: rec.id, source: 'passive' };
+      this.lastDiagnostics = {
+        turn: this.seq, seed: null, status: 'ok', statusText: ack, candidates: [],
+        facts: this.factSummary(), factMatches: [], conversational: { pickup: true, fact: summary }
+      };
+      this._rememberOutput(ack);
+    } else {
+      msg.conversationFact = { ...summary, recordId: rec.id, source: 'passive' };
+    }
+    return res;
+  }
+
+  _conversationHandlePending(raw, { now }) {
+    this._conversationPushUser(raw, now);
+    this._conversationObserve(raw, now);
+    const state = this.conversationState;
+    const pending = state.pendingClarification;
+    if (isCancelMessage(raw)) {
+      state.pendingClarification = null;
+      return this._conversationNotice('does-not-know', now, { clarificationCancelled: true });
+    }
+    const resolved = resolvePendingFact(pending, raw, this.convFactOptions());
+    if (resolved.fact) {
+      state.pendingClarification = null;
+      state.clarifications.answered += 1;
+      const res = this._conversationStoreFact(resolved.fact, resolved.statement, { now, source: 'passive' });
+      if (!res.ok) return this._conversationConflictReply(res, now);
+      const rec = res.record;
+      const ack = composeOwnerReply(state, resolved.statement, { question: false });
+      this._rememberOutput(ack);
+      return this._reply({
+        kind: 'generated', subtype: 'conversation-pickup', text: ack, at: now, replyKind: 'conversation-pickup',
+        experienceId: rec.id, provenance: [rec.id],
+        conversationFact: { ...factSummary(rec.fact || resolved.fact), recordId: rec.id, source: 'passive', resolvedClarification: true }
+      });
+    }
+    state.clarifications.unresolved += 1;
+    const again = composeOwnerReply(state, pending.raw, { question: true });
+    return this._reply({
+      kind: 'generated', subtype: 'clarification-question', text: again, at: now,
+      replyKind: 'clarification-question', pendingClarification: true
+    });
+  }
+
+  _conversationHandleAmbiguous(raw, ambiguous, { now }) {
+    this._conversationPushUser(raw, now);
+    this._conversationObserve(raw, now);
+    const state = this.conversationState;
+    const question = composeOwnerReply(state, raw, { question: true });
+    state.pendingClarification = { raw, reason: ambiguous.reason || 'ambiguous', question, askedAt: now, turn: this.seq };
+    state.clarifications.asked += 1;
+    const msg = this._reply({
+      kind: 'generated', subtype: 'clarification-question', text: question, at: now,
+      replyKind: 'clarification-question', pendingClarification: true
+    });
+    this.lastDiagnostics = {
+      turn: this.seq, seed: null, status: 'clarify', statusText: question, candidates: [],
+      facts: this.factSummary(), factMatches: [], clarifications: { ...state.clarifications }
+    };
+    return msg;
+  }
+
+  _conversationHandleCorrection(raw, parsed, { now }) {
+    const fact = parsed.fact;
+    const state = this.conversationState;
+    const matches = (this.factEntries || []).filter(f => f && f.subjectKey === fact.subjectKey && f.relation === fact.relation);
+    const old = matches[0] || null;
+    this._conversationPushUser(raw, now);
+    this._conversationObserve(raw, now);
+    const res = this._conversationStoreFact(fact, parsed.statement, { now, source: 'correction', old });
+    if (!res.ok) return this._conversationConflictReply(res, now);
+    const rec = res.record;
+    const ack = composeOwnerReply(state, parsed.statement, { question: false });
+    this._rememberOutput(ack);
+    return this._reply({
+      kind: 'corrected', subtype: 'conversation-correction', text: ack, at: now,
+      replyKind: 'conversation-correction', experienceId: rec.id, provenance: [rec.id],
+      revisionCount: rec.revisions ? rec.revisions.length : 1,
+      conversationCorrection: {
+        from: old ? factSummary(old) : null, to: factSummary(rec.fact || fact),
+        strongest: true, recordId: rec.id
+      }
+    });
+  }
+
+  _conversationPreReply(raw, { now }) {
+    const state = this.conversationState || emptyConversationState();
+    if (state.pendingClarification) return this._conversationHandlePending(raw, { now });
+    if (detectCorrection(raw)) {
+      const parsed = parseCorrectionFact(raw, state.lastFact, this.convFactOptions());
+      if (parsed && parsed.fact) return this._conversationHandleCorrection(raw, parsed, { now });
+    }
+    if (!isCommandMessage(raw)) {
+      const ambiguous = detectAmbiguousStatement(raw);
+      if (ambiguous) return this._conversationHandleAmbiguous(raw, ambiguous, { now });
+    }
+    return null;
+  }
+
+  _conversationAfterCore(raw, msg, { now }) {
+    this._conversationObserve(raw, now);
+    const state = this.conversationState;
+    if (/^teach\s*:/i.test(raw) && msg.kind === 'teaching' && msg.experienceId) {
+      state.explicitTeachLines += 1;
+      const rec = this.store.get(msg.experienceId);
+      if (rec?.provenance) { rec.provenance.priority = 'explicit'; rec.provenance.boost = 3; }
+      if (rec?.fact) state.lastFact = { fact: rec.fact, recordId: rec.id, source: 'explicit', turn: this.seq, at: now };
+      state.events.push({ type: 'explicit-teach', turn: this.seq, at: now, detail: raw.slice(0, 80) });
+      while (state.events.length > CONVERSATION_BOUNDS.maxEvents) state.events.shift();
+    }
+    if (!isQuestionMessage(raw) && !isCommandMessage(raw) && msg.kind !== 'tool' && msg.kind !== 'teaching') {
+      const fact = extractFactFromStatement(raw, this.convFactOptions());
+      const usable = fact && !(fact.relation === 'quantity' && fact.quantityKnown !== true);
+      if (usable) this._conversationLearnPassiveFact(raw, fact, msg, now);
+    }
+    this._applyConversationKind(msg);
+    return msg;
+  }
+
   respond(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
+    const raw = String(text ?? '').trim();
+    if (!raw || !this.settings.features.conversationallearning) return this._respondCore(text, { seed, now, cancelInference });
+    if (cancelInference && this.settings.features.resourceAwareScheduling) return this._respondCore(text, { seed, now, cancelInference });
+    const pre = this._conversationPreReply(raw, { now });
+    if (pre) return pre;
+    const msg = this._respondCore(text, { seed, now, cancelInference });
+    if (!msg) return msg;
+    this._conversationAfterCore(raw, msg, { now });
+    return msg;
+  }
+
+  _respondCore(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
     const raw = String(text ?? '').trim();
     if (!raw) return null;
     // Feature 39: an explicitly cancelled inference returns before any chat,
@@ -2824,7 +3145,10 @@ export class Brain {
     }
     const polarityOn = !!this.settings.features.negativepolarity;
     const tenseKind = polarityOn ? detectQuestionTense(raw) : null;
-    const queryText = tenseKind ? toPresentQuestion(raw) : raw;
+    let queryText = tenseKind ? toPresentQuestion(raw) : raw;
+    if (this.settings.features.conversationallearning && this.conversationState) {
+      queryText = normalizeWithLearnedForms(queryText, this.conversationState);
+    }
     const negativeQuestion = polarityOn && isQuestionLike(queryText) && hasNegationCue(queryText);
     let factMatches = [];
     if (negativeQuestion) {
@@ -3210,6 +3534,19 @@ export class Brain {
     if (index < 1) return { ok: false, reason: 'message-not-found' };
     const msg = this.chat[index];
     if (msg.role !== 'brain') return { ok: false, reason: 'not-a-reply' };
+    if (this.settings.features.conversationallearning && msg.kind === 'status' && canonicalReplyKind(msg)) {
+      const kind = canonicalReplyKind(msg);
+      const taught = teachConversationReplyKind(this.conversationState, kind, text, { at: now, turn: this.seq, source: 'fixAnswer' });
+      if (!taught.ok) return { ok: false, reason: taught.reason || 'empty-dialogue' };
+      msg.text = taught.wording;
+      msg.replyKindCanonical = kind;
+      msg.replyKindWording = true;
+      msg.kind = 'corrected';
+      delete msg.systemNotice;
+      this.conversationState.events.push({ type: 'reply-kind-fixed', turn: this.seq, at: now, detail: kind + ': ' + taught.wording.slice(0, 70) });
+      while (this.conversationState.events.length > CONVERSATION_BOUNDS.maxEvents) this.conversationState.events.shift();
+      return { ok: true, changed: true, record: null, replyKind: kind, wording: taught.wording };
+    }
     if (['status', 'tool', 'teaching'].includes(msg.kind)) return { ok: false, reason: 'not-correctable' };
     let promptIndex = -1;
     for (let i = index - 1; i >= 0; i--) { if (this.chat[i].role === 'user') { promptIndex = i; break; } }
@@ -3386,6 +3723,7 @@ export class Brain {
       resourceScheduler: this._schedulerSnapshot(),
       continualEvaluation: this._continualSnapshot(),
       neurochemistry: this._chemistrySnapshot(),
+      conversation: this.conversationSnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -3439,6 +3777,7 @@ export class Brain {
     brain._restoreScheduler(save.resourceScheduler);
     brain._restoreContinual(save.continualEvaluation);
     brain._restoreChemistry(save.neurochemistry);
+    brain._restoreConversation(save.conversation);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }

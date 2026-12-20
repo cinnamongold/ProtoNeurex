@@ -19,6 +19,12 @@ reordered 56/60 (93.3%); misspelling 49/60 (81.7%); unsupported held-out 108/108
 wrong; exact taught 252/252. Features 27, 31,
 32, 35, 36 and the chemistry ablation use non-exact reordered probes so exact-taught priority does
 not mask their isolated feature effect. Stress snapshot `docs/stress.phase15.json` (13/13).
+Phase 21 snapshots `docs/features.phase21.json` and `docs/eval.phase21.json` add the 46th flag
+`conversationallearning` (row 45 in Language honesty, default on, live readout `on · N chat turns`)
+and the separate `conversational` evaluation section (30 cases: 8 facts from chat, 6 clarify-once,
+6 corrections winning, 4 teach-line boost, 6 reply-kind wording; 30/30, 0 wrong). Scripted
+conversation evidence records the before/after language numbers in `docs/MODEL.md` and
+`tests/conversational.test.mjs`. The other 45 flags and their evidence are unchanged.
 Phase 18 snapshot `docs/features.phase18.json` keeps the same 41 feature-study entries and stress
 curve (13/13); `docs/eval.phase18.json` adds the separate safe-comparison reasoning section
 (37/37 correct, 0 wrong, both cycles refused, stored facts unchanged). Phase 19 snapshots
@@ -933,3 +939,22 @@ patterns are a fixed list, not learned.
   on 2026-12-19 after a clean secret scan of tree and history); default branch
   `freebuff/ae209b63ba3ba8ecbb39ef78`, branch and tags pushed. Upstream `cinnamongold/protoneuronz`
   was not touched.
+
+## Feature 45: Conversational learning (phase 21)
+
+`conversationallearning` is the 46th flag (row 45, Language honesty group), default on, with its
+own Features panel row and live readout `on · N chat turns` (or `off · N chat turns`). It keeps a
+bounded persisted `conversation` state: owner words, observed plural/verb forms, statement and
+question patterns, tone/style and reply-kind wording. Plain owner statements become passive
+candidate facts with provenance weight 1; explicit `teach:` lines still work with weight 3 and
+confirming a passive fact raises support; corrections override the old fact with weight 5, mark
+the new record `corrected`, withdraw the old record with lineage kept, and block later passive or
+teach-line reversions. Unclear input asks one clarifying question and stores nothing until a clear
+answer. Reply kinds `does-not-know`, `conflicts` and `refused` each learn wording independently;
+without wording they show the in-message system notice `The system doesn't know how to respond.
+Double-tap to teach it` and double-tap/fix teaches that kind. No new fixed reply sentence frames
+exist in `src/`; the flag off restores the old path exactly. Evidence: `tests/conversational.test.mjs`
+(8 tests), `docs/eval.phase21.json` conversational 30/30 with 0 wrong, no fixture strings in `src/`.
+Honest limits: morphology and pattern learning are bounded observations of owner text; style
+mimicry is not semantic knowledge; existing fixed status texts remain as legacy text under the
+notice so older contracts stay exact until the owner teaches wording for a kind.

@@ -71,6 +71,22 @@ averaging). Expected non-abstaining answers include the stored value, the
 converted value with both units, or the working line. None of the quantities
 question or teaching text appears in `src/`.
 
+## Conversational learning section
+
+The top-level `conversational` section has 30 scripted owner-chat cases and is not
+part of the 120-fact split. Categories: `facts-from-chat` (8 cases: plain statements
+pick up facts answered later), `clarify-once` (6: no subject, two meanings, question
+inside, cancel and unclear answer all ask once and store nothing until answered),
+`corrections-winning` (6: corrections override the old fact, use pronoun form,
+refuse later old values and explicit old-value teach lines), `teach-line-boost` (4:
+explicit teach confirms passive support 1->2, fresh teach boost 3 vs passive 1,
+passive conflict refused), and `reply-kind-wording` (6: `does-not-know`,
+`conflicts` and `refused` each show the system notice until taught and then use
+their own learned wording, with double-tap fix tested for `does-not-know`).
+`evaluateConversational()` records each step and case; a failed expectation counts
+as wrong. `docs/eval.phase21.json` has **30/30 correct, 0 wrong** and no source
+copies of the eval text. Existing sections keep their earlier numbers.
+
 ## Protocol
 
 Run with:
@@ -371,8 +387,9 @@ changed. `docs/eval.phase20.json` is the current output and includes the separat
 `reasoning`, `category` and `quantities` sections. The comparison section adds
 34 scale-case questions and three cycle trap rows; the category section adds 31
 case questions, three refusal traps and two post-trap questions; the quantities
-section adds 36 case questions and 16 trap questions. None changes the 120-fact
-split.
+section adds 36 case questions and 16 trap questions. `docs/eval.phase21.json`
+keeps all of those numbers and adds the separate `conversational` section described
+below. None changes the 120-fact split.
 
 ## Honest weaknesses
 

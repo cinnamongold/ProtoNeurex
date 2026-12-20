@@ -79,6 +79,7 @@ export function messageLabel(msg) {
 
 export function isCorrectable(msg) {
   if (!msg || msg.role !== 'brain') return false;
+  if (msg.kind === 'status' && (msg.systemNotice || msg.replyKindCanonical)) return true;
   return !['status', 'tool', 'teaching'].includes(msg.kind);
 }
 

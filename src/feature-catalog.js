@@ -83,7 +83,8 @@ export const FEATURE_GROUPS = Object.freeze([
     id: 'language-honesty',
     title: 'Language honesty',
     items: [
-      { key: 'negativepolarity', number: '41', name: 'Negative polarity and tense', description: 'Stores negative statements as negative, refuses conflicts and says when a question is past or future.' }
+      { key: 'negativepolarity', number: '41', name: 'Negative polarity and tense', description: 'Stores negative statements as negative, refuses conflicts and says when a question is past or future.' },
+      { key: 'conversationallearning', number: '45', name: 'Conversational learning', description: 'Learns words, forms, sentence patterns, tone and reply-kind wording from ordinary owner chat, and picks up candidate facts with one clarifying question when unclear.' }
     ]
   },
   {
@@ -165,6 +166,11 @@ export function featureReadout(brain, key) {
     const summary = brain.comparisonSummary ? brain.comparisonSummary() : { chainsReady: 0 };
     return (brain.settings.features.transitivecomparison ? 'on' : 'off') + ' · ' + summary.chainsReady + ' ' +
       (summary.chainsReady === 1 ? 'chain' : 'chains') + ' ready';
+  }
+  if (key === 'conversationallearning') {
+    const summary = brain.conversationSummary ? brain.conversationSummary() : { ownerMessages: 0 };
+    const n = summary.ownerMessages || 0;
+    return (brain.settings.features.conversationallearning ? 'on' : 'off') + ' · ' + n + ' chat ' + (n === 1 ? 'turn' : 'turns');
   }
   if (key === 'categoryinference') {
     const summary = brain.categorySummary ? brain.categorySummary() : { categoryLinks: 0 };
