@@ -14,7 +14,7 @@ import { FEATURE_DEFAULTS, normalizeFeatureFlags } from './features.js';
 
 export const SAVE_FORMAT = 'PNZNextBrain';
 export const SAVE_VERSION = 4;
-export const LEGACY_UPSTREAM_FORMAT = 'ProtoNeuronzBrain';
+const LEGACY_UPSTREAM_FORMAT = 'ProtoNeuronzBrain';
 
 export const DEFAULT_SETTINGS = Object.freeze({
   neuralMode: 'on',

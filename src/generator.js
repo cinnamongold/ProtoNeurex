@@ -440,7 +440,7 @@ const STRATEGY_OFF = Object.freeze({
   source: 'prior', evidenceCount: 0, delta: 0, reason: 'feature-off', bucket: 'unknown'
 });
 
-export function strategyFactorForCandidate(c, { language, strategyState = null, bucket = 'unknown', options = {} } = {}) {
+function strategyFactorForCandidate(c, { language, strategyState = null, bucket = 'unknown', options = {} } = {}) {
   const bounds = {
     ...STRATEGY_BOUNDS, gain: options.strategyGain ?? 0.5,
     minFactor: options.strategyMinFactor ?? 0.70, maxFactor: options.strategyMaxFactor ?? 1.30
@@ -453,7 +453,7 @@ export function strategyFactorForCandidate(c, { language, strategyState = null, 
 // are used. The 'shuffled' control keeps the same activity and readout
 // weights but permutes the token-to-readout pairing with the turn seed, so
 // learned token associations cannot line up with the prompt activity.
-export function neuralContext(neural, inputIds, { mode = 'on' } = {}) {
+function neuralContext(neural, inputIds, { mode = 'on' } = {}) {
   if (!neural || mode === 'off') return { activity: null, mode, energyBefore: neural ? neural.activityEnergy() : 0 };
   const energyBefore = neural.activityEnergy();
   neural.stimulateIds(inputIds, 1);

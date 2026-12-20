@@ -3,7 +3,6 @@
 // multiplication or percentages, and every answer is backed by taught facts.
 
 const NUMBER_RE = /^\d+(?:\.\d+)?$/;
-const UNKNOWN_AMOUNT_RE = /^(?:a few|a couple of|several|many|some|lots of|a lot of|few|a handful of|not many|too many)$/i;
 
 const UNITS = {
   kg: { family: 'mass', unit: 'kg', label: 'kg', exp: 3 },
@@ -354,18 +353,9 @@ function genericOperands(subjA, subjB, qfacts) {
   return [factsForOperand(subjA, qfacts), factsForOperand(subjB, qfacts)];
 }
 
-function infoFromOperand(op) {
-  return { family: op.family, unit: op.unitKey, exp: op.exp, label: op.unitLabel };
-}
-
 function valueForFamily(op) {
   if (op.family === 'count') return null;
   return shiftDecimal(op.amount, op.exp);
-}
-
-function convertOperandAmount(op, targetExp) {
-  if (op.family === 'count') return op.amount;
-  return shiftDecimal(op.amount, op.exp - targetExp);
 }
 
 function compareOperands(a, b) {
@@ -392,12 +382,6 @@ function parseSubjectPair(text) {
   const m = /^(.+?)\s+or\s+(.+)$/i.exec(text);
   if (!m) return null;
   return [m[1], m[2]];
-}
-
-function parseLiteralQuantity(text) {
-  const parsed = parseAmountAndUnit(text);
-  if (!parsed || !parsed.known) return null;
-  return { parsed, info: { family: parsed.family, unit: parsed.unitKey, label: parsed.unitLabel, exp: parsed.exp } };
 }
 
 export function parseQuantityQuestion(text) {

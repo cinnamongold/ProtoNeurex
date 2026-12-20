@@ -8,8 +8,8 @@
 const CHUNK_RE = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*|[^\p{L}\p{N}]+/gu;
 const WORD_START_RE = /^[\p{L}\p{N}]/u;
 
-export const DIFFERENTIAL_SCHEMA = 1;
-export const MAJOR_EDIT_RATIO = 0.45;
+const DIFFERENTIAL_SCHEMA = 1;
+const MAJOR_EDIT_RATIO = 0.45;
 
 // Tokenize text for alignment, keeping surface offsets when possible.
 // With a tokenizer, punctuation chunks are split the same way the language
@@ -305,17 +305,4 @@ export function extractRewriteRules(analysis) {
     });
   }
   return rules;
-}
-
-// Human-readable one-line summary for memory and diagnostics. It lists counts
-// and surfaces; it never fabricates a reason for the edit.
-export function describeCorrection(analysis) {
-  if (!analysis) return '';
-  const parts = (analysis.spans || []).map(s => {
-    const a = s.oldKeys.length ? s.oldKeys.join(' ') : '∅';
-    const b = s.newKeys.length ? s.newKeys.join(' ') : '∅';
-    return a + ' → ' + b;
-  });
-  if (!parts.length) return 'no change';
-  return analysis.magnitude + ' · ' + parts.slice(0, 3).join(' ; ') + (parts.length > 3 ? ' ; +' + (parts.length - 3) : '');
 }

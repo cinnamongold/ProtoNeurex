@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'optimization-sweep-2026-12-20',
+    date: '2026-12-20',
+    title: 'Smaller app and capped diagnostics',
+    lines: [
+      'Unused code is gone and diagnostic exports stay under a small fixed byte cap.',
+      'When a diagnostic is cut, it shows a clear marker with the real size.'
+    ]
+  },
+  {
     id: 'no-fixed-replies-2026-12-20',
     date: '2026-12-20',
     title: 'Replies come only from learned words',

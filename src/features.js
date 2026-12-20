@@ -143,8 +143,3 @@ export function parseTemporalQuery(raw) {
   if (!base) return { text: str, queryTime: null, queryText: null };
   return { text: base, queryTime: ms, queryText: m[1] };
 }
-
-export function featureFlagsEqual(a, b) {
-  for (const k of FEATURE_KEYS) if (Boolean(a?.[k]) !== Boolean(b?.[k])) return false;
-  return true;
-}

@@ -4,7 +4,7 @@
 // - Subword merges are induced from observed token streams (compression gain).
 // - Serialized state is versioned and migrates forward without losing IDs.
 
-export const SPECIALS = Object.freeze([
+const SPECIALS = Object.freeze([
   { id: 0, text: '<pad>', kind: 'special' },
   { id: 1, text: '<bos>', kind: 'special' },
   { id: 2, text: '<eos>', kind: 'special' }
@@ -13,12 +13,12 @@ export const PAD_ID = 0;
 export const BOS_ID = 1;
 export const EOS_ID = 2;
 export const UNK_ID = -1;
-export const TOKENIZER_VERSION = 3;
+const TOKENIZER_VERSION = 3;
 
 const WORD_RUN = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
 const WORD_LIKE = /^[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*$/u;
 
-export function isWordLike(text) {
+function isWordLike(text) {
   return WORD_LIKE.test(text);
 }
 

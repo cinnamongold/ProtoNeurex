@@ -19,11 +19,9 @@ export const CONTINUAL_BOUNDS = Object.freeze({
   seeds: Object.freeze([1])
 });
 
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const round4 = v => +(Math.round((Number(v) || 0) * 10000) / 10000).toFixed(4);
 const int = v => Number.isInteger(v) && v >= 0 ? v : 0;
 
-export function normalizeEvaluationText(text) {
+function normalizeEvaluationText(text) {
   return String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
 }
 
@@ -45,20 +43,6 @@ export function emptyContinualState() {
     totals: { checkpoints: 0, evaluations: 0, regressions: 0, rollbacks: 0, autoCheckpoints: 0, autoEvaluations: 0, noReliable: 0 },
     lastEvaluation: null, lastRollback: null, lastCheckpoint: null,
     bounds: { ...CONTINUAL_BOUNDS }
-  };
-}
-
-function cloneState(state) {
-  const base = state && typeof state === 'object' ? state : emptyContinualState();
-  return {
-    checkpoints: (base.checkpoints || []).map(c => JSON.parse(JSON.stringify(c))),
-    evaluations: (base.evaluations || []).map(e => JSON.parse(JSON.stringify(e))),
-    updates: int(base.updates),
-    totals: { ...emptyContinualState().totals, ...(base.totals || {}) },
-    lastEvaluation: base.lastEvaluation ? JSON.parse(JSON.stringify(base.lastEvaluation)) : null,
-    lastRollback: base.lastRollback ? JSON.parse(JSON.stringify(base.lastRollback)) : null,
-    lastCheckpoint: base.lastCheckpoint ? JSON.parse(JSON.stringify(base.lastCheckpoint)) : null,
-    bounds: { ...CONTINUAL_BOUNDS, ...(base.bounds || {}) }
   };
 }
 
@@ -138,12 +122,4 @@ export function continualCheckpointSummary(cp, { includeTasks = false } = {}) {
   };
   if (includeTasks) out.tasks = (cp.tasks || []).map(t => ({ ...t }));
   return out;
-}
-
-export function continualEvaluationRecord(cp, {
-  evaluations = [], rollbacks = [], state = null, mode = 'continual', active = true
-} = {}) {
-  const s = state && typeof state === 'object' ? state : emptyContinualState();
-  const bounds = { ...CONTINUAL_BOUNDS, ...(s.bounds || {}) };
-  return { cp, evaluations, rollbacks, bounds, mode, active };
 }

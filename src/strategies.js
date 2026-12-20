@@ -20,7 +20,7 @@ export const STRATEGY_BOUNDS = Object.freeze({
   maxFactor: 1.30
 });
 
-export const STRATEGY_FAMILY_MAP = Object.freeze({
+const STRATEGY_FAMILY_MAP = Object.freeze({
   reuse: 'reuse',
   temporal: 'temporal-recall',
   splice: 'composition',

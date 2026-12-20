@@ -1,6 +1,56 @@
 // Pure UI helpers, importable from Node tests.
 import { parseGuidance } from './guidance.js';
 
+// Hard byte cap for every diagnostic block the app shows or saves.
+export const DIAGNOSTICS_BYTE_CAP = 6144;
+const utf8Encoder = new TextEncoder();
+const byteLength = text => utf8Encoder.encode(String(text)).length;
+
+// Keep a text block under the cap and show a short marker with the real size.
+export function capDiagnosticText(text, cap = DIAGNOSTICS_BYTE_CAP) {
+  const raw = String(text ?? '');
+  const total = byteLength(raw);
+  if (total <= cap) return raw;
+  const chars = Array.from(raw);
+  const marker = shown => '\n[truncated: shown ' + shown + ' of ' + total + ' bytes, cap ' + cap + ']';
+  let lo = 0, hi = chars.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const prefix = chars.slice(0, mid).join('');
+    const shown = byteLength(prefix);
+    if (shown + byteLength(marker(shown)) <= cap) lo = mid; else hi = mid - 1;
+  }
+  const prefix = chars.slice(0, lo).join('');
+  const shown = byteLength(prefix);
+  return prefix + marker(shown);
+}
+
+// Serialize a diagnostics report as valid JSON under the cap. When the full
+// report is too large, keep the longest prefix that fits and label it visibly.
+export function serializeDiagnosticsReport(report, cap = DIAGNOSTICS_BYTE_CAP) {
+  const full = JSON.stringify(report, null, 1);
+  const originalBytes = byteLength(full);
+  if (originalBytes <= cap) return full;
+  const chars = Array.from(full);
+  const build = excerpt => {
+    const shown = byteLength(excerpt);
+    return JSON.stringify({
+      format: report?.format || 'PNZNextDiagnostics',
+      schema: report?.schema ?? 1,
+      created: report?.created || '',
+      truncated: { marker: '[truncated: shown ' + shown + ' of ' + originalBytes + ' bytes, cap ' + cap + ']', shownBytes: shown, originalBytes, capBytes: cap },
+      excerpt
+    }, null, 1);
+  };
+  let lo = 0, hi = chars.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (byteLength(build(chars.slice(0, mid).join(''))) <= cap) lo = mid; else hi = mid - 1;
+  }
+  const json = build(chars.slice(0, lo).join(''));
+  return byteLength(json) <= cap ? json : JSON.stringify({ format: report?.format || 'PNZNextDiagnostics', schema: report?.schema ?? 1, truncated: { marker: '[truncated: report exceeds ' + cap + ' bytes]', originalBytes, capBytes: cap } });
+}
+
 // Set both the visible state and the accessibility state of the + menu.
 export function setLearningMenuOpen(menu, button, open) {
   const next = !!open;

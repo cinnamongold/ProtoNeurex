@@ -71,11 +71,6 @@ function lowerFirst(text) {
   return s ? s.charAt(0).toLowerCase() + s.slice(1) : s;
 }
 
-function upperFirst(text) {
-  const s = surface(text);
-  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
-}
-
 function nodeKey(text) {
   return lower(text).replace(/^(?:the|a|an)\s+/, '').replace(/\s+/g, ' ').trim();
 }
@@ -94,14 +89,6 @@ function formatChain(texts) {
   if (list.length === 1) return list[0];
   if (list.length === 2) return list[0] + ', and ' + list[1];
   return list.slice(0, -1).join(', ') + ', and ' + list[list.length - 1];
-}
-
-function joinAnd(list) {
-  const items = list.filter(Boolean);
-  if (!items.length) return '';
-  if (items.length === 1) return items[0];
-  if (items.length === 2) return items[0] + ' and ' + items[1];
-  return items.slice(0, -1).join(', ') + ', and ' + items[items.length - 1];
 }
 
 export function parseComparisonStatement(text) {
@@ -228,11 +215,6 @@ function findPathInGraph(graph, fromKey, toKey, maxDepth = 16) {
     }
   }
   return null;
-}
-
-export function findComparisonPath(facts, fromEntity, toEntity, scale) {
-  const graph = graphForScale(facts, scale);
-  return findPathInGraph(graph, nodeKey(fromEntity), nodeKey(toEntity));
 }
 
 function pathTexts(edges) {

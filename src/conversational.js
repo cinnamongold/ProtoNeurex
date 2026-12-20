@@ -51,9 +51,6 @@ function cleanText(v, max = 240) {
 function wordTokens(text) {
   return String(text ?? '').toLowerCase().match(WORD_RE) || [];
 }
-function contentWords(text) {
-  return wordTokens(text).filter(w => w.length >= 3 && !FUNCTION_WORDS.has(w));
-}
 
 export function emptyConversationState() {
   return {
@@ -194,7 +191,7 @@ function addPattern(map, key) {
   }
 }
 
-export function patternKey(text) {
+function patternKey(text) {
   const tokens = wordTokens(text).slice(0, 18);
   if (!tokens.length) return '';
   const out = [];

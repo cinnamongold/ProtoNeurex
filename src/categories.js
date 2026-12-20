@@ -36,7 +36,7 @@ function singularizeWord(word) {
   return word;
 }
 
-export function categoryKey(label) {
+function categoryKey(label) {
   const s = lower(label).replace(ARTICLES_RE, '').trim();
   if (!s) return '';
   const words = s.split(/\s+/);
@@ -93,14 +93,6 @@ function statementForProperty(fact) {
     return subject + (isPluralPhrase(fact.subject) ? ' do not have ' : ' does not have ') + prop;
   }
   return subject + (isPluralPhrase(fact.subject) ? ' have ' : ' has ') + prop;
-}
-
-function predicateFor(subject, form, polarity, property) {
-  if (form === 'can') return (polarity === 'negative' ? 'cannot ' : 'can ') + property;
-  if (isPluralPhrase(subject)) {
-    return (polarity === 'negative' ? 'do not have ' : 'have ') + property;
-  }
-  return (polarity === 'negative' ? 'does not have ' : 'has ') + property;
 }
 
 function polarityOf(fact) {

@@ -1,14 +1,5 @@
 // Small reproducible PRNG helpers. All exploration uses an explicit seed.
 
-export function hashString(text, seed = 0x811c9dc5) {
-  let h = seed >>> 0;
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h >>> 0;
-}
-
 export function hashInts(ints, salt = 1) {
   let h = (0x9e3779b9 ^ salt) >>> 0;
   for (const v of ints) {

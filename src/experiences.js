@@ -7,10 +7,10 @@ import { parseGuidance, guidanceText } from './guidance.js';
 import { analyzeCorrection } from './differential.js';
 import { extractFactFromPair, FACT_RELATIONS } from './facts.js';
 
-export const EXPERIENCE_SCHEMA = 1;
-export const EXPERIENCE_LIMIT = 4096;
+const EXPERIENCE_SCHEMA = 1;
+const EXPERIENCE_LIMIT = 4096;
 
-export function normalizeKey(text) {
+function normalizeKey(text) {
   return String(text ?? '').replace(/\s+/g, ' ').trim();
 }
 
@@ -274,7 +274,7 @@ export class ExperienceStore {
   }
 }
 
-export function sameGuidance(a, b) {
+function sameGuidance(a, b) {
   const x = (a || []).map(g => g.text);
   const y = (b || []).map(g => g.text);
   return x.length === y.length && x.every((t, i) => t === y[i]);

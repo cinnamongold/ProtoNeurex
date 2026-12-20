@@ -200,5 +200,3 @@ export function metacognitionSummary(state, { mode = 'metacognitive', active = t
     last
   };
 }
-
-export { SIGNALS as METACOGNITION_SIGNALS };

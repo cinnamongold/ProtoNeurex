@@ -74,10 +74,6 @@ import {
 
 const MAX_CHAT = 150;
 const MAX_RECENT = 12;
-const QUESTION_SUPPORT_ORIGINS = new Set([
-  'fact', 'template', 'fuzzy-template', 'frame', 'fuzzy-frame', 'relation', 'latent-role',
-  'agreement-frame', 'analogical-map', 'phrase-frame', 'correction-rule'
-]);
 export const ABSTAIN_TEXT = SYSTEM_NOTICE_TEXT;
 
 // Explicit arithmetic command. Pure numeric evaluator; no word knowledge.

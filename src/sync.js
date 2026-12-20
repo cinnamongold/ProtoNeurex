@@ -8,7 +8,7 @@ export const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_BnIUjD4vy8ouYfcw7VWjNg_z
 export const SYNC_AUTH_KEY = 'pnznext.sync.auth.v1';
 export const SYNC_META_KEY = 'pnznext.sync.meta.v1';
 export const SYNC_DEBOUNCE_MS = 3000;
-export const TOKEN_REFRESH_SKEW_MS = 60000;
+const TOKEN_REFRESH_SKEW_MS = 60000;
 
 const AUTH_REDIRECT_PARAMS = [
   'access_token', 'refresh_token', 'expires_at', 'expires_in', 'token_type', 'type',

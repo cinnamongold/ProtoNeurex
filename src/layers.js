@@ -34,7 +34,7 @@ export function normalizeLayerInput(text) {
   return cleanText(text, 600).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
-export function topicTokens(text) {
+function topicTokens(text) {
   const out = [];
   const seen = new Set();
   for (const w of words(text)) {
@@ -46,7 +46,7 @@ export function topicTokens(text) {
   return out;
 }
 
-export function topicKey(text) {
+function topicKey(text) {
   return topicTokens(text).join(' ');
 }
 
@@ -201,7 +201,7 @@ export function momentFrom({ now = new Date().toISOString(), prevText = '', user
   };
 }
 
-export function makeLayer({ input, text, when = '', moment, now = new Date().toISOString(), source = 'teach', createdAt = '', order = 0 } = {}) {
+function makeLayer({ input, text, when = '', moment, now = new Date().toISOString(), source = 'teach', createdAt = '', order = 0 } = {}) {
   const cleanInput = cleanText(input, 600);
   const inputKey = normalizeLayerInput(cleanInput);
   const cleanReply = cleanText(text, LAYER_BOUNDS.maxText);

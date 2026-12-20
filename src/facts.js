@@ -64,7 +64,7 @@ export function hasNegationCue(text) {
 
 // Remove a negation cue and its auxiliary so the existing positive statement
 // and question patterns can extract the underlying subject, relation and value.
-export function stripNegationCue(text) {
+function stripNegationCue(text) {
   let t = normalizeNegationText(text);
   t = t.replace(/\b(is|are|was|were|be|been|being|do|does|did|can|could|would|should|will|has|have|had)\s+(?:not|never)\b/gi, '$1');
   t = t.replace(/\b(?:not|never)\b\s*/gi, '');
@@ -127,7 +127,7 @@ function factClause(fact) {
   }
 }
 
-export function factStatement(fact) {
+function factStatement(fact) {
   const clause = factClause(fact);
   return clause.charAt(0).toUpperCase() + clause.slice(1) + '.';
 }
@@ -147,7 +147,6 @@ export function factConflictMessage(existing) {
 
 const NUMBER_WORD_RE = /^(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred|many|few|several)\b/i;
 const TIME_PERIOD_WORDS = ['season', 'month', 'day', 'year', 'time', 'hour', 'part of the day', 'morning', 'evening', 'night', 'noon'];
-const PLACE_WORDS = ['place', 'building', 'landmark', 'room', 'opening', 'piece of furniture', 'water', 'area', 'country', 'city', 'town', 'storage space', 'part of the room', 'part', 'surface', 'side'];
 
 // Closed-class prepositions used for a narrow typo rule: a misspelled
 // preposition before a determiner ("clouds abov the hill") must act as a
@@ -686,7 +685,7 @@ export function extractQuestionQueries(text) {
 // Parse a question that asks about a negative fact, such as "what is not
 // red?" or "which object is not a tool?". It returns the underlying relation,
 // excluded value and optional subject constraint; the answer is the subject.
-export function parseNegativeQuestion(text) {
+function parseNegativeQuestion(text) {
   const raw = surface(text);
   if (!raw || !isQuestionLike(raw) || !hasNegationCue(raw)) return null;
   const core = normalizeNegationText(raw)

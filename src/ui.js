@@ -2,7 +2,7 @@
 import { Brain } from './brain.js';
 import { BrainStorage, MemoryBackend, importBackup, SAVE_VERSION } from './persistence.js';
 import { parseGuidance, guidanceLineMask, formatGuidanceForDisplay } from './guidance.js';
-import { parseSeeds, messageLabel, isCorrectable, buildDiagnosticsReport, setLearningMenuOpen, composerSubmission, loadNotice } from './ui-helpers.js';
+import { parseSeeds, messageLabel, isCorrectable, buildDiagnosticsReport, setLearningMenuOpen, composerSubmission, loadNotice, capDiagnosticText, serializeDiagnosticsReport } from './ui-helpers.js';
 import { createSyncClient } from './sync.js';
 import { createFeaturePanel } from './feature-panel.js';
 import { CHANGELOG, formatChangelogDate, isChangelogUnread, readSeenChangelogId, markChangelogSeen } from './changelog.js';
@@ -73,7 +73,7 @@ let teachEditor, fixEditor;
 let noticeTimer = null;
 function notify(text, ms = 3200) {
   const el = $('notice');
-  el.textContent = text;
+  el.textContent = capDiagnosticText(text);
   el.hidden = false;
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { el.hidden = true; }, ms);
@@ -97,11 +97,11 @@ function plural(n, one, many = one + 's') {
 
 function updateStatus() {
   const s = brain.stats();
-  $('statusLine').textContent = s.experiences === 0
+  $('statusLine').textContent = capDiagnosticText(s.experiences === 0
     ? 'untrained · no learned language'
-    : plural(s.experiences, 'experience') + ' · ' + plural(s.corrections, 'fix', 'fixes') + ' · ' + plural(s.guideLines, 'guidance line');
+    : plural(s.experiences, 'experience') + ' · ' + plural(s.corrections, 'fix', 'fixes') + ' · ' + plural(s.guideLines, 'guidance line'));
   const st = $('storageLine');
-  if (st) st.textContent = 'Saved locally in this browser (schema v' + SAVE_VERSION + '). Vocabulary ' + s.vocabulary + ' tokens · ' + s.merges + ' learned subwords.';
+  if (st) st.textContent = capDiagnosticText('Saved locally in this browser (schema v' + SAVE_VERSION + '). Vocabulary ' + s.vocabulary + ' tokens · ' + s.merges + ' learned subwords.');
 }
 
 // ---------- Chat rendering --------------------------------------------------
@@ -369,9 +369,9 @@ $('fixSave').addEventListener('click', () => {
   try {
     const res = brain.fixAnswer({ messageId, text, scopeToPrevious: scope, when });
     if (!res.ok) {
-      $('fixInfo').textContent = res.reason === 'guidance-only'
+      $('fixInfo').textContent = capDiagnosticText(res.reason === 'guidance-only'
         ? 'Guidance lines were kept separate, but no corrected dialogue was given.'
-        : res.reason === 'empty-dialogue' ? 'Write the corrected answer first.' : 'This reply cannot be corrected (' + res.reason + ').';
+        : res.reason === 'empty-dialogue' ? 'Write the corrected answer first.' : 'This reply cannot be corrected (' + res.reason + ').');
       $('fixSave').disabled = false;
       return;
     }
@@ -382,7 +382,7 @@ $('fixSave').addEventListener('click', () => {
     }
     closeFix();
   } catch (err) {
-    $('fixInfo').textContent = 'Could not save: ' + err.message;
+    $('fixInfo').textContent = capDiagnosticText('Could not save: ' + err.message);
     $('fixSave').disabled = false;
   }
 });
@@ -406,10 +406,10 @@ $('teachSave').addEventListener('click', () => {
   const when = $('teachWhen') ? $('teachWhen').value.trim() : '';
   const res = brain.teach({ input, replyText, source: 'teach', when });
   if (!res.ok) {
-    $('teachInfo').textContent = (res.reason === 'fact-conflict' || res.reason === 'comparison-cycle' || res.reason === 'category-loop' || res.reason === 'category-conflict') ? res.message
+    $('teachInfo').textContent = capDiagnosticText((res.reason === 'fact-conflict' || res.reason === 'comparison-cycle' || res.reason === 'category-loop' || res.reason === 'category-conflict') ? res.message
       : res.reason === 'guidance-only'
         ? 'Guidance needs a dialogue reply. Nothing was learned.'
-        : res.reason === 'empty-dialogue' ? 'Write a reply before saving.' : 'Could not save: ' + res.reason;
+        : res.reason === 'empty-dialogue' ? 'Write a reply before saving.' : 'Could not save: ' + res.reason);
     return;
   }
   persist();
@@ -432,7 +432,7 @@ $('seedSave').addEventListener('click', () => {
     if (res.ok) learned++; else skipped++;
   }
   persist();
-  $('seedInfo').textContent = 'Learned ' + learned + ' example' + (learned === 1 ? '' : 's') + (skipped ? ', skipped ' + skipped : '') + (errors.length ? '. ' + errors[0] : '') + '.';
+  $('seedInfo').textContent = capDiagnosticText('Learned ' + learned + ' example' + (learned === 1 ? '' : 's') + (skipped ? ', skipped ' + skipped : '') + (errors.length ? '. ' + errors[0] : '') + '.');
   if (learned) notify('Seeds learned: ' + learned);
 });
 
@@ -643,7 +643,7 @@ $('neuralGain').addEventListener('input', () => { brain.setSetting('neuralGain',
 $('guidanceGain').addEventListener('input', () => { brain.setSetting('guidanceGain', $('guidanceGain').value); persist(); });
 $('saveNow').addEventListener('click', () => {
   const res = storage.save(brain.snapshot(), { force: true });
-  $('backupStatus').textContent = res.ok ? 'Saved locally (' + (res.current || 0) + ' development points).' : 'Save failed: ' + (res.error || res.reason);
+  $('backupStatus').textContent = capDiagnosticText(res.ok ? 'Saved locally (' + (res.current || 0) + ' development points).' : 'Save failed: ' + (res.error || res.reason));
   updateStatus();
 });
 
@@ -673,9 +673,9 @@ $('backupFile').addEventListener('change', async ev => {
     const existing = brain.snapshot();
     const guarded = storage.importText(text, existing);
     if (!guarded.ok) {
-      $('backupStatus').textContent = guarded.reason === 'less-developed'
+      $('backupStatus').textContent = capDiagnosticText(guarded.reason === 'less-developed'
         ? 'Import refused: the backup is less developed than the current brain (not overwritten).'
-        : 'Import refused: ' + (guarded.error || guarded.reason);
+        : 'Import refused: ' + (guarded.error || guarded.reason));
       notify('Import refused: ' + (guarded.reason === 'less-developed' ? 'less-developed save' : guarded.reason || 'invalid'));
       return;
     }
@@ -686,10 +686,10 @@ $('backupFile').addEventListener('change', async ev => {
     syncSettingsControls();
     if (featuresPanel) featuresPanel.paint();
     const steps = guarded.steps?.length ? ' · migrated: ' + guarded.steps.join(', ') : '';
-    $('backupStatus').textContent = 'Backup imported' + steps + (saved.ok ? ' and saved.' : ' (' + saved.reason + ').');
+    $('backupStatus').textContent = capDiagnosticText('Backup imported' + steps + (saved.ok ? ' and saved.' : ' (' + saved.reason + ').'));
     notify('Backup imported');
   } catch (err) {
-    $('backupStatus').textContent = 'Import failed; current brain unchanged. ' + err.message;
+    $('backupStatus').textContent = capDiagnosticText('Import failed; current brain unchanged. ' + err.message);
   }
 });
 $('exportDiagnostics').addEventListener('click', () => {
@@ -698,7 +698,7 @@ $('exportDiagnostics').addEventListener('click', () => {
     chat: brain.chat, includeChat: $('diagChat').checked, tokenizer: brain.tokenizer, experiences: brain.store.all()
   });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  download('protoneuronz-next-' + stamp + '.pnz', JSON.stringify(report, null, 1), 'application/json');
+  download('protoneuronz-next-' + stamp + '.pnz', serializeDiagnosticsReport(report), 'application/json');
   $('diagChat').checked = false;
   notify('Diagnostics exported');
 });
@@ -724,15 +724,15 @@ function renderAccount(stateArg) {
   $('accountSignedIn').hidden = !signedIn;
   $('checkEmailNote').hidden = state.status !== 'check-email';
   if (state.status === 'check-email' && state.pendingEmail) $('accountEmail').value = state.pendingEmail;
-  $('accountEmailLine').textContent = signedIn ? 'Signed in as ' + (state.email || 'your account') : '';
-  $('lastSyncLine').textContent = signedIn
+  $('accountEmailLine').textContent = capDiagnosticText(signedIn ? 'Signed in as ' + (state.email || 'your account') : '');
+  $('lastSyncLine').textContent = capDiagnosticText(signedIn
     ? (state.lastSyncAt ? 'Last sync: ' + formatSyncTime(state.lastSyncAt) + ' · revision ' + (state.revision || 0) : 'Not synced yet.')
-    : '';
-  $('syncDirectionLine').textContent = state.lastDirection
+    : '');
+  $('syncDirectionLine').textContent = capDiagnosticText(state.lastDirection
     ? 'Last sync: ' + (state.lastDirection === 'pull' ? 'loaded newer cloud state' : 'pushed local state') +
       (state.lastReason ? ' (' + String(state.lastReason).replace(/-/g, ' ') + ')' : '') + '.'
-    : '';
-  $('accountInfo').textContent = state.message || '';
+    : '');
+  $('accountInfo').textContent = capDiagnosticText(state.message || '');
   $('sendLink').disabled = !!state.busy;
   $('syncNow').disabled = !!state.busy || !signedIn;
   $('signOut').disabled = !signedIn;
@@ -805,6 +805,9 @@ function renderLab() {
       row.append(b, document.createTextNode(' ' + c.text + ' — ' + c.kind + ' · base ' + c.base + ' · neural ' + c.neural + ' · guidance ' + c.guidance + ' · rep ×' + c.repetition + (c.verbatim ? ' · verbatim' : '')));
       diag.append(row);
     }
+    const diagText = [...diag.children].map(el => el.textContent).join('\n');
+    const capped = capDiagnosticText(diagText);
+    if (capped !== diagText) diag.textContent = capped;
   }
   $('labInfo').textContent = '';
   if (document.activeElement?.id !== 'debugSeed') $('debugSeed').value = debugSeed === null ? '' : String(debugSeed);
@@ -823,18 +826,18 @@ $('debugSeed').addEventListener('input', () => {
 $('induceSubwords').addEventListener('click', () => {
   const created = brain.induceSubwords({ minFrequency: 3, maxMerges: 8 });
   persist();
-  $('labInfo').textContent = created.length
+  $('labInfo').textContent = capDiagnosticText(created.length
     ? 'New subwords: ' + created.map(c => '“' + c.text + '” (#' + c.id + ')').join(', ')
-    : 'No token pair reached the frequency threshold yet.';
+    : 'No token pair reached the frequency threshold yet.');
   renderLab();
-  $('labInfo').textContent = created.length ? 'New subwords: ' + created.map(c => '“' + c.text + '” (#' + c.id + ')').join(', ') : 'No token pair reached the frequency threshold yet.';
+  $('labInfo').textContent = capDiagnosticText(created.length ? 'New subwords: ' + created.map(c => '“' + c.text + '” (#' + c.id + ')').join(', ') : 'No token pair reached the frequency threshold yet.');
   scrollLabToStatus();
 });
 $('liveNeural').addEventListener('click', () => {
   brain.neural.step(12, { plastic: false });
   drawNeuronMap();
   showCell(selectedCell);
-  $('labInfo').textContent = 'Stepped 12 ticks. Spikes ' + brain.neural.spikes + ', activity energy ' + brain.neural.activityEnergy().toFixed(2) + '.';
+  $('labInfo').textContent = capDiagnosticText('Stepped 12 ticks. Spikes ' + brain.neural.spikes + ', activity energy ' + brain.neural.activityEnergy().toFixed(2) + '.');
   scrollLabToStatus();
 });
 function scrollLabToStatus() {
@@ -911,7 +914,7 @@ function drawNeuronMap() {
   ctx.fillStyle = '#c9c7d8';
   ctx.font = '11px system-ui';
   if (root) ctx.fillText('#' + selectedCell, Math.min(width - 30, root.x + 8), Math.max(12, root.y - 6));
-  $('mapScale').textContent = net.n + ' neurons · ' + Math.round(zoom * 100) + '%';
+  $('mapScale').textContent = capDiagnosticText(net.n + ' neurons · ' + Math.round(zoom * 100) + '%');
 }
 
 function showCell(id) {
@@ -926,12 +929,12 @@ function showCell(id) {
     if (Math.abs(w[id] || 0) > 0.05) words.push((brain.tokenizer.get(tokenId)?.text || '#' + tokenId) + ' ' + w[id].toFixed(2));
     if (words.length >= 5) break;
   }
-  $('cellInfo').textContent =
+  $('cellInfo').textContent = capDiagnosticText(
     '#' + id + ' · ' + info.role + ' · voltage ' + info.voltage.toFixed(3) + ' · trace ' + info.trace.toFixed(3) + ' · rate ' + info.rate.toFixed(4) + '\n' +
     'Outgoing (top): ' + (out || 'none') + '\n' +
     'Incoming (top): ' + (inc || 'none') + '\n' +
     'Readout weights: ' + (words.join(' · ') || 'none yet') + '\n' +
-    'The readout turns this activity into token scores during reply building.';
+    'The readout turns this activity into token scores during reply building.');
 }
 
 function pickCell(ev) {
@@ -1020,9 +1023,9 @@ function boot() {
   renderChat();
   updateStatus();
   updateChangelogDot();
-  $('storageLine').textContent = loaded.ok
+  $('storageLine').textContent = capDiagnosticText(loaded.ok
     ? 'Loaded saved brain (schema v' + SAVE_VERSION + ').'
-    : loaded.reason === 'corrupt' ? 'Saved brain was unreadable; starting fresh.' : 'Starting a fresh brain. Data stays in this browser.';
+    : loaded.reason === 'corrupt' ? 'Saved brain was unreadable; starting fresh.' : 'Starting a fresh brain. Data stays in this browser.');
   const loadMessage = loadNotice(loaded);
   if (loadMessage) notify(loadMessage, loaded.ok ? 3200 : 6000);
   const redirect = syncClient.handleAuthRedirect();

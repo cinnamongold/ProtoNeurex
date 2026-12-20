@@ -23,7 +23,7 @@ export const SCHEDULER_BOUNDS = Object.freeze({
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const round4 = v => +(Math.round((Number(v) || 0) * 10000) / 10000).toFixed(4);
 const int = v => Number.isInteger(v) && v >= 0 ? v : 0;
-export const SCHEDULER_STAGES = SCHEDULER_BOUNDS.stages;
+const SCHEDULER_STAGES = SCHEDULER_BOUNDS.stages;
 
 export function emptySchedulerState() {
   const stages = {};
@@ -55,7 +55,7 @@ function cloneState(state) {
   return clean;
 }
 
-export function schedulerStageUtility(state, { stage = 'retrieval', bounds = SCHEDULER_BOUNDS } = {}) {
+function schedulerStageUtility(state, { stage = 'retrieval', bounds = SCHEDULER_BOUNDS } = {}) {
   const b = { ...SCHEDULER_BOUNDS, ...bounds };
   const r = state?.stages?.[stage] || { runs: 0, successes: 0, failures: 0, totalMs: 0, totalWorkUnits: 0 };
   const n = int(r.successes) + int(r.failures);
