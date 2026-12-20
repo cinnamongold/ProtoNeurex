@@ -128,6 +128,38 @@ export function loadCorpus(path = DEFAULT_CORPUS) {
       }
     }
   }
+  if (raw.quantities !== undefined) {
+    if (!raw.quantities || typeof raw.quantities !== 'object' || !Array.isArray(raw.quantities.cases)) {
+      throw new Error('quantities section must be an object with cases');
+    }
+    for (const part of raw.quantities.cases) {
+      if (!part || typeof part.id !== 'string' || !Array.isArray(part.teach) || !Array.isArray(part.questions) || !part.questions.length) {
+        throw new Error('quantities case needs id, teach and questions arrays');
+      }
+      for (const row of part.teach) {
+        if (!row || typeof row.input !== 'string' || !row.input.trim() || typeof row.replyText !== 'string' || !row.replyText.trim()) {
+          throw new Error('quantities ' + part.id + ' teach row is incomplete');
+        }
+      }
+      for (const row of part.questions) {
+        if (!row || typeof row.text !== 'string' || !row.text.trim() || typeof row.expected !== 'string' || !row.expected.trim()) {
+          throw new Error('quantities ' + part.id + ' question is incomplete');
+        }
+      }
+    }
+    const traps = raw.quantities.traps;
+    if (!traps || !Array.isArray(traps.teach) || !Array.isArray(traps.questions)) {
+      throw new Error('quantities traps needs teach and questions arrays');
+    }
+    if (traps.attempts !== undefined && !Array.isArray(traps.attempts)) {
+      throw new Error('quantities trap attempts must be an array');
+    }
+    for (const row of traps.questions) {
+      if (!row || typeof row.text !== 'string' || !row.text.trim() || typeof row.expected !== 'string' || !row.expected.trim()) {
+        throw new Error('quantities trap question is incomplete');
+      }
+    }
+  }
   for (const fact of raw.facts) {
     if (!fact || typeof fact.id !== 'string' || !fact.id) throw new Error('fact id missing');
     if (seenIds.has(fact.id)) throw new Error('duplicate fact id: ' + fact.id);
@@ -442,6 +474,80 @@ export function evaluateCategory(corpus, { seed = 1337, brainSeed = 7 } = {}) {
   };
 }
 
+// Small fixed safe-quantity checks kept separate from the 120-fact split.
+export function evaluateQuantities(corpus, { seed = 1337, brainSeed = 7 } = {}) {
+  const section = corpus?.quantities;
+  if (!section) return null;
+  const rows = [];
+  const setupFailures = [];
+  const cases = [];
+  const askSnapshot = (snapshot, q) => {
+    const b = Brain.fromSave(JSON.parse(JSON.stringify(snapshot)));
+    b.chat = []; b.recentOutputs = [];
+    const msg = b.respond(q.text, { seed: brainSeed });
+    const reply = msg ? String(msg.text ?? '') : '';
+    const abstained = !!(msg && msg.kind === 'status' && (msg.abstained || msg.replyKind === 'unsupported-question'));
+    const refused = msg?.replyKind === 'quantity-refusal';
+    const expectsAbstain = q.expected === ABSTAIN_TEXT;
+    const correct = expectsAbstain
+      ? (abstained && isCorrect(reply, q.expected))
+      : (!abstained && isCorrect(reply, q.expected));
+    const wrong = !abstained && !correct;
+    return {
+      id: q.id || null, text: q.text, kind: q.kind || 'quantity', expected: q.expected, reply,
+      abstained, refused, correct, wrong, replyKind: msg?.replyKind || null,
+      working: msg?.quantityInference?.working || null,
+      values: msg?.quantityInference?.values || []
+    };
+  };
+  for (const part of section.cases) {
+    const brain = new Brain({ seed });
+    for (const row of part.teach) {
+      const res = brain.teach({ input: row.input, replyText: row.replyText, source: 'eval-quantity' });
+      if (!res.ok) setupFailures.push({ case: part.id, id: row.id || null, input: row.input, reason: res.reason || 'setup-failed', message: res.message || null });
+    }
+    const snapshot = JSON.parse(JSON.stringify(brain.snapshot()));
+    const caseRows = part.questions.map(q => ({ case: part.id, domain: part.domain || null, ...askSnapshot(snapshot, q) }));
+    rows.push(...caseRows);
+    cases.push({ id: part.id, domain: part.domain || null, ...summarize(caseRows), rows: caseRows });
+  }
+  const traps = section.traps;
+  const trapBrain = new Brain({ seed });
+  for (const row of traps.teach) {
+    const res = trapBrain.teach({ input: row.input, replyText: row.replyText, source: 'eval-quantity-trap' });
+    if (!res.ok) setupFailures.push({ case: 'traps', id: row.id || null, input: row.input, reason: res.reason || 'setup-failed', message: res.message || null });
+  }
+  const factsBefore = JSON.stringify(trapBrain.listFacts());
+  const trapSnapshot = JSON.parse(JSON.stringify(trapBrain.snapshot()));
+  const questionRows = traps.questions.map(q => ({ case: 'traps', domain: 'traps', ...askSnapshot(trapSnapshot, q) }));
+  const factsAfter = JSON.stringify(trapBrain.listFacts());
+  const storedUnchanged = factsBefore === factsAfter;
+  rows.push(...questionRows);
+  if (!storedUnchanged) {
+    rows.push({ id: 'quantity-stored-change', kind: 'stored-change', expected: 'stored facts unchanged', reply: 'stored facts changed', abstained: false, correct: false, wrong: true, replyKind: 'stored-change' });
+  }
+  const summary = summarize(rows);
+  const kinds = [...new Set(rows.map(r => r.kind))].sort();
+  const byKind = Object.fromEntries(kinds.map(kind => [kind, summarize(rows.filter(r => r.kind === kind))]));
+  return {
+    about: section.about || '',
+    ...summary,
+    setupFailures,
+    cases,
+    traps: {
+      questions: questionRows.length,
+      refused: questionRows.filter(r => r.refused).length,
+      correct: questionRows.filter(r => r.correct).length,
+      wrong: questionRows.filter(r => r.wrong).length,
+      storedUnchanged,
+      rows: questionRows
+    },
+    byKind,
+    rows,
+    failures: rows.filter(r => !r.correct)
+  };
+}
+
 export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 1337, brainSeed = 7, splitSeed = 0, verbose = false } = {}) {
   const { train, test } = splitFacts(corpus.facts, { testFraction, seed: splitSeed });
   const relationById = new Map(corpus.facts.map(f => [f.id, factRelation(f)]));
@@ -645,6 +751,7 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     polarity: evaluatePolarity(corpus, { seed, brainSeed }),
     reasoning: evaluateReasoning(corpus, { seed, brainSeed }),
     category: evaluateCategory(corpus, { seed, brainSeed }),
+    quantities: evaluateQuantities(corpus, { seed, brainSeed }),
     failures,
     exactTaughtFailures: teachRows.filter(r => !r.brainCorrect),
     sampleHeldOut: rows.slice(0, 12)
@@ -714,6 +821,12 @@ function summarizeMulti(reports, { seeds, testFraction, seed, brainSeed }) {
     add('category.wrong', r => r.category.wrong);
     add('category.traps.refused', r => r.category.traps.refused);
     add('category.traps.wrong', r => r.category.traps.wrong);
+  }
+  if (reports.every(r => r.quantities)) {
+    add('quantities.accuracy', r => r.quantities.accuracy);
+    add('quantities.wrong', r => r.quantities.wrong);
+    add('quantities.traps.correct', r => r.quantities.traps.correct);
+    add('quantities.traps.wrong', r => r.quantities.traps.wrong);
   }
   for (const kind of ['base', 'paraphrase', 'reordered', 'misspelling']) {
     for (const metric of ['accuracy', 'abstained', 'wrong', 'answered', 'answeredRate']) {
@@ -847,6 +960,17 @@ export function printReport(report) {
       console.log(`    ${kind.padEnd(20)} ${row.correct}/${row.total} ${pct(row.accuracy)} | abstained ${row.abstained} wrong ${row.wrong}`);
     }
     for (const f of cs.failures.slice(0, 12)) console.log(`    [${f.kind}] ${f.text} => got "${String(f.reply).replace(/\n/g, ' / ')}" want "${String(f.expected).replace(/\n/g, ' / ')}"`);
+  }
+  console.log('');
+  if (report.quantities) {
+    const qs = report.quantities, tr = qs.traps;
+    console.log('SAFE QUANTITY REASONING (separate section, not part of the 120-fact split)');
+    console.log(`  quantities ${qs.correct}/${qs.total} ${pct(qs.accuracy)} | abstained ${qs.abstained} wrong ${qs.wrong} | setup failures ${qs.setupFailures.length}`);
+    console.log(`  traps      answered ${tr.correct}/${tr.questions} | refused ${tr.refused} | wrong ${tr.wrong} | stored facts unchanged ${tr.storedUnchanged ? 'yes' : 'no'}`);
+    for (const [kind, row] of Object.entries(qs.byKind)) {
+      console.log(`    ${kind.padEnd(22)} ${row.correct}/${row.total} ${pct(row.accuracy)} | abstained ${row.abstained} wrong ${row.wrong}`);
+    }
+    for (const f of qs.failures.slice(0, 12)) console.log(`    [${f.kind}] ${f.text} => got "${String(f.reply).replace(/\n/g, ' / ')}" want "${String(f.expected).replace(/\n/g, ' / ')}"`);
   }
   console.log('');
   console.log('EXACT TAUGHT QUESTIONS (sanity check)');

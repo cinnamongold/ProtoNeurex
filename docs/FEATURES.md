@@ -23,7 +23,10 @@ Phase 18 snapshot `docs/features.phase18.json` keeps the same 41 feature-study e
 curve (13/13); `docs/eval.phase18.json` adds the separate safe-comparison reasoning section
 (37/37 correct, 0 wrong, both cycles refused, stored facts unchanged). Phase 19 snapshots
 `docs/features.phase19.json` and `docs/eval.phase19.json` add the separate safe-category section
-(36/36 correct, 0 wrong, all 3 traps refused, stored facts unchanged).
+(36/36 correct, 0 wrong, all 3 traps refused, stored facts unchanged). Phase 20 snapshots
+`docs/features.phase20.json` and `docs/eval.phase20.json` add the separate safe-quantities section
+(52/52 correct, 0 wrong, 8 expected abstentions, all 16 trap rows correct, 8 mixed-family refusals,
+stored facts unchanged).
 Earlier snapshots remain: `docs/features.phase14.json`, `docs/eval.phase14.json`,
 `docs/stress.phase14.json`, `docs/features.phase13.json`, `docs/eval.phase13.json`,
 `docs/stress.phase13.json`, `docs/features.phase12.json`, `docs/stress.phase12.json`,
@@ -679,7 +682,7 @@ factors; bounded/NaN/long-run checks pass (6,000 mixed updates/tick + 6,000 tick
 baseline). Limits: bounded proxy, hand-set constants, invented fixture, repeated duplicate teaches
 used as confirmations, coarse coverage gate, no continuous time, support counts stored examples
 not truth, no biological/clinical claim. `tests/chemistry.test.mjs` has 8 tests; full `npm test`
-is 483 tests. See `docs/AUDIT.md` for the Phase 11 release audit and the
+is 492 tests. See `docs/AUDIT.md` for the Phase 11 release audit and the
 current hard-to-spot failure audit, with the honest status table.
 
 ## Negative polarity and simple tense (flag 41, default on)
@@ -814,6 +817,47 @@ inference over time, inference across other relations, or guessing for unknown
 members and untaught properties. Category and property patterns are a fixed
 list, not learned.
 
+## Quantity reasoning (flag 44, default on)
+
+`quantityreasoning` is the third row in the **Reasoning** group of the Features
+panel. It parses taught statements with a written number and a unit, for
+example `the box weighs 5 kg`, `the plank is 2 m long`, `the jar holds 3 litres`,
+`the bag has 12 apples` and `the bottle weighs 750 g`. Each fact stores the
+subject, the written value, the unit, the family (`mass`, `length`, `volume` or
+`count`) and whether the amount is known. The live readout shows
+`on · N quantities` (or `off · 0 quantities`).
+
+Value questions answer with the stored value and unit, for example
+`The box weighs 5 kg.`, `The plank is 2 m long.`, `The jar holds 3 litres.` and
+`The bag has 12 apples.` Same-family comparison questions answer in either
+order, for example `The box is heavier than the jar: 5 kg is more than 2 kg.`
+Same-family differences and totals show their working in one short line, for
+example `The difference is 3 kg: 5 kg - 2 kg = 3 kg.` and
+`The total is 7 kg: 5 kg + 2 kg = 7 kg.` A `how many more` question answers only
+when both quantities are taught.
+
+Conversions are exact and stay inside one family: kg to g (1000), m to cm (100),
+m to km (1 km is 1000 m) and litres to ml (1000). A converted answer shows both
+units, for example `5 kg is 5000 g.` and `2 m is 200 cm.` Mixed-family
+questions refuse plainly instead of converting, for example
+`I cannot convert mass to volume.`, `I cannot compare mass with volume.` or
+`I cannot add mass and volume.` Count items never mix with mass, volume or
+another item noun. An unparseable amount (`a few`, `many`, `several`) is stored
+as an unknown quantity with no value, and questions about it abstain with the
+normal plain abstention text. Untaught subjects and unsupported questions also
+abstain. With the flag off, all quantity parsing, readout and answer paths are
+skipped, so earlier behaviour is restored exactly.
+
+Fixtures live only in `tests/quantities.test.mjs` and the separate `quantities`
+section of `data/eval-corpus.json`; no fixture question text appears in `src/`.
+Tests: 8 new quantity tests plus one eval corpus test.
+
+What is **not** modelled: any unit family other than mass, length, volume and
+count; any factor other than the listed ones; estimation, rounding,
+multiplication, percentages, averaging or unit mixing; arbitrary number words;
+and general arithmetic outside the facts support. Quantity and question
+patterns are a fixed list, not learned.
+
 ## Honest limitations and what remains weak
 
 - All held-out fixtures are small invented vocabularies. They show the mechanisms change behaviour
@@ -822,9 +866,10 @@ list, not learned.
   tokens, positional skeletons and n-grams; no parser, morphology, semantic role labelling,
   coreference or paraphrase robustness beyond fuzzy token similarity. Negation and simple tense
   are now handled only by the narrow `negativepolarity` fact-layer rules described above. Multi-fact inference is
-  limited to safe same-scale comparison chains under `transitivecomparison` and safe category links with nearest-category
-  properties under `categoryinference`; there are no general rules with `all` or `most`, no numbers, no multi-property
-  chaining beyond the shown chain, no inference over time and no inference across other relations.
+  limited to safe same-scale comparison chains under `transitivecomparison`, safe category links with nearest-category
+  properties under `categoryinference` and four-family quantities under `quantityreasoning`; there are no general rules
+  with `all` or `most`, no numbers outside taught quantity facts, no multi-property chaining beyond the shown chain,
+  no estimation, percentages, multiplication or averaging, no inference over time and no inference across other relations.
 - Thresholds (support floors, 0.5/0.45 cosine, 0.34 context similarity, 0.2 conflict resolution,
   gains, caps) were tuned on invented fixtures; they are documented heuristics, not subject
   knowledge, and larger corpora will need calibration.

@@ -56,6 +56,9 @@ import {
   parseCategoryStatement, parseCategoryQuestion, categoryLoop, categoryLoopMessage,
   categoryConflict, categoryConflictMessage, answerCategoryQuestion, categoryLinkCount
 } from './categories.js';
+import {
+  parseQuantityQuestion, answerQuantityQuestion, quantityCount
+} from './quantities.js';
 
 const MAX_CHAT = 150;
 const MAX_RECENT = 12;
@@ -2176,7 +2179,8 @@ export class Brain {
     this.factEntries = collectFacts(this.store, {
       negativePolarity: !!this.settings.features.negativepolarity,
       transitiveComparison: !!this.settings.features.transitivecomparison,
-      categoryInference: !!this.settings.features.categoryinference
+      categoryInference: !!this.settings.features.categoryinference,
+      quantityReasoning: !!this.settings.features.quantityreasoning
     });
     if (this.tokenizer && typeof this.tokenizer.setAutoSubwords === 'function') {
       this.tokenizer.setAutoSubwords(!!this.settings.features.subwordInduction);
@@ -2200,6 +2204,19 @@ export class Brain {
       propertyFacts: properties.length,
       members: new Set(links.map(f => f.subjectKey).filter(Boolean)).size,
       categories: new Set(links.map(f => f.objectKey).filter(Boolean)).size
+    };
+  }
+
+  quantitySummary() {
+    const active = !!this.settings.features.quantityreasoning;
+    const facts = active ? (this.factEntries || []).filter(f => f && f.relation === 'quantity' && f.quantityFamily) : [];
+    return {
+      mode: active ? 'quantity-reasoning' : 'off',
+      active,
+      quantities: quantityCount(facts),
+      known: facts.filter(f => f.quantityKnown).length,
+      unknown: facts.filter(f => !f.quantityKnown).length,
+      families: [...new Set(facts.map(f => f.quantityFamily))].sort()
     };
   }
 
@@ -2352,6 +2369,7 @@ export class Brain {
     const negativePolarity = !!this.settings.features.negativepolarity;
     const transitiveComparison = !!this.settings.features.transitivecomparison;
     const categoryInference = !!this.settings.features.categoryinference;
+    const quantityReasoning = !!this.settings.features.quantityreasoning;
     if (categoryInference) {
       const parsed = parseGuidance(replyText);
       const dialogue = parsed.dialogue.trim();
@@ -2395,7 +2413,7 @@ export class Brain {
     if (negativePolarity) {
       const parsed = parseGuidance(replyText);
       const dialogue = parsed.dialogue.trim();
-      const candidate = dialogue && input ? extractFactFromPair(input, dialogue, { negativePolarity: true, categoryInference }) : null;
+      const candidate = dialogue && input ? extractFactFromPair(input, dialogue, { negativePolarity: true, categoryInference, quantityReasoning }) : null;
       const conflict = candidate ? this._findFactConflict(candidate) : null;
       if (conflict) {
         return {
@@ -2405,7 +2423,7 @@ export class Brain {
         };
       }
     }
-    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity, transitiveComparison, categoryInference });
+    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity, transitiveComparison, categoryInference, quantityReasoning });
     if (!res.ok) return res;
     const chemistryOn = !!this.settings.features.neurochemistry;
     const chemistryNovelty = chemistryOn ? this._chemistryNoveltyShare(input) : 0;
@@ -2418,7 +2436,7 @@ export class Brain {
     // existing record's weight, so that case rebuilds from the store.
     if (!res.deduped) this.language.appendExperience(res.record);
     else this.rebuild();
-    this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison, categoryInference });
+    this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning });
     let chemistryEncoding = null, chemistryOutcome = null;
     if (chemistryOn) {
       chemistryEncoding = this._applyChemistryEncoding({ novelty: chemistryNovelty, source: res.deduped ? 'confirmation' : 'teach', turn: this.seq, at: now });
@@ -2676,6 +2694,63 @@ export class Brain {
     const schedulerPlan = this._planInference();
     const buildStart = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
     const chemistryTurn = this._tickChemistry({ turn: this.seq, at: now });
+    const quantityOn = !!this.settings.features.quantityreasoning;
+    if (quantityOn) {
+      const quantityQuestion = parseQuantityQuestion(raw);
+      if (quantityQuestion) {
+        const inferred = answerQuantityQuestion(this.factEntries, quantityQuestion);
+        if (inferred && inferred.status === 'answer') {
+          const quantityInference = {
+            type: quantityQuestion.type, inferred: true,
+            answer: inferred.answer || inferred.text,
+            values: inferred.values || [],
+            ...(inferred.working ? { working: inferred.working } : {}),
+            ...(inferred.converted ? { converted: inferred.converted } : {}),
+            ...(inferred.difference ? { difference: inferred.difference } : {}),
+            ...(inferred.total ? { total: inferred.total } : {}),
+            query: quantityQuestion.wording
+          };
+          const message = this._reply({
+            kind: 'generated', subtype: 'quantity-inference', text: inferred.text, at: now,
+            replyKind: 'quantity-inference', provenance: inferred.recordIds || [],
+            quantityInference
+          });
+          this.lastDiagnostics = {
+            turn: this.seq, seed: useSeed, status: 'ok', candidates: [],
+            facts: this.factSummary(), factMatches: [], quantityInference
+          };
+          return message;
+        }
+        if (inferred && inferred.status === 'refuse') {
+          const quantityInference = {
+            type: quantityQuestion.type, refused: true, reason: inferred.reason,
+            query: quantityQuestion.wording
+          };
+          const message = this._reply({
+            kind: 'status', text: inferred.text, at: now, replyKind: 'quantity-refusal', refused: true,
+            quantityInference
+          });
+          this.lastDiagnostics = {
+            turn: this.seq, seed: useSeed, status: 'refused', statusText: inferred.text,
+            candidates: [], facts: this.factSummary(), factMatches: [], quantityInference,
+            abstention: { abstain: false, reason: inferred.reason || 'quantity-refusal', support: null, queries: [] }
+          };
+          return message;
+        }
+        if (inferred?.reason !== 'no-quantity-data') {
+          const message = this._reply({
+            kind: 'status', text: ABSTAIN_TEXT, at: now, replyKind: 'unsupported-question',
+            abstained: true, factQuery: null
+          });
+          this.lastDiagnostics = {
+            turn: this.seq, seed: useSeed, status: 'abstained', statusText: ABSTAIN_TEXT,
+            candidates: [], facts: this.factSummary(), factMatches: [],
+            abstention: { abstain: true, reason: inferred?.reason || 'quantity-abstain', support: null, queries: [] }
+          };
+          return message;
+        }
+      }
+    }
     const transitiveOn = !!this.settings.features.transitivecomparison;
     if (transitiveOn) {
       const comparisonQuestion = parseComparisonQuestion(raw);
@@ -3157,7 +3232,8 @@ export class Brain {
       now,
       negativePolarity: !!this.settings.features.negativepolarity,
       transitiveComparison: !!this.settings.features.transitivecomparison,
-      categoryInference: !!this.settings.features.categoryinference
+      categoryInference: !!this.settings.features.categoryinference,
+      quantityReasoning: !!this.settings.features.quantityreasoning
     });
     if (!res.ok) return res;
     if (!res.changed) return { ok: true, changed: false, record: res.record };

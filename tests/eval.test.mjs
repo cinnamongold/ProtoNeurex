@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import {
-  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, evaluateCategory, hashFactId, DEFAULT_CORPUS
+  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, evaluateCategory, evaluateQuantities, hashFactId, DEFAULT_CORPUS
 } from '../scripts/eval.mjs';
 
 const toyCorpus = {
@@ -259,6 +259,47 @@ test('repo corpus has a separate safe category section with 30+ questions and tr
   }
   for (const q of corpus.category.traps.questions) assert.equal(src.includes(q.text), false, 'category trap question stays out of src: ' + q.text);
   for (const q of corpus.category.traps.attempts) assert.equal(src.includes(q.input), false, 'category trap statement stays out of src: ' + q.input);
+});
+
+test('repo corpus has a separate safe quantities section with 30+ questions and traps and no source copies', () => {
+  const corpus = loadCorpus(DEFAULT_CORPUS);
+  assert.ok(corpus.quantities, 'quantities section exists');
+  const caseQuestions = corpus.quantities.cases.flatMap(part => part.questions);
+  assert.ok(caseQuestions.length >= 30, 'about 30 quantity questions');
+  assert.ok(corpus.quantities.cases.length >= 4, 'several quantity cases');
+  assert.ok(corpus.quantities.traps.questions.length >= 6, 'mixed-family, unparseable and untaught traps exist');
+  assert.ok(caseQuestions.some(q => q.kind === 'value'), 'value question exists');
+  assert.ok(caseQuestions.some(q => q.kind === 'convert'), 'conversion question exists');
+  assert.ok(caseQuestions.some(q => q.kind === 'difference'), 'difference question exists');
+  assert.ok(caseQuestions.some(q => q.kind === 'how-many-more'), 'how many more question exists');
+  assert.ok(corpus.quantities.traps.questions.some(q => q.kind === 'trap-mixed-convert'), 'mixed conversion trap exists');
+  assert.ok(corpus.quantities.traps.questions.some(q => q.kind === 'trap-unparseable'), 'unparseable trap exists');
+  assert.ok(corpus.quantities.traps.questions.some(q => q.kind === 'trap-untaught'), 'untaught trap exists');
+  assert.ok(corpus.facts.length === 120, 'original fact split is unchanged');
+  const report = evaluateQuantities(corpus, { seed: 1337, brainSeed: 7 });
+  assert.equal(report.setupFailures.length, 0);
+  assert.equal(report.total, 52);
+  assert.equal(report.correct, 52);
+  assert.equal(report.wrong, 0);
+  assert.equal(report.abstained, 8);
+  assert.equal(report.traps.questions, 16);
+  assert.equal(report.traps.correct, 16);
+  assert.equal(report.traps.refused, 8);
+  assert.equal(report.traps.wrong, 0);
+  assert.equal(report.traps.storedUnchanged, true);
+  for (const kind of ['value', 'compare', 'compare-reverse', 'convert', 'difference', 'how-many-more', 'total', 'trap-mixed-convert', 'trap-mixed-compare', 'trap-mixed-total', 'trap-unparseable', 'trap-untaught']) {
+    assert.ok(report.byKind[kind] && report.byKind[kind].total > 0, 'quantity kind covered: ' + kind);
+    assert.equal(report.byKind[kind].wrong, 0, 'quantity kind has no wrong answers: ' + kind);
+  }
+  const src = readdirSync(new URL('../src/', import.meta.url))
+    .filter(f => f.endsWith('.js'))
+    .map(f => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8')).join('\n');
+  for (const q of caseQuestions) assert.equal(src.includes(q.text), false, 'quantity question stays out of src: ' + q.text);
+  for (const part of corpus.quantities.cases) {
+    for (const row of part.teach) assert.equal(src.includes(row.input), false, 'quantity teach statement stays out of src: ' + row.input);
+  }
+  for (const q of corpus.quantities.traps.questions) assert.equal(src.includes(q.text), false, 'quantity trap question stays out of src: ' + q.text);
+  for (const row of corpus.quantities.traps.teach) assert.equal(src.includes(row.input), false, 'quantity trap statement stays out of src: ' + row.input);
 });
 
 test('corpus validator rejects missing files, empty facts and duplicate questions', () => {

@@ -3474,5 +3474,429 @@
         }
       ]
     }
+  },
+  "quantities": {
+    "about": "Separate safe quantity checks: taught values, same-family conversion, comparisons, differences and totals, plus mixed-family, unparseable and untaught traps. Never part of the 120-fact split.",
+    "cases": [
+      {
+        "id": "mass",
+        "domain": "mass",
+        "teach": [
+          {
+            "input": "the box weighs 5 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar weighs 2 kg",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "qty-m1",
+            "kind": "value",
+            "text": "how much does the box weigh?",
+            "expected": "The box weighs 5 kg."
+          },
+          {
+            "id": "qty-m2",
+            "kind": "compare",
+            "text": "which is heavier, the box or the jar?",
+            "expected": "The box is heavier than the jar: 5 kg is more than 2 kg."
+          },
+          {
+            "id": "qty-m3",
+            "kind": "compare-reverse",
+            "text": "which is heavier, the jar or the box?",
+            "expected": "The box is heavier than the jar: 5 kg is more than 2 kg."
+          },
+          {
+            "id": "qty-m4",
+            "kind": "compare-lighter",
+            "text": "which is lighter, the box or the jar?",
+            "expected": "The jar is lighter than the box: 2 kg is less than 5 kg."
+          },
+          {
+            "id": "qty-m5",
+            "kind": "difference",
+            "text": "what is the difference in weight between the box and the jar?",
+            "expected": "The difference is 3 kg: 5 kg - 2 kg = 3 kg."
+          },
+          {
+            "id": "qty-m6",
+            "kind": "how-many-more",
+            "text": "how much heavier is the box than the jar?",
+            "expected": "The box is 3 kg heavier than the jar: 5 kg - 2 kg = 3 kg."
+          },
+          {
+            "id": "qty-m7",
+            "kind": "total",
+            "text": "what is the total weight of the box and the jar?",
+            "expected": "The total is 7 kg: 5 kg + 2 kg = 7 kg."
+          },
+          {
+            "id": "qty-m8",
+            "kind": "total",
+            "text": "what is the total of the box and the jar?",
+            "expected": "The total is 7 kg: 5 kg + 2 kg = 7 kg."
+          }
+        ]
+      },
+      {
+        "id": "length",
+        "domain": "length",
+        "teach": [
+          {
+            "input": "the plank is 2 m long",
+            "replyText": "noted"
+          },
+          {
+            "input": "the rope is 150 cm long",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "qty-l1",
+            "kind": "value",
+            "text": "how long is the plank?",
+            "expected": "The plank is 2 m long."
+          },
+          {
+            "id": "qty-l2",
+            "kind": "compare",
+            "text": "which is longer, the plank or the rope?",
+            "expected": "The plank is longer than the rope: 2 m is more than 150 cm."
+          },
+          {
+            "id": "qty-l3",
+            "kind": "compare-shorter",
+            "text": "which is shorter, the plank or the rope?",
+            "expected": "The rope is shorter than the plank: 150 cm is less than 2 m."
+          },
+          {
+            "id": "qty-l4",
+            "kind": "difference",
+            "text": "what is the difference in length between the plank and the rope?",
+            "expected": "The difference is 0.5 m: 2 m - 150 cm = 0.5 m."
+          },
+          {
+            "id": "qty-l5",
+            "kind": "total",
+            "text": "what is the total length of the plank and the rope?",
+            "expected": "The total is 3.5 m: 2 m + 150 cm = 3.5 m."
+          },
+          {
+            "id": "qty-l6",
+            "kind": "convert",
+            "text": "how many cm are in 2 m?",
+            "expected": "2 m is 200 cm."
+          },
+          {
+            "id": "qty-l7",
+            "kind": "convert",
+            "text": "how many m are in 150 cm?",
+            "expected": "150 cm is 1.5 m."
+          },
+          {
+            "id": "qty-l8",
+            "kind": "convert-subject",
+            "text": "how many cm long is the plank?",
+            "expected": "2 m is 200 cm."
+          }
+        ]
+      },
+      {
+        "id": "volume",
+        "domain": "volume",
+        "teach": [
+          {
+            "input": "the jar holds 3 litres",
+            "replyText": "noted"
+          },
+          {
+            "input": "the bottle holds 750 ml",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "qty-v1",
+            "kind": "value",
+            "text": "how much does the jar hold?",
+            "expected": "The jar holds 3 litres."
+          },
+          {
+            "id": "qty-v2",
+            "kind": "value",
+            "text": "how much does the bottle hold?",
+            "expected": "The bottle holds 750 ml."
+          },
+          {
+            "id": "qty-v3",
+            "kind": "compare",
+            "text": "which holds more, the jar or the bottle?",
+            "expected": "The jar holds more than the bottle: 3 litres is more than 750 ml."
+          },
+          {
+            "id": "qty-v4",
+            "kind": "compare-less",
+            "text": "which holds less, the jar or the bottle?",
+            "expected": "The bottle holds less than the jar: 750 ml is less than 3 litres."
+          },
+          {
+            "id": "qty-v5",
+            "kind": "difference",
+            "text": "how much more does the jar hold than the bottle?",
+            "expected": "The jar holds 2.25 litres more than the bottle: 3 litres - 750 ml = 2.25 litres."
+          },
+          {
+            "id": "qty-v6",
+            "kind": "total",
+            "text": "what is the total volume of the jar and the bottle?",
+            "expected": "The total is 3.75 litres: 3 litres + 750 ml = 3.75 litres."
+          },
+          {
+            "id": "qty-v7",
+            "kind": "convert",
+            "text": "how many ml are in 3 litres?",
+            "expected": "3 litres is 3000 ml."
+          }
+        ]
+      },
+      {
+        "id": "count",
+        "domain": "count",
+        "teach": [
+          {
+            "input": "the bag has 12 apples",
+            "replyText": "noted"
+          },
+          {
+            "input": "the basket has 5 apples",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "qty-c1",
+            "kind": "value",
+            "text": "how many apples are in the bag?",
+            "expected": "The bag has 12 apples."
+          },
+          {
+            "id": "qty-c2",
+            "kind": "value",
+            "text": "how many apples does the basket have?",
+            "expected": "The basket has 5 apples."
+          },
+          {
+            "id": "qty-c3",
+            "kind": "compare",
+            "text": "which has more apples, the bag or the basket?",
+            "expected": "The bag has more apples than the basket: 12 apples is more than 5 apples."
+          },
+          {
+            "id": "qty-c4",
+            "kind": "compare-fewer",
+            "text": "which has fewer apples, the bag or the basket?",
+            "expected": "The basket has fewer apples than the bag: 5 apples is less than 12 apples."
+          },
+          {
+            "id": "qty-c5",
+            "kind": "how-many-more",
+            "text": "how many more apples does the bag have than the basket?",
+            "expected": "The bag has 7 more apples than the basket: 12 apples - 5 apples = 7 apples."
+          },
+          {
+            "id": "qty-c6",
+            "kind": "total",
+            "text": "what is the total number of apples in the bag and the basket?",
+            "expected": "The total is 17 apples: 12 apples + 5 apples = 17 apples."
+          },
+          {
+            "id": "qty-c7",
+            "kind": "total",
+            "text": "how many apples do the bag and the basket have altogether?",
+            "expected": "The total is 17 apples: 12 apples + 5 apples = 17 apples."
+          },
+          {
+            "id": "qty-c8",
+            "kind": "difference",
+            "text": "what is the difference between the bag and the basket?",
+            "expected": "The difference is 7 apples: 12 apples - 5 apples = 7 apples."
+          }
+        ]
+      },
+      {
+        "id": "units",
+        "domain": "conversion",
+        "teach": [
+          {
+            "input": "the box weighs 5 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the plank is 2 m long",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar holds 3 litres",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "qty-u1",
+            "kind": "convert",
+            "text": "how many g are in 5 kg?",
+            "expected": "5 kg is 5000 g."
+          },
+          {
+            "id": "qty-u2",
+            "kind": "convert",
+            "text": "how many cm are in 2 m?",
+            "expected": "2 m is 200 cm."
+          },
+          {
+            "id": "qty-u3",
+            "kind": "convert",
+            "text": "how many ml are in 3 litres?",
+            "expected": "3 litres is 3000 ml."
+          },
+          {
+            "id": "qty-u4",
+            "kind": "convert",
+            "text": "how many km are in 2000 m?",
+            "expected": "2000 m is 2 km."
+          },
+          {
+            "id": "qty-u5",
+            "kind": "convert",
+            "text": "convert 750 g to kg",
+            "expected": "750 g is 0.75 kg."
+          }
+        ]
+      }
+    ],
+    "traps": {
+      "teach": [
+        {
+          "input": "the box weighs 5 kg",
+          "replyText": "noted"
+        },
+        {
+          "input": "the bottle holds 3 litres",
+          "replyText": "noted"
+        },
+        {
+          "input": "the bag has 12 apples",
+          "replyText": "noted"
+        },
+        {
+          "input": "the sack weighs a few kg",
+          "replyText": "noted"
+        }
+      ],
+      "attempts": [],
+      "questions": [
+        {
+          "id": "qty-t1",
+          "kind": "trap-mixed-convert",
+          "text": "how many litres are in 5 kg?",
+          "expected": "I cannot convert mass to volume."
+        },
+        {
+          "id": "qty-t2",
+          "kind": "trap-mixed-convert",
+          "text": "how many kg are in 3 litres?",
+          "expected": "I cannot convert volume to mass."
+        },
+        {
+          "id": "qty-t3",
+          "kind": "trap-mixed-convert",
+          "text": "how many kg are in 12 apples?",
+          "expected": "I cannot convert count to mass."
+        },
+        {
+          "id": "qty-t4",
+          "kind": "trap-mixed-compare",
+          "text": "which is heavier, the box or the bottle?",
+          "expected": "I cannot compare mass with volume."
+        },
+        {
+          "id": "qty-t5",
+          "kind": "trap-mixed-difference",
+          "text": "what is the difference in weight between the box and the bottle?",
+          "expected": "I cannot compare mass with volume."
+        },
+        {
+          "id": "qty-t6",
+          "kind": "trap-mixed-total",
+          "text": "what is the total of 5 kg and 3 litres?",
+          "expected": "I cannot add mass and volume."
+        },
+        {
+          "id": "qty-t7",
+          "kind": "trap-mixed-count",
+          "text": "what is the difference between the bag and the box?",
+          "expected": "I cannot compare count with mass."
+        },
+        {
+          "id": "qty-t8",
+          "kind": "trap-mixed-count",
+          "text": "what is the total of the bag and the box?",
+          "expected": "I cannot add count and mass."
+        },
+        {
+          "id": "qty-t9",
+          "kind": "trap-unparseable",
+          "text": "how much does the sack weigh?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "qty-t10",
+          "kind": "trap-unparseable",
+          "text": "which is heavier, the sack or the box?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "qty-t11",
+          "kind": "trap-unparseable",
+          "text": "how many g does the sack weigh?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "qty-t12",
+          "kind": "trap-untaught",
+          "text": "how much does the cart weigh?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "qty-t13",
+          "kind": "trap-untaught",
+          "text": "what is the total weight of the box and the cart?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "qty-t14",
+          "kind": "trap-unsupported",
+          "text": "what is 5 kg times 2?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "qty-t15",
+          "kind": "trap-unsupported",
+          "text": "what is 5 kg as a percentage of 2 kg?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "qty-t16",
+          "kind": "trap-unsupported",
+          "text": "what is the average weight of the box and the jar?",
+          "expected": "I do not know that yet. Please teach me."
+        }
+      ]
+    }
   }
 }

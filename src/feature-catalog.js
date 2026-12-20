@@ -91,7 +91,8 @@ export const FEATURE_GROUPS = Object.freeze([
     title: 'Reasoning',
     items: [
       { key: 'transitivecomparison', number: '42', name: 'Transitive comparison', description: 'Infers safe comparison chains on one scale and shows the chain it used.' },
-      { key: 'categoryinference', number: '43', name: 'Category inference', description: 'Infers safe category links and category properties and shows the chain it used.' }
+      { key: 'categoryinference', number: '43', name: 'Category inference', description: 'Infers safe category links and category properties and shows the chain it used.' },
+      { key: 'quantityreasoning', number: '44', name: 'Quantity reasoning', description: 'Handles taught numbers with units, same-family conversion and safe sums or differences.' }
     ]
   },
   {
@@ -169,6 +170,11 @@ export function featureReadout(brain, key) {
     const summary = brain.categorySummary ? brain.categorySummary() : { categoryLinks: 0 };
     return (brain.settings.features.categoryinference ? 'on' : 'off') + ' · ' + summary.categoryLinks + ' category ' +
       (summary.categoryLinks === 1 ? 'link' : 'links');
+  }
+  if (key === 'quantityreasoning') {
+    const summary = brain.quantitySummary ? brain.quantitySummary() : { quantities: 0 };
+    return (brain.settings.features.quantityreasoning ? 'on' : 'off') + ' · ' + summary.quantities + ' ' +
+      (summary.quantities === 1 ? 'quantity' : 'quantities');
   }
   if (key === 'neurochemistry') {
     const summary = brain.chemistrySummary();

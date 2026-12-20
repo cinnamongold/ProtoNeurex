@@ -1,9 +1,9 @@
 # Model and Learning Notes
 
 This file describes what the brain stores, how a reply is built, and which parts
-changed in the declarative-fact, polarity, comparison and category phases.
-Numbers come from the offline evaluation in `docs/EVAL.md` and
-`docs/eval.phase19.json`.
+changed in the declarative-fact, polarity, comparison, category and quantity
+phases. Numbers come from the offline evaluation in `docs/EVAL.md` and
+`docs/eval.phase20.json`.
 
 ## What the model is
 
@@ -121,13 +121,13 @@ spread is max minus min. Strict normalized exact match.
 | Test wording | Brain mean | Majority | Echo | Brain abstained | Brain wrong |
 |---|---:|---:|---:|---:|---:|
 | Paraphrase (120) | 120/120 (100.0% ± 0.0) | 9/120 (7.5%) | 0/120 (0.0%) | 0 | 0 |
-| Reordered (60) | 56/60 (93.3% ± 0.0) | 4/60 (6.7%) | 0/60 (0.0%) | 4 | 0 |
-| Misspelling (60) | 49/60 (81.7% ± 0.0) | 5/60 (8.3%) | 0/60 (0.0%) | 11 | 0 |
-| All non-base (240) | 225/240 (93.8% ± 0.0) | 18/240 (7.5%) | 0/240 (0.0%) | 15 | 0 |
+| Reordered (60) | 57/60 (95.0% ± 0.0) | 4/60 (6.7%) | 0/60 (0.0%) | 3 | 0 |
+| Misspelling (60) | 58/60 (96.7% ± 0.0) | 5/60 (8.3%) | 0/60 (0.0%) | 2 | 0 |
+| All non-base (240) | 235/240 (97.9% ± 0.0) | 18/240 (7.5%) | 0/240 (0.0%) | 5 | 0 |
 
 Base wording sanity check: 120/120 (100.0%) exact taught. All 13 relation
 types that occur in the corpus came up in the wording split and all 13 were
-answered at least once; overall 225/240 answered and 0 wrong.
+answered at least once; overall 235/240 answered and 0 wrong.
 
 ### Unseen facts (all wordings of 36 facts held out)
 
@@ -267,6 +267,44 @@ recognized category patterns and question shapes are a fixed set, not learned.
 With the flag off, category statements fall back to the older plain property
 behavior and all category inference, readout and refusal checks are skipped.
 
+## Safe quantity reasoning
+
+When the `quantityreasoning` flag is on (default on), `src/quantities.js`
+parses taught statements with a number and a unit. It stores one `quantity`
+fact with the subject, the written value, the unit, one of four families
+(`mass`, `length`, `volume`, `count`) and whether the amount is known. Examples
+are `the box weighs 5 kg`, `the plank is 2 m long`, `the jar holds 3 litres`,
+`the bag has 12 apples` and `the bottle weighs 750 g`. A word amount such as
+`a few`, `many` or `several` is stored as an unknown quantity with no value;
+questions about it abstain with the normal abstention text.
+
+Value questions return the stored value with its unit, for example
+`The box weighs 5 kg.` `The plank is 2 m long.` `The jar holds 3 litres.`
+`The bag has 12 apples.` Same-family comparisons answer in either order, for
+example `The box is heavier than the jar: 5 kg is more than 2 kg.` A
+same-family difference or total shows its working in one line, for example
+`The difference is 3 kg: 5 kg - 2 kg = 3 kg.` and
+`The total is 7 kg: 5 kg + 2 kg = 7 kg.` A `how many more` question answers only
+when both quantities are taught.
+
+Conversion is exact and stays inside one family only. The only factors are
+kg to g (1000), m to cm (100), m to km (1 km is 1000 m) and litres to ml
+(1000). A conversion shows both units, for example `5 kg is 5000 g.` and
+`2 m is 200 cm.` A mixed-family conversion, comparison, difference or total is
+refused plainly, for example `I cannot convert mass to volume.`,
+`I cannot compare mass with volume.` or `I cannot add mass and volume.`
+Count items never mix with another family or with another item noun. A nearest
+same-family pair is used only when the facts support it; untaught subjects and
+unsupported questions abstain.
+
+The honest limits: only the four unit families listed are modelled, and only
+the factors listed are used. There is no estimation, rounding, multiplication,
+percentage, averaging or inference outside the named patterns. Count is not
+converted to any other unit. Amount parsing accepts written digits or explicit
+unknown words, not arbitrary number words or derived measurements. With the
+flag off, quantity statements and questions fall back to the earlier parser and
+reply path, so earlier behaviour is restored exactly.
+
 ## Honest weaknesses and next fixes
 
 1. **Fifteen wording abstentions remain.** Four reordered forms omit the
@@ -276,13 +314,15 @@ behavior and all category inference, readout and refusal checks are skipped.
    exact match; that prevents different short words from mapping onto each
    other but leaves the short-token misspellings unresolved.
 3. **Narrow multi-fact inference only.** The fact schema has one subject, one
-   relation and one object, plus polarity, comparison and category metadata.
-   The only multi-fact inference is safe same-scale comparison chains and safe
-   category links with nearest-category properties. There are no general rules
-   with `all` or `most`, no inference across time, no numbers, no multi-property
-   chaining beyond the shown chain, and no inference combining these with other
-   relation types. Negation, simple tense, comparison and category inference
-   cover only the narrow patterns described above.
+   relation and one object, plus polarity, comparison, category and quantity
+   metadata. The only multi-fact inference is safe same-scale comparison
+   chains, safe category links with nearest-category properties and four-family
+   quantities. There are no general rules with `all` or `most`, no inference
+   across time, no numbers outside taught quantity facts, no estimation,
+   multiplication, percentages or averaging, no multi-property chaining beyond
+   the shown chain, and no inference combining these with other relation types.
+   Negation, simple tense, comparison, category and quantity inference cover
+   only the narrow patterns described above.
 4. **Wording split has zero spread.** All 120 facts are taught in that split;
    repeated runs produced the same wording counts.
 5. **Small corpus and single-word answers.** Per-relation held-out counts are

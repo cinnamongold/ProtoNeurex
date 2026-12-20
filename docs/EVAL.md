@@ -58,12 +58,25 @@ unchanged and untaught properties still abstain. Expected non-abstaining answers
 include the chain line or the member-own-fact line. None of the category
 question or teaching text appears in `src/`.
 
+The file also has a separate top-level `quantities` section for safe quantity
+reasoning. It is not part of the 120-fact split and does not change the 360
+original questions. It has five cases (mass, length, volume, count and units)
+with **36 questions**: value, same-family comparison and reverse, conversion,
+subject conversion, difference, how-many-more and total forms. A separate
+`traps` part teaches known quantities and one unparseable amount, then asks
+**16 trap questions**: 8 mixed-family refusal cases (conversion, comparison,
+difference, total and count mixing) and 8 expected abstentions (unparseable
+ amounts, untaught subjects and unsupported multiplication, percentage or
+averaging). Expected non-abstaining answers include the stored value, the
+converted value with both units, or the working line. None of the quantities
+question or teaching text appears in `src/`.
+
 ## Protocol
 
 Run with:
 
 ```sh
-node scripts/eval.mjs --out docs/eval.phase19.json
+node scripts/eval.mjs --out docs/eval.phase20.json
 ```
 
 The eval runs **three fact-level splits**, with split seeds `0`, `1` and `2`
@@ -123,9 +136,10 @@ held-out score.
 ## Results
 
 All numbers below are **mean over three fact-level splits (seeds 0, 1, 2);
-spread is max minus min in percentage points**. `docs/eval.phase19.json` has the
-current per-seed rows, aggregate values and the separate `polarity`, `reasoning`
-and `category` sections;
+spread is max minus min in percentage points**. `docs/eval.phase20.json` has the
+current per-seed rows, aggregate values and the separate `polarity`, `reasoning`,
+`category` and `quantities` sections; `docs/eval.phase19.json` keeps the earlier
+category baseline;
 `docs/eval.phase16.json` keeps the earlier 120-fact baseline (235/240 wording);
 `docs/eval.phase15.json` keeps the 225/240 baseline before that.
 
@@ -221,6 +235,18 @@ zero wrong answers. All 3 traps are refused with the expected plain messages
 (2 loops including a self loop, 1 conflicting category) and the stored facts
 stay unchanged. Setup failures are 0. All 120-fact numbers, the negation/tense
 numbers and the comparison reasoning numbers are unchanged.
+
+### Safe quantity reasoning (separate section)
+
+These checks use a fresh brain for each case taught only the small setup list
+in the `quantities` section. They are reported outside the 120-fact split. All
+52 scored rows (36 case questions and 16 trap questions) are correct in the
+primary run: 8 rows are expected abstentions (unparseable amounts, untaught
+subjects and unsupported operations), 8 trap rows are plain mixed-family
+refusals and the rest are supported answers. Wrong answers are 0 and setup
+failures are 0. All question kinds have zero wrong answers, and the trap facts
+stay unchanged. All 120-fact numbers, the negation/tense numbers, the
+comparison reasoning numbers and the category numbers are unchanged.
 
 ### Per-relation coverage (primary split, wording held out)
 
@@ -341,11 +367,12 @@ New tests in `tests/generalization.test.mjs` cover every rule with positive
 cases and negative guards: the `suop` tie must abstain, a 2-letter typo must
 not match, a 3-letter substitution must not match, omitted subjects must stay
 abstained, and normal words such as `oven`, `wall` and `glass` must not be
-changed. `docs/eval.phase19.json` is the current output and includes the separate
-`reasoning` and `category` sections. The comparison section adds 34 scale-case
-questions and three cycle trap rows; the category section adds 31 case
-questions, three refusal traps and two post-trap questions. Neither changes the
-120-fact split.
+changed. `docs/eval.phase20.json` is the current output and includes the separate
+`reasoning`, `category` and `quantities` sections. The comparison section adds
+34 scale-case questions and three cycle trap rows; the category section adds 31
+case questions, three refusal traps and two post-trap questions; the quantities
+section adds 36 case questions and 16 trap questions. None changes the 120-fact
+split.
 
 ## Honest weaknesses
 
@@ -367,13 +394,15 @@ questions, three refusal traps and two post-trap questions. Neither changes the
    vary (for example `time` has 9-18 questions). Wrong answers stay zero in
    every split, but per-relation held-out rates have small denominators.
 5. **Narrow multi-fact scope.** The fact schema has one subject, one relation
-   and one object, plus polarity, comparison and category metadata. Multi-fact
-   inference is limited to safe same-scale comparison chains and safe category
-   links with nearest-category properties. Negation, simple tense, comparison
-   and category inference cover only the listed patterns. There are no general
-   rules with `all` or `most`, no multi-property chaining beyond the shown
-   chain, no event times, no inference across time, no arithmetic from facts,
-   no numbers and no inference combining these with other relations.
+   and one object, plus polarity, comparison, category and quantity metadata.
+   Multi-fact inference is limited to safe same-scale comparison chains, safe
+   category links with nearest-category properties and four-family quantities.
+   Negation, simple tense, comparison, category and quantity inference cover
+   only the listed patterns. There are no general rules with `all` or `most`,
+   no multi-property chaining beyond the shown chain, no event times, no
+   inference across time, no arithmetic outside the four quantity families and
+   listed factors, no estimation, multiplication, percentages or averaging, and
+   no inference combining these with other relations.
 6. **Short-token typos are intentionally conservative.** Exact matching for
    2-letter words, no substitution-only matching for 3-letter words, unresolved
    short ties and hard abstention on long ties avoid mapping different short

@@ -6,6 +6,7 @@
 
 import { parseComparisonStatement } from './comparisons.js';
 import { parseCategoryStatement } from './categories.js';
+import { parseQuantityStatement } from './quantities.js';
 
 const STOP_WORDS = new Set([
   'a', 'an', 'the', 'of', 'on', 'in', 'at', 'to', 'by', 'with', 'from', 'for',
@@ -399,6 +400,10 @@ function factFromStatement(text, options = {}) {
   const negated = negativePolarity && hasNegationCue(w);
   const core = negated ? stripNegationCue(w) : w;
   if (!core) return null;
+  if (!negated && options.quantityReasoning !== false) {
+    const quantity = parseQuantityStatement(w);
+    if (quantity) return quantity;
+  }
   if (!negated && options.transitiveComparison !== false) {
     const comparison = parseComparisonStatement(w);
     if (comparison) return comparison;
@@ -802,6 +807,18 @@ export function collectFacts(recordsOrStore, options = {}) {
         polarity: fact.polarity === 'negative' ? 'negative' : 'positive',
         ...(fact.subjectStyle ? { subjectStyle: fact.subjectStyle } : {}),
         objectKey: categoryKeyFor(fact.property || fact.object)
+      } : {}),
+      ...(fact.relation === 'quantity' && fact.quantityFamily ? {
+        quantityKnown: !!fact.quantityKnown,
+        quantityValue: fact.quantityValue ?? null,
+        quantityRaw: fact.quantityRaw,
+        quantityUnit: fact.quantityUnit,
+        quantityUnitLabel: fact.quantityUnitLabel,
+        quantityFamily: fact.quantityFamily,
+        quantityExp: fact.quantityExp ?? null,
+        quantityItem: fact.quantityItem ?? null,
+        quantityItemLabel: fact.quantityItemLabel ?? null,
+        quantityMeasure: fact.quantityMeasure || fact.quantityFamily
       } : {}),
       subjectKey: fact.subjectKey || entityKey(fact.subject),
       support: Math.max(1, Number(rec.support) || 1),

@@ -12,7 +12,7 @@ const srcDir = fileURLToPath(new URL('../src/', import.meta.url));
 const uiSource = readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8');
 
 test('every feature flag is readable outside its definition, defaults on, and survives reload', () => {
-  assert.equal(FEATURE_KEYS.length, 44, '40 features plus negative polarity, transitive comparison, category inference and chemistry');
+  assert.equal(FEATURE_KEYS.length, 45, '40 features plus negative polarity, transitive comparison, category inference, quantity reasoning and chemistry');
   assert.deepEqual(FEATURE_KEYS.filter(key => FEATURE_DEFAULTS[key] !== true), []);
   const files = readdirSync(srcDir).filter(name => name.endsWith('.js') && name !== 'features.js');
   const sources = Object.fromEntries(files.map(name => [name, readFileSync(srcDir + name, 'utf8')]));
