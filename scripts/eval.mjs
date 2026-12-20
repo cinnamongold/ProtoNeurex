@@ -1,0 +1,283 @@
+// Offline held-out evaluation for the learned brain.
+// Usage: node scripts/eval.mjs [--out path.json] [--corpus path.json] [--test-fraction 0.3]
+//
+// Splits the corpus by fact id, teaches every question wording of the training
+// facts, and tests only questions whose fact is held out. No network calls and
+// no dependencies. The corpus and test prompts are plain data.
+
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import { Brain } from '../src/brain.js';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+export const DEFAULT_CORPUS = resolve(ROOT, 'data/eval-corpus.json');
+
+export function normalize(text) {
+  return String(text ?? '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+// Stable 32-bit FNV-1a hash of a fact id. Split membership depends only on the
+// id and the test fraction, never on question wording or corpus order.
+export function hashFactId(id) {
+  let h = 2166136261;
+  for (const ch of String(id)) {
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function loadCorpus(path = DEFAULT_CORPUS) {
+  const raw = JSON.parse(readFileSync(path, 'utf8'));
+  if (!raw || !Array.isArray(raw.facts) || raw.facts.length === 0) {
+    throw new Error('corpus must contain a non-empty facts array');
+  }
+  const seenIds = new Set();
+  const seenQuestions = new Set();
+  for (const fact of raw.facts) {
+    if (!fact || typeof fact.id !== 'string' || !fact.id) throw new Error('fact id missing');
+    if (seenIds.has(fact.id)) throw new Error('duplicate fact id: ' + fact.id);
+    seenIds.add(fact.id);
+    if (typeof fact.answer !== 'string' || !fact.answer.trim()) throw new Error('fact answer missing: ' + fact.id);
+    if (!Array.isArray(fact.questions) || fact.questions.length === 0) throw new Error('fact questions missing: ' + fact.id);
+    for (const q of fact.questions) {
+      if (!q || typeof q.text !== 'string' || !q.text.trim()) throw new Error('empty question in ' + fact.id);
+      const key = normalize(q.text);
+      if (seenQuestions.has(key)) throw new Error('duplicate question wording across corpus: ' + q.text);
+      seenQuestions.add(key);
+      if (!['base', 'paraphrase', 'reordered', 'misspelling'].includes(q.kind)) {
+        throw new Error('unknown question kind: ' + q.kind);
+      }
+    }
+  }
+  return raw;
+}
+
+export function splitFacts(facts, { testFraction = 0.3 } = {}) {
+  const ranked = facts
+    .map(fact => ({ fact, key: hashFactId(fact.id) }))
+    .sort((a, b) => a.key - b.key || a.fact.id.localeCompare(b.fact.id));
+  const testCount = Math.max(1, Math.round(facts.length * testFraction));
+  const test = ranked.slice(0, testCount).map(x => x.fact);
+  const train = ranked.slice(testCount).map(x => x.fact);
+  return { train, test };
+}
+
+export function majorityBaseline(trainFacts) {
+  const counts = new Map();
+  for (const fact of trainFacts) {
+    const key = normalize(fact.answer);
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  let best = '';
+  let bestCount = -1;
+  for (const [answer, count] of counts) {
+    if (count > bestCount || (count === bestCount && answer < best)) {
+      best = answer;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+export function isCorrect(reply, expected) {
+  const got = normalize(reply);
+  return got.length > 0 && got === normalize(expected);
+}
+
+function rate(correct, total) {
+  return total ? +(correct / total).toFixed(4) : null;
+}
+
+function summarize(rows) {
+  const correct = rows.filter(r => r.correct).length;
+  return { correct, total: rows.length, accuracy: rate(correct, rows.length) };
+}
+
+export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 1337, brainSeed = 7, verbose = false } = {}) {
+  const { train, test } = splitFacts(corpus.facts, { testFraction });
+  const trainQuestions = train.flatMap(fact => fact.questions.map(q => ({ fact, ...q })));
+  const testQuestions = test.flatMap(fact => fact.questions.map(q => ({ fact, ...q })));
+  const majority = majorityBaseline(train);
+
+  const brain = new Brain({ seed });
+  for (const row of trainQuestions) {
+    brain.teach({ input: row.text, replyText: row.fact.answer });
+  }
+  const baseSnapshot = JSON.parse(JSON.stringify(brain.snapshot()));
+
+  const ask = (text) => {
+    const b = Brain.fromSave(JSON.parse(JSON.stringify(baseSnapshot)));
+    b.chat = [];
+    b.recentOutputs = [];
+    const msg = b.respond(text, { seed: brainSeed });
+    const sel = b.lastDiagnostics?.selection || {};
+    return {
+      reply: msg ? String(msg.text ?? '') : '',
+      hedged: !!sel.hedged, unsure: !!sel.unsure,
+      confidence: Number.isFinite(sel.calibratedConfidence) ? sel.calibratedConfidence : null
+    };
+  };
+
+  const rows = [];
+  const teachRows = [];
+  for (const row of trainQuestions) {
+    const a = ask(row.text);
+    teachRows.push({
+      id: row.fact.id, kind: row.kind, text: row.text, expected: row.fact.answer,
+      reply: a.reply, echo: row.text, majority, hedged: a.hedged, unsure: a.unsure, confidence: a.confidence,
+      correct: isCorrect(a.reply, row.fact.answer),
+      brainCorrect: isCorrect(a.reply, row.fact.answer),
+      majorityCorrect: isCorrect(majority, row.fact.answer),
+      echoCorrect: isCorrect(row.text, row.fact.answer)
+    });
+  }
+  for (const row of testQuestions) {
+    const a = ask(row.text);
+    const entry = {
+      id: row.fact.id, topic: row.fact.topic, kind: row.kind, text: row.text,
+      expected: row.fact.answer, reply: a.reply, echo: row.text, majority,
+      hedged: a.hedged, unsure: a.unsure, confidence: a.confidence,
+      brainCorrect: isCorrect(a.reply, row.fact.answer),
+      majorityCorrect: isCorrect(majority, row.fact.answer),
+      echoCorrect: isCorrect(row.text, row.fact.answer)
+    };
+    entry.correct = entry.brainCorrect;
+    rows.push(entry);
+  }
+
+  const byKind = {};
+  for (const kind of ['base', 'paraphrase', 'reordered', 'misspelling']) {
+    const kindRows = rows.filter(r => r.kind === kind);
+    byKind[kind] = {
+      ...summarize(kindRows),
+      majority: summarize(kindRows.map(r => ({ correct: r.majorityCorrect }))),
+      echo: summarize(kindRows.map(r => ({ correct: r.echoCorrect })))
+    };
+  }
+
+  const heldOut = {
+    brain: summarize(rows),
+    majority: summarize(rows.map(r => ({ correct: r.majorityCorrect }))),
+    echo: summarize(rows.map(r => ({ correct: r.echoCorrect })))
+  };
+  const exactTaught = {
+    brain: summarize(teachRows),
+    majority: summarize(teachRows.map(r => ({ correct: r.majorityCorrect }))),
+    echo: summarize(teachRows.map(r => ({ correct: r.echoCorrect })))
+  };
+
+  const trainAnswers = new Set(train.map(f => normalize(f.answer)));
+  const sharedAnswerRows = rows.filter(r => trainAnswers.has(normalize(r.expected)));
+  const unseenAnswerRows = rows.filter(r => !trainAnswers.has(normalize(r.expected)));
+  const heldOutByAnswerAvailability = {
+    tag: 'whether the normalized answer string occurred as a training answer',
+    sharedAnswer: { ...summarize(sharedAnswerRows), majority: summarize(sharedAnswerRows.map(r => ({ correct: r.majorityCorrect }))) },
+    unseenAnswer: { ...summarize(unseenAnswerRows), majority: summarize(unseenAnswerRows.map(r => ({ correct: r.majorityCorrect }))) }
+  };
+  const heldOutHedged = {
+    hedged: rows.filter(r => r.hedged).length,
+    hedgedCorrect: rows.filter(r => r.hedged && r.brainCorrect).length,
+    unhedged: rows.filter(r => !r.hedged).length,
+    unhedgedCorrect: rows.filter(r => !r.hedged && r.brainCorrect).length,
+    total: rows.length
+  };
+
+  const failures = rows.filter(r => !r.brainCorrect);
+  const report = {
+    generatedAt: new Date().toISOString(),
+    corpus: corpus.name,
+    corpusVersion: corpus.version,
+    factCount: corpus.facts.length,
+    questionCount: corpus.facts.reduce((n, f) => n + f.questions.length, 0),
+    split: {
+      by: 'fact-id-fnv1a',
+      testFraction,
+      trainFacts: train.length,
+      testFacts: test.length,
+      trainQuestions: trainQuestions.length,
+      testQuestions: testQuestions.length,
+      trainFactIds: train.map(f => f.id),
+      testFactIds: test.map(f => f.id)
+    },
+    majorityAnswer: majority,
+    settings: { seed, brainSeed },
+    heldOut,
+    exactTaught,
+    heldOutByKind: byKind,
+    heldOutByAnswerAvailability,
+    heldOutHedged,
+    failures,
+    exactTaughtFailures: teachRows.filter(r => !r.brainCorrect),
+    sampleHeldOut: rows.slice(0, 12)
+  };
+  if (verbose) printReport(report);
+  return report;
+}
+
+export function printReport(report) {
+  const pct = v => v == null ? 'n/a' : (v * 100).toFixed(1) + '%';
+  console.log(`Eval corpus: ${report.corpus} v${report.corpusVersion}`);
+  console.log(`Facts: ${report.factCount} (${report.split.trainFacts} train / ${report.split.testFacts} held out); questions: ${report.questionCount} (${report.split.trainQuestions} taught / ${report.split.testQuestions} held out)`);
+  console.log(`Majority training answer: "${report.majorityAnswer}"`);
+  console.log('');
+  console.log('HELD-OUT FACTS');
+  console.log(`  brain    ${report.heldOut.brain.correct}/${report.heldOut.brain.total}  ${pct(report.heldOut.brain.accuracy)}`);
+  console.log(`  majority ${report.heldOut.majority.correct}/${report.heldOut.majority.total}  ${pct(report.heldOut.majority.accuracy)}`);
+  console.log(`  echo     ${report.heldOut.echo.correct}/${report.heldOut.echo.total}  ${pct(report.heldOut.echo.accuracy)}`);
+  console.log('');
+  console.log('HELD-OUT BY QUESTION KIND');
+  for (const [kind, row] of Object.entries(report.heldOutByKind)) {
+    console.log(`  ${kind.padEnd(12)} brain ${row.correct}/${row.total} ${pct(row.accuracy)} | majority ${pct(row.majority.accuracy)} | echo ${pct(row.echo.accuracy)}`);
+  }
+  console.log('HELD-OUT BY ANSWER AVAILABILITY');
+  for (const [name, row] of Object.entries(report.heldOutByAnswerAvailability)) {
+    if (name === 'tag') continue;
+    console.log(`  ${name.padEnd(16)} brain ${row.correct}/${row.total} ${pct(row.accuracy)} | majority ${pct(row.majority.accuracy)}`);
+  }
+  console.log(`  Hedged replies: ${report.heldOutHedged.hedged}/${report.heldOutHedged.total} (correct among hedged ${report.heldOutHedged.hedgedCorrect}, among unhedged ${report.heldOutHedged.unhedgedCorrect}/${report.heldOutHedged.unhedged})`);
+  console.log('');
+  console.log('EXACT TAUGHT QUESTIONS (sanity check)');
+  console.log(`  brain    ${report.exactTaught.brain.correct}/${report.exactTaught.brain.total}  ${pct(report.exactTaught.brain.accuracy)}`);
+  console.log(`  majority ${report.exactTaught.majority.correct}/${report.exactTaught.majority.total}  ${pct(report.exactTaught.majority.accuracy)}`);
+  console.log(`  echo     ${report.exactTaught.echo.correct}/${report.exactTaught.echo.total}  ${pct(report.exactTaught.echo.accuracy)}`);
+  if (report.failures.length) {
+    console.log('');
+    console.log(`HELD-OUT FAILURES (${report.failures.length})`);
+    for (const f of report.failures.slice(0, 40)) {
+      console.log(`  [${f.kind}] ${f.text} => got "${f.reply}" want "${f.expected}"`);
+    }
+  }
+}
+
+function parseArgs(argv) {
+  const opts = { corpusPath: DEFAULT_CORPUS, out: null, testFraction: 0.3, verbose: true };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--out') opts.out = argv[++i];
+    else if (arg === '--corpus') opts.corpusPath = resolve(process.cwd(), argv[++i]);
+    else if (arg === '--test-fraction') opts.testFraction = Number(argv[++i]);
+    else if (arg === '--quiet') opts.verbose = false;
+    else throw new Error('unknown argument: ' + arg);
+  }
+  if (!Number.isFinite(opts.testFraction) || opts.testFraction <= 0 || opts.testFraction >= 1) {
+    throw new Error('test fraction must be between 0 and 1');
+  }
+  return opts;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const opts = parseArgs(process.argv.slice(2));
+  const report = evaluate({
+    corpus: loadCorpus(opts.corpusPath),
+    testFraction: opts.testFraction,
+    verbose: opts.verbose
+  });
+  if (opts.out) writeFileSync(opts.out, JSON.stringify(report, null, 2));
+}

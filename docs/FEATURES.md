@@ -10,13 +10,15 @@ metacognitive failure detection, incremental self-supervised learning, resource-
 scheduling, and continual evaluation plus rollback. Production `src/` contains no fixture strings or
 answer tables (`tests/anti-hardcoding.test.mjs`, 3/3 pass).
 
-Machine-readable numbers: `docs/features.phase12.json` (produced by
-`node scripts/features-study.mjs docs/features.phase12.json`) is the current phase 12 behavioural
-pass output; the status table ablation values below use it. Features 27, 31, 32, 35, 36 and the
-chemistry ablation use non-exact reordered probes so exact-taught priority does not mask their
-isolated feature effect. Stress snapshot
-`docs/stress.phase12.json` (13/13). Earlier snapshots remain: `docs/features.phase11.json`,
-`docs/stress.phase11.json`, `docs/features.chemistry.json` (full 01–40 study plus the owner-extra
+Machine-readable numbers: `docs/features.phase13.json` (produced by
+`node scripts/features-study.mjs docs/features.phase13.json`) is the current phase 13 behavioural
+pass output; the status table ablation values below use it. Phase 13 adds the offline held-out
+evaluation report `docs/EVAL.md` and machine-readable run `docs/eval.phase13.json` (no `src/`
+behaviour changed; exact taught 252/252, held-out facts 6/108 vs majority 9/108). Features 27, 31,
+32, 35, 36 and the chemistry ablation use non-exact reordered probes so exact-taught priority does
+not mask their isolated feature effect. Stress snapshot `docs/stress.phase13.json` (13/13).
+Earlier snapshots remain: `docs/features.phase12.json`, `docs/stress.phase12.json`,
+`docs/features.phase11.json`, `docs/stress.phase11.json`, `docs/features.chemistry.json` (full 01–40 study plus the owner-extra
 chemistry entry; produced by `node scripts/features-study.mjs docs/features.chemistry.json`),
 `docs/stress.chemistry.json` (13/13), `docs/features.phase10.json`, `docs/stress.phase10.json`,
 `docs/features.phase9.json`,
