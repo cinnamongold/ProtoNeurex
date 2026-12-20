@@ -60,6 +60,9 @@ import {
   parseQuantityQuestion, answerQuantityQuestion, quantityCount
 } from './quantities.js';
 import {
+  parsePercentQuestion, answerPercentQuestion, percentFactCount
+} from './percent.js';
+import {
   LAYER_BOUNDS, emptyLayerState, restoreLayerState, addLayer, resolveLayers, allLayers,
   findLayer, layersForInput, publicLayer, layerLabel, momentFrom, splitWhenFromText, parseWhen,
   summarizeLayers, normalizeLayerInput, countLayers
@@ -2191,7 +2194,8 @@ export class Brain {
       negativePolarity: !!this.settings.features.negativepolarity,
       transitiveComparison: !!this.settings.features.transitivecomparison,
       categoryInference: !!this.settings.features.categoryinference,
-      quantityReasoning: !!this.settings.features.quantityreasoning
+      quantityReasoning: !!this.settings.features.quantityreasoning,
+      percentReasoning: !!this.settings.features.percentreasoning
     });
     if (this.tokenizer && typeof this.tokenizer.setAutoSubwords === 'function') {
       this.tokenizer.setAutoSubwords(!!this.settings.features.subwordInduction);
@@ -2228,6 +2232,19 @@ export class Brain {
       known: facts.filter(f => f.quantityKnown).length,
       unknown: facts.filter(f => !f.quantityKnown).length,
       families: [...new Set(facts.map(f => f.quantityFamily))].sort()
+    };
+  }
+
+  percentSummary() {
+    const active = !!this.settings.features.percentreasoning;
+    const facts = active ? (this.factEntries || []).filter(f => f && typeof f.relation === 'string' && f.relation.startsWith('percent-')) : [];
+    return {
+      mode: active ? 'percent-reasoning' : 'off',
+      active,
+      percentFacts: percentFactCount(facts),
+      bases: facts.filter(f => f.relation === 'percent-base').length,
+      links: facts.filter(f => f.relation === 'percent-link').length,
+      changes: facts.filter(f => f.relation === 'percent-change').length
     };
   }
 
@@ -2385,11 +2402,12 @@ export class Brain {
     const transitiveComparison = !!this.settings.features.transitivecomparison;
     const categoryInference = !!this.settings.features.categoryinference;
     const quantityReasoning = !!this.settings.features.quantityreasoning;
+    const percentReasoning = !!this.settings.features.percentreasoning;
     if (this.settings.features.conversationallearning && source !== 'conversation-passive' && source !== 'conversation-correction') {
       const initialParsed = parseGuidance(replyText);
       const initialDialogue = initialParsed.dialogue.trim();
       if (input && initialDialogue) {
-        const candidate = extractFactFromPair(input, initialDialogue, { negativePolarity, categoryInference, quantityReasoning });
+        const candidate = extractFactFromPair(input, initialDialogue, { negativePolarity, categoryInference, quantityReasoning, percentReasoning });
         if (candidate) {
           const incomingKey = contentTokens(candidate.object).join(' ').toLowerCase() || String(candidate.object || '').trim().toLowerCase();
           const existingFact = (this.factEntries || []).find(f => f && f.subjectKey === candidate.subjectKey && f.relation === candidate.relation && (() => {
@@ -2451,7 +2469,7 @@ export class Brain {
     if (negativePolarity) {
       const parsed = parseGuidance(replyText);
       const dialogue = parsed.dialogue.trim();
-      const candidate = dialogue && input ? extractFactFromPair(input, dialogue, { negativePolarity: true, categoryInference, quantityReasoning }) : null;
+      const candidate = dialogue && input ? extractFactFromPair(input, dialogue, { negativePolarity: true, categoryInference, quantityReasoning, percentReasoning }) : null;
       const conflict = candidate ? this._findFactConflict(candidate) : null;
       if (conflict) {
         return {
@@ -2461,7 +2479,7 @@ export class Brain {
         };
       }
     }
-    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity, transitiveComparison, categoryInference, quantityReasoning });
+    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning });
     if (!res.ok) return res;
     if (this.settings.features.conversationallearning && res.record?.provenance) {
       if (source === 'conversation-passive') { res.record.provenance.priority = 'passive'; res.record.provenance.boost = 1; }
@@ -2479,7 +2497,7 @@ export class Brain {
     // existing record's weight, so that case rebuilds from the store.
     if (!res.deduped) this.language.appendExperience(res.record);
     else this.rebuild();
-    this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning });
+    this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning });
     let chemistryEncoding = null, chemistryOutcome = null;
     if (chemistryOn) {
       chemistryEncoding = this._applyChemistryEncoding({ novelty: chemistryNovelty, source: res.deduped ? 'confirmation' : 'teach', turn: this.seq, at: now });
@@ -2661,7 +2679,8 @@ export class Brain {
       negativePolarity: !!this.settings.features.negativepolarity,
       transitiveComparison: !!this.settings.features.transitivecomparison,
       categoryInference: !!this.settings.features.categoryinference,
-      quantityReasoning: !!this.settings.features.quantityreasoning
+      quantityReasoning: !!this.settings.features.quantityreasoning,
+      percentReasoning: !!this.settings.features.percentreasoning
     };
   }
 
@@ -3155,6 +3174,68 @@ export class Brain {
     const schedulerPlan = this._planInference();
     const buildStart = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
     const chemistryTurn = this._tickChemistry({ turn: this.seq, at: now });
+    const percentOn = !!this.settings.features.percentreasoning;
+    if (percentOn) {
+      const percentQuestion = parsePercentQuestion(raw);
+      if (percentQuestion) {
+        const inferred = answerPercentQuestion(this.factEntries, percentQuestion);
+        if (inferred && inferred.status !== 'no-percent') {
+          if (inferred.status === 'answer') {
+            const percentInference = {
+              type: percentQuestion.type, inferred: true,
+              answer: inferred.answer || inferred.text,
+              working: inferred.working || inferred.text,
+              values: inferred.values || [],
+              percent: inferred.percent || null,
+              rounded: !!inferred.rounded,
+              ...(inferred.comparison ? { comparison: inferred.comparison } : {}),
+              query: percentQuestion.wording
+            };
+            const message = this._reply({
+              kind: 'generated', subtype: 'percent-inference', text: inferred.text, at: now,
+              replyKind: 'percent-inference', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
+              percentInference
+            });
+            this.lastDiagnostics = {
+              turn: this.seq, seed: useSeed, status: 'ok', candidates: [],
+              facts: this.factSummary(), factMatches: [], percentInference
+            };
+            return message;
+          }
+          if (inferred.status === 'refuse') {
+            const percentInference = {
+              type: percentQuestion.type, refused: true, reason: inferred.reason,
+              query: percentQuestion.wording
+            };
+            const message = this._reply({
+              kind: 'status', at: now, replyKind: 'percent-refusal', rejected: true,
+              percentInference
+            });
+            message.refused = true;
+            message.replyKindCanonical = 'refused';
+            const worded = this._applyConversationKind(message);
+            this.lastDiagnostics = {
+              turn: this.seq, seed: useSeed, status: 'refused', statusText: worded.text,
+              candidates: [], facts: this.factSummary(), factMatches: [], percentInference,
+              abstention: { abstain: false, reason: inferred.reason || 'percent-refusal', support: null, queries: [] }
+            };
+            return worded;
+          }
+          const message = this._reply({
+            kind: 'status', at: now, replyKind: 'unsupported-question',
+            abstained: true, factQuery: null,
+            abstentionReason: inferred?.reason || 'percent-abstain'
+          });
+          const worded = this._applyConversationKind(message);
+          this.lastDiagnostics = {
+            turn: this.seq, seed: useSeed, status: 'abstained', statusText: worded.text,
+            candidates: [], facts: this.factSummary(), factMatches: [],
+            abstention: { abstain: true, reason: inferred?.reason || 'percent-abstain', support: null, queries: [] }
+          };
+          return worded;
+        }
+      }
+    }
     const quantityOn = !!this.settings.features.quantityreasoning;
     if (quantityOn) {
       const quantityQuestion = parseQuantityQuestion(raw);
@@ -3771,7 +3852,8 @@ export class Brain {
       negativePolarity: !!this.settings.features.negativepolarity,
       transitiveComparison: !!this.settings.features.transitivecomparison,
       categoryInference: !!this.settings.features.categoryinference,
-      quantityReasoning: !!this.settings.features.quantityreasoning
+      quantityReasoning: !!this.settings.features.quantityreasoning,
+      percentReasoning: !!this.settings.features.percentreasoning
     });
     if (!res.ok) return res;
     if (!res.changed) return { ok: true, changed: false, record: res.record, layers: this.layersFor(prompt) };

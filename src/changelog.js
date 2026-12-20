@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'percent-reasoning-2026-12-20',
+    date: '2026-12-20',
+    title: 'Percent questions and careful changes',
+    lines: [
+      'The brain can now work out percentages from numbers you taught it, including increases, decreases and comparisons.',
+      'It refuses mixed units and zero division, and it never guesses a missing base number.'
+    ]
+  },
+  {
     id: 'optimization-sweep-2026-12-20',
     date: '2026-12-20',
     title: 'Smaller app and capped diagnostics',

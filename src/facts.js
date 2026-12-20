@@ -7,6 +7,7 @@
 import { parseComparisonStatement } from './comparisons.js';
 import { parseCategoryStatement } from './categories.js';
 import { parseQuantityStatement } from './quantities.js';
+import { parsePercentStatement } from './percent.js';
 
 const STOP_WORDS = new Set([
   'a', 'an', 'the', 'of', 'on', 'in', 'at', 'to', 'by', 'with', 'from', 'for',
@@ -197,7 +198,7 @@ const HEAD_BREAK = new Set([
 export const FACT_RELATIONS = Object.freeze([
   'capital', 'color', 'material', 'shape', 'location', 'time', 'quantity',
   'duration', 'owner', 'name', 'property', 'topic', 'origin', 'action', 'comparison',
-  'category', 'category-property'
+  'category', 'category-property', 'percent-base', 'percent-link', 'percent-change'
 ]);
 
 function surface(text) {
@@ -403,6 +404,10 @@ function factFromStatement(text, options = {}) {
   const negated = negativePolarity && hasNegationCue(w);
   const core = negated ? stripNegationCue(w) : w;
   if (!core) return null;
+  if (!negated && options.percentReasoning !== false) {
+    const percent = parsePercentStatement(w);
+    if (percent) return percent;
+  }
   if (!negated && options.quantityReasoning !== false) {
     const quantity = parseQuantityStatement(w);
     if (quantity) return quantity;
@@ -810,6 +815,12 @@ export function collectFacts(recordsOrStore, options = {}) {
         polarity: fact.polarity === 'negative' ? 'negative' : 'positive',
         ...(fact.subjectStyle ? { subjectStyle: fact.subjectStyle } : {}),
         objectKey: categoryKeyFor(fact.property || fact.object)
+      } : {}),
+      ...(fact.relation === 'percent-base' || fact.relation === 'percent-link' || fact.relation === 'percent-change' ? {
+        ...(fact.percentValue !== undefined ? { percentValue: fact.percentValue } : {}),
+        ...(fact.percentDirection !== undefined ? { percentDirection: fact.percentDirection } : {}),
+        ...(fact.percentKey !== undefined ? { percentKey: fact.percentKey } : {}),
+        ...(fact.percentUnit !== undefined ? { percentUnit: fact.percentUnit } : {})
       } : {}),
       ...(fact.relation === 'quantity' && fact.quantityFamily ? {
         quantityKnown: !!fact.quantityKnown,

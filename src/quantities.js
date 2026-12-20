@@ -38,7 +38,7 @@ const UNITS = {
   millilitres: { family: 'volume', unit: 'ml', label: 'ml', exp: 0 }
 };
 
-function surface(text) {
+export function surface(text) {
   return String(text ?? '')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/\s+/g, ' ')
@@ -61,7 +61,7 @@ function upperFirst(text) {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 }
 
-function subjectKey(text) {
+export function subjectKey(text) {
   return lower(text).replace(/^(?:a|an|the)\s+/, '').replace(/\s+/g, ' ').trim();
 }
 
@@ -79,7 +79,7 @@ function singularize(word) {
   return word;
 }
 
-function parseUnitToken(text) {
+export function parseUnitToken(text) {
   const key = lower(text);
   const info = UNITS[key];
   return info ? { ...info } : null;
@@ -91,7 +91,7 @@ function isQuestionText(text) {
   return /^(?:what|which|where|when|who|whom|whose|why|how|is|are|was|were|do|does|did|could|would|should|will|can|has|have|convert|add)\b/i.test(surface(raw));
 }
 
-function normalizeDecimal(value) {
+export function normalizeDecimal(value) {
   const s = String(value);
   if (!NUMBER_RE.test(s)) return null;
   let [intPart, fracPart = ''] = s.split('.');
@@ -100,7 +100,7 @@ function normalizeDecimal(value) {
   return fracPart ? intPart + '.' + fracPart : intPart;
 }
 
-function shiftDecimal(value, places) {
+export function shiftDecimal(value, places) {
   const norm = normalizeDecimal(value);
   if (norm == null) return null;
   if (!places) return norm;
@@ -149,7 +149,7 @@ function convertAmount(amount, fromInfo, toInfo) {
   return shiftDecimal(amount, fromInfo.exp - toInfo.exp);
 }
 
-function formatAmountUnit(amount, label) {
+export function formatAmountUnit(amount, label) {
   return normalizeDecimal(amount) + ' ' + label;
 }
 
@@ -162,7 +162,7 @@ function formatCountValue(amount, itemKey, itemLabel) {
   return normalizeDecimal(amount) + ' ' + countLabel(itemKey, itemLabel, amount);
 }
 
-function parseAmountAndUnit(text, { allowed = null } = {}) {
+export function parseAmountAndUnit(text, { allowed = null } = {}) {
   const raw = lower(text);
   if (!raw) return null;
   let amountRaw, rest;

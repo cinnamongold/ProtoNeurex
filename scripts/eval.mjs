@@ -161,6 +161,38 @@ export function loadCorpus(path = DEFAULT_CORPUS) {
       }
     }
   }
+  if (raw.percent !== undefined) {
+    if (!raw.percent || typeof raw.percent !== 'object' || !Array.isArray(raw.percent.cases)) {
+      throw new Error('percent section must be an object with cases');
+    }
+    for (const part of raw.percent.cases) {
+      if (!part || typeof part.id !== 'string' || !Array.isArray(part.teach) || !Array.isArray(part.questions) || !part.questions.length) {
+        throw new Error('percent case needs id, teach and questions arrays');
+      }
+      for (const row of part.teach) {
+        if (!row || typeof row.input !== 'string' || !row.input.trim() || typeof row.replyText !== 'string' || !row.replyText.trim()) {
+          throw new Error('percent ' + part.id + ' teach row is incomplete');
+        }
+      }
+      for (const row of part.questions) {
+        if (!row || typeof row.text !== 'string' || !row.text.trim() || typeof row.expected !== 'string' || !row.expected.trim()) {
+          throw new Error('percent ' + part.id + ' question is incomplete');
+        }
+      }
+    }
+    const traps = raw.percent.traps;
+    if (!traps || !Array.isArray(traps.teach) || !Array.isArray(traps.questions)) {
+      throw new Error('percent traps needs teach and questions arrays');
+    }
+    if (traps.attempts !== undefined && !Array.isArray(traps.attempts)) {
+      throw new Error('percent trap attempts must be an array');
+    }
+    for (const row of traps.questions) {
+      if (!row || typeof row.text !== 'string' || !row.text.trim() || typeof row.expected !== 'string' || !row.expected.trim()) {
+        throw new Error('percent trap question is incomplete');
+      }
+    }
+  }
   if (raw.conversational !== undefined) {
     if (!raw.conversational || typeof raw.conversational !== 'object' || !Array.isArray(raw.conversational.cases)) {
       throw new Error('conversational section must be an object with cases');
@@ -435,6 +467,14 @@ function quantityMeaning(q, msg, reply) {
   const conv = /^(.+?) is (.+?)\.$/.exec(exp.trim());
   if (conv) return r === normalize(conv[1] + ' = ' + conv[2]);
   return false;
+}
+
+function percentMeaning(q, msg, reply) {
+  const exp = String(q.expected || '');
+  if (/^I cannot /.test(exp)) {
+    return !!(msg && msg.refused) && (isGapNotice(msg, reply) || !!msg.replyKindWording);
+  }
+  return normalize(reply) === normalize(exp);
 }
 
 // Small fixed negation and tense checks kept separate from the 120-fact split.
@@ -726,6 +766,82 @@ export function evaluateQuantities(corpus, { seed = 1337, brainSeed = 7 } = {}) 
       refused: questionRows.filter(r => r.refused).length,
       correct: questionRows.filter(r => r.correct).length,
       wrong: questionRows.filter(r => r.wrong).length,
+      storedUnchanged,
+      rows: questionRows
+    },
+    byKind,
+    rows,
+    failures: rows.filter(r => !r.correct)
+  };
+}
+
+// Small safe percentage checks kept separate from the 120-fact split.
+export function evaluatePercent(corpus, { seed = 1337, brainSeed = 7 } = {}) {
+  const section = corpus?.percent;
+  if (!section) return null;
+  const rows = [];
+  const setupFailures = [];
+  const cases = [];
+  const askSnapshot = (snapshot, q) => {
+    const b = Brain.fromSave(JSON.parse(JSON.stringify(snapshot)));
+    b.chat = []; b.recentOutputs = [];
+    const msg = b.respond(q.text, { seed: brainSeed });
+    const reply = msg ? String(msg.text ?? '') : '';
+    const abstained = !!(msg && msg.kind === 'status' && (msg.abstained || msg.replyKind === 'unsupported-question'));
+    const refused = !!(msg && (msg.refused || msg.replyKind === 'percent-refusal'));
+    const expectsAbstain = expectsAbstention(q.expected);
+    const correct = expectsAbstain
+      ? (abstained && isGapNotice(msg, reply))
+      : (refused ? percentMeaning(q, msg, reply) : (!abstained && percentMeaning(q, msg, reply)));
+    const wrong = !abstained && !correct;
+    return {
+      id: q.id || null, text: q.text, kind: q.kind || 'percent', expected: q.expected, reply,
+      abstained, refused, correct, wrong, replyKind: msg?.replyKind || null,
+      working: msg?.percentInference?.working || null,
+      rounded: !!(msg?.percentInference && msg.percentInference.rounded),
+      comparison: msg?.percentInference?.comparison || null
+    };
+  };
+  for (const part of section.cases) {
+    const brain = new Brain({ seed });
+    for (const row of part.teach) {
+      const res = brain.teach({ input: row.input, replyText: row.replyText, source: 'eval-percent' });
+      if (!res.ok) setupFailures.push({ case: part.id, id: row.id || null, input: row.input, reason: res.reason || 'setup-failed', message: res.message || null });
+    }
+    const snapshot = JSON.parse(JSON.stringify(brain.snapshot()));
+    const caseRows = part.questions.map(q => ({ case: part.id, domain: part.domain || null, ...askSnapshot(snapshot, q) }));
+    rows.push(...caseRows);
+    cases.push({ id: part.id, domain: part.domain || null, ...summarize(caseRows), rows: caseRows });
+  }
+  const traps = section.traps;
+  const trapBrain = new Brain({ seed });
+  for (const row of traps.teach) {
+    const res = trapBrain.teach({ input: row.input, replyText: row.replyText, source: 'eval-percent-trap' });
+    if (!res.ok) setupFailures.push({ case: 'traps', id: row.id || null, input: row.input, reason: res.reason || 'setup-failed', message: res.message || null });
+  }
+  const factsBefore = JSON.stringify(trapBrain.listFacts());
+  const trapSnapshot = JSON.parse(JSON.stringify(trapBrain.snapshot()));
+  const questionRows = traps.questions.map(q => ({ case: 'traps', domain: 'traps', ...askSnapshot(trapSnapshot, q) }));
+  const factsAfter = JSON.stringify(trapBrain.listFacts());
+  const storedUnchanged = factsBefore === factsAfter;
+  rows.push(...questionRows);
+  if (!storedUnchanged) {
+    rows.push({ id: 'percent-stored-change', kind: 'stored-change', expected: 'stored facts unchanged', reply: 'stored facts changed', abstained: false, correct: false, wrong: true, replyKind: 'stored-change' });
+  }
+  const summary = summarize(rows);
+  const kinds = [...new Set(rows.map(r => r.kind))].sort();
+  const byKind = Object.fromEntries(kinds.map(kind => [kind, summarize(rows.filter(r => r.kind === kind))]));
+  return {
+    about: section.about || '',
+    ...summary,
+    setupFailures,
+    cases,
+    traps: {
+      questions: questionRows.length,
+      refused: questionRows.filter(r => r.refused).length,
+      correct: questionRows.filter(r => r.correct).length,
+      wrong: questionRows.filter(r => r.wrong).length,
+      abstained: questionRows.filter(r => r.abstained).length,
       storedUnchanged,
       rows: questionRows
     },
@@ -1160,6 +1276,7 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     reasoning: evaluateReasoning(corpus, { seed, brainSeed }),
     category: evaluateCategory(corpus, { seed, brainSeed }),
     quantities: evaluateQuantities(corpus, { seed, brainSeed }),
+    percent: evaluatePercent(corpus, { seed, brainSeed }),
     conversational: evaluateConversational(corpus, { seed, brainSeed }),
     layers: evaluateLayers(corpus, { seed, brainSeed }),
     singleReply: evaluateSingleReplyGuard({ seed, brainSeed }),
@@ -1238,6 +1355,12 @@ function summarizeMulti(reports, { seeds, testFraction, seed, brainSeed }) {
     add('quantities.wrong', r => r.quantities.wrong);
     add('quantities.traps.correct', r => r.quantities.traps.correct);
     add('quantities.traps.wrong', r => r.quantities.traps.wrong);
+  }
+  if (reports.every(r => r.percent)) {
+    add('percent.accuracy', r => r.percent.accuracy);
+    add('percent.wrong', r => r.percent.wrong);
+    add('percent.traps.correct', r => r.percent.traps.correct);
+    add('percent.traps.wrong', r => r.percent.traps.wrong);
   }
   if (reports.some(r => r.conversational)) {
     add('conversational.accuracy', r => r.conversational?.accuracy ?? null);
@@ -1414,6 +1537,17 @@ export function printReport(report) {
       console.log(`    ${kind.padEnd(22)} ${row.correct}/${row.total} ${pct(row.accuracy)} | abstained ${row.abstained} wrong ${row.wrong}`);
     }
     for (const f of qs.failures.slice(0, 12)) console.log(`    [${f.kind}] ${f.text} => got "${String(f.reply).replace(/\n/g, ' / ')}" want "${String(f.expected).replace(/\n/g, ' / ')}"`);
+  }
+  if (report.percent) {
+    const pc = report.percent, ptr = pc.traps;
+    console.log('');
+    console.log('SAFE PERCENT REASONING (separate section, not part of the 120-fact split)');
+    console.log(`  percent    ${pc.correct}/${pc.total} ${pct(pc.accuracy)} | abstained ${pc.abstained} wrong ${pc.wrong} | setup failures ${pc.setupFailures.length}`);
+    console.log(`  traps      answered ${ptr.correct}/${ptr.questions} | refused ${ptr.refused} | abstained ${ptr.abstained} | wrong ${ptr.wrong} | stored facts unchanged ${ptr.storedUnchanged ? 'yes' : 'no'}`);
+    for (const [kind, row] of Object.entries(pc.byKind)) {
+      console.log(`    ${kind.padEnd(26)} ${row.correct}/${row.total} ${pct(row.accuracy)} | abstained ${row.abstained} wrong ${row.wrong}`);
+    }
+    for (const f of pc.failures.slice(0, 12)) console.log(`    [${f.kind}] ${f.text} => got "${String(f.reply).replace(/\n/g, ' / ')}" want "${String(f.expected).replace(/\n/g, ' / ')}"`);
   }
   console.log('');
   console.log('EXACT TAUGHT QUESTIONS (sanity check)');

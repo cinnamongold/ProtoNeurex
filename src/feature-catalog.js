@@ -94,7 +94,8 @@ export const FEATURE_GROUPS = Object.freeze([
     items: [
       { key: 'transitivecomparison', number: '42', name: 'Transitive comparison', description: 'Infers safe comparison chains on one scale and shows the chain it used.' },
       { key: 'categoryinference', number: '43', name: 'Category inference', description: 'Infers safe category links and category properties and shows the chain it used.' },
-      { key: 'quantityreasoning', number: '44', name: 'Quantity reasoning', description: 'Handles taught numbers with units, same-family conversion and safe sums or differences.' }
+      { key: 'quantityreasoning', number: '44', name: 'Quantity reasoning', description: 'Handles taught numbers with units, same-family conversion and safe sums or differences.' },
+      { key: 'percentreasoning', number: '48', name: 'Percent reasoning', description: 'Works out safe percentages from taught numbers, percent changes and percent-versus-number comparisons.' }
     ]
   },
   {
@@ -187,6 +188,11 @@ export function featureReadout(brain, key) {
     const summary = brain.quantitySummary ? brain.quantitySummary() : { quantities: 0 };
     return (brain.settings.features.quantityreasoning ? 'on' : 'off') + ' · ' + summary.quantities + ' ' +
       (summary.quantities === 1 ? 'quantity' : 'quantities');
+  }
+  if (key === 'percentreasoning') {
+    const summary = brain.percentSummary ? brain.percentSummary() : { percentFacts: 0 };
+    return (brain.settings.features.percentreasoning ? 'on' : 'off') + ' · ' + summary.percentFacts + ' ' +
+      (summary.percentFacts === 1 ? 'percent fact' : 'percent facts');
   }
   if (key === 'neurochemistry') {
     const summary = brain.chemistrySummary();

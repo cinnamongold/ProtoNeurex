@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import {
-  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, evaluateCategory, evaluateQuantities, evaluateConversational, evaluateLayers, evaluateSingleReplyGuard, isJoinedTwoAnswer, hashFactId, DEFAULT_CORPUS
+  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, evaluateCategory, evaluateQuantities, evaluatePercent, evaluateConversational, evaluateLayers, evaluateSingleReplyGuard, isJoinedTwoAnswer, hashFactId, DEFAULT_CORPUS
 } from '../scripts/eval.mjs';
 
 const toyCorpus = {
@@ -300,6 +300,47 @@ test('repo corpus has a separate safe quantities section with 30+ questions and 
   }
   for (const q of corpus.quantities.traps.questions) assert.equal(src.includes(q.text), false, 'quantity trap question stays out of src: ' + q.text);
   for (const row of corpus.quantities.traps.teach) assert.equal(src.includes(row.input), false, 'quantity trap statement stays out of src: ' + row.input);
+});
+
+test('repo corpus has a separate percent section with expected abstentions, 0 wrong and no source copies', () => {
+  const corpus = loadCorpus(DEFAULT_CORPUS);
+  assert.ok(corpus.percent, 'percent section exists');
+  const caseQuestions = corpus.percent.cases.flatMap(part => part.questions);
+  assert.equal(caseQuestions.length, 32);
+  assert.equal(corpus.percent.cases.length, 5);
+  assert.equal(corpus.percent.traps.questions.length, 9);
+  for (const kind of ['trap-mixed-unit', 'trap-zero-base', 'trap-untaught', 'trap-unknown-base', 'trap-percent-of-percent']) {
+    assert.ok(corpus.percent.traps.questions.some(q => q.kind === kind), 'percent trap exists: ' + kind);
+  }
+  const abstentions = corpus.percent.traps.questions.filter(q => /do not know that yet/i.test(q.expected));
+  assert.equal(abstentions.length, 5, 'expected abstentions are listed');
+  assert.equal(corpus.facts.length, 120, 'original fact split is unchanged');
+  const report = evaluatePercent(corpus, { seed: 1337, brainSeed: 7 });
+  assert.equal(report.setupFailures.length, 0);
+  assert.equal(report.total, 41);
+  assert.equal(report.correct, 41);
+  assert.equal(report.wrong, 0);
+  assert.equal(report.abstained, 5);
+  assert.equal(report.traps.questions, 9);
+  assert.equal(report.traps.correct, 9);
+  assert.equal(report.traps.refused, 4);
+  assert.equal(report.traps.abstained, 5);
+  assert.equal(report.traps.wrong, 0);
+  assert.equal(report.traps.storedUnchanged, true);
+  for (const kind of ['percent-of', 'percent-of-plain', 'percent-plus', 'percent-minus', 'percent-link-query', 'percent-relative-more', 'percent-compare-more', 'percent-change', 'percent-change-rounded', 'trap-mixed-unit', 'trap-zero-base', 'trap-untaught', 'trap-unknown-base', 'trap-percent-of-percent']) {
+    assert.ok(report.byKind[kind] && report.byKind[kind].total > 0, 'percent kind covered: ' + kind);
+    assert.equal(report.byKind[kind].wrong, 0, 'percent kind has no wrong answers: ' + kind);
+  }
+  assert.ok(report.rows.some(r => r.kind === 'percent-change-rounded' && r.rounded === true), 'rounded percent is marked');
+  const src = readdirSync(new URL('../src/', import.meta.url))
+    .filter(f => f.endsWith('.js'))
+    .map(f => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8')).join('\n');
+  for (const q of caseQuestions) assert.equal(src.includes(q.text), false, 'percent question stays out of src: ' + q.text);
+  for (const part of corpus.percent.cases) {
+    for (const row of part.teach) assert.equal(src.includes(row.input), false, 'percent teach statement stays out of src: ' + row.input);
+  }
+  for (const q of corpus.percent.traps.questions) assert.equal(src.includes(q.text), false, 'percent trap question stays out of src: ' + q.text);
+  for (const row of corpus.percent.traps.teach) assert.equal(src.includes(row.input), false, 'percent trap statement stays out of src: ' + row.input);
 });
 
 test('repo corpus has a separate conversational learning section with 30 cases, 0 wrong and no source copies', () => {

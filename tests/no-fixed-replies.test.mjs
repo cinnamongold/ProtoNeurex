@@ -36,7 +36,17 @@ test('production code has no fixed reply sentence frames', () => {
     'The heaviest is ',
     'The lightest is ',
     'Yes, ',
-    'No, '
+    'No, ',
+    'The percentage is ',
+    'The percent is ',
+    'Percent of ',
+    'percent of the total',
+    'The new amount is ',
+    'The new price is ',
+    'went up by ',
+    'went down by ',
+    'Percent increase is ',
+    'Percent decrease is '
   ];
   for (const phrase of banned) {
     for (const f of files) {

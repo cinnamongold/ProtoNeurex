@@ -47,6 +47,7 @@ export const FEATURE_KEYS = Object.freeze([
   'transitivecomparison',
   'categoryinference',
   'quantityreasoning',
+  'percentreasoning',
   'conversationallearning',
   'layeredreplies',
   'neurochemistry'
@@ -97,6 +98,7 @@ export const FEATURE_DEFAULTS = Object.freeze({
   transitivecomparison: true,
   categoryinference: true,
   quantityreasoning: true,
+  percentreasoning: true,
   conversationallearning: true,
   layeredreplies: true,
   neurochemistry: true

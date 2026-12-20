@@ -71,6 +71,26 @@ averaging). Expected non-abstaining answers include the stored value, the
 converted value with both units, or the working line. None of the quantities
 question or teaching text appears in `src/`.
 
+The file also has a separate top-level `percent` section for safe percentage
+reasoning. It is not part of the 120-fact split and does not change the 360
+original questions. It has five cases (taught volume bases, plain numbers and
+percent changes, relative links, percent-versus-number comparison, and percent
+change) with **32 questions**. A separate `traps` part teaches one known volume,
+one unparseable amount and no plain number, then asks **9 trap questions**:
+4 refusals (two mixed-unit comparisons and two division-by-zero percent
+changes) and 5 listed expected abstentions (an untaught base, an unknown amount
+and three percent-of-percent questions). Every expected abstention is listed in
+the corpus. None of the percent question or teaching text appears in `src/`.
+
+**Rounding rule:** percentage arithmetic uses exact integer ratios. If the
+exact result has a finite decimal expansion with four or fewer decimal places,
+it is printed exactly (for example `25% of 400 ml is 100 ml`, `15% of 250 ml is
+37.5 ml` and `(50 - 40) / 40 = 25%`). Otherwise the value is rounded half-up to
+one decimal place and marked with `about` every time (for example
+`(4 - 3) / 3 = about 33.3%`, recorded as `rounded: true`). Division by zero
+(for example a percent change from 0) is refused plainly and never prints
+`Infinity` or `NaN`.
+
 ## No fixed reply frames (Phase 25)
 
 Before Phase 25, several sections expected literal sentence frames from `src/`
@@ -105,6 +125,11 @@ The eval expectations were changed honestly to match this rule:
   taught values. Refusals require the `refused` kind plus notice or learned
   wording. Mixed-family and count-mixing questions are still refused and
   untaught/unsupported questions still abstain.
+- **Percent (41)**: percent-of, plus/minus, relative link and percent-change
+  answers are equations built from the owner's taught values and unit words.
+  Refusals require the `refused` kind plus notice or learned wording; untrained
+  abstentions show the does-not-know notice. Mixed units, zero division,
+  percent-of-percent and untaught or unknown bases are never guessed.
 - **Conversational, layers, single-reply, anti-hardcoding**: unchanged
   expectations, plus `tests/no-fixed-replies.test.mjs` guards the banned fixed
   reply frames and proves that teaching a kind's wording makes the same
@@ -115,8 +140,9 @@ Results: exact taught **252/252**, held-out **0/108** with **108 abstained** and
 (unchanged), negation **20/20** (8 abstained), tense **20/20** (0 abstained,
 20 present-state-only), reasoning **37/37** (5 abstained, 2 cycle traps
 refused), category **36/36** (7 abstained, 3 traps refused), quantities
-**52/52** (8 abstained, 8 refusals), conversational **30/30**, layers
-**25/25**, single-reply **4/4**. No reported number went down. The only removed
+**52/52** (8 abstained, 8 refusals), percent **41/41** (5 abstained, 4
+refusals, 9 traps), conversational **30/30**, layers **25/25**, single-reply
+**4/4**. No reported number went down. The only removed
 checks were literal fixed-frame wordings; that wording-exactness was tied to
 frames that no longer exist, and the meaning-based checks still report full
 correctness with zero wrong answers.
@@ -333,6 +359,19 @@ failures are 0. All question kinds have zero wrong answers, and the trap facts
 stay unchanged. All 120-fact numbers, the negation/tense numbers, the
 comparison reasoning numbers and the category numbers are unchanged.
 
+### Safe percent reasoning (separate section)
+
+These checks use a fresh brain for each case taught only the small setup list
+in the `percent` section. They are reported outside the 120-fact split. All
+41 scored rows (32 case questions and 9 trap questions) are correct in the
+primary run: 5 rows are listed expected abstentions (untaught base, unknown
+amount and percent-of-percent), 4 trap rows are plain refusals (two mixed-unit
+comparisons and two division-by-zero changes) and the rest are supported
+computations. Wrong answers are 0 and setup failures are 0. All question kinds
+have zero wrong answers, and the trap facts stay unchanged. All 120-fact
+numbers, the negation/tense numbers, the comparison reasoning numbers, the
+category numbers and the quantity numbers are unchanged.
+
 ### Per-relation coverage (primary split, wording held out)
 
 Relation counts come from the base question's extracted fact relation. All
@@ -453,7 +492,7 @@ cases and negative guards: the `suop` tie must abstain, a 2-letter typo must
 not match, a 3-letter substitution must not match, omitted subjects must stay
 abstained, and normal words such as `oven`, `wall` and `glass` must not be
 changed. `docs/eval.phase20.json` is the current output and includes the separate
-`reasoning`, `category` and `quantities` sections. The comparison section adds
+`reasoning`, `category`, `quantities` and `percent` sections. The comparison section adds
 34 scale-case questions and three cycle trap rows; the category section adds 31
 case questions, three refusal traps and two post-trap questions; the quantities
 section adds 36 case questions and 16 trap questions. `docs/eval.phase21.json`

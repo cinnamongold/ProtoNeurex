@@ -112,6 +112,27 @@ values stay out of files, logs and replies.
 - [x] Owner extra chemistry layer: `src/chemistry.js` bounded neuromodulator proxy (14 sources, `docs/CHEMISTRY_RESEARCH.md`, `docs/CHEMISTRY.md`), flag `neurochemistry` default on, wired into teach/fix/respond/generator/neural reward, persistence validation, diagnostics redaction and off switch; `tests/chemistry.test.mjs` (8); ablation supported-choice 0.9688 on vs 0.1563 off (32 seeds, negative controls); study entry writes `docs/features.chemistry.json`; fresh stress `docs/stress.chemistry.json` 13/13; legacy fixtures 14/20 isolate `neurochemistry` off.
 - [x] Part A2 public publish: scanned tracked tree and `git log -p` for secret patterns and key/env filenames with no findings; PATCHed `private=false`; verified unauthenticated API `private:false`, public page/README, default branch and untouched upstream.
 
+## Percent reasoning (Phase 27, feature 48)
+
+`percentreasoning` is the fourth row in the **Reasoning** group of the
+Features panel, default on, with a live readout `on · N percent facts`. It
+uses `src/percent.js` and exact integer ratios only. Taught quantity facts
+(such as `the jar holds 400 ml`) and plain number facts (`the price is 200`)
+are safe bases, so `what is 25% of the jar?` answers `25% of 400 ml is 100 ml`.
+It also handles plus/minus percent questions, relative links
+(`the box is 20% heavier than the jar`), percent-change statements and
+questions, and percent-versus-number comparisons such as
+`is 30% of 200 more than 50?`. Mixed-unit comparisons and division by zero
+(for example percent change from 0) refuse with learned reply-kind wording;
+untaught, unknown and percent-of-percent bases abstain and never invent a
+base. Exact finite decimals with up to four places print exactly; other
+values say `about` with one decimal every time (`(4 - 3) / 3 = about 33.3%`).
+With the flag off, percent statements parse as before, no percent facts or
+answers are created and quantity routing is unchanged. Tests are in
+`tests/percent.test.mjs`; the separate eval section is `percent` in
+`data/eval-corpus.json` (**41/41**, 5 abstained, 4 refused, 0 wrong) and every
+existing eval number is unchanged.
+
 ## Next
 
 Features 01–40 plus the owner-extra chemistry layer are delivered, documented, committed locally

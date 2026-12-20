@@ -5772,5 +5772,350 @@
         ]
       }
     ]
+  },
+  "percent":   {
+    "about": "Separate safe percentage checks: taught bases and plain numbers, increases and decreases, relative links, percent change and percent-versus-number comparisons, plus mixed-unit, zero-base, untaught-base and percent-of-percent traps. Never part of the 120-fact split.",
+    "cases": [
+      {
+        "id": "volume",
+        "domain": "percent-of-volume",
+        "teach": [
+          {
+            "input": "the jar holds 400 ml",
+            "replyText": "noted"
+          },
+          {
+            "input": "the cart holds 250 ml",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "pct-v1",
+            "kind": "percent-of",
+            "text": "what is 25% of the jar?",
+            "expected": "25% of 400 ml is 100 ml"
+          },
+          {
+            "id": "pct-v2",
+            "kind": "percent-of",
+            "text": "what is 10 percent of the cart?",
+            "expected": "10% of 250 ml is 25 ml"
+          },
+          {
+            "id": "pct-v3",
+            "kind": "percent-of",
+            "text": "what is 15% of the cart?",
+            "expected": "15% of 250 ml is 37.5 ml"
+          },
+          {
+            "id": "pct-v4",
+            "kind": "percent-of",
+            "text": "what is 100% of the jar?",
+            "expected": "100% of 400 ml is 400 ml"
+          },
+          {
+            "id": "pct-v5",
+            "kind": "percent-of",
+            "text": "what is 0% of the cart?",
+            "expected": "0% of 250 ml is 0 ml"
+          },
+          {
+            "id": "pct-v6",
+            "kind": "percent-of",
+            "text": "what is 12.5% of the jar?",
+            "expected": "12.5% of 400 ml is 50 ml"
+          },
+          {
+            "id": "pct-v7",
+            "kind": "percent-of",
+            "text": "what is 33% of the cart?",
+            "expected": "33% of 250 ml is 82.5 ml"
+          },
+          {
+            "id": "pct-v8",
+            "kind": "percent-of",
+            "text": "what is 25% of 3 litres?",
+            "expected": "25% of 3 litres is 0.75 litres"
+          }
+        ]
+      },
+      {
+        "id": "plain-and-change",
+        "domain": "percent-base-and-change",
+        "teach": [
+          {
+            "input": "the price is 200",
+            "replyText": "noted"
+          },
+          {
+            "input": "the score is 80",
+            "replyText": "noted"
+          },
+          {
+            "input": "the price went up 10%",
+            "replyText": "noted"
+          },
+          {
+            "input": "the score went down 25%",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "pct-b1",
+            "kind": "percent-of-plain",
+            "text": "what is 10% of the price?",
+            "expected": "10% of 200 is 20"
+          },
+          {
+            "id": "pct-b2",
+            "kind": "percent-of-literal",
+            "text": "what is 30% of 200?",
+            "expected": "30% of 200 is 60"
+          },
+          {
+            "id": "pct-b3",
+            "kind": "percent-plus",
+            "text": "what is 50 plus 10 percent?",
+            "expected": "50 + 10% = 55"
+          },
+          {
+            "id": "pct-b4",
+            "kind": "percent-minus",
+            "text": "what is 50 minus 10 percent?",
+            "expected": "50 - 10% = 45"
+          },
+          {
+            "id": "pct-b5",
+            "kind": "percent-plus",
+            "text": "what is 80 plus 25%?",
+            "expected": "80 + 25% = 100"
+          },
+          {
+            "id": "pct-b6",
+            "kind": "percent-minus",
+            "text": "what is 120 minus 10 percent?",
+            "expected": "120 - 10% = 108"
+          },
+          {
+            "id": "pct-b7",
+            "kind": "percent-change-applied",
+            "text": "what is the price now?",
+            "expected": "the price is 220: 10% of 200 is 20; 200 + 20 = 220"
+          },
+          {
+            "id": "pct-b8",
+            "kind": "percent-change-applied",
+            "text": "what is the price after the increase?",
+            "expected": "the price is 220: 10% of 200 is 20; 200 + 20 = 220"
+          },
+          {
+            "id": "pct-b9",
+            "kind": "percent-change-applied",
+            "text": "what is the score now?",
+            "expected": "the score is 60: 25% of 80 is 20; 80 - 20 = 60"
+          }
+        ]
+      },
+      {
+        "id": "relative",
+        "domain": "percent-links",
+        "teach": [
+          {
+            "input": "the jar holds 400 ml",
+            "replyText": "noted"
+          },
+          {
+            "input": "the box is 20% heavier than the jar",
+            "replyText": "noted"
+          },
+          {
+            "input": "the cup is 25% lighter than the jar",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "pct-r1",
+            "kind": "percent-link-query",
+            "text": "how much does the box weigh?",
+            "expected": "the box is 20% heavier than the jar: 20% of 400 ml is 80 ml; 400 ml + 80 ml = 480 ml"
+          },
+          {
+            "id": "pct-r2",
+            "kind": "percent-relative-more",
+            "text": "what is 20% heavier than the jar?",
+            "expected": "20% of 400 ml is 80 ml; 400 ml + 80 ml = 480 ml"
+          },
+          {
+            "id": "pct-r3",
+            "kind": "percent-relative-less",
+            "text": "what is 25% lighter than the jar?",
+            "expected": "25% of 400 ml is 100 ml; 400 ml - 100 ml = 300 ml"
+          },
+          {
+            "id": "pct-r4",
+            "kind": "percent-link-query",
+            "text": "how much does the cup hold?",
+            "expected": "the cup is 25% lighter than the jar: 25% of 400 ml is 100 ml; 400 ml - 100 ml = 300 ml"
+          }
+        ]
+      },
+      {
+        "id": "compare",
+        "domain": "percent-compare",
+        "teach": [
+          {
+            "input": "the box weighs 2 kg",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "pct-c1",
+            "kind": "percent-compare-more",
+            "text": "is 30% of 200 more than 50?",
+            "expected": "30% of 200 is 60; 60 > 50"
+          },
+          {
+            "id": "pct-c2",
+            "kind": "percent-compare-less-actual",
+            "text": "is 20% of 200 more than 50?",
+            "expected": "20% of 200 is 40; 40 < 50"
+          },
+          {
+            "id": "pct-c3",
+            "kind": "percent-compare-less",
+            "text": "is 25% of 200 less than 60?",
+            "expected": "25% of 200 is 50; 50 < 60"
+          },
+          {
+            "id": "pct-c4",
+            "kind": "percent-compare-equal",
+            "text": "is 50% of 200 more than 100?",
+            "expected": "50% of 200 is 100; 100 = 100"
+          },
+          {
+            "id": "pct-c5",
+            "kind": "percent-compare-units",
+            "text": "is 20% of 2 kg more than 500 g?",
+            "expected": "20% of 2 kg is 0.4 kg; 0.4 kg < 500 g"
+          },
+          {
+            "id": "pct-c6",
+            "kind": "percent-compare-units",
+            "text": "is 10% of 1 km more than 50 m?",
+            "expected": "10% of 1 km is 0.1 km; 0.1 km > 50 m"
+          }
+        ]
+      },
+      {
+        "id": "change",
+        "domain": "percent-change",
+        "teach": [],
+        "questions": [
+          {
+            "id": "pct-ch1",
+            "kind": "percent-change",
+            "text": "what is the percent change from 40 to 50?",
+            "expected": "(50 - 40) / 40 = 25%"
+          },
+          {
+            "id": "pct-ch2",
+            "kind": "percent-change-rounded",
+            "text": "what is the percentage increase from 3 to 4?",
+            "expected": "(4 - 3) / 3 = about 33.3%"
+          },
+          {
+            "id": "pct-ch3",
+            "kind": "percent-change-negative",
+            "text": "what is the percent change from 50 to 40?",
+            "expected": "(40 - 50) / 50 = -20%"
+          },
+          {
+            "id": "pct-ch4",
+            "kind": "percent-change-units",
+            "text": "what is the percent change from 2 kg to 500 g?",
+            "expected": "(500 g - 2 kg) / 2 kg = -75%"
+          },
+          {
+            "id": "pct-ch5",
+            "kind": "percent-change-negative",
+            "text": "what is the percent change from 80 to 60?",
+            "expected": "(60 - 80) / 80 = -25%"
+          }
+        ]
+      }
+    ],
+    "traps": {
+      "teach": [
+        {
+          "input": "the jar holds 400 ml",
+          "replyText": "noted"
+        },
+        {
+          "input": "the sack weighs a few kg",
+          "replyText": "noted"
+        }
+      ],
+      "attempts": [],
+      "questions": [
+        {
+          "id": "pct-t1",
+          "kind": "trap-mixed-unit",
+          "text": "is 20% of 10 ml more than 5 kg?",
+          "expected": "I cannot compare volume and mass."
+        },
+        {
+          "id": "pct-t2",
+          "kind": "trap-mixed-unit",
+          "text": "is 20% of 5 kg more than 10 ml?",
+          "expected": "I cannot compare mass and volume."
+        },
+        {
+          "id": "pct-t3",
+          "kind": "trap-zero-base",
+          "text": "what is the percent change from 0 to 50?",
+          "expected": "I cannot divide by zero."
+        },
+        {
+          "id": "pct-t4",
+          "kind": "trap-zero-base",
+          "text": "what is the percentage increase from 0 ml to 50 ml?",
+          "expected": "I cannot divide by zero."
+        },
+        {
+          "id": "pct-t5",
+          "kind": "trap-untaught",
+          "text": "what is 25% of the cart?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "pct-t6",
+          "kind": "trap-unknown-base",
+          "text": "what is 25% of the sack?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "pct-t7",
+          "kind": "trap-percent-of-percent",
+          "text": "what is 20% of 25%?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "pct-t8",
+          "kind": "trap-percent-of-percent",
+          "text": "what is 20% of 25 percent?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "pct-t9",
+          "kind": "trap-percent-of-percent",
+          "text": "what is 10% of 10 percent?",
+          "expected": "I do not know that yet. Please teach me."
+        }
+      ]
+    }
   }
 }
