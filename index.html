@@ -16,6 +16,7 @@
       <button class="round" id="accountButton" aria-label="Account and sync" title="Account">◌</button>
       <button class="round" id="mapButton" aria-label="Neuron map" title="Neuron map">◉</button>
       <button class="round" id="memoryButton" aria-label="Memory browser" title="Memory">▤</button>
+      <button class="round" id="featuresButton" aria-label="Features" title="Features">▦</button>
       <button class="round" id="settingsButton" aria-label="Settings" title="Settings">⚙</button>
     </div>
   </header>
@@ -93,6 +94,17 @@
     <div class="sheet-title"><h2>Memory</h2><button type="button" data-close="memoryDialog" aria-label="Close">×</button></div>
     <input id="memoryFilter" type="search" placeholder="Search memory" aria-label="Search memory">
     <div id="memoryList"></div>
+  </div>
+</dialog>
+
+<dialog id="featuresDialog" class="sheet features-sheet" aria-label="Features">
+  <div class="sheet-inner">
+    <div class="sheet-title"><h2>Features</h2><button type="button" data-close="featuresDialog" aria-label="Close">×</button></div>
+    <div class="features-bar">
+      <p class="features-count" id="featuresCount" role="status"></p>
+      <button type="button" id="featuresReset">Reset all to on</button>
+    </div>
+    <div id="featuresList" class="features-list"></div>
   </div>
 </dialog>
 

@@ -111,7 +111,30 @@ input[type=text],input[type=email],input[type=search],#seedText,.g-input{width:1
 .g-editor .g-input::selection{background:#b9afff55}
 .g-editor:focus-within{border-color:var(--accent)}
 
+/* Features panel: grouped rows with live readouts and 40px switches. */
+.features-sheet{width:min(calc(100vw - 16px),720px)}
+.features-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:2px 0 10px;min-width:0}
+.features-count{margin:0;font-size:13px;color:var(--muted)}
+.features-bar button{flex:0 0 auto}
+.features-list{display:grid;gap:14px;min-width:0}
+.feature-group{min-width:0}
+.feature-group h3{margin:0 0 4px;font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:.04em;overflow-wrap:anywhere}
+.feature-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:start;padding:10px 0;border-bottom:1px solid #ffffff10;min-width:0}
+.feature-main{min-width:0}
+.feature-title{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;font-weight:600;min-width:0}
+.feature-num{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;flex:none}
+.feature-name{overflow-wrap:anywhere}
+.feature-desc{margin:3px 0 0;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.feature-readout{display:inline-block;margin-top:5px;padding:2px 7px;border-radius:999px;background:#ffffff10;color:var(--accent2);font-size:11px;overflow-wrap:anywhere;max-width:100%}
+.feature-row[data-state="off"] .feature-readout{color:var(--muted)}
+.feature-switch{min-height:40px;min-width:68px;padding:8px 10px;border-radius:999px;font-size:12px;font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;flex:none}
+.feature-switch::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor;opacity:.75;flex:none}
+.feature-switch[aria-checked="true"]{background:#2f4a44;border-color:#7fd6c288;color:#d9fff6}
+.feature-switch[aria-checked="false"]{background:#22222a;color:var(--muted)}
 @media(max-width:420px){
+  .features-sheet .sheet-inner{padding-left:12px;padding-right:12px}
+  .feature-row{gap:6px 8px}
+  .feature-switch{min-width:62px;padding-left:8px;padding-right:8px}
   .topbar{gap:6px;padding-left:10px;padding-right:10px}
   .brand{gap:8px}
   .brand h1{font-size:16px}

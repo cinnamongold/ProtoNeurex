@@ -4,6 +4,7 @@ import { BrainStorage, MemoryBackend, importBackup, SAVE_VERSION } from './persi
 import { parseGuidance, guidanceLineMask, formatGuidanceForDisplay } from './guidance.js';
 import { parseSeeds, messageLabel, isCorrectable, buildDiagnosticsReport, setLearningMenuOpen, composerSubmission, loadNotice } from './ui-helpers.js';
 import { createSyncClient } from './sync.js';
+import { createFeaturePanel } from './feature-panel.js';
 
 const $ = id => document.getElementById(id);
 
@@ -25,6 +26,7 @@ let zoom = 1, panX = 0, panY = 0, dragState = null, mapOpen = false;
 let fixTargetId = null;
 let debugSeed = null;
 let syncClient = null;
+let featuresPanel = null;
 
 // ---------- Guidance editor (live gray highlight, DOM never rebuilt) --------
 class GuidanceEditor {
@@ -460,6 +462,28 @@ $('memoryButton').addEventListener('click', () => {
 });
 $('memoryFilter').addEventListener('input', renderMemory);
 
+// ---------- Features panel ------------------------------------------------------
+function openFeatures() {
+  setLearningMenuOpen($('extras'), $('moreButton'), false);
+  if (!featuresPanel) {
+    featuresPanel = createFeaturePanel({
+      document, host: $('featuresList'), brain,
+      countEl: $('featuresCount'), resetButton: $('featuresReset'),
+      onChange: () => persist()
+    });
+  } else {
+    featuresPanel.paint();
+  }
+  $('featuresDialog').showModal();
+}
+$('featuresButton').addEventListener('click', openFeatures);
+$('featuresDialog').addEventListener('click', ev => {
+  const dialog = $('featuresDialog');
+  if (ev.target !== dialog || !dialog.open) return;
+  const rect = dialog.getBoundingClientRect();
+  if (ev.clientX < rect.left || ev.clientX > rect.right || ev.clientY < rect.top || ev.clientY > rect.bottom) dialog.close();
+});
+
 // ---------- Settings & backups -------------------------------------------------
 function syncSettingsControls() {
   $('neuralMode').value = brain.settings.neuralMode;
@@ -514,6 +538,7 @@ $('backupFile').addEventListener('change', async ev => {
     renderChat();
     const saved = storage.save(brain.snapshot());
     syncSettingsControls();
+    if (featuresPanel) featuresPanel.paint();
     const steps = guarded.steps?.length ? ' · migrated: ' + guarded.steps.join(', ') : '';
     $('backupStatus').textContent = 'Backup imported' + steps + (saved.ok ? ' and saved.' : ' (' + saved.reason + ').');
     notify('Backup imported');
@@ -839,6 +864,7 @@ function boot() {
       brain = restored;
       renderChat();
       syncSettingsControls();
+      if (featuresPanel) featuresPanel.paint();
       const saved = storage.save(brain.snapshot(), { force: true });
       updateStatus();
       if (!saved.ok) notify('Loaded cloud state, but local save failed: ' + (saved.error || saved.reason));
