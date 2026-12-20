@@ -236,3 +236,188 @@ end of this file.
   `docs/features.phase11.json`. This audit records the gap but did not rewrite that long file.
 - Core generator behaviours seen live (exact taught reply losing to a majority reply, dropped
   leading article, hedged `A / B` answers) are documented limits, not fixed in this pass.
+
+## Hard-to-spot failures
+
+Audit pass: 2026-12-20. Work branch at `6929384` plus the screenshot/docs commit that adds this
+section; live `gh-pages` at `15c9038`. Scope: the seven requested checks across `src/sync.js`,
+the tests, the live browser UI, all feature flags, storage/export/import, error paths and
+the four named docs. No brain answers or eval results were changed.
+
+### Real bugs found and fixed
+
+1. **The `+` learning menu kept `aria-expanded="true"` after Teach, Seeds or Advanced Lab
+   opened from it.** The `extras` panel hid, but assistive tech still saw the button as
+   expanded. Fix: shared `setLearningMenuOpen(menu, button, open)` updates `hidden` and
+   `aria-expanded` together; all menu open/close paths use it.
+2. **Sending an empty or whitespace-only chat message did nothing and said nothing.** No message
+   was added and no notice appeared. Fix: `composerSubmission(raw)` trims, rejects empty input
+   with the visible notice `Type a message first.` and leaves the input usable.
+3. **A corrupt saved brain on boot silently started fresh.** The explanation was only written to
+   the hidden Settings `#storageLine`. Fix: `loadNotice(loaded)` now feeds the visible `#notice`
+   for corrupt, backup-restored and migrated saves; the app still starts usable.
+4. **The Account panel went stale while open during background sync.** The UI never passed
+   `onState` to `createSyncClient`, so a failed autosync (or a newer cloud load) while the
+   Account dialog was open did not redraw `#accountInfo`. Fix: wire `onState: renderAccount`.
+   Verified with a simulated signed-in session and a failing sync route: the open panel changed
+   from the old success line to `Simulated sync outage`.
+
+### Check 1 — Real service contract checks
+
+**Checked.** Every Supabase call in `src/sync.js` against the live project and
+`supabase/schema.sql`. Safe error requests only; no real email or password was used.
+
+| Probe (publishable key) | Status and body |
+| --- | --- |
+| `GET /rest/v1/sync_state?select=snapshot,revision,updated_at&user_id=eq...&limit=1` with no token | `200 []` (RLS/filter returns no row) |
+| Same REST GET with a fake bearer token | `401 PGRST301` — `JWT cryptographic operation failed` |
+| `GET /rest/v1/` OpenAPI root | `401` — `Secret API key required` |
+| `GET /auth/v1/user` with no token | `401 no_authorization` |
+| `GET /auth/v1/user` with a fake token | `403 bad_jwt` |
+| `POST /auth/v1/token?grant_type=refresh_token` with a fake token | `400 validation_failed` — `Refresh token is not valid` |
+| `POST /auth/v1/otp` with invalid email / bad redirect | `400 email_address_invalid` or `validation_failed`; later probes hit `429 over_email_send_rate_limit` (stopped probing) |
+| Column probes `user_id`, `snapshot`, `revision`, `updated_at` | `200 []` |
+| Column probes `not_a_column`, `email` | `400 42703` (unknown column) |
+
+**Request shapes verified:** OTP sends `redirect_to` in the query string and only
+`{ email, create_user, gotrue_meta_security: {} }` in the JSON body; refresh sends only
+`{ refresh_token }` with `grant_type=refresh_token`; `/auth/v1/user` is a GET with
+`apikey`/`Authorization` and no body; REST read sends `select=snapshot,revision,updated_at`,
+`user_id=eq.<id>` and `Accept: application/vnd.pgrst.object+json`; REST write posts
+`{ user_id, snapshot, revision, updated_at }` with `Prefer: resolution=merge-duplicates`.
+The table and column names match `supabase/schema.sql`; no field was found that the service
+ignores or response key that does not exist.
+
+**Errors shown to the owner:** every fetch path in `src/sync.js` was read; non-OK responses and
+network failures throw or emit an error message through `serviceError`/state. No silent catch
+swallows a service failure. The real defect in this area was the UI wiring bug (#4 above):
+emits reached the client state but the open Account panel was not redrawn until reopened.
+**Result:** one real UI wiring bug fixed; no wire-contract mismatch.
+
+### Check 2 — Test mocks match the real service
+
+**Checked.** `tests/sync.test.mjs` previously had handlers that mostly checked URLs but accepted
+any body shape and did not enforce an exact header set. The mock is now strict for every mock
+in the file: `validateRequestContract` checks the exact origin, pathname, method, query keys and
+values, exact header-name set, required header values, absent bodies on GETs, and exact JSON
+body keys and value types for refresh, user, OTP, read and write. Unknown routes fail; any
+contract violation records an error and returns HTTP 500; `assertClean()` is asserted in every
+test.
+
+**Added tests (6, now 18 sync tests):** a dedicated test that the strict mock rejects the old
+body-only redirect shape; refresh rejection (400 clears tokens and shows session-expired);
+refresh 500 (keeps tokens, shows service error); read 500 and write 500 (show error, do not
+apply or bump revision); a 401 read refreshes and retries once; network failure for magic link
+and sync. The old mocks would have passed a wrong request body or redirect placement; the
+new contract test fails if the redirect moves back into the body.
+
+### Check 3 — Click every live control
+
+**Checked.** Live site `https://cinnamongold.github.io/ProtoNeurex/` with cache-busting queries
+and cleared cache, at **1280×800** and **390×844**. Fresh storage, then a corrupt-save reload.
+Clicked and observed state/storage/brain changes for: all four header buttons; account open,
+invalid email, mocked signed-in **Sync now** and **Sign out**; neuron-map open, zoom in/out,
+fit, neuron select, next/prev, close; memory open, filter and close; settings open, mode select,
+both gain sliders, Save now, Export backup, Import chooser, Export diagnostics,
+Include-conversation checkbox, Advanced Lab, close; menu open, Teach, Response seeds, Advanced
+Lab; teach message/reply fields and Save example; seed textarea and Learn from examples; chat
+send button, Enter, empty message, normal Q&A; reply double-click Fix dialog, scope checkbox,
+corrected text and Save correction; Lab debug seed, Induce subwords, Step spiking network;
+all dialog close buttons.
+
+**Findings:** the four real bugs above (menu aria state, empty-send silence, corrupt-save
+notice, stale Account panel). No dead control, label mismatch or state loss on reopening was
+found beyond those. **No JS console errors or page exceptions; no horizontal overflow**
+(`1280/1280`, `390/390`). Seeds dialog intentionally stays open after saving to show its
+`seedInfo` line (not a bug); Advanced Lab opened from Settings stacks over Settings and returns
+to it on close (existing navigation design). For the signed-in Account check, requests were
+intercepted by a synthetic route; no real Supabase write was made.
+
+Screenshots added in `docs/audit-screenshots/` (14 files): `39-audit-desktop-home.png`,
+`39-audit-desktop-corrupt-notice.png`, `39-audit-desktop-settings.png`,
+`39-audit-desktop-menu.png`, `39-audit-desktop-account.png`,
+`39-audit-desktop-empty-send.png`, `39-audit-desktop-reloaded.png`,
+`39-audit-phone-home.png`, `39-audit-phone-corrupt-notice.png`,
+`39-audit-phone-settings.png`, `39-audit-phone-menu.png`, `39-audit-phone-account.png`,
+`39-audit-phone-empty-send.png`, `39-audit-phone-answer.png`.
+
+### Check 4 — Every feature flag is wired
+
+**Checked.** `FEATURE_KEYS` has **41** entries (features 01–40 plus `neurochemistry`), all
+default `true`. A Node audit and `tests/contracts.test.mjs` confirm: every key is read
+somewhere in `src/` outside `src/features.js`; setting each key to `false` updates both
+`settings.features` and the language model's live `features`; and the off value survives
+`snapshot()` → `Brain.fromSave()`. Browser stored settings carried all 41 flags. The Settings
+UI controls that are present (`neuralMode`, `neuralGain`, `guidanceGain`) are read and
+persisted; `diagChat` and `debugSeed` are read on export/inference respectively.
+
+**Findings:** no flag exists without a read or effect; no UI toggle writes an unread value; no
+default differs from the docs (all on). Feature flags are API-only by design — there is no UI
+toggle for the 41 flags and the docs only claim `Brain.setFeature`, so this is a design limit,
+not a bug.
+
+### Check 5 — Storage round trips
+
+**Checked in the local browser and Node.** Taught two facts (`the audit lamp is made of
+copper`, `the audit sky color is teal`), changed `neuralMode` to `frozen`, `neuralGain` to
+`1.25`, `guidanceGain` to `0.15`; reload restored experiences, settings, flags, chat and
+status counts. Exported a `.pnb`, cleared `localStorage` and reloaded, imported the backup and
+confirmed the same experiences/settings/chat returned. A partial/malformed backup was rejected
+with a message (`Import failed; current brain unchanged...`) and left the existing state
+untouched; a truncated backup was also rejected. A corrupt saved state on boot now shows the
+visible notice and starts fresh; storage write failure shows `Save failed: QuotaExceeded`,
+keeps the current state and recovers once storage is available.
+
+One non-behavioral snapshot difference was observed: injected constant `bounds` copies on
+saved `selfSupervised.observations` entries are dropped on restore; summaries recompute bounds
+from the current constants, so no user-visible state changes. Left as cleanup, not a bug.
+
+### Check 6 — Error paths
+
+**Checked.** Rejected sign-in (invalid email, service redirect error, 429 rate limit, Enter
+key), failed storage write, corrupt saved state, empty message, a 1500-character message and
+an unsupported question. Each showed a clear owner-facing message and left the app usable:
+no infinite spinner, empty screen or state loss. Unsupported questions still abstain with
+`I do not know that yet. Please teach me.` and the app remains responsive. New sync tests cover
+refresh rejection/server failure, read/write 500s, 401 refresh retry and network failure.
+**Fixed real bugs:** corrupt-save notice, empty-send notice and stale Account panel (#2–#4).
+
+### Check 7 — Docs match code
+
+Corrections made:
+- `docs/EVAL.md`: relation count corrected from “Fourteen”/“9 of 14” to **13** relation types
+  and **“nine of the 13”** held-out (wording table and `multiSplit.perRelation` have 13 keys; `heldOut` has 9).
+- `docs/SYNC.md`: refresh wording corrected — only HTTP 400/401/403 clear stored tokens;
+  network and 5xx errors keep tokens for retry and show the error.
+- `docs/FEATURES.md`: present-tense count corrected from `401` to **445** tests; the Phase 8
+  `309/309` line is marked as a Phase 8 historical check.
+- `docs/AUDIT.md`: Phase 11 claims of “no outbound network requests” and 398 tests are marked as
+  historical; the current app sends Supabase requests only when signed in, while saves remain
+  in `localStorage`.
+
+### Test and check results
+
+- `npm test`: **445 tests, 445 pass, 0 fail** (was 435; +4 in `tests/contracts.test.mjs`, +6 in
+  `tests/sync.test.mjs`). `tests/contracts.test.mjs` adds regression tests for the UI helpers
+  and UI wiring (which fail before these fixes), all 41 flags, and storage/export/import plus
+  corrupt-file rejection.
+- Anti-hardcoding: **3/3 pass**.
+- Stress: **13/13 scenarios pass**; learning curve
+  `0.6417 → 0.8833 → 0.9583 → 1.00 → 1.00` (unchanged).
+- Features study: exit 0; **41 entries** (features 01–40 plus chemistry); no result changed
+  from the prior phase.
+- Eval: exact taught **252/252 (100%)**; wording **225/240 (93.8%)**, 15 abstained, 0 wrong;
+  held-out **0/108**, 108 abstained, 0 wrong; relation coverage **13/13**; wording spread 0.0
+  (unchanged from Phase 15).
+
+### Left open / not bugs
+
+- **Live mailbox round trip not retried:** live OTP probes reached `429 over_email_send_rate_limit`;
+  no real email/password sign-in was attempted. Signed-in behavior was verified with injected
+  sessions plus strict mocks and intercepted browser routes.
+- **Feature-flag UI toggles:** intentionally API-only; adding toggles was not requested and no
+  docs promise them.
+- **Self-supervised observation `bounds` metadata:** stripped on restore; constants only, no
+  behavior effect. Left as a possible future cleanup.
+- Broader generator and heuristic limits listed in the Phase 11 audit remain unchanged; this
+  pass did not alter answers or eval behavior.
