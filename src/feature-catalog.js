@@ -84,7 +84,8 @@ export const FEATURE_GROUPS = Object.freeze([
     title: 'Language honesty',
     items: [
       { key: 'negativepolarity', number: '41', name: 'Negative polarity and tense', description: 'Stores negative statements as negative, refuses conflicts and says when a question is past or future.' },
-      { key: 'conversationallearning', number: '45', name: 'Conversational learning', description: 'Learns words, forms, sentence patterns, tone and reply-kind wording from ordinary owner chat, and picks up candidate facts with one clarifying question when unclear.' }
+      { key: 'conversationallearning', number: '45', name: 'Conversational learning', description: 'Learns words, forms, sentence patterns, tone and reply-kind wording from ordinary owner chat, and picks up candidate facts with one clarifying question when unclear.' },
+      { key: 'layeredreplies', number: '46', name: 'Layered replies', description: 'Keeps each taught or fixed reply as a layer with its circumstance, picks the most specific matching layer and asks when two equal layers disagree.' }
     ]
   },
   {
@@ -171,6 +172,11 @@ export function featureReadout(brain, key) {
     const summary = brain.conversationSummary ? brain.conversationSummary() : { ownerMessages: 0 };
     const n = summary.ownerMessages || 0;
     return (brain.settings.features.conversationallearning ? 'on' : 'off') + ' · ' + n + ' chat ' + (n === 1 ? 'turn' : 'turns');
+  }
+  if (key === 'layeredreplies') {
+    const summary = brain.layerSummary ? brain.layerSummary() : { totalLayers: 0 };
+    const n = summary.totalLayers || 0;
+    return (brain.settings.features.layeredreplies ? 'on' : 'off') + ' · ' + n + ' ' + (n === 1 ? 'layer' : 'layers');
   }
   if (key === 'categoryinference') {
     const summary = brain.categorySummary ? brain.categorySummary() : { categoryLinks: 0 };

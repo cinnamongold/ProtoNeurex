@@ -4596,5 +4596,1181 @@
         ]
       }
     ]
+  },
+  "layers": {
+    "about": "Separate layered replies section: the same message under different circumstances gives different correct replies, a fix or teach keeps older layers, the most specific layer wins, equal disagreeing layers ask once, flag off restores replace behaviour, and layers never change facts. All names and values are invented test data.",
+    "cases": [
+      {
+        "id": "layer-two-time-night-morning",
+        "category": "two-contexts",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "greet the visitor",
+            "replyText": "night words",
+            "when": "when I ask at night",
+            "now": "2026-01-01T23:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "greet the visitor",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectText": "night words",
+            "expectLayer": true
+          },
+          {
+            "do": "fix",
+            "wording": "morning words",
+            "when": "when I ask in the morning",
+            "now": "2026-01-02T09:00:00.000Z",
+            "expectLayers": 2
+          },
+          {
+            "do": "ask",
+            "text": "greet the visitor",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectText": "night words",
+            "expectLayer": true
+          },
+          {
+            "do": "ask",
+            "text": "greet the visitor",
+            "now": "2026-01-02T09:00:00.000Z",
+            "expectText": "morning words",
+            "expectLayer": true
+          }
+        ]
+      },
+      {
+        "id": "layer-two-time-evening-afternoon",
+        "category": "two-contexts",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "greet a friend",
+            "replyText": "evening words",
+            "when": "when I ask in the evening",
+            "now": "2026-01-02T19:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "greet a friend",
+            "now": "2026-01-02T19:00:00.000Z",
+            "expectText": "evening words"
+          },
+          {
+            "do": "fix",
+            "wording": "afternoon words",
+            "when": "when I ask in the afternoon",
+            "now": "2026-01-02T15:00:00.000Z",
+            "expectLayers": 2
+          },
+          {
+            "do": "ask",
+            "text": "greet a friend",
+            "now": "2026-01-02T19:00:00.000Z",
+            "expectText": "evening words"
+          },
+          {
+            "do": "ask",
+            "text": "greet a friend",
+            "now": "2026-01-02T15:00:00.000Z",
+            "expectText": "afternoon words"
+          }
+        ]
+      },
+      {
+        "id": "layer-two-topic-box-lamp",
+        "category": "two-contexts",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "say a thing",
+            "replyText": "base words",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "say a thing",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "base words"
+          },
+          {
+            "do": "fix",
+            "wording": "box words",
+            "when": "when we talk about the box",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 2
+          },
+          {
+            "do": "say",
+            "text": "tell me about the lamp",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "say a thing",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "base words"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "say a thing",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "box words",
+            "expectLayer": true,
+            "expectLayerLabelIncludes": "box"
+          }
+        ]
+      },
+      {
+        "id": "layer-two-named-topics",
+        "category": "two-contexts",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "name the reply",
+            "replyText": "plain words",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "name the reply",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "plain words"
+          },
+          {
+            "do": "fix",
+            "wording": "crate words",
+            "when": "when we talk about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the lamp",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "name the reply",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "plain words"
+          },
+          {
+            "do": "fix",
+            "wording": "lantern words",
+            "when": "when we talk about the lamp",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 3
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "name the reply",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "crate words"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the lamp",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "name the reply",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "lantern words"
+          }
+        ]
+      },
+      {
+        "id": "layer-topic-and-time",
+        "category": "two-contexts",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "ping the box",
+            "replyText": "plain ping",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-01-01T23:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "ping the box",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectText": "plain ping"
+          },
+          {
+            "do": "fix",
+            "wording": "crate night ping",
+            "when": "when we talk about the box at night",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectLayers": 2
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-01-01T23:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "ping the box",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectText": "crate night ping"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-01-02T09:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "ping the box",
+            "now": "2026-01-02T09:00:00.000Z",
+            "expectText": "plain ping"
+          }
+        ]
+      },
+      {
+        "id": "layer-stage-first-vs-later",
+        "category": "two-contexts",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "stage call",
+            "replyText": "opening words",
+            "when": "when it is the first exchange",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "stage call",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "opening words",
+            "expectLayer": true
+          },
+          {
+            "do": "ask",
+            "text": "stage call",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "opening words"
+          },
+          {
+            "do": "fix",
+            "wording": "later words",
+            "when": "when it is a later exchange",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 2
+          },
+          {
+            "do": "ask",
+            "text": "stage call",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "later words",
+            "expectLayer": true,
+            "expectLayerLabelIncludes": "later"
+          }
+        ]
+      },
+      {
+        "id": "layer-fix-keeps-old-layer",
+        "category": "retention",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "hold the line",
+            "replyText": "old words",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "hold the line",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "old words"
+          },
+          {
+            "do": "fix",
+            "wording": "new words",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 2
+          },
+          {
+            "do": "ask",
+            "text": "hold the line",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "new words"
+          },
+          {
+            "do": "check",
+            "input": "hold the line",
+            "expectLayers": 2,
+            "expectLayerTextsInclude": [
+              "old words",
+              "new words"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "layer-named-fix-keeps-old-usable",
+        "category": "retention",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "say hello now",
+            "replyText": "plain hello",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "say hello now",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "plain hello"
+          },
+          {
+            "do": "fix",
+            "wording": "box hello",
+            "when": "when we talk about the box",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 2
+          },
+          {
+            "do": "say",
+            "text": "tell me about the lamp",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "say hello now",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "plain hello"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "say hello now",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "box hello"
+          },
+          {
+            "do": "check",
+            "input": "say hello now",
+            "expectLayerTextsInclude": [
+              "plain hello",
+              "box hello"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "layer-teach-new-context-keeps-both",
+        "category": "retention",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "repeat after me",
+            "replyText": "first reply",
+            "when": "when we talk about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "teach",
+            "input": "repeat after me",
+            "replyText": "second reply",
+            "when": "when we talk about the lamp",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 2
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "repeat after me",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "first reply"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the lamp",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "repeat after me",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "second reply"
+          }
+        ]
+      },
+      {
+        "id": "layer-three-layers-after-two-fixes",
+        "category": "retention",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "status call",
+            "replyText": "one words",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "status call",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "one words"
+          },
+          {
+            "do": "fix",
+            "wording": "two words",
+            "when": "when we talk about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the lamp",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "status call",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "one words"
+          },
+          {
+            "do": "fix",
+            "wording": "three words",
+            "when": "when we talk about the lamp",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 3
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "status call",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "two words"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the lamp",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "status call",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "three words"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the table",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "status call",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "one words"
+          },
+          {
+            "do": "check",
+            "input": "status call",
+            "expectLayerTextsInclude": [
+              "one words",
+              "two words",
+              "three words"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "layer-same-context-newest-wins-old-kept",
+        "category": "retention",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "again test",
+            "replyText": "alpha words",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "again test",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "alpha words"
+          },
+          {
+            "do": "fix",
+            "wording": "beta words",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 2
+          },
+          {
+            "do": "ask",
+            "text": "again test",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "beta words"
+          },
+          {
+            "do": "fix",
+            "wording": "gamma words",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 3
+          },
+          {
+            "do": "ask",
+            "text": "again test",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "gamma words"
+          },
+          {
+            "do": "check",
+            "input": "again test",
+            "expectLayerTextsInclude": [
+              "alpha words",
+              "beta words",
+              "gamma words"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "layer-named-context-beats-moment",
+        "category": "specificity",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "specific one",
+            "replyText": "plain night",
+            "now": "2026-01-01T23:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "specific one",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectText": "plain night"
+          },
+          {
+            "do": "fix",
+            "wording": "named night",
+            "when": "when I ask at night",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectLayers": 2
+          },
+          {
+            "do": "ask",
+            "text": "specific one",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectText": "named night",
+            "expectLayerLabelIncludes": "when i ask at night"
+          }
+        ]
+      },
+      {
+        "id": "layer-topic-and-time-beats-topic",
+        "category": "specificity",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "specific two",
+            "replyText": "base two",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "specific two",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "base two"
+          },
+          {
+            "do": "fix",
+            "wording": "box only",
+            "when": "when we talk about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-01-01T23:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "specific two",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectText": "box only"
+          },
+          {
+            "do": "fix",
+            "wording": "box night",
+            "when": "when we talk about the box at night",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectLayers": 3
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-01-01T23:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "specific two",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectText": "box night"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-01-02T09:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "specific two",
+            "now": "2026-01-02T09:00:00.000Z",
+            "expectText": "box only"
+          }
+        ]
+      },
+      {
+        "id": "layer-combined-beats-moment-layer",
+        "category": "specificity",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "specific three",
+            "replyText": "moment plain",
+            "now": "2026-01-01T23:00:00.000Z"
+          },
+          {
+            "do": "teach",
+            "input": "specific three",
+            "replyText": "box night",
+            "when": "when we talk about the box at night",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectLayers": 2
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-01-01T23:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "specific three",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectText": "box night"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-01-02T09:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "specific three",
+            "now": "2026-01-02T09:00:00.000Z",
+            "expectText": "moment plain"
+          }
+        ]
+      },
+      {
+        "id": "layer-time-and-stage-beats-time",
+        "category": "specificity",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "specific four",
+            "replyText": "base four",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "teach",
+            "input": "specific four",
+            "replyText": "night only",
+            "when": "when I ask at night",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "specific four",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectText": "night only"
+          },
+          {
+            "do": "fix",
+            "wording": "night later",
+            "when": "when I ask at night in a later exchange",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectLayers": 3
+          },
+          {
+            "do": "ask",
+            "text": "specific four",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectText": "night later",
+            "expectLayerLabelIncludes": "later"
+          }
+        ]
+      },
+      {
+        "id": "layer-topic-in-current-message",
+        "category": "specificity",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "tell me about the box",
+            "replyText": "box words",
+            "when": "when we talk about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "tell me about the box",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "box words",
+            "expectLayer": true
+          }
+        ]
+      },
+      {
+        "id": "layer-tie-two-named-contexts",
+        "category": "tie",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "tie one",
+            "replyText": "night words",
+            "when": "when I ask at night",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "teach",
+            "input": "tie one",
+            "replyText": "box words",
+            "when": "when we talk about the box",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 2
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-01-01T23:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "tie one",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectQuestion": true,
+            "expectTie": true,
+            "expectLayer": false
+          }
+        ]
+      },
+      {
+        "id": "layer-tie-two-matching-topics",
+        "category": "tie",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "tie two",
+            "replyText": "crate words",
+            "when": "when we talk about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "teach",
+            "input": "tie two",
+            "replyText": "crimson crate words",
+            "when": "when we talk about the red box",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 2
+          },
+          {
+            "do": "say",
+            "text": "tell me about the red box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "tie two",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectQuestion": true,
+            "expectTie": true
+          }
+        ]
+      },
+      {
+        "id": "layer-tie-then-more-specific-resolves",
+        "category": "tie",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "tie three",
+            "replyText": "one words",
+            "when": "when we talk about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "teach",
+            "input": "tie three",
+            "replyText": "two words",
+            "when": "when I ask at night",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-01-01T23:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "tie three",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectQuestion": true,
+            "expectTie": true
+          },
+          {
+            "do": "fix",
+            "wording": "both words",
+            "when": "when we talk about the box at night",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectLayers": 3
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-01-01T23:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "tie three",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectText": "both words",
+            "expectTie": false,
+            "expectLayer": true
+          }
+        ]
+      },
+      {
+        "id": "layer-flag-off-restores-replace",
+        "category": "flag-off",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "off one",
+            "replyText": "alpha off",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "off one",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "alpha off"
+          },
+          {
+            "do": "fix",
+            "wording": "beta off",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 2
+          },
+          {
+            "do": "ask",
+            "text": "off one",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "beta off"
+          },
+          {
+            "do": "setFeature",
+            "key": "layeredreplies",
+            "value": false
+          },
+          {
+            "do": "ask",
+            "text": "off one",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectText": "beta off",
+            "expectLayer": false
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-01-01T23:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "off one",
+            "now": "2026-01-01T23:00:00.000Z",
+            "expectText": "beta off",
+            "expectLayer": false
+          }
+        ]
+      },
+      {
+        "id": "layer-flag-off-teach-and-fix-make-no-layers",
+        "category": "flag-off",
+        "steps": [
+          {
+            "do": "setFeature",
+            "key": "layeredreplies",
+            "value": false
+          },
+          {
+            "do": "teach",
+            "input": "off two",
+            "replyText": "alpha two",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 0
+          },
+          {
+            "do": "ask",
+            "text": "off two",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "alpha two",
+            "expectLayer": false,
+            "expectLayers": 0
+          },
+          {
+            "do": "fix",
+            "wording": "beta two",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 0
+          },
+          {
+            "do": "ask",
+            "text": "off two",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "beta two",
+            "expectLayer": false,
+            "expectLayers": 0
+          }
+        ]
+      },
+      {
+        "id": "layer-flag-off-ignores-when-and-replaces",
+        "category": "flag-off",
+        "steps": [
+          {
+            "do": "setFeature",
+            "key": "layeredreplies",
+            "value": false
+          },
+          {
+            "do": "teach",
+            "input": "off three",
+            "replyText": "alpha three",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "off three",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "alpha three"
+          },
+          {
+            "do": "fix",
+            "wording": "beta three",
+            "when": "when we talk about the box",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 0
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "off three",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "beta three",
+            "expectLayer": false,
+            "expectLayers": 0
+          },
+          {
+            "do": "say",
+            "text": "tell me about the lamp",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "off three",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "beta three",
+            "expectLayer": false,
+            "expectLayers": 0
+          }
+        ]
+      },
+      {
+        "id": "layer-named-fix-does-not-change-fact",
+        "category": "honesty",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "the kava is blue",
+            "replyText": "blue",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "what color is the kava?",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expected": "blue",
+            "expectFacts": 1
+          },
+          {
+            "do": "fix",
+            "wording": "deep blue shade",
+            "when": "when we talk about the box",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectFacts": 1
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "what color is the kava?",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "deep blue shade",
+            "expectFacts": 1,
+            "expectFactObject": "blue"
+          },
+          {
+            "do": "say",
+            "text": "tell me about the lamp",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "what color is the kava?",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expected": "blue",
+            "expectFacts": 1,
+            "expectFactObject": "blue"
+          }
+        ]
+      },
+      {
+        "id": "layer-conflicting-fact-still-refused",
+        "category": "honesty",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "the torva is not red",
+            "replyText": "the torva",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectFacts": 1
+          },
+          {
+            "do": "teach",
+            "input": "the torva is red",
+            "replyText": "red",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectTeachOk": false,
+            "expectLayers": 1
+          },
+          {
+            "do": "ask",
+            "text": "what is not red?",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expected": "the torva",
+            "expectFacts": 1,
+            "expectFactObject": "red"
+          }
+        ]
+      },
+      {
+        "id": "layer-auto-language-never-creates-fact",
+        "category": "honesty",
+        "steps": [
+          {
+            "do": "teach",
+            "input": "wave hello",
+            "replyText": "hello wave",
+            "when": "when we talk about the box",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectLayers": 1
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "wave hello",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "hello wave",
+            "expectFacts": 0,
+            "expectLayers": 1
+          },
+          {
+            "do": "fix",
+            "wording": "box wave",
+            "when": "when we talk about the box",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectFacts": 0,
+            "expectLayers": 2
+          },
+          {
+            "do": "say",
+            "text": "tell me about the box",
+            "now": "2026-06-01T12:00:00.000Z"
+          },
+          {
+            "do": "ask",
+            "text": "wave hello",
+            "now": "2026-06-01T12:00:00.000Z",
+            "expectText": "box wave",
+            "expectFacts": 0
+          }
+        ]
+      }
+    ]
   }
 }

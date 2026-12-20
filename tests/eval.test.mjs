@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import {
-  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, evaluateCategory, evaluateQuantities, evaluateConversational, hashFactId, DEFAULT_CORPUS
+  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, evaluateCategory, evaluateQuantities, evaluateConversational, evaluateLayers, hashFactId, DEFAULT_CORPUS
 } from '../scripts/eval.mjs';
 
 const toyCorpus = {
@@ -324,6 +324,32 @@ test('repo corpus has a separate conversational learning section with 30 cases, 
     for (const step of part.steps) {
       const text = step.text || step.wording || '';
       if (text && text.length >= 8) assert.equal(src.includes(text), false, 'conversational eval text stays out of src: ' + text);
+    }
+  }
+});
+
+test('repo corpus has a separate layered replies section with 25 cases, 0 wrong and no source copies', () => {
+  const corpus = loadCorpus(DEFAULT_CORPUS);
+  assert.ok(corpus.layers, 'layers section exists');
+  assert.equal(corpus.layers.cases.length, 25);
+  const report = evaluateLayers(corpus, { seed: 1337, brainSeed: 7 });
+  assert.equal(report.total, 25);
+  assert.equal(report.correct, 25);
+  assert.equal(report.wrong, 0);
+  assert.equal(report.failures.length, 0);
+  for (const cat of ['two-contexts', 'retention', 'specificity', 'tie', 'flag-off', 'honesty']) {
+    assert.ok(report.byCategory[cat] && report.byCategory[cat].total > 0, 'layers category covered: ' + cat);
+    assert.equal(report.byCategory[cat].wrong, 0, 'layers category has no wrong cases: ' + cat);
+  }
+  const src = readdirSync(new URL('../src/', import.meta.url))
+    .filter(f => f.endsWith('.js'))
+    .map(f => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8'))
+    .join('\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  for (const part of corpus.layers.cases) {
+    for (const step of part.steps) {
+      for (const text of [step.text, step.wording, step.input, step.replyText]) {
+        if (text && text.length >= 8) assert.equal(src.includes(text), false, 'layers eval text stays out of src: ' + text);
+      }
     }
   }
 });

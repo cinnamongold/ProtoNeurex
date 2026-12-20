@@ -59,6 +59,7 @@
   <div class="sheet-inner">
     <div class="sheet-title"><h2>Teach an example</h2><button type="button" data-close="teachDialog" aria-label="Close">×</button></div>
     <label class="field">Message<input id="teachInput" type="text" maxlength="600" autocomplete="off" placeholder="The user message"></label>
+    <label class="field" id="teachWhenLine">When<small>Optional context, for example “when I ask at night” or “when we talk about the box”.</small><input id="teachWhen" type="text" maxlength="200" autocomplete="off" placeholder="Only when a context is needed"></label>
     <label class="field">Reply<small>Lines that start with # are guidance comments. Write \# for a literal leading #.</small></label>
     <div class="g-editor" id="teachEditorHost"></div>
     <p class="muted" id="teachInfo" role="status"></p>
@@ -81,11 +82,21 @@
     <div class="sheet-title"><h2>Fix this answer</h2><button type="button" data-close="fixDialog" aria-label="Close">×</button></div>
     <p class="muted" id="fixPromptLine"></p>
     <div class="prior" id="fixPriorLine"></div>
+    <label class="field" id="fixWhenLine">When<small>Optional context, for example “when I ask at night” or “when we talk about the box”. Leave blank to keep today's context.</small><input id="fixWhen" type="text" maxlength="200" autocomplete="off" placeholder="when I ask at night"></label>
     <label class="field" for="fixText">Corrected answer<small>Lines that start with # are guidance comments. Write \# for a literal leading #.</small></label>
     <div class="g-editor" id="fixEditorHost"></div>
     <label class="check" id="fixScopeLine"><input type="checkbox" id="fixScope"> Only after the previous message: <span id="fixPriorPreview"></span></label>
     <p class="muted" id="fixInfo" role="status"></p>
     <div class="row"><button type="button" id="fixSave" class="primary">Save correction</button><button type="button" id="fixCancel">Cancel</button></div>
+  </div>
+</dialog>
+
+<dialog id="layersDialog" class="sheet" aria-label="Reply layers">
+  <div class="sheet-inner">
+    <div class="sheet-title"><h2>Reply layers</h2><button type="button" data-close="layersDialog" aria-label="Close">×</button></div>
+    <p class="muted" id="layersPromptLine"></p>
+    <div id="layersList" class="layers-list"></div>
+    <p class="muted" id="layersInfo" role="status"></p>
   </div>
 </dialog>
 

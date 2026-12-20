@@ -103,6 +103,50 @@ function updateStatus() {
 }
 
 // ---------- Chat rendering --------------------------------------------------
+function promptForMessage(messageId) {
+  const index = brain.chat.findIndex(m => m.id === messageId);
+  if (index < 0) return '';
+  for (let i = index - 1; i >= 0; i--) {
+    if (brain.chat[i].role === 'user') return brain.chat[i].text;
+  }
+  return '';
+}
+
+function openLayersDialog(messageId) {
+  const prompt = promptForMessage(messageId);
+  const msg = brain.chat.find(m => m.id === messageId) || null;
+  const layers = prompt ? brain.layersFor(prompt) : [];
+  const host = $('layersList');
+  host.replaceChildren();
+  $('layersPromptLine').textContent = prompt ? 'Message: ' + prompt : '';
+  $('layersInfo').textContent = '';
+  if (!layers.length) {
+    $('layersInfo').textContent = 'No layers are stored for this message.';
+  }
+  for (const layer of layers) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'layer-row';
+    row.dataset.layerId = layer.id;
+    if (msg?.layerUsed?.id === layer.id) row.dataset.current = 'true';
+    const wording = document.createElement('b');
+    wording.textContent = layer.text;
+    const meta = document.createElement('small');
+    meta.textContent = layer.label + (layer.source ? ' · ' + layer.source : '') + (msg?.layerUsed?.id === layer.id ? ' · used now' : '');
+    row.append(wording, meta);
+    row.addEventListener('click', () => {
+      const res = brain.useLayer(layer.id);
+      if (!res.ok) { $('layersInfo').textContent = 'Could not use that layer (' + (res.reason || 'unknown') + ').'; return; }
+      if (res.message) appendMessage(res.message);
+      persist();
+      $('layersDialog').close();
+      notify('Layer used: ' + res.layer.label);
+    });
+    host.append(row);
+  }
+  $('layersDialog').showModal();
+}
+
 function buildMessageElement(msg) {
   const div = document.createElement('div');
   div.className = 'message ' + (msg.role === 'user' ? 'user' : 'brain') +
@@ -124,6 +168,29 @@ function buildMessageElement(msg) {
       n.className = 'system-notice';
       n.textContent = String(notice.text || '');
       div.append(n);
+    }
+  }
+  if (msg.role === 'brain' && brain.settings.features.layeredreplies && !['teaching', 'tool'].includes(msg.kind)) {
+    const prompt = promptForMessage(msg.id);
+    const layers = prompt ? brain.layersFor(prompt) : [];
+    if (msg.layerUsed || layers.length) {
+      const note = document.createElement('span');
+      note.className = 'layer-note';
+      if (msg.layerUsed) {
+        const used = document.createElement('span');
+        used.textContent = 'Layer: ' + (msg.layerUsed.label || msg.layerUsed.when || 'default');
+        note.append(used);
+      }
+      if (layers.length) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'layer-open';
+        btn.textContent = 'Layers (' + layers.length + ')';
+        btn.setAttribute('aria-label', 'Show ' + layers.length + ' reply layers for this message');
+        btn.addEventListener('click', ev => { ev.stopPropagation(); openLayersDialog(msg.id); });
+        note.append(btn);
+      }
+      div.append(note);
     }
   }
   const label = messageLabel(msg);
@@ -268,9 +335,11 @@ function openFix(messageId) {
   $('fixScope').checked = false;
   $('fixPriorPreview').textContent = priorUser;
   $('fixInfo').textContent = '';
+  if ($('fixWhenLine')) $('fixWhenLine').hidden = !brain.settings.features.layeredreplies;
+  if ($('fixWhen')) $('fixWhen').value = '';
   $('fixSave').disabled = false;
   const rec = msg.experienceId ? brain.store.get(msg.experienceId) : null;
-  const prefill = rec ? rec.reply + (rec.guidance.length ? '\n' + formatGuidanceForDisplay(rec.guidance) : '') : (msg.systemNotice ? '' : msg.text);
+  const prefill = msg.layerUsed ? msg.text : (rec ? rec.reply + (rec.guidance.length ? '\n' + formatGuidanceForDisplay(rec.guidance) : '') : (msg.systemNotice ? '' : msg.text));
   fixEditor.value = prefill;
   $('fixDialog').showModal();
   fixEditor.focus();
@@ -292,9 +361,10 @@ $('fixSave').addEventListener('click', () => {
   const messageId = fixTargetId;
   const scope = $('fixScope').checked;
   const text = fixEditor.value;
+  const when = $('fixWhen') ? $('fixWhen').value.trim() : '';
   $('fixSave').disabled = true;
   try {
-    const res = brain.fixAnswer({ messageId, text, scopeToPrevious: scope });
+    const res = brain.fixAnswer({ messageId, text, scopeToPrevious: scope, when });
     if (!res.ok) {
       $('fixInfo').textContent = res.reason === 'guidance-only'
         ? 'Guidance lines were kept separate, but no corrected dialogue was given.'
@@ -317,6 +387,8 @@ $('fixSave').addEventListener('click', () => {
 // ---------- Teach modal -------------------------------------------------------
 function openTeach() {
   $('teachInput').value = '';
+  if ($('teachWhen')) $('teachWhen').value = '';
+  if ($('teachWhenLine')) $('teachWhenLine').hidden = !brain.settings.features.layeredreplies;
   teachEditor.value = '';
   $('teachInfo').textContent = '';
   $('teachSave').disabled = false;
@@ -328,7 +400,8 @@ $('teachSave').addEventListener('click', () => {
   const input = $('teachInput').value.trim();
   const replyText = teachEditor.value;
   if (!input) { $('teachInfo').textContent = 'Write the user message first.'; return; }
-  const res = brain.teach({ input, replyText, source: 'teach' });
+  const when = $('teachWhen') ? $('teachWhen').value.trim() : '';
+  const res = brain.teach({ input, replyText, source: 'teach', when });
   if (!res.ok) {
     $('teachInfo').textContent = (res.reason === 'fact-conflict' || res.reason === 'comparison-cycle' || res.reason === 'category-loop' || res.reason === 'category-conflict') ? res.message
       : res.reason === 'guidance-only'

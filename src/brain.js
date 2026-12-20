@@ -60,6 +60,11 @@ import {
   parseQuantityQuestion, answerQuantityQuestion, quantityCount
 } from './quantities.js';
 import {
+  LAYER_BOUNDS, emptyLayerState, restoreLayerState, addLayer, resolveLayers, allLayers,
+  findLayer, layersForInput, publicLayer, layerLabel, momentFrom, splitWhenFromText, parseWhen,
+  summarizeLayers, normalizeLayerInput, countLayers
+} from './layers.js';
+import {
   SYSTEM_NOTICE_TEXT, CONVERSATION_BOUNDS, emptyConversationState, restoreConversationState,
   observeOwnerMessage, summarizeConversation, composeOwnerReply, canonicalReplyKind, noteKindNotice,
   normalizeWithLearnedForms, teachReplyKind as teachConversationReplyKind, replyKindWording,
@@ -189,6 +194,8 @@ export class Brain {
     this._continualBusy = false;
     this.chemistryState = emptyChemistryState();
     this.conversationState = emptyConversationState();
+    this.layerState = emptyLayerState();
+    this.lastLayerUsed = null;
   }
 
   // --- feature 24: information-seeking behavior ----------------------------
@@ -2373,7 +2380,11 @@ export class Brain {
   }
 
   // Learn one taught experience (Teach panel, seeds, teach: command).
-  teach({ input, replyText, context = '', source = 'teach', now = this._now() }) {
+  teach({ input, replyText, context = '', source = 'teach', now = this._now(), when = '' }) {
+    if (!when) {
+      const split = splitWhenFromText(input);
+      if (split.when) { input = split.text; when = split.when; }
+    }
     const negativePolarity = !!this.settings.features.negativepolarity;
     const transitiveComparison = !!this.settings.features.transitivecomparison;
     const categoryInference = !!this.settings.features.categoryinference;
@@ -2494,7 +2505,14 @@ export class Brain {
       chemistryOutcome = this._applyChemistryOutcome({ outcome: 'success', source: 'confirmation', novelty: chemistryNovelty, turn: this.seq, at: now });
     }
     const continual = this._maybeContinualUpdate({ now, reason: 'teach' });
-    return { ...res, neural: this.lastNeuralFeedback, strategy, exploration, selfSupervised, schedulerOutcome, continual, chemistryEncoding, chemistryOutcome };
+    let layer = null;
+    if (this.settings.features.layeredreplies && res.record && !String(source || '').startsWith('conversation-')) {
+      const moment = momentFrom({ now, prevText: this._lastUserText(), userTurns: this._userTurnCount() });
+      const added = addLayer(this.layerState, { input, text: res.record.reply, when, moment, now, source });
+      this.layerState = added.state;
+      layer = added.layer ? publicLayer(added.layer) : null;
+    }
+    return { ...res, layer, neural: this.lastNeuralFeedback, strategy, exploration, selfSupervised, schedulerOutcome, continual, chemistryEncoding, chemistryOutcome };
   }
 
   learnEquivalence(a, b, now = this._now()) {
@@ -2905,7 +2923,117 @@ export class Brain {
     return msg;
   }
 
-  respond(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
+  // --- layered replies ---------------------------------------------------
+  layerSummary() {
+    const active = !!this.settings.features.layeredreplies;
+    return summarizeLayers(this.layerState, { active, lastUsed: active ? this.lastLayerUsed : null });
+  }
+
+  layerSnapshot() { return JSON.parse(JSON.stringify(this.layerState || emptyLayerState())); }
+
+  _restoreLayers(raw) { this.layerState = restoreLayerState(raw); }
+
+  _lastUserText() {
+    for (let i = this.chat.length - 1; i >= 0; i--) {
+      if (this.chat[i]?.role === 'user') return this.chat[i].text || '';
+    }
+    return '';
+  }
+
+  _userTurnCount() {
+    let n = 0;
+    for (const m of this.chat) if (m?.role === 'user') n += 1;
+    return n;
+  }
+
+  layerMomentBefore(now = this._now()) {
+    return { now, prevText: this._lastUserText(), userTurns: this._userTurnCount() };
+  }
+
+  layersFor(input) {
+    return layersForInput(this.layerState, input).map(publicLayer);
+  }
+
+  _addReplyLayer({ input, text, when = '', moment, now = this._now(), source = 'teach', createdAt = '' }) {
+    const added = addLayer(this.layerState, { input, text, when, moment, now, source, createdAt });
+    this.layerState = added.state;
+    return added.layer ? publicLayer(added.layer) : null;
+  }
+
+  _ensureBaselineLayer({ input, text, messageAt = '', priorUser = '', userTurns = 0, now = this._now() }) {
+    if (!this.settings.features.layeredreplies || !input || !text) return null;
+    if (layersForInput(this.layerState, input).length) return null;
+    const moment = momentFrom({ now: messageAt || now, prevText: priorUser, userTurns });
+    return this._addReplyLayer({ input, text, when: '', moment, now, source: 'layer-baseline', createdAt: messageAt || now });
+  }
+
+  useLayer(layerId, { now = this._now(), when = '' } = {}) {
+    if (!this.settings.features.layeredreplies) return { ok: false, reason: 'feature-off' };
+    const layer = findLayer(this.layerState, layerId);
+    if (!layer) return { ok: false, reason: 'layer-not-found' };
+    const moment = momentFrom({ now, prevText: this._lastUserText(), userTurns: this._userTurnCount() });
+    const added = addLayer(this.layerState, { input: layer.input, text: layer.text, when, moment, now, source: 'layer-reuse' });
+    this.layerState = added.state;
+    const fresh = added.layer;
+    if (!fresh) return { ok: false, reason: 'empty-layer' };
+    const pub = publicLayer(fresh);
+    this.lastLayerUsed = fresh;
+    const message = this._reply({
+      kind: 'generated', subtype: 'layer-reuse', replyKind: 'layer-reuse', text: fresh.text, at: now,
+      layerUsed: pub, layerCount: layersForInput(this.layerState, layer.input).length
+    });
+    this._rememberOutput(fresh.text);
+    return { ok: true, changed: true, layer: pub, message };
+  }
+
+  _applyLayerReply(raw, msg, { now, moment }) {
+    if (!msg || !this.settings.features.layeredreplies) return msg;
+    const allForInput = layersForInput(this.layerState, raw);
+    if (allForInput.length === 0) return msg;
+    if (msg.kind === 'teaching' || msg.kind === 'tool' || msg.kind === 'status') return msg;
+    // Honesty guards: layer wording never overrides a refusal, conflict or abstention.
+    if (msg.refused || msg.conflict || msg.abstained || msg.replyKindCanonical === 'conflicts' || msg.replyKindCanonical === 'refused') return msg;
+    const res = resolveLayers(this.layerState, raw, { now, prevText: moment.prevText, userTurns: moment.userTurns });
+    if (res.status === 'none') return msg;
+    // Plain teach layers with one shared moment key leave reply choice to the
+    // existing generator (exploration, conflict balancing, replay, withdrawal).
+    // Stated contexts, fixes, reuse and layers with different moment keys pick
+    // the matching layer here.
+    const layerSignature = l => JSON.stringify([l.stated ? 1 : 0, l.when || '', l.circumstance?.timeOfDay || '', l.circumstance?.topic || '', l.circumstance?.stage || '']);
+    const distinctKeys = new Set(allForInput.map(layerSignature)).size;
+    const topPublic = res.options && res.options.length ? res.options : (res.layer ? [publicLayer(res.layer)] : []);
+    const explicitTop = topPublic.some(l => l.stated || l.source === 'fixAnswer' || l.source === 'layer-reuse');
+    if (!explicitTop && distinctKeys <= 1) return msg;
+    const total = countLayers(this.layerState);
+    const publicLayers = layersForInput(this.layerState, raw).map(publicLayer);
+    if (res.status === 'tie') {
+      // Equal disagreeing layers: ask one short question built only from the
+      // owner's own message, never a fixed reply frame.
+      const question = composeOwnerReply(this.conversationState || emptyConversationState(), raw, { question: true });
+      msg.kind = 'generated'; msg.subtype = 'layer-tie'; msg.replyKind = 'layer-tie';
+      msg.text = question;
+      delete msg.systemNotice; delete msg.replyKindCanonical; delete msg.abstained; delete msg.refused; delete msg.conflict;
+      delete msg.layerUsed;
+      msg.layerTie = { options: res.options, matchedCount: res.matchedCount };
+      msg.layerCount = publicLayers.length;
+      this.lastLayerUsed = null;
+      if (this.lastDiagnostics) this.lastDiagnostics.layers = { status: 'tie', options: res.options, matchedCount: res.matchedCount, total };
+      return msg;
+    }
+    const layer = res.layer;
+    msg.text = layer.text;
+    msg.layerUsed = { ...publicLayer(layer), score: res.score };
+    msg.layerCount = publicLayers.length;
+    if (msg.kind === 'status') {
+      msg.kind = 'generated'; msg.subtype = 'layered'; msg.replyKind = 'layered';
+      delete msg.systemNotice; delete msg.replyKindCanonical; delete msg.abstained;
+    }
+    this.lastLayerUsed = layer;
+    if (this.lastDiagnostics) this.lastDiagnostics.layers = { status: 'win', used: publicLayer(layer), score: res.score, matchedCount: res.matchedCount, total };
+    return msg;
+  }
+
+  _respondDispatch(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
     const raw = String(text ?? '').trim();
     if (!raw || !this.settings.features.conversationallearning) return this._respondCore(text, { seed, now, cancelInference });
     if (cancelInference && this.settings.features.resourceAwareScheduling) return this._respondCore(text, { seed, now, cancelInference });
@@ -2914,6 +3042,15 @@ export class Brain {
     const msg = this._respondCore(text, { seed, now, cancelInference });
     if (!msg) return msg;
     this._conversationAfterCore(raw, msg, { now });
+    return msg;
+  }
+
+  respond(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
+    const raw = String(text ?? '').trim();
+    const layered = !!raw && !!this.settings.features.layeredreplies;
+    const moment = layered ? this.layerMomentBefore(now) : null;
+    const msg = this._respondDispatch(text, { seed, now, cancelInference });
+    if (layered && msg) this._applyLayerReply(raw, msg, { now, moment });
     return msg;
   }
 
@@ -2982,7 +3119,8 @@ export class Brain {
     // 2. Explicit teach command: teach: input => reply (multiline allowed).
     const teachCmd = raw.match(/^teach:\s*([\s\S]+?)\s*=>\s*([\s\S]+)$/i);
     if (teachCmd) {
-      const res = this.teach({ input: teachCmd[1].trim(), replyText: teachCmd[2], source: 'teach-command', now });
+      const teachParts = splitWhenFromText(teachCmd[1].trim());
+      const res = this.teach({ input: teachParts.text, replyText: teachCmd[2], when: teachParts.when, source: 'teach-command', now });
       if (!res.ok) {
         const message = (res.reason === 'fact-conflict' || res.reason === 'comparison-cycle' || res.reason === 'category-loop' || res.reason === 'category-conflict') ? res.message
           : res.reason === 'guidance-only'
@@ -2991,9 +3129,9 @@ export class Brain {
         return this._reply({ kind: 'status', text: message, at: now, replyKind: res.reason || 'empty' });
       }
       return this._reply({
-        kind: 'teaching', text: 'Learned · ' + teachCmd[1].trim() + ' → ' + res.record.reply,
+        kind: 'teaching', text: 'Learned · ' + teachParts.text + ' → ' + res.record.reply,
         at: now, replyKind: 'taught', experienceId: res.record.id, provenance: [res.record.id],
-        guidanceCount: res.record.guidance.length
+        guidanceCount: res.record.guidance.length, layer: res.layer || null
       });
     }
 
@@ -3529,7 +3667,7 @@ export class Brain {
   }
 
   // Apply the "Fix this answer" modal result. The original stays in history.
-  fixAnswer({ messageId, text, scopeToPrevious = false, now = this._now() }) {
+  fixAnswer({ messageId, text, scopeToPrevious = false, now = this._now(), when = '' }) {
     const index = this.chat.findIndex(m => m.id === messageId);
     if (index < 1) return { ok: false, reason: 'message-not-found' };
     const msg = this.chat[index];
@@ -3554,14 +3692,48 @@ export class Brain {
     let priorUser = '';
     for (let i = promptIndex - 1; i >= 0; i--) { if (this.chat[i].role === 'user') { priorUser = this.chat[i].text; break; } }
     const prompt = this.chat[promptIndex].text;
-    const parsed = parseGuidance(text);
+    let correctionText = String(text ?? '');
+    let whenRaw = String(when || '').trim();
+    if (!whenRaw) {
+      const split = splitWhenFromText(correctionText);
+      if (split.when) { whenRaw = split.when; correctionText = split.text; }
+    }
+    const parsedWhen = whenRaw ? parseWhen(whenRaw) : null;
+    const layeredOn = !!this.settings.features.layeredreplies;
+    const priorUserTurns = this.chat.slice(0, promptIndex).filter(m => m && m.role === 'user').length;
+    if (layeredOn && parsedWhen) {
+      // A fix with a named context adds a layer and leaves facts and stored
+      // experiences untouched, so no fact can change through a layer.
+      const namedGuidance = parseGuidance(correctionText);
+      const dialogue = namedGuidance.dialogue.trim();
+      if (namedGuidance.guidanceOnly) return { ok: false, reason: 'guidance-only', guidance: namedGuidance.guidance };
+      if (!dialogue) return { ok: false, reason: 'empty-dialogue' };
+      const oldReplyText = msg.text;
+      this._ensureBaselineLayer({ input: prompt, text: oldReplyText, messageAt: msg.at, priorUser, userTurns: priorUserTurns, now });
+      const moment = momentFrom({ now, prevText: priorUser, userTurns: priorUserTurns });
+      const newLayer = this._addReplyLayer({ input: prompt, text: dialogue, when: whenRaw, moment, now, source: 'fixAnswer' });
+      if (!newLayer) return { ok: false, reason: 'empty-dialogue' };
+      msg.originalText = msg.originalText || oldReplyText;
+      msg.text = dialogue;
+      msg.kind = 'corrected'; msg.replyKind = 'corrected';
+      msg.layerUsed = newLayer;
+      msg.layerCount = layersForInput(this.layerState, prompt).length;
+      const existingRec = msg.experienceId ? this.store.get(msg.experienceId) : null;
+      this.tokenizer.observe(prompt);
+      this.tokenizer.observe(dialogue);
+      for (const g of namedGuidance.guidance) this.tokenizer.learn(g.text);
+      this._rememberOutput(dialogue);
+      return { ok: true, changed: true, record: existingRec, layer: newLayer, layers: this.layersFor(prompt), layered: true };
+    }
+    const parsed = parseGuidance(correctionText);
+    const oldReplyText = msg.text;
     const chemistryOn = !!this.settings.features.neurochemistry;
     const chemistryNovelty = chemistryOn ? this._chemistryNoveltyShare(prompt) : 0;
     const res = this.store.correct({
       experienceId: msg.experienceId || null,
       input: prompt,
       displayedReply: msg.text,
-      correctionText: text,
+      correctionText,
       context: scopeToPrevious ? priorUser : '',
       scopeAfter: !!scopeToPrevious && !!priorUser,
       prevText: priorUser,
@@ -3573,7 +3745,7 @@ export class Brain {
       quantityReasoning: !!this.settings.features.quantityreasoning
     });
     if (!res.ok) return res;
-    if (!res.changed) return { ok: true, changed: false, record: res.record };
+    if (!res.changed) return { ok: true, changed: false, record: res.record, layers: this.layersFor(prompt) };
     this.tokenizer.observe(prompt);
     this.tokenizer.observe(res.record.reply);
     for (const g of res.record.guidance) this.tokenizer.learn(g.text);
@@ -3627,6 +3799,16 @@ export class Brain {
       if (this.wm.resolved.length > 12) this.wm.resolved = this.wm.resolved.slice(-12);
     }
     this._rememberOutput(res.record.reply);
+    let newLayer = null;
+    if (layeredOn) {
+      this._ensureBaselineLayer({ input: prompt, text: oldReplyText, messageAt: msg.at, priorUser, userTurns: priorUserTurns, now });
+      const moment = momentFrom({ now, prevText: priorUser, userTurns: priorUserTurns });
+      newLayer = this._addReplyLayer({ input: prompt, text: res.record.reply, when: '', moment, now, source: 'fixAnswer' });
+      if (newLayer) {
+        msg.layerUsed = newLayer;
+        msg.layerCount = layersForInput(this.layerState, prompt).length;
+      }
+    }
     this._markCalibrationMistake({ inputKey: this._calibrationKey(prompt), now, reason: 'correction' });
     const continual = this._maybeContinualUpdate({ now, reason: 'correction' });
     void parsed;
@@ -3641,7 +3823,7 @@ export class Brain {
       this.lastDiagnostics.continualEvaluation = this.continualEvaluationSummary();
       this.lastDiagnostics.chemistry = this.chemistrySummary();
     }
-    return { ok: true, changed: true, record: res.record, neural: this.lastNeuralFeedback, attribution, credit, strategy, exploration, selfSupervised, schedulerOutcome, continual, chemistryOutcome };
+    return { ok: true, changed: true, record: res.record, layer: newLayer, layers: this.layersFor(prompt), neural: this.lastNeuralFeedback, attribution, credit, strategy, exploration, selfSupervised, schedulerOutcome, continual, chemistryOutcome };
   }
 
   // --- owner extra: neuromodulator / chemistry layer ----------------------
@@ -3724,6 +3906,7 @@ export class Brain {
       continualEvaluation: this._continualSnapshot(),
       neurochemistry: this._chemistrySnapshot(),
       conversation: this.conversationSnapshot(),
+      layers: this.layerSnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -3778,6 +3961,7 @@ export class Brain {
     brain._restoreContinual(save.continualEvaluation);
     brain._restoreChemistry(save.neurochemistry);
     brain._restoreConversation(save.conversation);
+    brain._restoreLayers(save.layers);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -3825,6 +4009,7 @@ export class Brain {
       resourceScheduler: this.schedulerSummary(),
       continualEvaluation: this.continualEvaluationSummary(),
       neurochemistry: this.chemistrySummary(),
+      layers: this.layerSummary(),
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,
       entityContinuity: this.entityContinuitySummary(),

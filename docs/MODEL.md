@@ -361,6 +361,41 @@ matched the owner tone and added an owner favorite word (1/1 and 1/1).
 Honest limit: this is observable morphology, pattern and style mimicry from
 owner messages; it is not semantic understanding of arbitrary unknown words.
 
+## Layered replies
+
+When the `layeredreplies` flag is on (default on), the same owner message can
+keep several learned replies and choose one from the circumstances. A bounded,
+persisted `layers` state in the snapshot (`src/layers.js`) stores each layer
+with the exact message text it answers and a circumstance key. The key can
+use the previous turn topic, the time of day (`morning`, `afternoon`,
+`evening`, `night`), the conversation stage (`first` exchange or `later`), and
+a context stated in words such as `when I ask at night` or `when we talk about
+the box`. A layer made without a stated context gets the circumstances of the
+moment it was made plus the message text it fixes. A named fix (`when:`) adds a
+layer and leaves the stored experiences and facts untouched; a teach or fix
+without a named context also adds a layer and keeps older layers stored.
+
+Resolution picks the matching layer with the most specific key (named context,
+then time, topic and stage), then the newest layer with the same key. If two
+different matching keys have equal specificity and disagree in wording, the
+brain does not guess: it asks one short question made from the owner's own
+message and returns both options in `layerTie`. Layers change wording and
+reply choice only. They never create or change a fact, and a conflict,
+refusal or abstention is never overridden by layer wording. Each used reply
+carries `layerUsed` with its circumstance label, and `brain.layersFor(input)`
+lists saved layers for the small phone-friendly Layers dialog; tapping an
+older layer calls `brain.useLayer(id)` to make its wording current again.
+With the flag off, the old response and replace behaviour runs exactly, no
+layer is created or applied, and existing layer records stay stored but
+ignored. Old saves load with clean empty layer state.
+
+Evidence: `tests/layers.test.mjs` (9 tests, including flag readout, context
+parser, two contexts for the same message, retained old layers, specificity,
+tie question, reuse, persistence and fact honesty) and the 25-case `layers`
+eval section (`docs/eval.phase22.json`, 25/25 correct, 0 wrong). No new fixed
+reply sentence frames were added; a tie question is composed from the owner's
+message.
+
 ## Honest weaknesses and next fixes
 
 1. **Fifteen wording abstentions remain.** Four reordered forms omit the

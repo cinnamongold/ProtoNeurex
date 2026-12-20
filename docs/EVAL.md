@@ -87,6 +87,25 @@ their own learned wording, with double-tap fix tested for `does-not-know`).
 as wrong. `docs/eval.phase21.json` has **30/30 correct, 0 wrong** and no source
 copies of the eval text. Existing sections keep their earlier numbers.
 
+## Layered replies section
+
+The top-level `layers` section has 25 scripted cases and is not part of the
+120-fact split. Categories: `two-contexts` (6: same message gives different
+correct replies for night/morning, evening/afternoon, box/lamp topic, two
+named topics, topic+time and first/later stage), `retention` (5: fix or teach
+keeps older layers and older wording stays usable in its own context or via
+the list; newest same-key layer wins while all layers stay stored),
+`specificity` (5: named context beats a moment layer, topic+time beats topic,
+combined beats moment, time+stage beats time, current-message topic works),
+`tie` (3: two equal disagreeing keys ask one question without guessing, and a
+more specific layer resolves the tie), `flag-off` (3: flag off restores old
+replace behaviour, creates no layers and ignores `when`), and `honesty` (3:
+named fix keeps facts unchanged, conflicting fact stays refused, auto-learned
+language and layers create no facts). `evaluateLayers()` records every step;
+a failed expectation counts as wrong. `docs/eval.phase22.json` has **25/25
+correct, 0 wrong** and no source copies of the eval text. Existing sections
+keep their earlier numbers.
+
 ## Protocol
 
 Run with:
@@ -389,7 +408,8 @@ changed. `docs/eval.phase20.json` is the current output and includes the separat
 case questions, three refusal traps and two post-trap questions; the quantities
 section adds 36 case questions and 16 trap questions. `docs/eval.phase21.json`
 keeps all of those numbers and adds the separate `conversational` section described
-below. None changes the 120-fact split.
+below; `docs/eval.phase22.json` keeps all of them and adds the separate `layers`
+section. None changes the 120-fact split.
 
 ## Honest weaknesses
 

@@ -419,10 +419,22 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     } : null,
     bounds: cf.bounds
   });
+  const redactLayer = l => l ? ({
+    id: l.id, stated: !!l.stated, source: l.source, score: l.score,
+    labelLength: String(l.label || l.when || '').length, textLength: String(l.text || '').length
+  }) : null;
+  const redactLayers = l => l ? ({
+    mode: l.mode, active: !!l.active, messages: l.messages, totalLayers: l.totalLayers,
+    layers: (l.layers || []).map(redactLayer), lastUsed: redactLayer(l.lastUsed),
+    bounds: l.bounds, rule: l.rule
+  }) : null;
   const redactTurn = turn => {
     if (!turn || includeChat) return JSON.parse(JSON.stringify(turn));
     const copy = JSON.parse(JSON.stringify(turn));
-    copy.candidates = (copy.candidates || []).map(c => {
+    if (copy.layers) copy.layers = copy.layers.status === 'tie'
+      ? { status: 'tie', matchedCount: copy.layers.matchedCount, total: copy.layers.total, options: (copy.layers.options || []).map(redactLayer) }
+      : { status: copy.layers.status, matchedCount: copy.layers.matchedCount, total: copy.layers.total, score: copy.layers.score, used: redactLayer(copy.layers.used) };
+    if (copy.candidates) copy.candidates = (copy.candidates || []).map(c => {
       const out = { ...c };
       delete out.text;
       if (Array.isArray(c.attributionWrongKeys)) {
@@ -819,6 +831,7 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (s.resourceScheduler) s.resourceScheduler = redactSchedulerSummary(s.resourceScheduler);
     if (s.continualEvaluation) s.continualEvaluation = redactContinualSummary(s.continualEvaluation);
     if (s.neurochemistry) s.neurochemistry = redactChemistry(s.neurochemistry);
+    if (s.layers) s.layers = redactLayers(s.layers);
     if (s.novelty) {
       const n = s.novelty;
       s.novelty = {

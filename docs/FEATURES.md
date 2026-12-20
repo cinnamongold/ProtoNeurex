@@ -10,6 +10,11 @@ metacognitive failure detection, incremental self-supervised learning, resource-
 scheduling, and continual evaluation plus rollback. Production `src/` contains no fixture strings or
 answer tables (`tests/anti-hardcoding.test.mjs`, 3/3 pass).
 
+Phase 22 adds the 47th flag `layeredreplies` (row 46 in Language honesty, default on,
+live readout `on · N layers`) and the separate 25-case `layers` eval section. Evidence:
+`tests/layers.test.mjs`, `docs/eval.phase22.json` (layers 25/25, 0 wrong) and
+`docs/features.phase22.json`. Older phase snapshots and the other 46 flags are unchanged.
+
 Machine-readable numbers: `docs/features.phase15.json` (produced by
 `node scripts/features-study.mjs docs/features.phase15.json`) is the current phase 15 behavioural
 pass output; the status table ablation values below use it. Phase 15 closes fact-matching and

@@ -185,6 +185,33 @@ export function loadCorpus(path = DEFAULT_CORPUS) {
       }
     }
   }
+  if (raw.layers !== undefined) {
+    if (!raw.layers || typeof raw.layers !== 'object' || !Array.isArray(raw.layers.cases)) {
+      throw new Error('layers section must be an object with cases');
+    }
+    for (const part of raw.layers.cases) {
+      if (!part || typeof part.id !== 'string' || !part.id || typeof part.category !== 'string' || !part.category) {
+        throw new Error('layers case needs id and category');
+      }
+      if (!Array.isArray(part.steps) || !part.steps.length) throw new Error('layers case needs steps: ' + part.id);
+      for (const step of part.steps) {
+        const allowed = ['teach', 'say', 'ask', 'fix', 'setFeature', 'check'];
+        if (!step || !allowed.includes(step.do)) throw new Error('unknown layers step in ' + part.id);
+        if (step.do === 'teach' && (typeof step.input !== 'string' || !step.input.trim() || typeof step.replyText !== 'string' || !step.replyText.trim())) {
+          throw new Error('layers teach step needs input and replyText: ' + part.id);
+        }
+        if ((step.do === 'say' || step.do === 'ask') && (typeof step.text !== 'string' || !step.text.trim())) {
+          throw new Error('layers ' + step.do + ' step needs text: ' + part.id);
+        }
+        if (step.do === 'fix' && (typeof step.wording !== 'string' || !step.wording.trim())) {
+          throw new Error('layers fix step needs wording: ' + part.id);
+        }
+        if (step.do === 'setFeature' && (typeof step.key !== 'string' || typeof step.value !== 'boolean')) {
+          throw new Error('layers setFeature step needs key and boolean value: ' + part.id);
+        }
+      }
+    }
+  }
   for (const fact of raw.facts) {
     if (!fact || typeof fact.id !== 'string' || !fact.id) throw new Error('fact id missing');
     if (seenIds.has(fact.id)) throw new Error('duplicate fact id: ' + fact.id);
@@ -682,6 +709,112 @@ export function evaluateConversational(corpus, { seed = 1337, brainSeed = 7 } = 
   return { about: section.about || '', ...summary, byCategory, cases, rows, failures: failuresAll(rows) };
 }
 
+export function evaluateLayers(corpus, { seed = 1337, brainSeed = 7 } = {}) {
+  const section = corpus?.layers;
+  if (!section) return null;
+  const T0 = '2026-06-01T12:00:00.000Z';
+  const rows = [];
+  const cases = [];
+  for (const part of section.cases) {
+    const brain = new Brain({ seed });
+    const failures = [];
+    const stepRows = [];
+    let lastMsg = null;
+    const fail = (step, message, detail) => {
+      failures.push({ step, message, detail: detail ?? null });
+      stepRows.push({ ok: false, step, message, detail: detail ?? null });
+    };
+    const pass = (step, detail) => stepRows.push({ ok: true, step, detail: detail ?? null });
+    const checkLayerExpectations = (step, msg, kind) => {
+      if (!msg) { fail(kind, 'no message was produced', null); return; }
+      if (step.expectText !== undefined && normalize(msg.text) !== normalize(step.expectText)) {
+        fail(kind, 'expected wording "' + step.expectText + '" got "' + msg.text + '"', msg.text);
+      }
+      if (step.expected !== undefined && !isCorrect(msg.text, step.expected)) {
+        fail(kind, 'expected answer "' + step.expected + '" got "' + msg.text + '"', msg.text);
+      }
+      if (step.expectQuestion !== undefined && /\?\s*$/.test(String(msg.text || '')) !== !!step.expectQuestion) {
+        fail(kind, 'question expectation failed: ' + msg.text, msg.text);
+      }
+      if (step.expectTie !== undefined && !!msg.layerTie !== !!step.expectTie) {
+        fail(kind, 'tie expectation failed (layerTie=' + !!msg.layerTie + ')', msg.text);
+      }
+      if (step.expectLayer !== undefined && !!msg.layerUsed !== !!step.expectLayer) {
+        fail(kind, 'used-layer expectation failed (layerUsed=' + !!msg.layerUsed + ')', msg.text);
+      }
+      if (step.expectLayerLabelIncludes !== undefined) {
+        const label = String(msg.layerUsed?.label || '').toLowerCase();
+        if (!label.includes(String(step.expectLayerLabelIncludes).toLowerCase())) {
+          fail(kind, 'expected layer label to include "' + step.expectLayerLabelIncludes + '" got "' + label + '"', label);
+        }
+      }
+      if (step.expectLayers !== undefined) {
+        const n = brain.layerSummary().totalLayers;
+        if (n !== step.expectLayers) fail(kind, 'expected ' + step.expectLayers + ' layers got ' + n, n);
+      }
+      if (step.expectFacts !== undefined) {
+        const n = brain.listFacts().length;
+        if (n !== step.expectFacts) fail(kind, 'expected ' + step.expectFacts + ' facts got ' + n, n);
+      }
+      if (step.expectFactObject !== undefined) {
+        const got = brain.listFacts()[0]?.object ?? null;
+        if (String(got) !== String(step.expectFactObject)) fail(kind, 'expected fact object ' + step.expectFactObject + ' got ' + got, got);
+      }
+      if (step.expectLayerTextsInclude !== undefined) {
+        const layerTexts = brain.layersFor(step.input || '').map(l => l.text);
+        for (const wanted of step.expectLayerTextsInclude) {
+          if (!layerTexts.includes(wanted)) fail(kind, 'stored layers missing "' + wanted + '"', layerTexts.join(' | '));
+        }
+      }
+    };
+    for (const step of part.steps) {
+      const kind = step.do + ':' + (step.text || step.input || step.wording || step.key || '');
+      if (step.do === 'teach') {
+        const res = brain.teach({ input: step.input, replyText: step.replyText, when: step.when || '', now: step.now || T0 });
+        const wantOk = step.expectTeachOk === undefined ? true : !!step.expectTeachOk;
+        if (!!res.ok !== wantOk) fail(kind, 'teach expected ok=' + wantOk + ' got ' + res.ok + ' (' + (res.reason || '') + ')', res.reason || '');
+        if (step.expectLayers !== undefined && brain.layerSummary().totalLayers !== step.expectLayers) {
+          fail(kind, 'expected ' + step.expectLayers + ' layers got ' + brain.layerSummary().totalLayers, null);
+        }
+        pass(kind, res.ok ? 'learned' : (res.reason || 'not learned'));
+      } else if (step.do === 'say' || step.do === 'ask') {
+        lastMsg = brain.respond(step.text, { seed: brainSeed, now: step.now || T0 });
+        checkLayerExpectations(step, lastMsg, kind);
+        pass(kind, lastMsg?.text || '');
+      } else if (step.do === 'fix') {
+        const res = lastMsg ? brain.fixAnswer({ messageId: lastMsg.id, text: step.wording, when: step.when || '', now: step.now || T0 }) : { ok: false, reason: 'no-message' };
+        const wantOk = step.expectTeachOk === undefined ? true : !!step.expectTeachOk;
+        if (!!res.ok !== wantOk) fail(kind, 'fix expected ok=' + wantOk + ' got ' + res.ok + ' (' + (res.reason || '') + ')', res.reason || '');
+        if (res.ok) lastMsg = brain.chat.find(m => m.id === lastMsg.id) || lastMsg;
+        if (step.expectLayers !== undefined && brain.layerSummary().totalLayers !== step.expectLayers) {
+          fail(kind, 'expected ' + step.expectLayers + ' layers got ' + brain.layerSummary().totalLayers, null);
+        }
+        if (step.expectFacts !== undefined && brain.listFacts().length !== step.expectFacts) {
+          fail(kind, 'expected ' + step.expectFacts + ' facts got ' + brain.listFacts().length, null);
+        }
+        pass(kind, step.wording);
+      } else if (step.do === 'setFeature') {
+        brain.setFeature(step.key, step.value);
+        pass(kind, step.key + '=' + step.value);
+      } else if (step.do === 'check') {
+        checkLayerExpectations(step, lastMsg, kind);
+        pass(kind, 'checked');
+      }
+    }
+    const row = {
+      id: part.id, category: part.category, abstained: false,
+      correct: failures.length === 0, wrong: failures.length > 0,
+      steps: stepRows, failures
+    };
+    rows.push(row);
+    cases.push({ ...row });
+  }
+  const summary = summarize(rows);
+  const categories = [...new Set(rows.map(r => r.category))].sort();
+  const byCategory = Object.fromEntries(categories.map(cat => [cat, summarize(rows.filter(r => r.category === cat))]));
+  return { about: section.about || '', ...summary, byCategory, cases, rows, failures: failuresAll(rows) };
+}
+
 function failuresAll(rows) {
   const out = [];
   for (const row of rows) for (const f of row.failures || []) out.push({ id: row.id, category: row.category, ...f });
@@ -893,6 +1026,7 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     category: evaluateCategory(corpus, { seed, brainSeed }),
     quantities: evaluateQuantities(corpus, { seed, brainSeed }),
     conversational: evaluateConversational(corpus, { seed, brainSeed }),
+    layers: evaluateLayers(corpus, { seed, brainSeed }),
     failures,
     exactTaughtFailures: teachRows.filter(r => !r.brainCorrect),
     sampleHeldOut: rows.slice(0, 12)
@@ -972,6 +1106,10 @@ function summarizeMulti(reports, { seeds, testFraction, seed, brainSeed }) {
   if (reports.some(r => r.conversational)) {
     add('conversational.accuracy', r => r.conversational?.accuracy ?? null);
     add('conversational.wrong', r => r.conversational?.wrong ?? null);
+  }
+  if (reports.some(r => r.layers)) {
+    add('layers.accuracy', r => r.layers?.accuracy ?? null);
+    add('layers.wrong', r => r.layers?.wrong ?? null);
   }
   for (const kind of ['base', 'paraphrase', 'reordered', 'misspelling']) {
     for (const metric of ['accuracy', 'abstained', 'wrong', 'answered', 'answeredRate']) {
@@ -1115,6 +1253,16 @@ export function printReport(report) {
       console.log(`    ${cat.padEnd(24)} ${row.correct}/${row.total} ${pct(row.accuracy)} | wrong ${row.wrong}`);
     }
     for (const f of cv.failures.slice(0, 12)) console.log(`    [${f.category}:${f.id}] ${f.step} => ${f.message}`);
+  }
+  console.log('');
+  if (report.layers) {
+    const ly = report.layers;
+    console.log('LAYERED REPLIES (separate section, not part of the 120-fact split)');
+    console.log(`  layers ${ly.correct}/${ly.total} ${pct(ly.accuracy)} | wrong ${ly.wrong}`);
+    for (const [cat, row] of Object.entries(ly.byCategory)) {
+      console.log(`    ${cat.padEnd(20)} ${row.correct}/${row.total} ${pct(row.accuracy)} | wrong ${row.wrong}`);
+    }
+    for (const f of ly.failures.slice(0, 12)) console.log(`    [${f.category}:${f.id}] ${f.step} => ${f.message}`);
   }
   console.log('');
   if (report.quantities) {
