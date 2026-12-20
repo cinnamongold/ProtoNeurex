@@ -36,12 +36,22 @@ past or future forms of each, across `was`, `were`, `did`, `will` and `used to`.
 The questions are general invented sentences written for this section; none is
 copied from the 120 facts or appears in `src/`.
 
+The file also has a separate top-level `reasoning` section for safe transitive
+comparisons. It is not part of the 120-fact split and does not change the 360
+original questions. It has six scale cases (`size`, `mass`, `age`, `speed`,
+`height`, `length`) with **34 questions**: one-step, two-step, three-step,
+reverse, superlative, tie, cross-scale and untaught forms. A small `cycleTraps`
+part teaches a three-item size chain, tries two statements that would close a
+cycle, and then asks one question to confirm that the stored facts are
+unchanged. Expected non-abstaining answers include the chain line. None of the
+reasoning question or teaching text appears in `src/`.
+
 ## Protocol
 
 Run with:
 
 ```sh
-node scripts/eval.mjs --out docs/eval.phase17.json
+node scripts/eval.mjs --out docs/eval.phase18.json
 ```
 
 The eval runs **three fact-level splits**, with split seeds `0`, `1` and `2`
@@ -172,6 +182,20 @@ Compared with the phase-16 baseline, every 120-fact number is unchanged:
 wording stays 235/240 with 5 abstained and 0 wrong, exact taught 252/252,
 held-out 0/108 with all abstained and 0 wrong, coverage 13/13.
 
+### Safe comparison reasoning (separate section)
+
+These checks use a fresh brain for each scale case taught only the small setup
+list in the `reasoning` section. They are reported outside the 120-fact split.
+All 37 scored rows (34 case questions, 2 cycle attempts and 1 post-cycle
+question) are correct in the primary run (5 of them are expected abstentions:
+cross-scale, untaught and an incomparable top candidate), with 0 wrong
+answers. The twelve question kinds (`one-step`, `two-step`, `three-step`, `reverse`,
+`reverse-no`, `superlative`, `tie`, `incomparable`, `cross-scale`, `untaught`,
+`cycle-trap`, `cycle-unchanged`) all have zero wrong answers. Both cycle
+attempts are refused with the expected plain message and the stored facts stay
+unchanged. Setup failures are 0. All 120-fact numbers and the negation/tense
+numbers are unchanged.
+
 ### Per-relation coverage (primary split, wording held out)
 
 Relation counts come from the base question's extracted fact relation. All
@@ -291,7 +315,9 @@ New tests in `tests/generalization.test.mjs` cover every rule with positive
 cases and negative guards: the `suop` tie must abstain, a 2-letter typo must
 not match, a 3-letter substitution must not match, omitted subjects must stay
 abstained, and normal words such as `oven`, `wall` and `glass` must not be
-changed. `docs/eval.phase17.json` is the current output.
+changed. `docs/eval.phase18.json` is the current output and includes the separate
+`reasoning` section. That section adds 34 scale-case questions and three cycle
+trap rows; it does not change the 120-fact split.
 
 ## Honest weaknesses
 
@@ -312,11 +338,13 @@ changed. `docs/eval.phase17.json` is the current output.
    relation types appear in each held-out split, but the counts per relation
    vary (for example `time` has 9-18 questions). Wrong answers stay zero in
    every split, but per-relation held-out rates have small denominators.
-5. **Single-fact, single-word scope.** The fact schema still has one subject,
-   one relation and one object, plus a narrow polarity flag. Negation and
-   simple tense cover only the listed patterns. There are no event times, no
-   inference across time, no arithmetic from facts, and no multi-fact
-   inference.
+5. **Narrow multi-fact scope.** The fact schema has one subject, one relation
+   and one object, plus polarity and comparison metadata. The only multi-fact
+   inference is safe same-scale comparison chains (one relation family).
+   Negation, simple tense and comparison cover only the listed patterns.
+   There are no event times, no inference across time, no arithmetic from
+   facts, no numbers and no inference combining comparisons with other
+   relations.
 6. **Short-token typos are intentionally conservative.** Exact matching for
    2-letter words, no substitution-only matching for 3-letter words, unresolved
    short ties and hard abstention on long ties avoid mapping different short

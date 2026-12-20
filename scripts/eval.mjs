@@ -60,6 +60,40 @@ export function loadCorpus(path = DEFAULT_CORPUS) {
       }
     }
   }
+  if (raw.reasoning !== undefined) {
+    if (!raw.reasoning || typeof raw.reasoning !== 'object' || !Array.isArray(raw.reasoning.cases)) {
+      throw new Error('reasoning section must be an object with cases');
+    }
+    for (const part of raw.reasoning.cases) {
+      if (!part || typeof part.id !== 'string' || !Array.isArray(part.teach) || !Array.isArray(part.questions) || !part.questions.length) {
+        throw new Error('reasoning case needs id, teach and questions arrays');
+      }
+      for (const row of part.teach) {
+        if (!row || typeof row.input !== 'string' || !row.input.trim() || typeof row.replyText !== 'string' || !row.replyText.trim()) {
+          throw new Error('reasoning ' + part.id + ' teach row is incomplete');
+        }
+      }
+      for (const row of part.questions) {
+        if (!row || typeof row.text !== 'string' || !row.text.trim() || typeof row.expected !== 'string' || !row.expected.trim()) {
+          throw new Error('reasoning ' + part.id + ' question is incomplete');
+        }
+      }
+    }
+    const traps = raw.reasoning.cycleTraps;
+    if (!traps || !Array.isArray(traps.teach) || !Array.isArray(traps.attempts) || !Array.isArray(traps.questions)) {
+      throw new Error('reasoning cycleTraps needs teach, attempts and questions arrays');
+    }
+    for (const row of traps.attempts) {
+      if (!row || typeof row.input !== 'string' || !row.input.trim() || typeof row.expectedReason !== 'string' || !row.expectedReason.trim()) {
+        throw new Error('reasoning cycle trap attempt is incomplete');
+      }
+    }
+    for (const row of traps.questions) {
+      if (!row || typeof row.text !== 'string' || !row.text.trim() || typeof row.expected !== 'string' || !row.expected.trim()) {
+        throw new Error('reasoning cycle trap question is incomplete');
+      }
+    }
+  }
   for (const fact of raw.facts) {
     if (!fact || typeof fact.id !== 'string' || !fact.id) throw new Error('fact id missing');
     if (seenIds.has(fact.id)) throw new Error('duplicate fact id: ' + fact.id);
@@ -197,6 +231,93 @@ export function evaluatePolarity(corpus, { seed = 1337, brainSeed = 7 } = {}) {
     about: section.about || '',
     negation: run(section.negation, 'negation'),
     tense: run(section.tense, 'tense')
+  };
+}
+
+// Small fixed safe-comparison reasoning checks kept separate from the 120-fact split.
+export function evaluateReasoning(corpus, { seed = 1337, brainSeed = 7 } = {}) {
+  const section = corpus?.reasoning;
+  if (!section) return null;
+  const rows = [];
+  const setupFailures = [];
+  const cases = [];
+  const askSnapshot = (snapshot, q) => {
+    const b = Brain.fromSave(JSON.parse(JSON.stringify(snapshot)));
+    b.chat = []; b.recentOutputs = [];
+    const msg = b.respond(q.text, { seed: brainSeed });
+    const reply = msg ? String(msg.text ?? '') : '';
+    const abstained = !!(msg && msg.kind === 'status' && (msg.abstained || msg.replyKind === 'unsupported-question'));
+    const expectsAbstain = q.expected === ABSTAIN_TEXT;
+    const correct = expectsAbstain
+      ? (abstained && isCorrect(reply, q.expected))
+      : (!abstained && isCorrect(reply, q.expected));
+    const wrong = !abstained && !correct;
+    const chain = msg?.comparisonInference?.chain || [];
+    return {
+      id: q.id || null, text: q.text, kind: q.kind || 'reasoning', expected: q.expected, reply,
+      abstained, correct, wrong, replyKind: msg?.replyKind || null,
+      inferred: !!msg?.comparisonInference?.inferred,
+      chainShown: chain.length > 0 && reply.includes('\n'),
+      chain
+    };
+  };
+  for (const part of section.cases) {
+    const brain = new Brain({ seed });
+    for (const row of part.teach) {
+      const res = brain.teach({ input: row.input, replyText: row.replyText, source: 'eval-reasoning' });
+      if (!res.ok) setupFailures.push({ case: part.id, id: row.id || null, input: row.input, reason: res.reason || 'setup-failed', message: res.message || null });
+    }
+    const snapshot = JSON.parse(JSON.stringify(brain.snapshot()));
+    const caseRows = part.questions.map(q => ({ case: part.id, scale: part.scale || null, ...askSnapshot(snapshot, q) }));
+    rows.push(...caseRows);
+    cases.push({ id: part.id, scale: part.scale || null, ...summarize(caseRows), rows: caseRows });
+  }
+  const traps = section.cycleTraps;
+  const trapBrain = new Brain({ seed });
+  for (const row of traps.teach) {
+    const res = trapBrain.teach({ input: row.input, replyText: row.replyText, source: 'eval-reasoning-trap' });
+    if (!res.ok) setupFailures.push({ case: 'cycleTraps', id: row.id || null, input: row.input, reason: res.reason || 'setup-failed', message: res.message || null });
+  }
+  const factsBefore = JSON.stringify(trapBrain.listFacts());
+  const attemptRows = traps.attempts.map(q => {
+    const res = trapBrain.teach({ input: q.input, replyText: 'noted', source: 'eval-reasoning-trap' });
+    const reply = res.message || '';
+    const refused = !res.ok && res.reason === q.expectedReason;
+    const messageOk = !q.expectedMessage || isCorrect(reply, q.expectedMessage);
+    const correct = refused && messageOk;
+    return {
+      id: q.id || null, text: q.input, kind: 'cycle-trap', expected: q.expectedMessage || q.expectedReason,
+      reply, abstained: false, correct, wrong: !correct, replyKind: res.reason || null,
+      refused, expectedReason: q.expectedReason
+    };
+  });
+  const factsAfter = JSON.stringify(trapBrain.listFacts());
+  const storedUnchanged = factsBefore === factsAfter;
+  const trapSnapshot = JSON.parse(JSON.stringify(trapBrain.snapshot()));
+  const questionRows = traps.questions.map(q => ({ case: 'cycleTraps', scale: 'size', ...askSnapshot(trapSnapshot, q) }));
+  rows.push(...attemptRows, ...questionRows);
+  if (!storedUnchanged) {
+    rows.push({ id: 'cycle-stored-change', kind: 'stored-change', expected: 'stored facts unchanged', reply: 'stored facts changed', abstained: false, correct: false, wrong: true, replyKind: 'stored-change' });
+  }
+  const summary = summarize(rows);
+  const kinds = [...new Set(rows.map(r => r.kind))].sort();
+  const byKind = Object.fromEntries(kinds.map(kind => [kind, summarize(rows.filter(r => r.kind === kind))]));
+  return {
+    about: section.about || '',
+    ...summary,
+    setupFailures,
+    cases,
+    cycleTraps: {
+      attempts: attemptRows.length,
+      refused: attemptRows.filter(r => r.refused).length,
+      correct: attemptRows.filter(r => r.correct).length,
+      wrong: attemptRows.filter(r => !r.correct).length,
+      storedUnchanged,
+      rows: [...attemptRows, ...questionRows]
+    },
+    byKind,
+    rows,
+    failures: rows.filter(r => !r.correct)
   };
 }
 
@@ -401,6 +522,7 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     heldOutAbstention,
     wordingSplit,
     polarity: evaluatePolarity(corpus, { seed, brainSeed }),
+    reasoning: evaluateReasoning(corpus, { seed, brainSeed }),
     failures,
     exactTaughtFailures: teachRows.filter(r => !r.brainCorrect),
     sampleHeldOut: rows.slice(0, 12)
@@ -458,6 +580,12 @@ function summarizeMulti(reports, { seeds, testFraction, seed, brainSeed }) {
     add('polarity.tense.wrong', r => r.polarity.tense.wrong);
     add('polarity.tense.answeredWithPresentState', r => r.polarity.tense.answeredWithPresentState);
     add('polarity.tense.plainPresentAnswers', r => r.polarity.tense.plainPresentAnswers);
+  }
+  if (reports.every(r => r.reasoning)) {
+    add('reasoning.accuracy', r => r.reasoning.accuracy);
+    add('reasoning.wrong', r => r.reasoning.wrong);
+    add('reasoning.cycleTraps.refused', r => r.reasoning.cycleTraps.refused);
+    add('reasoning.cycleTraps.wrong', r => r.reasoning.cycleTraps.wrong);
   }
   for (const kind of ['base', 'paraphrase', 'reordered', 'misspelling']) {
     for (const metric of ['accuracy', 'abstained', 'wrong', 'answered', 'answeredRate']) {
@@ -569,6 +697,17 @@ export function printReport(report) {
       if (!part.failures.length) continue;
       for (const f of part.failures.slice(0, 12)) console.log(`    [${f.kind}] ${f.text} => got "${f.reply}" want "${f.expected}"`);
     }
+  }
+  console.log('');
+  if (report.reasoning) {
+    const rs = report.reasoning, ct = rs.cycleTraps;
+    console.log('SAFE COMPARISON REASONING (separate section, not part of the 120-fact split)');
+    console.log(`  reasoning ${rs.correct}/${rs.total} ${pct(rs.accuracy)} | abstained ${rs.abstained} wrong ${rs.wrong} | setup failures ${rs.setupFailures.length}`);
+    console.log(`  cycles    refused ${ct.refused}/${ct.attempts} | wrong ${ct.wrong} | stored facts unchanged ${ct.storedUnchanged ? 'yes' : 'no'}`);
+    for (const [kind, row] of Object.entries(rs.byKind)) {
+      console.log(`    ${kind.padEnd(16)} ${row.correct}/${row.total} ${pct(row.accuracy)} | abstained ${row.abstained} wrong ${row.wrong}`);
+    }
+    for (const f of rs.failures.slice(0, 12)) console.log(`    [${f.kind}] ${f.text} => got "${String(f.reply).replace(/\n/g, ' / ')}" want "${String(f.expected).replace(/\n/g, ' / ')}"`);
   }
   console.log('');
   console.log('EXACT TAUGHT QUESTIONS (sanity check)');

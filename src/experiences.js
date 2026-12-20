@@ -39,7 +39,7 @@ export class ExperienceStore {
 
   // Teach a new example. Guidance lines are parsed out before storage.
   // A guidance-only submission creates no dialogue target.
-  teach({ input, replyText, context = '', source = 'teach', now = new Date().toISOString(), negativePolarity = true }) {
+  teach({ input, replyText, context = '', source = 'teach', now = new Date().toISOString(), negativePolarity = true, transitiveComparison = true }) {
     const parsed = parseGuidance(replyText);
     if (parsed.guidanceOnly) return { ok: false, reason: 'guidance-only', guidance: parsed.guidance };
     const dialogue = parsed.dialogue.trim();
@@ -56,7 +56,7 @@ export class ExperienceStore {
       return { ok: true, record: existing, deduped: true };
     }
     if (this.size >= EXPERIENCE_LIMIT) return { ok: false, reason: 'storage-full' };
-    const fact = extractFactFromPair(input, dialogue, { negativePolarity });
+    const fact = extractFactFromPair(input, dialogue, { negativePolarity, transitiveComparison });
     const rec = {
       id: this._id(),
       kind: source === 'seed' ? 'taught' : 'taught',
@@ -97,7 +97,7 @@ export class ExperienceStore {
   // An already-corrected displayed answer updated again does not add support.
   // Each real text change stores a differential analysis (spans with context)
   // so the language model can learn transferable edits and their scope.
-  correct({ experienceId = null, input, displayedReply, correctionText, context = '', scopeAfter = false, prevText = '', tokenize = null, now = new Date().toISOString(), negativePolarity = true }) {
+  correct({ experienceId = null, input, displayedReply, correctionText, context = '', scopeAfter = false, prevText = '', tokenize = null, now = new Date().toISOString(), negativePolarity = true, transitiveComparison = true }) {
     const parsed = parseGuidance(correctionText);
     if (parsed.guidanceOnly) return { ok: false, reason: 'guidance-only', guidance: parsed.guidance };
     const dialogue = parsed.dialogue.trim();
@@ -115,7 +115,7 @@ export class ExperienceStore {
         input: String(input || ''), context: ctxAfter, prevText, tokenize
       });
       analysis.at = now;
-      const createdFact = extractFactFromPair(String(input || ''), dialogue, { negativePolarity });
+      const createdFact = extractFactFromPair(String(input || ''), dialogue, { negativePolarity, transitiveComparison });
       rec = {
         id: this._id(),
         kind: 'corrected',
@@ -160,7 +160,7 @@ export class ExperienceStore {
     rec.reply = dialogue;
     rec.guidance = parsed.guidance;
     rec.guidanceSource = guidanceText(parsed.guidance);
-    const nextFact = extractFactFromPair(rec.input, dialogue, { negativePolarity });
+    const nextFact = extractFactFromPair(rec.input, dialogue, { negativePolarity, transitiveComparison });
     if (nextFact) rec.fact = nextFact; else delete rec.fact;
     if (scopeAfter) rec.context = { after: String(context || '') };
     rec.provenance.updatedAt = now;
@@ -234,7 +234,9 @@ export class ExperienceStore {
           typeof f.subject !== 'string' || !f.subject || typeof f.relation !== 'string' || !FACT_RELATIONS.includes(f.relation) ||
           typeof f.object !== 'string' || !f.object || typeof f.wording !== 'string' || !f.wording ||
           !['statement', 'question'].includes(f.kind) ||
-          (f.polarity !== undefined && !['positive', 'negative'].includes(f.polarity))) return false;
+          (f.polarity !== undefined && !['positive', 'negative'].includes(f.polarity)) ||
+          (f.relation === 'comparison' && (typeof f.scale !== 'string' || !f.scale || !['more', 'less'].includes(f.direction) ||
+            (f.altScales !== undefined && (!Array.isArray(f.altScales) || f.altScales.some(s => typeof s !== 'string' || !s)))))) return false;
       }
     }
     return raw.order.every(id => ids.has(id));

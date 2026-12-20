@@ -19,6 +19,9 @@ reordered 56/60 (93.3%); misspelling 49/60 (81.7%); unsupported held-out 108/108
 wrong; exact taught 252/252. Features 27, 31,
 32, 35, 36 and the chemistry ablation use non-exact reordered probes so exact-taught priority does
 not mask their isolated feature effect. Stress snapshot `docs/stress.phase15.json` (13/13).
+Phase 18 snapshot `docs/features.phase18.json` keeps the same 41 feature-study entries and stress
+curve (13/13); `docs/eval.phase18.json` adds the separate safe-comparison reasoning section
+(37/37 correct, 0 wrong, both cycles refused, stored facts unchanged).
 Earlier snapshots remain: `docs/features.phase14.json`, `docs/eval.phase14.json`,
 `docs/stress.phase14.json`, `docs/features.phase13.json`, `docs/eval.phase13.json`,
 `docs/stress.phase13.json`, `docs/features.phase12.json`, `docs/stress.phase12.json`,
@@ -674,7 +677,7 @@ factors; bounded/NaN/long-run checks pass (6,000 mixed updates/tick + 6,000 tick
 baseline). Limits: bounded proxy, hand-set constants, invented fixture, repeated duplicate teaches
 used as confirmations, coarse coverage gate, no continuous time, support counts stored examples
 not truth, no biological/clinical claim. `tests/chemistry.test.mjs` has 8 tests; full `npm test`
-is 465 tests. See `docs/AUDIT.md` for the Phase 11 release audit and the
+is 474 tests. See `docs/AUDIT.md` for the Phase 11 release audit and the
 current hard-to-spot failure audit, with the honest status table.
 
 ## Negative polarity and simple tense (flag 41, default on)
@@ -716,6 +719,50 @@ nested clauses), and arbitrary tense prose beyond the listed simple markers and
 question shapes. The separate temporal-knowledge feature reads explicit dates
 only and does not add event times to the fact schema.
 
+## Transitive comparison (flag 42, default on)
+
+`transitivecomparison` is the second row in the **Language honesty** group of
+the Features panel (43 runtime flags including chemistry). Its live readout is
+`on · N chains ready` or `off · 0 chains ready`, where N counts ordered
+comparable pairs reachable from stored same-scale comparison facts. A
+four-item ordered chain shows `6 chains ready`.
+
+When on, `src/comparisons.js` parses plain statements such as
+`the box is bigger than the jar` and stores them as comparison facts with a
+subject, direction (`more` or `less`), object, one scale and the comparative
+word. Opposite words share one scale (`bigger`/`smaller` on `size`,
+`heavier`/`lighter` on `mass`, `taller`/`shorter` on `height` with `shorter`
+also usable on `length`, `older`/`younger` on `age`, `faster`/`slower` on
+`speed`, and similar). Numeric quantities are never stored.
+
+Binary questions such as `is the box bigger than the coin?` search directed
+`more` edges on one scale only. A forward path answers `Yes, the box is bigger
+than the coin.` and a reverse path answers `No, ... is not ...`. Superlative
+questions such as `which is the biggest of the box, the jar and the coin?`
+answer `The biggest is the box.` when one candidate dominates all the others through taught edges; with an exact top tie they answer
+`It is a tie between <one item> and <another item>.`; with incomparable,
+cross-scale or untaught candidates they
+abstain with normal abstention text. Every non-abstaining reply has a second
+line with the shortest chain used, for example
+`the box is bigger than the jar, and the jar is bigger than the coin`.
+
+A comparison that would close a cycle is refused at teaching time with a
+plain message such as `That conflicts with what I know. The box is bigger than
+the jar, so the jar is bigger than the box.` The stored facts stay unchanged.
+Self comparisons are refused as well. With the flag off, comparison statements
+use the older property path and every comparison inference, cycle refusal and
+readout count is skipped, so earlier behaviour is restored exactly.
+
+Fixtures live only in `tests/inference.test.mjs` and the separate `reasoning`
+section of `data/eval-corpus.json`; no fixture question text appears in `src/`.
+Tests: 8 new inference tests plus one eval corpus test.
+
+What is **not** modelled: numbers or arithmetic, inference over time, any
+relation family other than same-scale order comparisons, combining comparison
+facts with other relations, learned scale vocabulary, or comparisons across
+different scales. Superlative questions need all listed candidates to be
+connected by taught same-scale facts.
+
 ## Honest limitations and what remains weak
 
 - All held-out fixtures are small invented vocabularies. They show the mechanisms change behaviour
@@ -723,7 +770,9 @@ only and does not add event times to the fact schema.
 - Features remain statistical, greedy and bounded: cosine clustering, PPMI neighbour vectors, exact
   tokens, positional skeletons and n-grams; no parser, morphology, semantic role labelling,
   coreference or paraphrase robustness beyond fuzzy token similarity. Negation and simple tense
-  are now handled only by the narrow `negativepolarity` fact-layer rules described above.
+  are now handled only by the narrow `negativepolarity` fact-layer rules described above. Multi-fact inference is
+  limited to safe same-scale comparison chains under `transitivecomparison`; there are no numbers, no inference
+  over time and no inference across other relations.
 - Thresholds (support floors, 0.5/0.45 cosine, 0.34 context similarity, 0.2 conflict resolution,
   gains, caps) were tuned on invented fixtures; they are documented heuristics, not subject
   knowledge, and larger corpora will need calibration.

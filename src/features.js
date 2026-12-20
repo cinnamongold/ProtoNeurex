@@ -44,6 +44,7 @@ export const FEATURE_KEYS = Object.freeze([
   'resourceAwareScheduling',
   'continualEvaluation',
   'negativepolarity',
+  'transitivecomparison',
   'neurochemistry'
 ]);
 
@@ -89,6 +90,7 @@ export const FEATURE_DEFAULTS = Object.freeze({
   resourceAwareScheduling: true,
   continualEvaluation: true,
   negativepolarity: true,
+  transitivecomparison: true,
   neurochemistry: true
 });
 

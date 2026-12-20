@@ -1,9 +1,9 @@
 // Offline evaluation corpus, split and script checks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import {
-  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, hashFactId, DEFAULT_CORPUS
+  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, hashFactId, DEFAULT_CORPUS
 } from '../scripts/eval.mjs';
 
 const toyCorpus = {
@@ -190,6 +190,40 @@ test('repo corpus has a separate negation and tense section with 20 questions ea
   const src = readFileSync(new URL('../src/facts.js', import.meta.url), 'utf8') + readFileSync(new URL('../src/brain.js', import.meta.url), 'utf8');
   for (const q of corpus.polarity.negation.questions) assert.equal(src.includes(q.text), false, 'negation question stays out of src: ' + q.text);
   for (const q of corpus.polarity.tense.questions) assert.equal(src.includes(q.text), false, 'tense question stays out of src: ' + q.text);
+});
+
+test('repo corpus has a separate safe comparison reasoning section with 30+ questions and traps and no source copies', () => {
+  const corpus = loadCorpus(DEFAULT_CORPUS);
+  assert.ok(corpus.reasoning, 'reasoning section exists');
+  const caseQuestions = corpus.reasoning.cases.flatMap(part => part.questions);
+  assert.ok(caseQuestions.length >= 30, 'about 30 reasoning questions');
+  assert.ok(corpus.reasoning.cases.length >= 6, 'several comparison scales');
+  assert.equal(new Set(corpus.reasoning.cases.map(part => part.scale)).size, corpus.reasoning.cases.length);
+  assert.ok(corpus.reasoning.cycleTraps.attempts.length >= 2, 'cycle traps exist');
+  assert.ok(caseQuestions.some(q => q.kind === 'cross-scale'), 'cross-scale trap exists');
+  assert.ok(corpus.facts.length === 120, 'original fact split is unchanged');
+  const report = evaluateReasoning(corpus, { seed: 1337, brainSeed: 7 });
+  assert.equal(report.setupFailures.length, 0);
+  assert.equal(report.total, 37);
+  assert.equal(report.correct, 37);
+  assert.equal(report.wrong, 0);
+  assert.equal(report.abstained, 5);
+  assert.equal(report.cycleTraps.refused, corpus.reasoning.cycleTraps.attempts.length);
+  assert.equal(report.cycleTraps.wrong, 0);
+  assert.equal(report.cycleTraps.storedUnchanged, true);
+  for (const kind of ['one-step', 'two-step', 'three-step', 'reverse', 'superlative', 'tie', 'cross-scale', 'untaught', 'cycle-trap']) {
+    assert.ok(report.byKind[kind] && report.byKind[kind].total > 0, 'reasoning kind covered: ' + kind);
+    assert.equal(report.byKind[kind].wrong, 0, 'reasoning kind has no wrong answers: ' + kind);
+  }
+  const src = readdirSync(new URL('../src/', import.meta.url))
+    .filter(f => f.endsWith('.js'))
+    .map(f => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8')).join('\n');
+  for (const q of caseQuestions) assert.equal(src.includes(q.text), false, 'reasoning question stays out of src: ' + q.text);
+  for (const q of corpus.reasoning.cycleTraps.questions) assert.equal(src.includes(q.text), false, 'cycle trap question stays out of src: ' + q.text);
+  for (const q of corpus.reasoning.cycleTraps.attempts) assert.equal(src.includes(q.input), false, 'cycle trap statement stays out of src: ' + q.input);
+  for (const part of corpus.reasoning.cases) {
+    for (const row of part.teach) assert.equal(src.includes(row.input), false, 'reasoning teach statement stays out of src: ' + row.input);
+  }
 });
 
 test('corpus validator rejects missing files, empty facts and duplicate questions', () => {

@@ -4,6 +4,8 @@
 // are attached to experience records so the existing store and save format
 // keep ownership, provenance, withdrawal and correction history together.
 
+import { parseComparisonStatement } from './comparisons.js';
+
 const STOP_WORDS = new Set([
   'a', 'an', 'the', 'of', 'on', 'in', 'at', 'to', 'by', 'with', 'from', 'for',
   'that', 'which', 'who', 'whom', 'whose', 'what', 'where', 'when', 'why', 'how',
@@ -189,7 +191,7 @@ const HEAD_BREAK = new Set([
 
 export const FACT_RELATIONS = Object.freeze([
   'capital', 'color', 'material', 'shape', 'location', 'time', 'quantity',
-  'duration', 'owner', 'name', 'property', 'topic', 'origin', 'action'
+  'duration', 'owner', 'name', 'property', 'topic', 'origin', 'action', 'comparison'
 ]);
 
 function surface(text) {
@@ -382,7 +384,8 @@ function makeFact(subject, relation, object, wording, kind, polarity = 'positive
   };
 }
 
-function factFromStatement(text, { negativePolarity = true } = {}) {
+function factFromStatement(text, options = {}) {
+  const { negativePolarity = true } = options;
   const w = surface(text);
   if (!w) return null;
   if (/\?\s*$/.test(String(text || '').trim())) return null;
@@ -390,6 +393,10 @@ function factFromStatement(text, { negativePolarity = true } = {}) {
   const negated = negativePolarity && hasNegationCue(w);
   const core = negated ? stripNegationCue(w) : w;
   if (!core) return null;
+  if (!negated && options.transitiveComparison !== false) {
+    const comparison = parseComparisonStatement(w);
+    if (comparison) return comparison;
+  }
   const rules = [
     [/^(?:the )?capital(?: city)? of (.+?) is (.+)$/i, m => makeFact(m[1], 'capital', m[2], w, 'statement')],
     [/^(.+?)'s capital(?: city)? is (.+)$/i, m => makeFact(m[1], 'capital', m[2], w, 'statement')],
@@ -774,6 +781,12 @@ export function collectFacts(recordsOrStore, options = {}) {
       wording: fact.wording || rec.input,
       kind: fact.kind || 'statement',
       ...(factPolarity(fact) === 'negative' ? { polarity: 'negative' } : {}),
+      ...(fact.relation === 'comparison' ? {
+        scale: fact.scale,
+        direction: fact.direction,
+        ...(fact.altScales ? { altScales: fact.altScales.slice() } : {}),
+        comparative: fact.comparative
+      } : {}),
       subjectKey: fact.subjectKey || entityKey(fact.subject),
       support: Math.max(1, Number(rec.support) || 1),
       source: rec.provenance?.origin || 'teach'

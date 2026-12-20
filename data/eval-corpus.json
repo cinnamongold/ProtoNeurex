@@ -9,9 +9,18 @@
       "fact": "The watering can is blue.",
       "answer": "blue",
       "questions": [
-        { "text": "What color is the watering can?", "kind": "base" },
-        { "text": "Can you tell me the color of the watering can?", "kind": "paraphrase" },
-        { "text": "The watering can is what color?", "kind": "reordered" }
+        {
+          "text": "What color is the watering can?",
+          "kind": "base"
+        },
+        {
+          "text": "Can you tell me the color of the watering can?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The watering can is what color?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -20,9 +29,18 @@
       "fact": "The garden bench is made of wood.",
       "answer": "wood",
       "questions": [
-        { "text": "What is the garden bench made of?", "kind": "base" },
-        { "text": "Which material is the garden bench made from?", "kind": "paraphrase" },
-        { "text": "What is the gardn bench made of?", "kind": "misspelling" }
+        {
+          "text": "What is the garden bench made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material is the garden bench made from?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What is the gardn bench made of?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -31,9 +49,18 @@
       "fact": "The shed stands north of the pond.",
       "answer": "north",
       "questions": [
-        { "text": "Where is the shed?", "kind": "base" },
-        { "text": "In which direction from the pond is the shed?", "kind": "paraphrase" },
-        { "text": "North of the pond, what stands there?", "kind": "reordered" }
+        {
+          "text": "Where is the shed?",
+          "kind": "base"
+        },
+        {
+          "text": "In which direction from the pond is the shed?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "North of the pond, what stands there?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -42,9 +69,18 @@
       "fact": "There are six flower pots on the shelf.",
       "answer": "six",
       "questions": [
-        { "text": "How many flower pots are on the shelf?", "kind": "base" },
-        { "text": "What number of flower pots sit on the shelf?", "kind": "paraphrase" },
-        { "text": "How many flowr pots are on the shelf?", "kind": "misspelling" }
+        {
+          "text": "How many flower pots are on the shelf?",
+          "kind": "base"
+        },
+        {
+          "text": "What number of flower pots sit on the shelf?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "How many flowr pots are on the shelf?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -53,9 +89,18 @@
       "fact": "The roses by the fence are red.",
       "answer": "red",
       "questions": [
-        { "text": "What color are the roses by the fence?", "kind": "base" },
-        { "text": "Which color do the roses by the fence have?", "kind": "paraphrase" },
-        { "text": "By the fence, what color are the roses?", "kind": "reordered" }
+        {
+          "text": "What color are the roses by the fence?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color do the roses by the fence have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "By the fence, what color are the roses?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -64,9 +109,18 @@
       "fact": "The old well is round.",
       "answer": "round",
       "questions": [
-        { "text": "What shape is the old well?", "kind": "base" },
-        { "text": "Which shape does the old well have?", "kind": "paraphrase" },
-        { "text": "What shape is the old wll?", "kind": "misspelling" }
+        {
+          "text": "What shape is the old well?",
+          "kind": "base"
+        },
+        {
+          "text": "Which shape does the old well have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What shape is the old wll?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -75,9 +129,18 @@
       "fact": "The gardener wakes in the morning.",
       "answer": "morning",
       "questions": [
-        { "text": "When does the gardener wake?", "kind": "base" },
-        { "text": "At what time of day does the gardener wake?", "kind": "paraphrase" },
-        { "text": "In the morning, who wakes?", "kind": "reordered" }
+        {
+          "text": "When does the gardener wake?",
+          "kind": "base"
+        },
+        {
+          "text": "At what time of day does the gardener wake?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "In the morning, who wakes?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -86,9 +149,18 @@
       "fact": "The wheelbarrow is kept in the shed.",
       "answer": "shed",
       "questions": [
-        { "text": "Where is the wheelbarrow kept?", "kind": "base" },
-        { "text": "What place holds the wheelbarrow?", "kind": "paraphrase" },
-        { "text": "Where is the wheelbarow kept?", "kind": "misspelling" }
+        {
+          "text": "Where is the wheelbarrow kept?",
+          "kind": "base"
+        },
+        {
+          "text": "What place holds the wheelbarrow?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Where is the wheelbarow kept?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -97,9 +169,18 @@
       "fact": "The small tree bears yellow fruit.",
       "answer": "yellow",
       "questions": [
-        { "text": "What color is the fruit on the small tree?", "kind": "base" },
-        { "text": "Which color is the fruit of the small tree?", "kind": "paraphrase" },
-        { "text": "The fruit on the small tree is what color?", "kind": "reordered" }
+        {
+          "text": "What color is the fruit on the small tree?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color is the fruit of the small tree?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The fruit on the small tree is what color?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -108,9 +189,18 @@
       "fact": "The garden gate has a silver lock.",
       "answer": "silver",
       "questions": [
-        { "text": "What color is the lock on the garden gate?", "kind": "base" },
-        { "text": "Which color does the lock on the garden gate show?", "kind": "paraphrase" },
-        { "text": "What color is the lock on the gardn gate?", "kind": "misspelling" }
+        {
+          "text": "What color is the lock on the garden gate?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the lock on the garden gate show?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the lock on the gardn gate?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -119,9 +209,18 @@
       "fact": "The kettle on the stove is copper.",
       "answer": "copper",
       "questions": [
-        { "text": "What color is the kettle on the stove?", "kind": "base" },
-        { "text": "Which color is the kettle that sits on the stove?", "kind": "paraphrase" },
-        { "text": "On the stove, the kettle is what color?", "kind": "reordered" }
+        {
+          "text": "What color is the kettle on the stove?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color is the kettle that sits on the stove?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "On the stove, the kettle is what color?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -130,9 +229,18 @@
       "fact": "The red mug is in the cupboard.",
       "answer": "cupboard",
       "questions": [
-        { "text": "Where is the red mug?", "kind": "base" },
-        { "text": "In which place is the red mug kept?", "kind": "paraphrase" },
-        { "text": "Where is the red mugg?", "kind": "misspelling" }
+        {
+          "text": "Where is the red mug?",
+          "kind": "base"
+        },
+        {
+          "text": "In which place is the red mug kept?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Where is the red mugg?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -141,9 +249,18 @@
       "fact": "The soup pot holds eight cups.",
       "answer": "eight",
       "questions": [
-        { "text": "How many cups does the soup pot hold?", "kind": "base" },
-        { "text": "What number of cups can the soup pot hold?", "kind": "paraphrase" },
-        { "text": "Eight cups, which pot holds them?", "kind": "reordered" }
+        {
+          "text": "How many cups does the soup pot hold?",
+          "kind": "base"
+        },
+        {
+          "text": "What number of cups can the soup pot hold?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Eight cups, which pot holds them?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -152,9 +269,18 @@
       "fact": "The kitchen table is made of stone.",
       "answer": "stone",
       "questions": [
-        { "text": "What is the kitchen table made of?", "kind": "base" },
-        { "text": "Which material is used to make the kitchen table?", "kind": "paraphrase" },
-        { "text": "What is the kichen table made of?", "kind": "misspelling" }
+        {
+          "text": "What is the kitchen table made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material is used to make the kitchen table?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What is the kichen table made of?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -163,9 +289,18 @@
       "fact": "The oven door is glass.",
       "answer": "glass",
       "questions": [
-        { "text": "What is the oven door made of?", "kind": "base" },
-        { "text": "Which material forms the oven door?", "kind": "paraphrase" },
-        { "text": "Glass, what is the oven door made of?", "kind": "reordered" }
+        {
+          "text": "What is the oven door made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material forms the oven door?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Glass, what is the oven door made of?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -174,9 +309,18 @@
       "fact": "The blue bowl holds apples.",
       "answer": "blue",
       "questions": [
-        { "text": "What color is the bowl that holds apples?", "kind": "base" },
-        { "text": "Which color is the bowl with apples?", "kind": "paraphrase" },
-        { "text": "What color is the bowl that holds aples?", "kind": "misspelling" }
+        {
+          "text": "What color is the bowl that holds apples?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color is the bowl with apples?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the bowl that holds aples?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -185,9 +329,18 @@
       "fact": "The baker starts work at noon.",
       "answer": "noon",
       "questions": [
-        { "text": "When does the baker start work?", "kind": "base" },
-        { "text": "At what time does the baker begin work?", "kind": "paraphrase" },
-        { "text": "At noon, who starts work?", "kind": "reordered" }
+        {
+          "text": "When does the baker start work?",
+          "kind": "base"
+        },
+        {
+          "text": "At what time does the baker begin work?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "At noon, who starts work?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -196,9 +349,18 @@
       "fact": "The white cloth hangs by the sink.",
       "answer": "white",
       "questions": [
-        { "text": "What color is the cloth by the sink?", "kind": "base" },
-        { "text": "Which color does the cloth near the sink have?", "kind": "paraphrase" },
-        { "text": "What color is the cloth by the synk?", "kind": "misspelling" }
+        {
+          "text": "What color is the cloth by the sink?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the cloth near the sink have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the cloth by the synk?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -207,9 +369,18 @@
       "fact": "The sharp knife lies on the board.",
       "answer": "board",
       "questions": [
-        { "text": "Where is the sharp knife?", "kind": "base" },
-        { "text": "On what does the sharp knife lie?", "kind": "paraphrase" },
-        { "text": "On the board, what lies there?", "kind": "reordered" }
+        {
+          "text": "Where is the sharp knife?",
+          "kind": "base"
+        },
+        {
+          "text": "On what does the sharp knife lie?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "On the board, what lies there?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -218,9 +389,18 @@
       "fact": "The cook stirs the soup with a wooden spoon.",
       "answer": "wood",
       "questions": [
-        { "text": "What is the spoon made of?", "kind": "base" },
-        { "text": "Which material is the soup spoon made from?", "kind": "paraphrase" },
-        { "text": "What is the spoon made off?", "kind": "misspelling" }
+        {
+          "text": "What is the spoon made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material is the soup spoon made from?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What is the spoon made off?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -229,9 +409,18 @@
       "fact": "The market opens at seven.",
       "answer": "seven",
       "questions": [
-        { "text": "What time does the market open?", "kind": "base" },
-        { "text": "When does the market open?", "kind": "paraphrase" },
-        { "text": "At seven, what opens?", "kind": "reordered" }
+        {
+          "text": "What time does the market open?",
+          "kind": "base"
+        },
+        {
+          "text": "When does the market open?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "At seven, what opens?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -240,9 +429,18 @@
       "fact": "The town library is near the harbor.",
       "answer": "harbor",
       "questions": [
-        { "text": "Where is the town library?", "kind": "base" },
-        { "text": "Which place lies near the town library?", "kind": "paraphrase" },
-        { "text": "Where is the town librery?", "kind": "misspelling" }
+        {
+          "text": "Where is the town library?",
+          "kind": "base"
+        },
+        {
+          "text": "Which place lies near the town library?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Where is the town librery?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -251,9 +449,18 @@
       "fact": "The bakery sells brown bread.",
       "answer": "brown",
       "questions": [
-        { "text": "What color is the bread at the bakery?", "kind": "base" },
-        { "text": "Which color is the bread sold by the bakery?", "kind": "paraphrase" },
-        { "text": "At the bakery, the bread is what color?", "kind": "reordered" }
+        {
+          "text": "What color is the bread at the bakery?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color is the bread sold by the bakery?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "At the bakery, the bread is what color?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -262,9 +469,18 @@
       "fact": "The station clock is round.",
       "answer": "round",
       "questions": [
-        { "text": "What shape is the station clock?", "kind": "base" },
-        { "text": "Which shape does the station clock have?", "kind": "paraphrase" },
-        { "text": "What shape is the staion clock?", "kind": "misspelling" }
+        {
+          "text": "What shape is the station clock?",
+          "kind": "base"
+        },
+        {
+          "text": "Which shape does the station clock have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What shape is the staion clock?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -273,9 +489,18 @@
       "fact": "The stone bridge crosses the river.",
       "answer": "stone",
       "questions": [
-        { "text": "What is the bridge made of?", "kind": "base" },
-        { "text": "Which material is the bridge built from?", "kind": "paraphrase" },
-        { "text": "Made of what is the bridge?", "kind": "reordered" }
+        {
+          "text": "What is the bridge made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material is the bridge built from?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Made of what is the bridge?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -284,9 +509,18 @@
       "fact": "The flower shop is next to the school.",
       "answer": "school",
       "questions": [
-        { "text": "Where is the flower shop?", "kind": "base" },
-        { "text": "Which building stands next to the flower shop?", "kind": "paraphrase" },
-        { "text": "Where is the flowr shop?", "kind": "misspelling" }
+        {
+          "text": "Where is the flower shop?",
+          "kind": "base"
+        },
+        {
+          "text": "Which building stands next to the flower shop?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Where is the flowr shop?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -295,9 +529,18 @@
       "fact": "The museum opens in the morning.",
       "answer": "morning",
       "questions": [
-        { "text": "When does the museum open?", "kind": "base" },
-        { "text": "At what time of day does the museum open?", "kind": "paraphrase" },
-        { "text": "In the morning, what opens?", "kind": "reordered" }
+        {
+          "text": "When does the museum open?",
+          "kind": "base"
+        },
+        {
+          "text": "At what time of day does the museum open?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "In the morning, what opens?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -306,9 +549,18 @@
       "fact": "The town hall has a green roof.",
       "answer": "green",
       "questions": [
-        { "text": "What color is the roof of the town hall?", "kind": "base" },
-        { "text": "Which color does the roof of the town hall show?", "kind": "paraphrase" },
-        { "text": "What color is the roof of the town hll?", "kind": "misspelling" }
+        {
+          "text": "What color is the roof of the town hall?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the roof of the town hall show?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the roof of the town hll?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -317,9 +569,18 @@
       "fact": "The bus stop is by the park gate.",
       "answer": "park gate",
       "questions": [
-        { "text": "Where is the bus stop?", "kind": "base" },
-        { "text": "Which place is beside the bus stop?", "kind": "paraphrase" },
-        { "text": "The bus stop is by what?", "kind": "reordered" }
+        {
+          "text": "Where is the bus stop?",
+          "kind": "base"
+        },
+        {
+          "text": "Which place is beside the bus stop?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The bus stop is by what?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -328,9 +589,18 @@
       "fact": "The old clock belongs to Toma.",
       "answer": "Toma",
       "questions": [
-        { "text": "Who owns the old clock?", "kind": "base" },
-        { "text": "Whose clock is the old one?", "kind": "paraphrase" },
-        { "text": "Who owns the old clok?", "kind": "misspelling" }
+        {
+          "text": "Who owns the old clock?",
+          "kind": "base"
+        },
+        {
+          "text": "Whose clock is the old one?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Who owns the old clok?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -339,9 +609,18 @@
       "fact": "The sky at dusk is orange.",
       "answer": "orange",
       "questions": [
-        { "text": "What color is the sky at dusk?", "kind": "base" },
-        { "text": "Which color does the sky show at dusk?", "kind": "paraphrase" },
-        { "text": "At dusk, the sky is what color?", "kind": "reordered" }
+        {
+          "text": "What color is the sky at dusk?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the sky show at dusk?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "At dusk, the sky is what color?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -350,9 +629,18 @@
       "fact": "Snow falls in winter.",
       "answer": "winter",
       "questions": [
-        { "text": "When does snow fall?", "kind": "base" },
-        { "text": "In which season does snow fall?", "kind": "paraphrase" },
-        { "text": "Snow falls in which seson?", "kind": "misspelling" }
+        {
+          "text": "When does snow fall?",
+          "kind": "base"
+        },
+        {
+          "text": "In which season does snow fall?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Snow falls in which seson?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -361,9 +649,18 @@
       "fact": "The wind today comes from the west.",
       "answer": "west",
       "questions": [
-        { "text": "Where does the wind come from today?", "kind": "base" },
-        { "text": "From which direction does the wind blow today?", "kind": "paraphrase" },
-        { "text": "From the west, what comes today?", "kind": "reordered" }
+        {
+          "text": "Where does the wind come from today?",
+          "kind": "base"
+        },
+        {
+          "text": "From which direction does the wind blow today?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "From the west, what comes today?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -372,9 +669,18 @@
       "fact": "The rain lasts three hours.",
       "answer": "three",
       "questions": [
-        { "text": "How long does the rain last?", "kind": "base" },
-        { "text": "For what number of hours does the rain fall?", "kind": "paraphrase" },
-        { "text": "How long does the raain last?", "kind": "misspelling" }
+        {
+          "text": "How long does the rain last?",
+          "kind": "base"
+        },
+        {
+          "text": "For what number of hours does the rain fall?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "How long does the raain last?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -383,9 +689,18 @@
       "fact": "The morning fog is thick.",
       "answer": "thick",
       "questions": [
-        { "text": "What is the morning fog like?", "kind": "base" },
-        { "text": "What kind of fog is there in the morning?", "kind": "paraphrase" },
-        { "text": "Thick, what is the morning fog like?", "kind": "reordered" }
+        {
+          "text": "What is the morning fog like?",
+          "kind": "base"
+        },
+        {
+          "text": "What kind of fog is there in the morning?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Thick, what is the morning fog like?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -394,9 +709,18 @@
       "fact": "The bright sun is yellow.",
       "answer": "yellow",
       "questions": [
-        { "text": "What color is the bright sun?", "kind": "base" },
-        { "text": "Which color does the bright sun have?", "kind": "paraphrase" },
-        { "text": "What color is the bright sunn?", "kind": "misspelling" }
+        {
+          "text": "What color is the bright sun?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the bright sun have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the bright sunn?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -405,9 +729,18 @@
       "fact": "The storm begins at night.",
       "answer": "night",
       "questions": [
-        { "text": "When does the storm begin?", "kind": "base" },
-        { "text": "At what time of day does the storm start?", "kind": "paraphrase" },
-        { "text": "At night, what begins?", "kind": "reordered" }
+        {
+          "text": "When does the storm begin?",
+          "kind": "base"
+        },
+        {
+          "text": "At what time of day does the storm start?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "At night, what begins?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -416,9 +749,18 @@
       "fact": "The clouds above the hill are gray.",
       "answer": "gray",
       "questions": [
-        { "text": "What color are the clouds above the hill?", "kind": "base" },
-        { "text": "Which color do the clouds over the hill have?", "kind": "paraphrase" },
-        { "text": "What color are the clouds abov the hill?", "kind": "misspelling" }
+        {
+          "text": "What color are the clouds above the hill?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color do the clouds over the hill have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color are the clouds abov the hill?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -427,9 +769,18 @@
       "fact": "A red kite flies over the field.",
       "answer": "red",
       "questions": [
-        { "text": "What color is the kite over the field?", "kind": "base" },
-        { "text": "Which color is the kite flying above the field?", "kind": "paraphrase" },
-        { "text": "Over the field, what color is the kite?", "kind": "reordered" }
+        {
+          "text": "What color is the kite over the field?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color is the kite flying above the field?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Over the field, what color is the kite?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -438,9 +789,18 @@
       "fact": "The weather report names a place called Veln.",
       "answer": "Veln",
       "questions": [
-        { "text": "What place does the weather report name?", "kind": "base" },
-        { "text": "Which place is named in the weather report?", "kind": "paraphrase" },
-        { "text": "What place does the weather report nme?", "kind": "misspelling" }
+        {
+          "text": "What place does the weather report name?",
+          "kind": "base"
+        },
+        {
+          "text": "Which place is named in the weather report?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What place does the weather report nme?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -449,9 +809,18 @@
       "fact": "The farm has nine cows.",
       "answer": "nine",
       "questions": [
-        { "text": "How many cows are on the farm?", "kind": "base" },
-        { "text": "What number of cows live on the farm?", "kind": "paraphrase" },
-        { "text": "Nine cows, where are they?", "kind": "reordered" }
+        {
+          "text": "How many cows are on the farm?",
+          "kind": "base"
+        },
+        {
+          "text": "What number of cows live on the farm?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Nine cows, where are they?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -460,9 +829,18 @@
       "fact": "The big barn is painted red.",
       "answer": "red",
       "questions": [
-        { "text": "What color is the big barn?", "kind": "base" },
-        { "text": "Which color is the big barn painted?", "kind": "paraphrase" },
-        { "text": "What color is the big brn?", "kind": "misspelling" }
+        {
+          "text": "What color is the big barn?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color is the big barn painted?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the big brn?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -471,9 +849,18 @@
       "fact": "The hens sleep in the stone coop.",
       "answer": "stone",
       "questions": [
-        { "text": "What is the hen coop made of?", "kind": "base" },
-        { "text": "Which material is the coop for the hens made from?", "kind": "paraphrase" },
-        { "text": "The hens sleep in what kind of coop?", "kind": "reordered" }
+        {
+          "text": "What is the hen coop made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material is the coop for the hens made from?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The hens sleep in what kind of coop?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -482,9 +869,18 @@
       "fact": "The horse eats hay in the morning.",
       "answer": "morning",
       "questions": [
-        { "text": "When does the horse eat hay?", "kind": "base" },
-        { "text": "At what time of day does the horse eat hay?", "kind": "paraphrase" },
-        { "text": "When does the horse eat hya?", "kind": "misspelling" }
+        {
+          "text": "When does the horse eat hay?",
+          "kind": "base"
+        },
+        {
+          "text": "At what time of day does the horse eat hay?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "When does the horse eat hya?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -493,9 +889,18 @@
       "fact": "The small goat is named Piko.",
       "answer": "Piko",
       "questions": [
-        { "text": "What is the small goat called?", "kind": "base" },
-        { "text": "What name does the small goat have?", "kind": "paraphrase" },
-        { "text": "Piko, which small animal has that name?", "kind": "reordered" }
+        {
+          "text": "What is the small goat called?",
+          "kind": "base"
+        },
+        {
+          "text": "What name does the small goat have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Piko, which small animal has that name?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -504,9 +909,18 @@
       "fact": "The farmer sells fresh milk at the market.",
       "answer": "market",
       "questions": [
-        { "text": "Where does the farmer sell fresh milk?", "kind": "base" },
-        { "text": "Which place does the farmer sell fresh milk in?", "kind": "paraphrase" },
-        { "text": "Where does the farmr sell fresh milk?", "kind": "misspelling" }
+        {
+          "text": "Where does the farmer sell fresh milk?",
+          "kind": "base"
+        },
+        {
+          "text": "Which place does the farmer sell fresh milk in?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Where does the farmr sell fresh milk?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -515,9 +929,18 @@
       "fact": "The blue tractor stands by the gate.",
       "answer": "blue",
       "questions": [
-        { "text": "What color is the tractor by the gate?", "kind": "base" },
-        { "text": "Which color does the tractor near the gate have?", "kind": "paraphrase" },
-        { "text": "By the gate, what color is the tractor?", "kind": "reordered" }
+        {
+          "text": "What color is the tractor by the gate?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the tractor near the gate have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "By the gate, what color is the tractor?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -526,9 +949,18 @@
       "fact": "The ducks swim on the pond.",
       "answer": "pond",
       "questions": [
-        { "text": "Where do the ducks swim?", "kind": "base" },
-        { "text": "In which water do the ducks swim?", "kind": "paraphrase" },
-        { "text": "Where do the ducks swimm?", "kind": "misspelling" }
+        {
+          "text": "Where do the ducks swim?",
+          "kind": "base"
+        },
+        {
+          "text": "In which water do the ducks swim?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Where do the ducks swimm?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -537,9 +969,18 @@
       "fact": "The wooden fence runs along the road.",
       "answer": "wood",
       "questions": [
-        { "text": "What is the fence along the road made of?", "kind": "base" },
-        { "text": "Which material makes the fence beside the road?", "kind": "paraphrase" },
-        { "text": "Along the road, the fence is made of what?", "kind": "reordered" }
+        {
+          "text": "What is the fence along the road made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material makes the fence beside the road?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Along the road, the fence is made of what?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -548,9 +989,18 @@
       "fact": "The farm dog barks at noon.",
       "answer": "noon",
       "questions": [
-        { "text": "When does the farm dog bark?", "kind": "base" },
-        { "text": "At what time does the farm dog bark?", "kind": "paraphrase" },
-        { "text": "At what time does the farm dog barck?", "kind": "misspelling" }
+        {
+          "text": "When does the farm dog bark?",
+          "kind": "base"
+        },
+        {
+          "text": "At what time does the farm dog bark?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "At what time does the farm dog barck?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -559,9 +1009,18 @@
       "fact": "The school bell rings at eight.",
       "answer": "eight",
       "questions": [
-        { "text": "When does the school bell ring?", "kind": "base" },
-        { "text": "At what time does the school bell ring?", "kind": "paraphrase" },
-        { "text": "At eight, what rings?", "kind": "reordered" }
+        {
+          "text": "When does the school bell ring?",
+          "kind": "base"
+        },
+        {
+          "text": "At what time does the school bell ring?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "At eight, what rings?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -570,9 +1029,18 @@
       "fact": "The green chalkboard hangs on the wall.",
       "answer": "green",
       "questions": [
-        { "text": "What color is the chalkboard?", "kind": "base" },
-        { "text": "Which color does the chalkboard have?", "kind": "paraphrase" },
-        { "text": "What color is the chalkbord?", "kind": "misspelling" }
+        {
+          "text": "What color is the chalkboard?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the chalkboard have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the chalkbord?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -581,9 +1049,18 @@
       "fact": "The teacher writes with white chalk.",
       "answer": "white",
       "questions": [
-        { "text": "What color is the chalk the teacher uses?", "kind": "base" },
-        { "text": "Which color is the chalk used by the teacher?", "kind": "paraphrase" },
-        { "text": "White chalk, who writes with it?", "kind": "reordered" }
+        {
+          "text": "What color is the chalk the teacher uses?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color is the chalk used by the teacher?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "White chalk, who writes with it?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -592,9 +1069,18 @@
       "fact": "The class reads a book about Vora.",
       "answer": "Vora",
       "questions": [
-        { "text": "What is the book about?", "kind": "base" },
-        { "text": "Which subject does the class book cover?", "kind": "paraphrase" },
-        { "text": "What is the book abuot?", "kind": "misspelling" }
+        {
+          "text": "What is the book about?",
+          "kind": "base"
+        },
+        {
+          "text": "Which subject does the class book cover?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What is the book abuot?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -603,9 +1089,18 @@
       "fact": "The wooden desks stand in two rows.",
       "answer": "two",
       "questions": [
-        { "text": "How many rows of wooden desks are there?", "kind": "base" },
-        { "text": "What number of desk rows can you see?", "kind": "paraphrase" },
-        { "text": "The wooden desks stand in how many rows?", "kind": "reordered" }
+        {
+          "text": "How many rows of wooden desks are there?",
+          "kind": "base"
+        },
+        {
+          "text": "What number of desk rows can you see?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The wooden desks stand in how many rows?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -614,9 +1109,18 @@
       "fact": "The red bag belongs to Nemi.",
       "answer": "Nemi",
       "questions": [
-        { "text": "Whose bag is red?", "kind": "base" },
-        { "text": "Who owns the red bag?", "kind": "paraphrase" },
-        { "text": "Who ownes the red bag?", "kind": "misspelling" }
+        {
+          "text": "Whose bag is red?",
+          "kind": "base"
+        },
+        {
+          "text": "Who owns the red bag?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Who ownes the red bag?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -625,9 +1129,18 @@
       "fact": "The library corner is quiet.",
       "answer": "quiet",
       "questions": [
-        { "text": "What is the library corner like?", "kind": "base" },
-        { "text": "How is the library corner?", "kind": "paraphrase" },
-        { "text": "Quiet, what is the library corner like?", "kind": "reordered" }
+        {
+          "text": "What is the library corner like?",
+          "kind": "base"
+        },
+        {
+          "text": "How is the library corner?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Quiet, what is the library corner like?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -636,9 +1149,18 @@
       "fact": "The paper map hangs by the door.",
       "answer": "paper",
       "questions": [
-        { "text": "What is the map by the door made of?", "kind": "base" },
-        { "text": "Which material is the map near the door made from?", "kind": "paraphrase" },
-        { "text": "What is the map by the dor made of?", "kind": "misspelling" }
+        {
+          "text": "What is the map by the door made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material is the map near the door made from?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What is the map by the dor made of?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -647,9 +1169,18 @@
       "fact": "There are twelve pencils in the box.",
       "answer": "twelve",
       "questions": [
-        { "text": "How many pencils are in the box?", "kind": "base" },
-        { "text": "What number of pencils does the box hold?", "kind": "paraphrase" },
-        { "text": "In the box, how many pencils are there?", "kind": "reordered" }
+        {
+          "text": "How many pencils are in the box?",
+          "kind": "base"
+        },
+        {
+          "text": "What number of pencils does the box hold?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "In the box, how many pencils are there?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -658,9 +1189,18 @@
       "fact": "The blue notebook sits on the teacher desk.",
       "answer": "blue",
       "questions": [
-        { "text": "What color is the notebook on the teacher desk?", "kind": "base" },
-        { "text": "Which color does the notebook on the teacher desk have?", "kind": "paraphrase" },
-        { "text": "What color is the notebook on the teacher des?", "kind": "misspelling" }
+        {
+          "text": "What color is the notebook on the teacher desk?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the notebook on the teacher desk have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the notebook on the teacher des?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -669,9 +1209,18 @@
       "fact": "The heron stands by the lake.",
       "answer": "lake",
       "questions": [
-        { "text": "Where does the heron stand?", "kind": "base" },
-        { "text": "By which water does the heron stand?", "kind": "paraphrase" },
-        { "text": "By the lake, what stands there?", "kind": "reordered" }
+        {
+          "text": "Where does the heron stand?",
+          "kind": "base"
+        },
+        {
+          "text": "By which water does the heron stand?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "By the lake, what stands there?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -680,9 +1229,18 @@
       "fact": "The red fox lives in the forest.",
       "answer": "forest",
       "questions": [
-        { "text": "Where does the red fox live?", "kind": "base" },
-        { "text": "In which place does the red fox live?", "kind": "paraphrase" },
-        { "text": "Where does the red fox livee?", "kind": "misspelling" }
+        {
+          "text": "Where does the red fox live?",
+          "kind": "base"
+        },
+        {
+          "text": "In which place does the red fox live?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Where does the red fox livee?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -691,9 +1249,18 @@
       "fact": "The rabbit eats green leaves.",
       "answer": "green",
       "questions": [
-        { "text": "What color are the leaves the rabbit eats?", "kind": "base" },
-        { "text": "Which color do the leaves eaten by the rabbit have?", "kind": "paraphrase" },
-        { "text": "The rabbit eats leaves of what color?", "kind": "reordered" }
+        {
+          "text": "What color are the leaves the rabbit eats?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color do the leaves eaten by the rabbit have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The rabbit eats leaves of what color?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -702,9 +1269,18 @@
       "fact": "The owl is awake at night.",
       "answer": "night",
       "questions": [
-        { "text": "When is the owl awake?", "kind": "base" },
-        { "text": "At what time of day is the owl awake?", "kind": "paraphrase" },
-        { "text": "When is the owl awak?", "kind": "misspelling" }
+        {
+          "text": "When is the owl awake?",
+          "kind": "base"
+        },
+        {
+          "text": "At what time of day is the owl awake?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "When is the owl awak?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -713,9 +1289,18 @@
       "fact": "The brown otter swims well.",
       "answer": "brown",
       "questions": [
-        { "text": "What color is the otter?", "kind": "base" },
-        { "text": "Which color does the otter have?", "kind": "paraphrase" },
-        { "text": "The otter is what color?", "kind": "reordered" }
+        {
+          "text": "What color is the otter?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the otter have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The otter is what color?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -724,9 +1309,18 @@
       "fact": "The bee visits the purple flower.",
       "answer": "purple",
       "questions": [
-        { "text": "What color is the flower the bee visits?", "kind": "base" },
-        { "text": "Which color is the flower visited by the bee?", "kind": "paraphrase" },
-        { "text": "What color is the flowr the bee visits?", "kind": "misspelling" }
+        {
+          "text": "What color is the flower the bee visits?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color is the flower visited by the bee?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the flowr the bee visits?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -735,9 +1329,18 @@
       "fact": "The big elephant is called Torin.",
       "answer": "Torin",
       "questions": [
-        { "text": "What is the big elephant called?", "kind": "base" },
-        { "text": "What name does the big elephant have?", "kind": "paraphrase" },
-        { "text": "Torin, what is the big animal called?", "kind": "reordered" }
+        {
+          "text": "What is the big elephant called?",
+          "kind": "base"
+        },
+        {
+          "text": "What name does the big elephant have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Torin, what is the big animal called?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -746,9 +1349,18 @@
       "fact": "The duck makes a nest of straw.",
       "answer": "straw",
       "questions": [
-        { "text": "What is the duck nest made of?", "kind": "base" },
-        { "text": "Which material does the duck use for its nest?", "kind": "paraphrase" },
-        { "text": "What is the duckk nest made of?", "kind": "misspelling" }
+        {
+          "text": "What is the duck nest made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material does the duck use for its nest?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What is the duckk nest made of?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -757,9 +1369,18 @@
       "fact": "The gray mouse hides under the floor.",
       "answer": "floor",
       "questions": [
-        { "text": "Where does the gray mouse hide?", "kind": "base" },
-        { "text": "Under which part of the room does the gray mouse hide?", "kind": "paraphrase" },
-        { "text": "Under the floor, what hides there?", "kind": "reordered" }
+        {
+          "text": "Where does the gray mouse hide?",
+          "kind": "base"
+        },
+        {
+          "text": "Under which part of the room does the gray mouse hide?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Under the floor, what hides there?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -768,9 +1389,18 @@
       "fact": "The goat eats six carrots.",
       "answer": "six",
       "questions": [
-        { "text": "How many carrots does the goat eat?", "kind": "base" },
-        { "text": "What number of carrots does the goat eat?", "kind": "paraphrase" },
-        { "text": "How many carots does the goat eat?", "kind": "misspelling" }
+        {
+          "text": "How many carrots does the goat eat?",
+          "kind": "base"
+        },
+        {
+          "text": "What number of carrots does the goat eat?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "How many carots does the goat eat?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -779,9 +1409,18 @@
       "fact": "The front door is painted blue.",
       "answer": "blue",
       "questions": [
-        { "text": "What color is the front door?", "kind": "base" },
-        { "text": "Which color is the front door painted?", "kind": "paraphrase" },
-        { "text": "Painted what color is the front door?", "kind": "reordered" }
+        {
+          "text": "What color is the front door?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color is the front door painted?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Painted what color is the front door?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -790,9 +1429,18 @@
       "fact": "The living room has a stone fireplace.",
       "answer": "stone",
       "questions": [
-        { "text": "What is the fireplace made of?", "kind": "base" },
-        { "text": "Which material is the living room fireplace made from?", "kind": "paraphrase" },
-        { "text": "What is the fireplce made of?", "kind": "misspelling" }
+        {
+          "text": "What is the fireplace made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material is the living room fireplace made from?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What is the fireplce made of?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -801,9 +1449,18 @@
       "fact": "The soft pillow is on the bed.",
       "answer": "bed",
       "questions": [
-        { "text": "Where is the soft pillow?", "kind": "base" },
-        { "text": "Which piece of furniture holds the soft pillow?", "kind": "paraphrase" },
-        { "text": "On the bed, what is there?", "kind": "reordered" }
+        {
+          "text": "Where is the soft pillow?",
+          "kind": "base"
+        },
+        {
+          "text": "Which piece of furniture holds the soft pillow?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "On the bed, what is there?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -812,9 +1469,18 @@
       "fact": "The kitchen clock shows six.",
       "answer": "six",
       "questions": [
-        { "text": "What time does the kitchen clock show?", "kind": "base" },
-        { "text": "Which hour does the kitchen clock show?", "kind": "paraphrase" },
-        { "text": "What time does the kichen clock show?", "kind": "misspelling" }
+        {
+          "text": "What time does the kitchen clock show?",
+          "kind": "base"
+        },
+        {
+          "text": "Which hour does the kitchen clock show?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What time does the kichen clock show?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -823,9 +1489,18 @@
       "fact": "The wooden chair stands by the window.",
       "answer": "window",
       "questions": [
-        { "text": "Where does the wooden chair stand?", "kind": "base" },
-        { "text": "Which opening is beside the wooden chair?", "kind": "paraphrase" },
-        { "text": "By the window, what stands there?", "kind": "reordered" }
+        {
+          "text": "Where does the wooden chair stand?",
+          "kind": "base"
+        },
+        {
+          "text": "Which opening is beside the wooden chair?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "By the window, what stands there?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -834,9 +1509,18 @@
       "fact": "The blanket is made of cloth.",
       "answer": "cloth",
       "questions": [
-        { "text": "What is the blanket made of?", "kind": "base" },
-        { "text": "Which material makes up the blanket?", "kind": "paraphrase" },
-        { "text": "What is the blankett made of?", "kind": "misspelling" }
+        {
+          "text": "What is the blanket made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material makes up the blanket?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What is the blankett made of?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -845,9 +1529,18 @@
       "fact": "The bathroom wall is white.",
       "answer": "white",
       "questions": [
-        { "text": "What color is the bathroom wall?", "kind": "base" },
-        { "text": "Which color does the bathroom wall have?", "kind": "paraphrase" },
-        { "text": "The bathroom wall is what color?", "kind": "reordered" }
+        {
+          "text": "What color is the bathroom wall?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the bathroom wall have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The bathroom wall is what color?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -856,9 +1549,18 @@
       "fact": "The old key lies in the drawer.",
       "answer": "drawer",
       "questions": [
-        { "text": "Where is the old key?", "kind": "base" },
-        { "text": "In which storage space is the old key?", "kind": "paraphrase" },
-        { "text": "Where is the old ky?", "kind": "misspelling" }
+        {
+          "text": "Where is the old key?",
+          "kind": "base"
+        },
+        {
+          "text": "In which storage space is the old key?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Where is the old ky?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -867,9 +1569,18 @@
       "fact": "The lamp on the desk is brass.",
       "answer": "brass",
       "questions": [
-        { "text": "What is the desk lamp made of?", "kind": "base" },
-        { "text": "Which metal forms the lamp on the desk?", "kind": "paraphrase" },
-        { "text": "The lamp on the desk is made of what?", "kind": "reordered" }
+        {
+          "text": "What is the desk lamp made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which metal forms the lamp on the desk?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The lamp on the desk is made of what?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -878,9 +1589,18 @@
       "fact": "The round mirror hangs above the sink.",
       "answer": "round",
       "questions": [
-        { "text": "What shape is the mirror above the sink?", "kind": "base" },
-        { "text": "Which shape does the mirror above the sink have?", "kind": "paraphrase" },
-        { "text": "What shape is the miror above the sink?", "kind": "misspelling" }
+        {
+          "text": "What shape is the mirror above the sink?",
+          "kind": "base"
+        },
+        {
+          "text": "Which shape does the mirror above the sink have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What shape is the miror above the sink?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -889,9 +1609,18 @@
       "fact": "The market sells fresh fish.",
       "answer": "fish",
       "questions": [
-        { "text": "What does the market sell fresh?", "kind": "base" },
-        { "text": "Which fresh food can you buy at the market?", "kind": "paraphrase" },
-        { "text": "Fresh fish, what does the market sell?", "kind": "reordered" }
+        {
+          "text": "What does the market sell fresh?",
+          "kind": "base"
+        },
+        {
+          "text": "Which fresh food can you buy at the market?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Fresh fish, what does the market sell?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -900,9 +1629,18 @@
       "fact": "The apple pie is on the wooden table.",
       "answer": "table",
       "questions": [
-        { "text": "Where is the apple pie?", "kind": "base" },
-        { "text": "On which piece of furniture is the apple pie?", "kind": "paraphrase" },
-        { "text": "Where is the aple pie?", "kind": "misspelling" }
+        {
+          "text": "Where is the apple pie?",
+          "kind": "base"
+        },
+        {
+          "text": "On which piece of furniture is the apple pie?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Where is the aple pie?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -911,9 +1649,18 @@
       "fact": "The bread loaf is brown.",
       "answer": "brown",
       "questions": [
-        { "text": "What color is the bread loaf?", "kind": "base" },
-        { "text": "Which color does the bread loaf have?", "kind": "paraphrase" },
-        { "text": "The bread loaf is what color?", "kind": "reordered" }
+        {
+          "text": "What color is the bread loaf?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the bread loaf have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The bread loaf is what color?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -922,9 +1669,18 @@
       "fact": "The soup is served in a blue bowl.",
       "answer": "blue",
       "questions": [
-        { "text": "What color is the bowl for the soup?", "kind": "base" },
-        { "text": "Which color is the soup bowl?", "kind": "paraphrase" },
-        { "text": "What color is the bowl for the suop?", "kind": "misspelling" }
+        {
+          "text": "What color is the bowl for the soup?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color is the soup bowl?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the bowl for the suop?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -933,9 +1689,18 @@
       "fact": "The cheese comes from the farm at Lora.",
       "answer": "Lora",
       "questions": [
-        { "text": "Which farm does the cheese come from?", "kind": "base" },
-        { "text": "What is the name of the farm that makes the cheese?", "kind": "paraphrase" },
-        { "text": "From Lora, what cheese comes?", "kind": "reordered" }
+        {
+          "text": "Which farm does the cheese come from?",
+          "kind": "base"
+        },
+        {
+          "text": "What is the name of the farm that makes the cheese?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "From Lora, what cheese comes?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -944,9 +1709,18 @@
       "fact": "The cook adds seven eggs.",
       "answer": "seven",
       "questions": [
-        { "text": "How many eggs does the cook add?", "kind": "base" },
-        { "text": "What number of eggs does the cook put in?", "kind": "paraphrase" },
-        { "text": "How many egggs does the cook add?", "kind": "misspelling" }
+        {
+          "text": "How many eggs does the cook add?",
+          "kind": "base"
+        },
+        {
+          "text": "What number of eggs does the cook put in?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "How many egggs does the cook add?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -955,9 +1729,18 @@
       "fact": "The tea is sweet.",
       "answer": "sweet",
       "questions": [
-        { "text": "What is the tea like?", "kind": "base" },
-        { "text": "How does the tea taste?", "kind": "paraphrase" },
-        { "text": "Sweet, what is the tea like?", "kind": "reordered" }
+        {
+          "text": "What is the tea like?",
+          "kind": "base"
+        },
+        {
+          "text": "How does the tea taste?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Sweet, what is the tea like?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -966,9 +1749,18 @@
       "fact": "The fresh milk is kept cold.",
       "answer": "cold",
       "questions": [
-        { "text": "How is the fresh milk kept?", "kind": "base" },
-        { "text": "What condition does the fresh milk stay in?", "kind": "paraphrase" },
-        { "text": "How is the fresh milk kep?", "kind": "misspelling" }
+        {
+          "text": "How is the fresh milk kept?",
+          "kind": "base"
+        },
+        {
+          "text": "What condition does the fresh milk stay in?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "How is the fresh milk kep?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -977,9 +1769,18 @@
       "fact": "The basket holds twelve lemons.",
       "answer": "twelve",
       "questions": [
-        { "text": "How many lemons does the basket hold?", "kind": "base" },
-        { "text": "What number of lemons are in the basket?", "kind": "paraphrase" },
-        { "text": "The basket holds how many lemons?", "kind": "reordered" }
+        {
+          "text": "How many lemons does the basket hold?",
+          "kind": "base"
+        },
+        {
+          "text": "What number of lemons are in the basket?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The basket holds how many lemons?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -988,9 +1789,18 @@
       "fact": "The small cake is pink.",
       "answer": "pink",
       "questions": [
-        { "text": "What color is the small cake?", "kind": "base" },
-        { "text": "Which color does the small cake have?", "kind": "paraphrase" },
-        { "text": "What color is the smal cake?", "kind": "misspelling" }
+        {
+          "text": "What color is the small cake?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the small cake have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the smal cake?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -999,9 +1809,18 @@
       "fact": "The carpenter uses a metal hammer.",
       "answer": "metal",
       "questions": [
-        { "text": "What is the hammer made of?", "kind": "base" },
-        { "text": "Which material makes the carpenter hammer?", "kind": "paraphrase" },
-        { "text": "The hammer is made of what?", "kind": "reordered" }
+        {
+          "text": "What is the hammer made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material makes the carpenter hammer?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The hammer is made of what?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1010,9 +1829,18 @@
       "fact": "The red ladder leans on the wall.",
       "answer": "red",
       "questions": [
-        { "text": "What color is the ladder?", "kind": "base" },
-        { "text": "Which color does the ladder have?", "kind": "paraphrase" },
-        { "text": "What color is the ladde?", "kind": "misspelling" }
+        {
+          "text": "What color is the ladder?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the ladder have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the ladde?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -1021,9 +1849,18 @@
       "fact": "The worker starts at seven in the morning.",
       "answer": "seven",
       "questions": [
-        { "text": "What time does the worker start?", "kind": "base" },
-        { "text": "At which hour does the worker begin?", "kind": "paraphrase" },
-        { "text": "At seven, who starts?", "kind": "reordered" }
+        {
+          "text": "What time does the worker start?",
+          "kind": "base"
+        },
+        {
+          "text": "At which hour does the worker begin?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "At seven, who starts?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1032,9 +1869,18 @@
       "fact": "The saw cuts wood.",
       "answer": "wood",
       "questions": [
-        { "text": "What does the saw cut?", "kind": "base" },
-        { "text": "Which material does the saw cut through?", "kind": "paraphrase" },
-        { "text": "What doess the saw cut?", "kind": "misspelling" }
+        {
+          "text": "What does the saw cut?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material does the saw cut through?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What doess the saw cut?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -1043,9 +1889,18 @@
       "fact": "The toolbox is made of tin.",
       "answer": "tin",
       "questions": [
-        { "text": "What is the toolbox made of?", "kind": "base" },
-        { "text": "Which metal forms the toolbox?", "kind": "paraphrase" },
-        { "text": "Tin, what is the toolbox made of?", "kind": "reordered" }
+        {
+          "text": "What is the toolbox made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which metal forms the toolbox?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Tin, what is the toolbox made of?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1054,9 +1909,18 @@
       "fact": "The blue truck carries sand.",
       "answer": "blue",
       "questions": [
-        { "text": "What color is the truck that carries sand?", "kind": "base" },
-        { "text": "Which color is the truck carrying sand?", "kind": "paraphrase" },
-        { "text": "What color is the truk that carries sand?", "kind": "misspelling" }
+        {
+          "text": "What color is the truck that carries sand?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color is the truck carrying sand?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the truk that carries sand?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -1065,9 +1929,18 @@
       "fact": "The shop closes at five.",
       "answer": "five",
       "questions": [
-        { "text": "When does the shop close?", "kind": "base" },
-        { "text": "At what time does the shop close?", "kind": "paraphrase" },
-        { "text": "At five, what closes?", "kind": "reordered" }
+        {
+          "text": "When does the shop close?",
+          "kind": "base"
+        },
+        {
+          "text": "At what time does the shop close?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "At five, what closes?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1076,9 +1949,18 @@
       "fact": "The glass bottle stands on the shelf.",
       "answer": "glass",
       "questions": [
-        { "text": "What is the bottle on the shelf made of?", "kind": "base" },
-        { "text": "Which material is the bottle on the shelf made from?", "kind": "paraphrase" },
-        { "text": "What is the botle on the shelf made of?", "kind": "misspelling" }
+        {
+          "text": "What is the bottle on the shelf made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material is the bottle on the shelf made from?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What is the botle on the shelf made of?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -1087,9 +1969,18 @@
       "fact": "The paper box holds old maps.",
       "answer": "paper",
       "questions": [
-        { "text": "What is the box of old maps made of?", "kind": "base" },
-        { "text": "Which material is the box for old maps made from?", "kind": "paraphrase" },
-        { "text": "The box of old maps is made of what?", "kind": "reordered" }
+        {
+          "text": "What is the box of old maps made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material is the box for old maps made from?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The box of old maps is made of what?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1098,9 +1989,18 @@
       "fact": "The machine makes a loud noise.",
       "answer": "loud",
       "questions": [
-        { "text": "What kind of noise does the machine make?", "kind": "base" },
-        { "text": "How would you describe the machine noise?", "kind": "paraphrase" },
-        { "text": "What kind of noise does the mashine make?", "kind": "misspelling" }
+        {
+          "text": "What kind of noise does the machine make?",
+          "kind": "base"
+        },
+        {
+          "text": "How would you describe the machine noise?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What kind of noise does the mashine make?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -1109,9 +2009,18 @@
       "fact": "The train to the coast leaves at nine.",
       "answer": "nine",
       "questions": [
-        { "text": "When does the train to the coast leave?", "kind": "base" },
-        { "text": "At what time does the coast train depart?", "kind": "paraphrase" },
-        { "text": "At nine, what leaves?", "kind": "reordered" }
+        {
+          "text": "When does the train to the coast leave?",
+          "kind": "base"
+        },
+        {
+          "text": "At what time does the coast train depart?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "At nine, what leaves?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1120,9 +2029,18 @@
       "fact": "The blue bus stops at the museum.",
       "answer": "blue",
       "questions": [
-        { "text": "What color is the bus that stops at the museum?", "kind": "base" },
-        { "text": "Which color is the bus stopping at the museum?", "kind": "paraphrase" },
-        { "text": "What color is the bus that stop at the museum?", "kind": "misspelling" }
+        {
+          "text": "What color is the bus that stops at the museum?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color is the bus stopping at the museum?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the bus that stop at the museum?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -1131,9 +2049,18 @@
       "fact": "The road to the harbor is narrow.",
       "answer": "narrow",
       "questions": [
-        { "text": "What is the road to the harbor like?", "kind": "base" },
-        { "text": "How wide is the road to the harbor?", "kind": "paraphrase" },
-        { "text": "Narrow, what is the road to the harbor like?", "kind": "reordered" }
+        {
+          "text": "What is the road to the harbor like?",
+          "kind": "base"
+        },
+        {
+          "text": "How wide is the road to the harbor?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Narrow, what is the road to the harbor like?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1142,9 +2069,18 @@
       "fact": "The traveler carries a leather bag.",
       "answer": "leather",
       "questions": [
-        { "text": "What is the traveler bag made of?", "kind": "base" },
-        { "text": "Which material is the bag of the traveler made from?", "kind": "paraphrase" },
-        { "text": "What is the travelr bag made of?", "kind": "misspelling" }
+        {
+          "text": "What is the traveler bag made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material is the bag of the traveler made from?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What is the travelr bag made of?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -1153,9 +2089,18 @@
       "fact": "The ferry crosses the wide river.",
       "answer": "river",
       "questions": [
-        { "text": "What does the ferry cross?", "kind": "base" },
-        { "text": "Which water does the ferry cross?", "kind": "paraphrase" },
-        { "text": "The ferry crosses what?", "kind": "reordered" }
+        {
+          "text": "What does the ferry cross?",
+          "kind": "base"
+        },
+        {
+          "text": "Which water does the ferry cross?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The ferry crosses what?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1164,9 +2109,18 @@
       "fact": "The station is near the old bridge.",
       "answer": "old bridge",
       "questions": [
-        { "text": "Where is the station?", "kind": "base" },
-        { "text": "Which landmark is near the station?", "kind": "paraphrase" },
-        { "text": "Where is the staion?", "kind": "misspelling" }
+        {
+          "text": "Where is the station?",
+          "kind": "base"
+        },
+        {
+          "text": "Which landmark is near the station?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Where is the staion?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -1175,9 +2129,18 @@
       "fact": "The trip lasts four days.",
       "answer": "four",
       "questions": [
-        { "text": "How long does the trip last?", "kind": "base" },
-        { "text": "For what number of days does the trip last?", "kind": "paraphrase" },
-        { "text": "The trip lasts how many days?", "kind": "reordered" }
+        {
+          "text": "How long does the trip last?",
+          "kind": "base"
+        },
+        {
+          "text": "For what number of days does the trip last?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The trip lasts how many days?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1186,9 +2149,18 @@
       "fact": "The silver car is parked outside.",
       "answer": "silver",
       "questions": [
-        { "text": "What color is the car parked outside?", "kind": "base" },
-        { "text": "Which color does the parked car have?", "kind": "paraphrase" },
-        { "text": "What color is the car parkd outside?", "kind": "misspelling" }
+        {
+          "text": "What color is the car parked outside?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the parked car have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What color is the car parkd outside?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -1197,9 +2169,18 @@
       "fact": "The map shows the town of Sela.",
       "answer": "Sela",
       "questions": [
-        { "text": "Which town does the map show?", "kind": "base" },
-        { "text": "What town is shown on the map?", "kind": "paraphrase" },
-        { "text": "Sela, which town does the map show?", "kind": "reordered" }
+        {
+          "text": "Which town does the map show?",
+          "kind": "base"
+        },
+        {
+          "text": "What town is shown on the map?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Sela, which town does the map show?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1208,9 +2189,18 @@
       "fact": "The boat sails in the evening.",
       "answer": "evening",
       "questions": [
-        { "text": "When does the boat sail?", "kind": "base" },
-        { "text": "At what time of day does the boat sail?", "kind": "paraphrase" },
-        { "text": "When does the boat saill?", "kind": "misspelling" }
+        {
+          "text": "When does the boat sail?",
+          "kind": "base"
+        },
+        {
+          "text": "At what time of day does the boat sail?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "When does the boat saill?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -1219,9 +2209,18 @@
       "fact": "The red drum sits on the stage.",
       "answer": "red",
       "questions": [
-        { "text": "What color is the drum on the stage?", "kind": "base" },
-        { "text": "Which color does the stage drum have?", "kind": "paraphrase" },
-        { "text": "On the stage, the drum is what color?", "kind": "reordered" }
+        {
+          "text": "What color is the drum on the stage?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the stage drum have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "On the stage, the drum is what color?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1230,9 +2229,18 @@
       "fact": "The guitar has six strings.",
       "answer": "six",
       "questions": [
-        { "text": "How many strings does the guitar have?", "kind": "base" },
-        { "text": "What number of strings are on the guitar?", "kind": "paraphrase" },
-        { "text": "How many strings does the guittar have?", "kind": "misspelling" }
+        {
+          "text": "How many strings does the guitar have?",
+          "kind": "base"
+        },
+        {
+          "text": "What number of strings are on the guitar?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "How many strings does the guittar have?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -1241,9 +2249,18 @@
       "fact": "The singer wears a blue coat.",
       "answer": "blue",
       "questions": [
-        { "text": "What color is the singer coat?", "kind": "base" },
-        { "text": "Which color is the coat worn by the singer?", "kind": "paraphrase" },
-        { "text": "The singer wears a coat of what color?", "kind": "reordered" }
+        {
+          "text": "What color is the singer coat?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color is the coat worn by the singer?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The singer wears a coat of what color?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1252,9 +2269,18 @@
       "fact": "The concert starts at eight.",
       "answer": "eight",
       "questions": [
-        { "text": "When does the concert start?", "kind": "base" },
-        { "text": "At what time does the concert begin?", "kind": "paraphrase" },
-        { "text": "When does the consert start?", "kind": "misspelling" }
+        {
+          "text": "When does the concert start?",
+          "kind": "base"
+        },
+        {
+          "text": "At what time does the concert begin?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "When does the consert start?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -1263,9 +2289,18 @@
       "fact": "The flute is made of silver.",
       "answer": "silver",
       "questions": [
-        { "text": "What is the flute made of?", "kind": "base" },
-        { "text": "Which metal forms the flute?", "kind": "paraphrase" },
-        { "text": "Silver, what is the flute made of?", "kind": "reordered" }
+        {
+          "text": "What is the flute made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which metal forms the flute?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Silver, what is the flute made of?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1274,9 +2309,18 @@
       "fact": "The piano stands in the front room.",
       "answer": "front room",
       "questions": [
-        { "text": "Where is the piano?", "kind": "base" },
-        { "text": "In which room does the piano stand?", "kind": "paraphrase" },
-        { "text": "Where is the pano?", "kind": "misspelling" }
+        {
+          "text": "Where is the piano?",
+          "kind": "base"
+        },
+        {
+          "text": "In which room does the piano stand?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "Where is the pano?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -1285,9 +2329,18 @@
       "fact": "The song is about a green valley.",
       "answer": "green",
       "questions": [
-        { "text": "What color is the valley in the song?", "kind": "base" },
-        { "text": "Which color does the valley in the song have?", "kind": "paraphrase" },
-        { "text": "In the song, the valley is what color?", "kind": "reordered" }
+        {
+          "text": "What color is the valley in the song?",
+          "kind": "base"
+        },
+        {
+          "text": "Which color does the valley in the song have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "In the song, the valley is what color?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1296,9 +2349,18 @@
       "fact": "The small bell rings twice.",
       "answer": "twice",
       "questions": [
-        { "text": "How many times does the small bell ring?", "kind": "base" },
-        { "text": "What number of rings does the small bell make?", "kind": "paraphrase" },
-        { "text": "How many times does the smal bell ring?", "kind": "misspelling" }
+        {
+          "text": "How many times does the small bell ring?",
+          "kind": "base"
+        },
+        {
+          "text": "What number of rings does the small bell make?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "How many times does the smal bell ring?",
+          "kind": "misspelling"
+        }
       ]
     },
     {
@@ -1307,9 +2369,18 @@
       "fact": "The drummer plays a wooden box.",
       "answer": "wood",
       "questions": [
-        { "text": "What is the drummer box made of?", "kind": "base" },
-        { "text": "Which material is the box played by the drummer made from?", "kind": "paraphrase" },
-        { "text": "The drummer plays a box made of what?", "kind": "reordered" }
+        {
+          "text": "What is the drummer box made of?",
+          "kind": "base"
+        },
+        {
+          "text": "Which material is the box played by the drummer made from?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "The drummer plays a box made of what?",
+          "kind": "reordered"
+        }
       ]
     },
     {
@@ -1318,9 +2389,18 @@
       "fact": "The music teacher is named Brin.",
       "answer": "Brin",
       "questions": [
-        { "text": "What is the music teacher called?", "kind": "base" },
-        { "text": "What name does the music teacher have?", "kind": "paraphrase" },
-        { "text": "What is the music teacher calld?", "kind": "misspelling" }
+        {
+          "text": "What is the music teacher called?",
+          "kind": "base"
+        },
+        {
+          "text": "What name does the music teacher have?",
+          "kind": "paraphrase"
+        },
+        {
+          "text": "What is the music teacher calld?",
+          "kind": "misspelling"
+        }
       ]
     }
   ],
@@ -1638,6 +2718,376 @@
         }
       ]
     }
+  },
+  "reasoning": {
+    "about": "Small separate safe-comparison reasoning checks. These do not change the 120-fact split. Each case teaches comparison facts on one scale and asks one-step, multi-step, reverse, superlative, tie, cross-scale and untaught questions. Expected answers include the chain line. Cycle traps must be refused at teaching time with the stored facts unchanged.",
+    "cases": [
+      {
+        "id": "size",
+        "scale": "size",
+        "teach": [
+          {
+            "input": "the box is bigger than the jar",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar is bigger than the coin",
+            "replyText": "noted"
+          },
+          {
+            "input": "the coin is bigger than the spoon",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar is heavier than the coin",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "r-size-01",
+            "kind": "one-step",
+            "text": "is the box bigger than the jar?",
+            "expected": "Yes, the box is bigger than the jar.\nthe box is bigger than the jar"
+          },
+          {
+            "id": "r-size-02",
+            "kind": "one-step",
+            "text": "is the jar bigger than the coin?",
+            "expected": "Yes, the jar is bigger than the coin.\nthe jar is bigger than the coin"
+          },
+          {
+            "id": "r-size-03",
+            "kind": "two-step",
+            "text": "is the box bigger than the coin?",
+            "expected": "Yes, the box is bigger than the coin.\nthe box is bigger than the jar, and the jar is bigger than the coin"
+          },
+          {
+            "id": "r-size-04",
+            "kind": "three-step",
+            "text": "is the box bigger than the spoon?",
+            "expected": "Yes, the box is bigger than the spoon.\nthe box is bigger than the jar, the jar is bigger than the coin, and the coin is bigger than the spoon"
+          },
+          {
+            "id": "r-size-05",
+            "kind": "reverse",
+            "text": "is the coin smaller than the box?",
+            "expected": "Yes, the coin is smaller than the box.\nthe box is bigger than the jar, and the jar is bigger than the coin"
+          },
+          {
+            "id": "r-size-06",
+            "kind": "reverse",
+            "text": "is the spoon smaller than the box?",
+            "expected": "Yes, the spoon is smaller than the box.\nthe box is bigger than the jar, the jar is bigger than the coin, and the coin is bigger than the spoon"
+          },
+          {
+            "id": "r-size-07",
+            "kind": "superlative",
+            "text": "which is the biggest of the box, the jar and the coin?",
+            "expected": "The biggest is the box.\nthe box is bigger than the jar, and the jar is bigger than the coin"
+          },
+          {
+            "id": "r-size-08",
+            "kind": "superlative",
+            "text": "which is the smallest of the box, the jar and the spoon?",
+            "expected": "The smallest is the spoon.\nthe box is bigger than the jar, the jar is bigger than the coin, and the coin is bigger than the spoon"
+          },
+          {
+            "id": "r-size-09",
+            "kind": "untaught",
+            "text": "which is the biggest of the box, the jar and the moon?",
+            "expected": "I do not know that yet. Please teach me."
+          },
+          {
+            "id": "r-size-10",
+            "kind": "cross-scale",
+            "text": "is the box heavier than the coin?",
+            "expected": "I do not know that yet. Please teach me."
+          },
+          {
+            "id": "r-size-11",
+            "kind": "untaught",
+            "text": "is the box bigger than the mountain?",
+            "expected": "I do not know that yet. Please teach me."
+          },
+          {
+            "id": "r-size-12",
+            "kind": "reverse-no",
+            "text": "is the spoon bigger than the box?",
+            "expected": "No, the spoon is not bigger than the box.\nthe box is bigger than the jar, the jar is bigger than the coin, and the coin is bigger than the spoon"
+          }
+        ]
+      },
+      {
+        "id": "mass",
+        "scale": "mass",
+        "teach": [
+          {
+            "input": "the anvil is heavier than the kettlebell",
+            "replyText": "noted"
+          },
+          {
+            "input": "the kettlebell is heavier than the satchel",
+            "replyText": "noted"
+          },
+          {
+            "input": "the satchel is heavier than the pouch",
+            "replyText": "noted"
+          },
+          {
+            "input": "the barrel is heavier than the satchel",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "r-mass-01",
+            "kind": "two-step",
+            "text": "is the anvil heavier than the satchel?",
+            "expected": "Yes, the anvil is heavier than the satchel.\nthe anvil is heavier than the kettlebell, and the kettlebell is heavier than the satchel"
+          },
+          {
+            "id": "r-mass-02",
+            "kind": "reverse",
+            "text": "is the pouch lighter than the anvil?",
+            "expected": "Yes, the pouch is lighter than the anvil.\nthe anvil is heavier than the kettlebell, the kettlebell is heavier than the satchel, and the satchel is heavier than the pouch"
+          },
+          {
+            "id": "r-mass-03",
+            "kind": "untaught",
+            "text": "is the anvil lighter than the barrel?",
+            "expected": "I do not know that yet. Please teach me."
+          },
+          {
+            "id": "r-mass-04",
+            "kind": "superlative",
+            "text": "which is the heaviest of the anvil, the kettlebell and the satchel?",
+            "expected": "The heaviest is the anvil.\nthe anvil is heavier than the kettlebell, and the kettlebell is heavier than the satchel"
+          },
+          {
+            "id": "r-mass-05",
+            "kind": "superlative",
+            "text": "which is the lightest of the anvil, the kettlebell and the satchel?",
+            "expected": "The lightest is the satchel.\nthe anvil is heavier than the kettlebell, and the kettlebell is heavier than the satchel"
+          },
+          {
+            "id": "r-mass-06",
+            "kind": "tie",
+            "text": "which is the heaviest of the anvil, the barrel and the satchel?",
+            "expected": "It is a tie between the anvil and the barrel.\nthe anvil is heavier than the kettlebell, the kettlebell is heavier than the satchel, and the barrel is heavier than the satchel"
+          },
+          {
+            "id": "r-mass-07",
+            "kind": "incomparable",
+            "text": "which is the heaviest of the anvil, the barrel and the kettlebell?",
+            "expected": "I do not know that yet. Please teach me."
+          }
+        ]
+      },
+      {
+        "id": "age",
+        "scale": "age",
+        "teach": [
+          {
+            "input": "the oak is older than the pine",
+            "replyText": "noted"
+          },
+          {
+            "input": "the pine is older than the birch",
+            "replyText": "noted"
+          },
+          {
+            "input": "the birch is older than the reed",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "r-age-01",
+            "kind": "two-step",
+            "text": "is the oak older than the birch?",
+            "expected": "Yes, the oak is older than the birch.\nthe oak is older than the pine, and the pine is older than the birch"
+          },
+          {
+            "id": "r-age-02",
+            "kind": "reverse",
+            "text": "is the reed younger than the oak?",
+            "expected": "Yes, the reed is younger than the oak.\nthe oak is older than the pine, the pine is older than the birch, and the birch is older than the reed"
+          },
+          {
+            "id": "r-age-03",
+            "kind": "superlative",
+            "text": "which is the oldest of the oak, the pine and the birch?",
+            "expected": "The oldest is the oak.\nthe oak is older than the pine, and the pine is older than the birch"
+          },
+          {
+            "id": "r-age-04",
+            "kind": "superlative",
+            "text": "which is the youngest of the oak, the pine and the birch?",
+            "expected": "The youngest is the birch.\nthe oak is older than the pine, and the pine is older than the birch"
+          },
+          {
+            "id": "r-age-05",
+            "kind": "two-step",
+            "text": "is the pine older than the reed?",
+            "expected": "Yes, the pine is older than the reed.\nthe pine is older than the birch, and the birch is older than the reed"
+          }
+        ]
+      },
+      {
+        "id": "speed",
+        "scale": "speed",
+        "teach": [
+          {
+            "input": "the cheetah is faster than the horse",
+            "replyText": "noted"
+          },
+          {
+            "input": "the horse is faster than the hound",
+            "replyText": "noted"
+          },
+          {
+            "input": "the hound is faster than the turtle",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "r-speed-01",
+            "kind": "two-step",
+            "text": "is the cheetah faster than the hound?",
+            "expected": "Yes, the cheetah is faster than the hound.\nthe cheetah is faster than the horse, and the horse is faster than the hound"
+          },
+          {
+            "id": "r-speed-02",
+            "kind": "reverse",
+            "text": "is the turtle slower than the cheetah?",
+            "expected": "Yes, the turtle is slower than the cheetah.\nthe cheetah is faster than the horse, the horse is faster than the hound, and the hound is faster than the turtle"
+          },
+          {
+            "id": "r-speed-03",
+            "kind": "superlative",
+            "text": "which is the fastest of the cheetah, the horse and the hound?",
+            "expected": "The fastest is the cheetah.\nthe cheetah is faster than the horse, and the horse is faster than the hound"
+          },
+          {
+            "id": "r-speed-04",
+            "kind": "superlative",
+            "text": "which is the slowest of the cheetah, the horse and the hound?",
+            "expected": "The slowest is the hound.\nthe cheetah is faster than the horse, and the horse is faster than the hound"
+          }
+        ]
+      },
+      {
+        "id": "height",
+        "scale": "height",
+        "teach": [
+          {
+            "input": "the tower is taller than the mast",
+            "replyText": "noted"
+          },
+          {
+            "input": "the mast is taller than the wall",
+            "replyText": "noted"
+          },
+          {
+            "input": "the wall is taller than the fence",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "r-height-01",
+            "kind": "two-step",
+            "text": "is the tower taller than the wall?",
+            "expected": "Yes, the tower is taller than the wall.\nthe tower is taller than the mast, and the mast is taller than the wall"
+          },
+          {
+            "id": "r-height-02",
+            "kind": "reverse",
+            "text": "is the fence shorter than the tower?",
+            "expected": "Yes, the fence is shorter than the tower.\nthe tower is taller than the mast, the mast is taller than the wall, and the wall is taller than the fence"
+          },
+          {
+            "id": "r-height-03",
+            "kind": "superlative",
+            "text": "which is the tallest of the tower, the mast and the fence?",
+            "expected": "The tallest is the tower.\nthe tower is taller than the mast, the mast is taller than the wall, and the wall is taller than the fence"
+          }
+        ]
+      },
+      {
+        "id": "length",
+        "scale": "length",
+        "teach": [
+          {
+            "input": "the rope is longer than the pole",
+            "replyText": "noted"
+          },
+          {
+            "input": "the pole is longer than the stick",
+            "replyText": "noted"
+          },
+          {
+            "input": "the stick is longer than the pin",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "r-length-01",
+            "kind": "two-step",
+            "text": "is the rope longer than the stick?",
+            "expected": "Yes, the rope is longer than the stick.\nthe rope is longer than the pole, and the pole is longer than the stick"
+          },
+          {
+            "id": "r-length-02",
+            "kind": "reverse",
+            "text": "is the pin shorter than the rope?",
+            "expected": "Yes, the pin is shorter than the rope.\nthe rope is longer than the pole, the pole is longer than the stick, and the stick is longer than the pin"
+          },
+          {
+            "id": "r-length-03",
+            "kind": "superlative",
+            "text": "which is the longest of the rope, the pole and the stick?",
+            "expected": "The longest is the rope.\nthe rope is longer than the pole, and the pole is longer than the stick"
+          }
+        ]
+      }
+    ],
+    "cycleTraps": {
+      "teach": [
+        {
+          "input": "the box is bigger than the jar",
+          "replyText": "noted"
+        },
+        {
+          "input": "the jar is bigger than the coin",
+          "replyText": "noted"
+        }
+      ],
+      "attempts": [
+        {
+          "id": "r-cycle-01",
+          "input": "the jar is bigger than the box",
+          "expectedReason": "comparison-cycle",
+          "expectedMessage": "That conflicts with what I know. The box is bigger than the jar, so the jar is bigger than the box."
+        },
+        {
+          "id": "r-cycle-02",
+          "input": "the box is smaller than the coin",
+          "expectedReason": "comparison-cycle",
+          "expectedMessage": "That conflicts with what I know. The box is bigger than the jar, and the jar is bigger than the coin, so the box is smaller than the coin."
+        }
+      ],
+      "questions": [
+        {
+          "id": "r-cycle-q1",
+          "kind": "cycle-unchanged",
+          "text": "is the box bigger than the coin?",
+          "expected": "Yes, the box is bigger than the coin.\nthe box is bigger than the jar, and the jar is bigger than the coin"
+        }
+      ]
+    }
   }
-
 }

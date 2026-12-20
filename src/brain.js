@@ -48,6 +48,10 @@ import {
   extractFactFromPair, factPolarity, factConflictMessage, lookupNegativeFacts,
   hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply
 } from './facts.js';
+import {
+  parseComparisonStatement, parseComparisonQuestion, comparisonCycle, comparisonCycleMessage,
+  answerComparisonQuestion, comparisonChainCount
+} from './comparisons.js';
 
 const MAX_CHAT = 150;
 const MAX_RECENT = 12;
@@ -2165,7 +2169,10 @@ export class Brain {
   rebuild() {
     this.language.setFeatures(this.settings.features);
     this.language.rebuild(this.store);
-    this.factEntries = collectFacts(this.store, { negativePolarity: !!this.settings.features.negativepolarity });
+    this.factEntries = collectFacts(this.store, {
+      negativePolarity: !!this.settings.features.negativepolarity,
+      transitiveComparison: !!this.settings.features.transitivecomparison
+    });
     if (this.tokenizer && typeof this.tokenizer.setAutoSubwords === 'function') {
       this.tokenizer.setAutoSubwords(!!this.settings.features.subwordInduction);
     }
@@ -2174,6 +2181,19 @@ export class Brain {
 
   listFacts() {
     return this.factEntries.map(f => ({ ...f }));
+  }
+
+  comparisonSummary() {
+    const active = !!this.settings.features.transitivecomparison;
+    const facts = active ? (this.factEntries || []).filter(f => f && f.relation === 'comparison') : [];
+    const chainsReady = comparisonChainCount(facts);
+    return {
+      mode: active ? 'transitive-comparison' : 'off',
+      active,
+      comparisonFacts: facts.length,
+      chainsReady,
+      scales: [...new Set(facts.map(f => f.scale).filter(Boolean))].sort()
+    };
   }
 
   factSummary() {
@@ -2310,6 +2330,24 @@ export class Brain {
   // Learn one taught experience (Teach panel, seeds, teach: command).
   teach({ input, replyText, context = '', source = 'teach', now = this._now() }) {
     const negativePolarity = !!this.settings.features.negativepolarity;
+    const transitiveComparison = !!this.settings.features.transitivecomparison;
+    if (transitiveComparison) {
+      const parsed = parseGuidance(replyText);
+      const dialogue = parsed.dialogue.trim();
+      const candidate = dialogue && input ? parseComparisonStatement(input) : null;
+      const cycle = candidate ? comparisonCycle(this.factEntries, candidate) : null;
+      if (cycle) {
+        return {
+          ok: false, reason: 'comparison-cycle',
+          message: comparisonCycleMessage(candidate, cycle),
+          comparison: {
+            incoming: { ...candidate },
+            chain: cycle.path.map(e => e.text),
+            self: !!cycle.self
+          }
+        };
+      }
+    }
     if (negativePolarity) {
       const parsed = parseGuidance(replyText);
       const dialogue = parsed.dialogue.trim();
@@ -2323,7 +2361,7 @@ export class Brain {
         };
       }
     }
-    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity });
+    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity, transitiveComparison });
     if (!res.ok) return res;
     const chemistryOn = !!this.settings.features.neurochemistry;
     const chemistryNovelty = chemistryOn ? this._chemistryNoveltyShare(input) : 0;
@@ -2336,7 +2374,7 @@ export class Brain {
     // existing record's weight, so that case rebuilds from the store.
     if (!res.deduped) this.language.appendExperience(res.record);
     else this.rebuild();
-    this.factEntries = collectFacts(this.store, { negativePolarity });
+    this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison });
     let chemistryEncoding = null, chemistryOutcome = null;
     if (chemistryOn) {
       chemistryEncoding = this._applyChemistryEncoding({ novelty: chemistryNovelty, source: res.deduped ? 'confirmation' : 'teach', turn: this.seq, at: now });
@@ -2563,7 +2601,7 @@ export class Brain {
     if (teachCmd) {
       const res = this.teach({ input: teachCmd[1].trim(), replyText: teachCmd[2], source: 'teach-command', now });
       if (!res.ok) {
-        const message = res.reason === 'fact-conflict' ? res.message
+        const message = (res.reason === 'fact-conflict' || res.reason === 'comparison-cycle') ? res.message
           : res.reason === 'guidance-only'
             ? 'Guidance lines were kept separate, but no dialogue target was given.'
             : 'Nothing was learned: the example was empty or storage is full.';
@@ -2594,6 +2632,40 @@ export class Brain {
     const schedulerPlan = this._planInference();
     const buildStart = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
     const chemistryTurn = this._tickChemistry({ turn: this.seq, at: now });
+    const transitiveOn = !!this.settings.features.transitivecomparison;
+    if (transitiveOn) {
+      const comparisonQuestion = parseComparisonQuestion(raw);
+      if (comparisonQuestion) {
+        const inferred = answerComparisonQuestion(this.factEntries, comparisonQuestion);
+        if (inferred && (inferred.status === 'answer' || inferred.status === 'tie')) {
+          const comparisonInference = {
+            type: comparisonQuestion.type, scale: inferred.scale || comparisonQuestion.scale,
+            inferred: true, tie: !!inferred.tie, chain: inferred.chain || [],
+            answer: inferred.answer, query: comparisonQuestion.wording
+          };
+          const message = this._reply({
+            kind: 'generated', subtype: 'comparison-inference', text: inferred.text, at: now,
+            replyKind: 'comparison-inference', provenance: inferred.recordIds || [],
+            comparisonInference
+          });
+          this.lastDiagnostics = {
+            turn: this.seq, seed: useSeed, status: 'ok', candidates: [],
+            facts: this.factSummary(), factMatches: [], comparisonInference
+          };
+          return message;
+        }
+        const message = this._reply({
+          kind: 'status', text: ABSTAIN_TEXT, at: now, replyKind: 'unsupported-question',
+          abstained: true, factQuery: null
+        });
+        this.lastDiagnostics = {
+          turn: this.seq, seed: useSeed, status: 'abstained', statusText: ABSTAIN_TEXT,
+          candidates: [], facts: this.factSummary(), factMatches: [],
+          abstention: { abstain: true, reason: inferred?.reason || 'comparison-abstain', support: null, queries: [] }
+        };
+        return message;
+      }
+    }
     const polarityOn = !!this.settings.features.negativepolarity;
     const tenseKind = polarityOn ? detectQuestionTense(raw) : null;
     const queryText = tenseKind ? toPresentQuestion(raw) : raw;
@@ -3002,7 +3074,8 @@ export class Brain {
       prevText: priorUser,
       tokenize: t => this.language.tokensWithOffsets(t),
       now,
-      negativePolarity: !!this.settings.features.negativepolarity
+      negativePolarity: !!this.settings.features.negativepolarity,
+      transitiveComparison: !!this.settings.features.transitivecomparison
     });
     if (!res.ok) return res;
     if (!res.changed) return { ok: true, changed: false, record: res.record };

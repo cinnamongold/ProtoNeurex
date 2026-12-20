@@ -183,6 +183,47 @@ inference across time. It also does not model general logical negation
 (quantifiers, double negation, nested clauses) or tense forms outside the
 listed simple markers and question shapes.
 
+## Safe transitive comparison
+
+When the `transitivecomparison` flag is on (default on), a statement such as
+`the box is bigger than the jar` is stored as one comparison fact with a
+subject, a direction (`more` or `less`), an object and one comparison scale
+(`size`, `mass`, `height`, `length`, `age`, `speed`, `strength`, `width`,
+`depth`). Opposite words map to the same scale, so `bigger` and `smaller`
+both use `size`, and `heavier` and `lighter` both use `mass`. `shorter` is
+stored on `height` with `length` as an alternate scale so height chains and
+length chains both work without mixing the two scales in one inference. No
+number is stored or inferred.
+
+A binary question such as `is the box bigger than the coin?` walks directed
+`more` edges on one scale only. A forward path answers `Yes, ...`; the reverse
+path answers `No, ... is not ...`. A superlative question such as
+`which is the biggest of the box, the jar and the coin?` requires every
+candidate to be known on the same scale and requires the winner to dominate
+every other candidate through real edges. When two or more candidates tie at
+the top and all of them dominate the rest through real edges, the reply says
+`It is a tie between ...` instead of picking one. If candidates are
+incomparable, missing or on another scale, the question abstains with normal
+abstention text. Every inferred answer has a second line with the shortest
+chain it used, for example
+`the box is bigger than the jar, and the jar is bigger than the coin`.
+`Brain.teach` refuses any comparison that would close a cycle, stores nothing,
+and returns a plain conflict message that names the existing chain. A self
+comparison is refused the same way. The fact and reply carry
+`relation: 'comparison'` metadata for provenance. The Features panel shows
+`on · N chains ready` (or `off · 0 chains ready`), where the count is the
+number of ordered comparable pairs reachable across stored same-scale
+comparisons. With the flag off, comparison statements fall back to the older
+plain property behaviour and all comparison inference is skipped, so earlier
+behaviour is restored exactly.
+
+The honest limits: this is one relation family only (order comparisons on one
+scale). There are no numbers, no arithmetic, no inference over time and no
+inference that combines comparisons with other relations such as color, place,
+ownership or causation. Superlative questions need all named candidates to be
+connected by taught comparisons; an unconnected candidate makes the question
+abstain. Opposite words and scales are a fixed curated list, not learned.
+
 ## Honest weaknesses and next fixes
 
 1. **Fifteen wording abstentions remain.** Four reordered forms omit the
@@ -191,10 +232,12 @@ listed simple markers and question shapes.
 2. **Short-token typos are conservative.** Tokens under 4 characters need an
    exact match; that prevents different short words from mapping onto each
    other but leaves the short-token misspellings unresolved.
-3. **No multi-fact inference or event times.** The fact schema still has one
-   subject, one relation and one object, plus a narrow polarity flag. It has no
-   event times, no inference across time and no combining of facts. Negation
-   and simple tense cover only the narrow patterns described above.
+3. **Narrow multi-fact inference only.** The fact schema has one subject, one
+   relation and one object, plus polarity and comparison metadata. The only
+   multi-fact inference is safe same-scale comparison chains. There are no
+   event times, no inference across time, no numbers and no inference that
+   combines comparisons with other relation types. Negation, simple tense and
+   comparison cover only the narrow patterns described above.
 4. **Wording split has zero spread.** All 120 facts are taught in that split;
    repeated runs produced the same wording counts.
 5. **Small corpus and single-word answers.** Per-relation held-out counts are

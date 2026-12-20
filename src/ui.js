@@ -315,7 +315,7 @@ $('teachSave').addEventListener('click', () => {
   if (!input) { $('teachInfo').textContent = 'Write the user message first.'; return; }
   const res = brain.teach({ input, replyText, source: 'teach' });
   if (!res.ok) {
-    $('teachInfo').textContent = res.reason === 'fact-conflict' ? res.message
+    $('teachInfo').textContent = (res.reason === 'fact-conflict' || res.reason === 'comparison-cycle') ? res.message
       : res.reason === 'guidance-only'
         ? 'Guidance needs a dialogue reply. Nothing was learned.'
         : res.reason === 'empty-dialogue' ? 'Write a reply before saving.' : 'Could not save: ' + res.reason;

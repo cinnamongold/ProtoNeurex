@@ -83,7 +83,8 @@ export const FEATURE_GROUPS = Object.freeze([
     id: 'language-honesty',
     title: 'Language honesty',
     items: [
-      { key: 'negativepolarity', number: '41', name: 'Negative polarity and tense', description: 'Stores negative statements as negative, refuses conflicts and says when a question is past or future.' }
+      { key: 'negativepolarity', number: '41', name: 'Negative polarity and tense', description: 'Stores negative statements as negative, refuses conflicts and says when a question is past or future.' },
+      { key: 'transitivecomparison', number: '42', name: 'Transitive comparison', description: 'Infers safe comparison chains on one scale and shows the chain it used.' }
     ]
   },
   {
@@ -151,6 +152,11 @@ export function featureReadout(brain, key) {
   if (key === 'negativepolarity') {
     const negative = (brain.factEntries || []).filter(f => f.polarity === 'negative').length;
     return (brain.settings.features.negativepolarity ? 'on' : 'off') + ' · ' + negative + ' negative ' + (negative === 1 ? 'fact' : 'facts');
+  }
+  if (key === 'transitivecomparison') {
+    const summary = brain.comparisonSummary ? brain.comparisonSummary() : { chainsReady: 0 };
+    return (brain.settings.features.transitivecomparison ? 'on' : 'off') + ' · ' + summary.chainsReady + ' ' +
+      (summary.chainsReady === 1 ? 'chain' : 'chains') + ' ready';
   }
   if (key === 'neurochemistry') {
     const summary = brain.chemistrySummary();
