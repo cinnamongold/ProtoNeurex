@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createSyncClient, decodeJwtPayload, tokenNeedsRefresh,
+  createSyncClient, cleanRedirectUrl, buildOtpRequestUrl, decodeJwtPayload, tokenNeedsRefresh,
   SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SYNC_AUTH_KEY, SYNC_META_KEY, SYNC_DEBOUNCE_MS
 } from '../src/sync.js';
 import { Brain } from '../src/brain.js';
@@ -72,31 +72,79 @@ function seedAuth(storage, overrides = {}) {
   return auth;
 }
 
-test('magic link request sends the expected body and headers, and shows check-email', async () => {
+test('magic link request puts redirect_to in the query string and rejects the old body-only shape', async () => {
   const storage = memoryStorage();
   const location = fakeLocation('http://localhost:3000/');
-  const fetchImpl = mockFetch(() => response(200, {}));
+  const fetchImpl = mockFetch(call => {
+    const requestUrl = new URL(call.url);
+    const body = JSON.parse(call.init.body || '{}');
+    const bodyRedirect = body?.options?.email_redirect_to || body?.email_redirect_to || body?.redirect_to;
+    // Models the real GoTrue behavior: a redirect only in the body is ignored.
+    if (bodyRedirect) return response(400, { msg: 'redirect_to must be sent in the query string, not the body' });
+    if (!requestUrl.searchParams.get('redirect_to')) return response(400, { msg: 'missing redirect_to query parameter' });
+    return response(200, {});
+  });
   const client = createSyncClient({ fetchImpl, storage, location, history: fakeHistory(), now: () => T });
   const result = await client.sendMagicLink('user@example.com');
 
   assert.equal(result.ok, true);
   assert.equal(fetchImpl.calls.length, 1);
   const call = fetchImpl.calls[0];
-  assert.equal(call.url, SUPABASE_URL + '/auth/v1/otp');
+  assert.equal(call.url, SUPABASE_URL + '/auth/v1/otp?redirect_to=' + encodeURIComponent('http://localhost:3000/'));
+  assert.equal(new URL(call.url).searchParams.get('redirect_to'), 'http://localhost:3000/');
   assert.equal(call.init.method, 'POST');
   assert.equal(call.init.headers.apikey, SUPABASE_PUBLISHABLE_KEY);
   assert.equal(call.init.headers['Content-Type'], 'application/json');
-  assert.deepEqual(JSON.parse(call.init.body), {
+  const body = JSON.parse(call.init.body);
+  assert.deepEqual(body, {
     email: 'user@example.com',
     create_user: true,
-    gotrue_meta_security: {},
-    options: { email_redirect_to: 'http://localhost:3000/' }
+    gotrue_meta_security: {}
   });
+  assert.equal('options' in body, false, 'no body-only redirect field');
   const state = client.getState();
   assert.equal(state.status, 'check-email');
   assert.equal(state.checkEmail, true);
   assert.equal(state.pendingEmail, 'user@example.com');
   assert.match(state.message, /check your email/i);
+});
+
+test('magic link redirect keeps /ProtoNeurex/ and strips hash and auth query params', async () => {
+  const live = 'https://cinnamongold.github.io/ProtoNeurex/?v=phase15&code=old#access_token=tok&refresh_token=ref';
+  assert.equal(cleanRedirectUrl(live), 'https://cinnamongold.github.io/ProtoNeurex/?v=phase15');
+  assert.equal(cleanRedirectUrl('https://cinnamongold.github.io/ProtoNeurex/#access_token=tok&type=magiclink'), 'https://cinnamongold.github.io/ProtoNeurex/');
+  assert.equal(cleanRedirectUrl('https://cinnamongold.github.io/ProtoNeurex/?error=access_denied&error_description=no'), 'https://cinnamongold.github.io/ProtoNeurex/');
+  assert.equal(cleanRedirectUrl('https://cinnamongold.github.io/ProtoNeurex/?v=15&access_token=tok&refresh_token=ref'), 'https://cinnamongold.github.io/ProtoNeurex/?v=15');
+  const built = buildOtpRequestUrl('https://cinnamongold.github.io/ProtoNeurex/');
+  assert.equal(built, SUPABASE_URL + '/auth/v1/otp?redirect_to=' + encodeURIComponent('https://cinnamongold.github.io/ProtoNeurex/'));
+  assert.equal(new URL(built).searchParams.get('redirect_to'), 'https://cinnamongold.github.io/ProtoNeurex/');
+
+  const fetchImpl = mockFetch(call => {
+    assert.equal(new URL(call.url).searchParams.get('redirect_to'), 'https://cinnamongold.github.io/ProtoNeurex/?v=phase15');
+    assert.equal(JSON.parse(call.init.body).options, undefined);
+    return response(200, {});
+  });
+  const client = createSyncClient({ fetchImpl, storage: memoryStorage(), location: fakeLocation(live), history: fakeHistory(), now: () => T });
+  const result = await client.sendMagicLink('user@example.com');
+  assert.equal(result.ok, true);
+  assert.equal(fetchImpl.calls.length, 1);
+});
+
+test('magic link surfaces a redirect error from the service instead of failing silently', async () => {
+  const fetchImpl = mockFetch(() => response(400, {
+    code: 400,
+    error_code: 'validation_failed',
+    msg: 'redirect_to is not allowed: https://cinnamongold.github.io/ProtoNeurex/'
+  }));
+  const client = createSyncClient({ fetchImpl, storage: memoryStorage(), location: fakeLocation('https://cinnamongold.github.io/ProtoNeurex/'), history: fakeHistory(), now: () => T });
+  const result = await client.sendMagicLink('user@example.com');
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'otp-failed');
+  assert.match(result.message, /redirect_to is not allowed/i);
+  const state = client.getState();
+  assert.equal(state.status, 'error');
+  assert.equal(state.checkEmail, false);
+  assert.equal(state.message, result.message);
 });
 
 test('magic link validates email and reports rate limits clearly', async () => {
@@ -165,6 +213,16 @@ test('hash tokens are parsed and stored, the hash is removed, and code/error lin
   assert.equal(errorResult.reason, 'redirect-error');
   assert.match(errorResult.message, /request a new sign-in link/i);
   assert.equal(errorClient.getState().status, 'error');
+
+  const liveHistory = fakeHistory();
+  const liveStorage = memoryStorage();
+  const liveClient = createSyncClient({ fetchImpl, storage: liveStorage, location: fakeLocation('https://cinnamongold.github.io/ProtoNeurex/?v=phase15' + hash), history: liveHistory, now: () => now });
+  const liveResult = liveClient.handleAuthRedirect();
+  assert.equal(liveResult.ok, true);
+  assert.equal(liveHistory.calls.length, 1);
+  assert.equal(liveHistory.calls[0][2], '/ProtoNeurex/?v=phase15');
+  assert.equal(JSON.parse(liveStorage.getItem(SYNC_AUTH_KEY)).access_token, access);
+  assert.equal(liveClient.getState().signedIn, true);
 });
 
 test('an expiring token refreshes before read, and a 406 single-object read means no cloud state', async () => {

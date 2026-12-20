@@ -10,6 +10,36 @@ export const SYNC_META_KEY = 'pnznext.sync.meta.v1';
 export const SYNC_DEBOUNCE_MS = 3000;
 export const TOKEN_REFRESH_SKEW_MS = 60000;
 
+const AUTH_REDIRECT_PARAMS = [
+  'access_token', 'refresh_token', 'expires_at', 'expires_in', 'token_type', 'type',
+  'provider_token', 'provider_refresh_token', 'code', 'error', 'error_description',
+  'error_code', 'sb'
+];
+
+// Build the URL that the email link should return to. Remove any hash and any
+// auth parameters from the current URL, so a second sign-in does not carry
+// stale tokens or error codes into the new redirect.
+export function cleanRedirectUrl(href) {
+  const raw = String(href ?? '').trim() || '/';
+  const isAbsolute = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw);
+  let parsed;
+  try {
+    parsed = new URL(raw, SUPABASE_URL + '/');
+  } catch {
+    return '/';
+  }
+  parsed.hash = '';
+  for (const name of AUTH_REDIRECT_PARAMS) parsed.searchParams.delete(name);
+  return isAbsolute ? parsed.toString() : parsed.pathname + parsed.search;
+}
+
+// GoTrue reads redirect_to from the query string of /auth/v1/otp. A redirect
+// placed only in the JSON body is ignored by the real service.
+export function buildOtpRequestUrl(redirectTo, baseUrl = SUPABASE_URL) {
+  const base = String(baseUrl || SUPABASE_URL).replace(/\/+$/, '');
+  return base + '/auth/v1/otp?redirect_to=' + encodeURIComponent(String(redirectTo ?? ''));
+}
+
 const defaultFetch = (...args) => fetch(...args);
 
 function memoryStorage() {
@@ -176,9 +206,9 @@ export function createSyncClient(options = {}) {
   }
 
   function currentRedirectUrl() {
-    if (typeof options.redirectTo === 'string' && options.redirectTo) return options.redirectTo;
+    if (typeof options.redirectTo === 'string' && options.redirectTo) return cleanRedirectUrl(options.redirectTo);
     const href = (location && location.href) ? String(location.href) : '/';
-    return href.split('#')[0];
+    return cleanRedirectUrl(href);
   }
 
   function replaceUrl(cleanPath) {
@@ -321,14 +351,13 @@ export function createSyncClient(options = {}) {
     const redirectTo = currentRedirectUrl();
     let response, body;
     try {
-      response = await fetchImpl(url + '/auth/v1/otp', {
+      response = await fetchImpl(buildOtpRequestUrl(redirectTo, url), {
         method: 'POST',
         headers: { apikey: apiKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: clean,
           create_user: true,
-          gotrue_meta_security: {},
-          options: { email_redirect_to: redirectTo }
+          gotrue_meta_security: {}
         })
       });
       body = await readBody(response);
@@ -338,13 +367,16 @@ export function createSyncClient(options = {}) {
       return { ok: false, reason: 'network', message };
     }
     if (!response.ok) {
+      const detail = serviceError(body, response.status);
       let message;
       if (response.status === 429) {
         message = 'Too many sign-in emails were requested. Wait a while and try again.';
+      } else if (/redirect/i.test(detail)) {
+        message = detail;
       } else if (response.status === 400 || response.status === 422) {
         message = 'Enter a valid email address.';
       } else {
-        message = serviceError(body, response.status);
+        message = detail;
       }
       emit({ status: 'error', message, busy: false, checkEmail: false });
       return { ok: false, status: response.status, reason: response.status === 429 ? 'rate-limited' : 'otp-failed', message };

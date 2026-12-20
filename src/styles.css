@@ -4,7 +4,7 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html,body{height:100%;margin:0;background:var(--ink);color:var(--fg);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;overscroll-behavior:none}
+html,body{width:100%;max-width:100%;height:100%;margin:0;background:var(--ink);color:var(--fg);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;overscroll-behavior:none;overflow-x:clip}
 button,input,select,textarea{font:inherit;color:inherit}
 button{border:1px solid var(--line);border-radius:22px;background:#19191e;padding:9px 14px;cursor:pointer;min-height:40px}
 button:hover{background:#302d40;color:var(--accent)}
@@ -14,15 +14,17 @@ button:disabled{opacity:.45;cursor:default}
 small,.muted{color:var(--muted);font-size:12px}
 code{background:#ffffff12;padding:0 4px;border-radius:5px}
 
-#app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100dvh;max-width:920px;margin:0 auto;position:relative;background:var(--ink);isolation:isolate}
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:max(14px,env(safe-area-inset-top)) 14px 10px}
-.brand{display:flex;align-items:center;gap:10px;min-width:0}
-.brand h1{font-size:17px;margin:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;width:100%;height:100dvh;max-width:920px;min-width:0;margin:0 auto;position:relative;background:var(--ink);isolation:isolate;overflow-x:clip}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;padding:max(14px,env(safe-area-inset-top)) 14px 10px}
+.brand{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;overflow:hidden}
+.brand>div{flex:1 1 auto;min-width:0}
+.brand h1{font-size:17px;margin:0;font-weight:600;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .brand small{font-weight:400}
+.brand>div>small{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mark{width:34px;height:34px;border-radius:50%;flex:none;background:radial-gradient(circle at 35% 30%,#d1eeee,#7a6fd0 40%,#1b303c 76%);box-shadow:0 0 16px #9bdbde40}
-.bar-actions{display:flex;gap:6px}
+.bar-actions{display:flex;gap:6px;flex:0 0 auto}
 .round{width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;display:grid;place-items:center;flex:none}
-#messages{padding:8px 14px 12px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;min-height:0}
+#messages{padding:8px 14px 12px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;min-height:0;min-width:0}
 .empty{color:var(--muted);max-width:360px;margin:auto;text-align:center;font-size:14px}
 .message{width:fit-content;max-width:84%;padding:11px 15px;border-radius:20px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:16px;animation:arrive .2s ease-out both}
 .message.user{align-self:flex-end;background:var(--chat-user);border-bottom-right-radius:6px}
@@ -47,19 +49,20 @@ code{background:#ffffff12;padding:0 4px;border-radius:5px}
 .map-controls select{background:#202028;border:1px solid var(--line);border-radius:10px;padding:3px 6px}
 #cellInfo{font-size:12px;white-space:pre-wrap;line-height:1.5;overflow-wrap:anywhere}
 
-.composer{padding:8px 12px max(12px,env(safe-area-inset-bottom));position:relative}
-#composerForm{display:flex;gap:6px;align-items:center;background:#1c1c22;border:1px solid #34343c;border-radius:30px;padding:6px}
-#moreButton{background:#2a2a31;border:0;font-size:20px}
-#text{flex:1;min-width:0;background:transparent;border:0;padding:8px;font-size:17px;outline-offset:-2px}
-.send{background:var(--accent);color:#1d1930;border:0;width:40px;height:40px;min-height:40px;padding:0;font-weight:700;font-size:18px}
+.composer{padding:8px 12px max(12px,env(safe-area-inset-bottom));position:relative;min-width:0}
+#composerForm{display:flex;gap:6px;align-items:center;min-width:0;background:#1c1c22;border:1px solid #34343c;border-radius:30px;padding:6px}
+#moreButton{background:#2a2a31;border:0;font-size:20px;flex:0 0 40px}
+#text{flex:1 1 0;width:0;min-width:0;background:transparent;border:0;padding:8px;font-size:17px;outline-offset:-2px}
+.send{background:var(--accent);color:#1d1930;border:0;width:40px;height:40px;min-width:40px;min-height:40px;padding:0;font-weight:700;font-size:18px;flex:0 0 40px}
 .menu{position:absolute;bottom:calc(100% + 4px);left:14px;background:#202028;border:1px solid var(--line);border-radius:18px;padding:8px;display:grid;gap:6px;min-width:210px;box-shadow:0 12px 30px #0008;z-index:4}
 .menu button{width:100%;text-align:left;border-radius:12px}
 
-dialog.sheet{position:fixed;inset:auto 0 8px 0;margin:0 auto;width:min(calc(100% - 16px),640px);max-height:calc(100dvh - 20px);padding:0;border:1px solid #33333d;border-radius:24px;background:#191920;color:var(--fg)}
+dialog.sheet{position:fixed;inset:auto 0 8px 0;margin:0 auto;width:min(calc(100vw - 16px),640px);max-width:calc(100vw - 16px);max-height:calc(100dvh - 20px);padding:0;border:1px solid #33333d;border-radius:24px;background:#191920;color:var(--fg);overflow-x:hidden}
 dialog.sheet::backdrop{background:#040409a0}
 dialog.sheet[open]{animation:sheetIn .18s ease-out}
 @keyframes sheetIn{from{opacity:.6;transform:translateY(10px)}to{opacity:1;transform:none}}
-.sheet-inner{padding:14px 16px 18px;overflow-y:auto;max-height:calc(100dvh - 22px);overscroll-behavior:contain}
+.sheet-inner{padding:14px 16px 18px;min-width:0;max-height:calc(100dvh - 22px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+#accountInfo{overflow-wrap:anywhere}
 .sheet-title{display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:0;background:#191920;z-index:2;padding:2px 0 8px}
 .sheet-title h2{margin:0;font-size:19px}
 .sheet h3{font-size:13px;font-weight:500;color:var(--muted);margin:16px 4px 6px}
@@ -74,7 +77,7 @@ dialog.sheet[open]{animation:sheetIn .18s ease-out}
 .row button{flex:1}
 .field{display:block;margin:10px 0 4px;font-size:13px;color:#d5d4e0}
 .field small{display:block;margin:3px 0 6px}
-input[type=text],input[type=search],#seedText,.g-input{width:100%;background:#111117;border:1px solid #3c3c48;border-radius:14px;padding:11px 12px;font-size:16px}
+input[type=text],input[type=email],input[type=search],#seedText,.g-input{width:100%;background:#111117;border:1px solid #3c3c48;border-radius:14px;padding:11px 12px;font-size:16px}
 #seedText{min-height:170px;margin:8px 0;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;line-height:1.5}
 .check{display:flex;gap:8px;align-items:center;font-size:13px;color:#cfcedb;padding:8px 2px}
 .check input{accent-color:var(--accent);width:17px;height:17px;flex:none}
@@ -107,3 +110,12 @@ input[type=text],input[type=search],#seedText,.g-input{width:100%;background:#11
 .g-editor .g-input{position:relative;display:block;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:#fff;resize:vertical;overflow-y:auto;outline:none}
 .g-editor .g-input::selection{background:#b9afff55}
 .g-editor:focus-within{border-color:var(--accent)}
+
+@media(max-width:420px){
+  .topbar{gap:6px;padding-left:10px;padding-right:10px}
+  .brand{gap:8px}
+  .brand h1{font-size:16px}
+  .bar-actions{gap:4px}
+  .composer{padding-left:8px;padding-right:8px}
+  #composerForm{gap:4px;padding:5px}
+}

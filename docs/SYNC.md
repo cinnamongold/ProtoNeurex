@@ -10,8 +10,14 @@ The browser talks to Supabase directly with plain `fetch`; there is no npm
 package or SDK.
 
 - **Sign in with email:** `src/sync.js` sends a magic-link request to
-  `POST /auth/v1/otp`. The UI shows a "check your email" state. A rate limit
-  (HTTP 429) and an invalid email each get a plain message.
+  `POST /auth/v1/otp?redirect_to=<encoded current page URL>`. The redirect
+  belongs in the query string: GoTrue reads `redirect_to` from the query and
+  silently ignores a redirect placed only in the JSON body. The page URL is
+  taken without its hash and without any old auth query parameters, so the
+  link returns to `/ProtoNeurex/` (or the local page) instead of the site
+  root. The UI shows a "check your email" state. A rate limit (HTTP 429), an
+  invalid email and a service error that mentions the redirect each get a
+  plain message in the Account panel.
 - **Return from the link:** when Supabase redirects back with hash tokens
   (`access_token`, `refresh_token`, `expires_at`), the client stores them in
   this browser, strips the hash from the address bar and signs in. Tokens are
@@ -96,8 +102,10 @@ custom SMTP provider in Supabase Auth settings.
 2. Open the Account panel (the round account button in the header).
 3. Enter your email and select **Send sign-in link**. Check that the panel shows
    the "check your email" state. Invalid email is rejected without a request.
-4. Open the email link in the same browser tab. The client should store the
-   tokens, remove the hash from the address bar, sign in and run the first sync.
+4. Open the email link in the same browser tab. The link should return to
+   `https://cinnamongold.github.io/ProtoNeurex/#access_token=...` on the live
+   site (not the site root). The client should store the tokens, remove the
+   hash from the address bar, sign in and run the first sync.
 5. Teach something, then use **Sync now** or wait for debounced autosync. Sign
    out and confirm the app still learns and saves locally.
 
