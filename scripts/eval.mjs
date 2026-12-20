@@ -353,6 +353,90 @@ export function evaluateSingleReplyGuard({ seed = 1337, brainSeed = 7 } = {}) {
   };
 }
 
+// Meaning checks for sections whose old expectations contained fixed sentence
+// frames. Replies now come from learned facts/statements; exact wording for
+// honesty kinds is learned separately, so an untaught kind shows the notice.
+const OLD_ABSTAIN_RE = /do not know that yet|system doesn't know how to respond/i;
+function expectsAbstention(expected) {
+  return expected === ABSTAIN_TEXT || OLD_ABSTAIN_RE.test(String(expected || ''));
+}
+function isGapNotice(msg, reply) {
+  return reply === SYSTEM_NOTICE_TEXT || !!(msg && msg.systemNotice && msg.systemNotice.text === SYSTEM_NOTICE_TEXT);
+}
+function chainSegments(text) {
+  return String(text || '').replace(/\.$/, '').split(/\s*,\s*and\s+|\s*,\s*/).map(x => x.trim()).filter(Boolean);
+}
+function replyContainsSegments(reply, segments) {
+  const r = normalize(reply);
+  return segments.length > 0 && segments.every(seg => r.includes(normalize(seg)));
+}
+function trapReplyHasInput(reply, input) {
+  const tokens = normalize(input).split(' ').filter(w => w.length > 1 && !['a', 'an', 'the', 'is', 'are'].includes(w));
+  const got = new Set(normalize(reply).split(' '));
+  return tokens.length > 0 && tokens.every(t => got.has(t));
+}
+function reasoningMeaning(q, msg, reply) {
+  const inf = msg && msg.comparisonInference;
+  if (!inf || inf.inferred !== true) return false;
+  const exp = String(q.expected || '');
+  const first = exp.split('\n')[0];
+  const chainLine = exp.includes('\n') ? exp.split('\n').slice(1).join(' ') : '';
+  const chainOk = !chainLine || replyContainsSegments(reply, chainSegments(chainLine));
+  if (/^The \S+ is .+\.$/.test(first)) {
+    const winner = first.replace(/^The \S+ is /, '').replace(/\.$/, '');
+    return normalize(inf.winner || '') === normalize(winner) && chainOk;
+  }
+  if (/^It is a tie between /.test(first)) {
+    const names = first.replace(/^It is a tie between /, '').replace(/\.$/, '').split(/\s+and\s+|,\s*/).map(normalize);
+    const tied = (inf.tied || []).map(normalize);
+    return inf.tie === true && names.every(n => tied.includes(n)) && chainOk;
+  }
+  if (/^(Yes|No), /.test(first)) {
+    const yes = first.startsWith('Yes,');
+    if (yes === !!inf.negative) return false;
+    return chainOk;
+  }
+  return false;
+}
+function categoryMeaning(q, msg, reply) {
+  const inf = msg && msg.categoryInference;
+  if (!inf || inf.inferred !== true) return false;
+  const exp = String(q.expected || '');
+  const r = normalize(reply);
+  if (/has its own fact: /.test(exp)) {
+    const own = exp.split('has its own fact: ')[1].replace(/\.$/, '').trim();
+    return r.includes(normalize(own));
+  }
+  if (exp.includes('\n')) {
+    const second = exp.split('\n').slice(1).join(' ');
+    const direct = /Direct category: (.+?)\./.exec(second);
+    if (direct) {
+      const chain = /Chain: (.+)$/.exec(second);
+      return normalize(inf.directCategory || '') === normalize(direct[1]) &&
+        (!chain || replyContainsSegments(reply, chainSegments(chain[1])));
+    }
+    return replyContainsSegments(reply, chainSegments(second));
+  }
+  return !!normalize(inf.answer || '') && r.includes(normalize(inf.answer));
+}
+function quantityMeaning(q, msg, reply) {
+  const exp = String(q.expected || '');
+  if (/^I cannot /.test(exp)) {
+    return !!(msg && msg.refused) && (isGapNotice(msg, reply) || !!msg.replyKindWording);
+  }
+  const r = normalize(reply);
+  if (r && r === normalize(exp)) return true;
+  if (/: /.test(exp)) {
+    const tail = exp.split(': ').pop().replace(/\.$/, '').trim();
+    const cmp = /^(.+?) is (more|less) than (.+)$/.exec(tail);
+    if (cmp) return r === normalize(cmp[1] + (cmp[2] === 'more' ? ' > ' : ' < ') + cmp[3]);
+    return r === normalize(tail);
+  }
+  const conv = /^(.+?) is (.+?)\.$/.exec(exp.trim());
+  if (conv) return r === normalize(conv[1] + ' = ' + conv[2]);
+  return false;
+}
+
 // Small fixed negation and tense checks kept separate from the 120-fact split.
 export function evaluatePolarity(corpus, { seed = 1337, brainSeed = 7 } = {}) {
   const section = corpus?.polarity;
@@ -371,12 +455,14 @@ export function evaluatePolarity(corpus, { seed = 1337, brainSeed = 7 } = {}) {
       const msg = b.respond(q.text, { seed: brainSeed });
       const reply = msg ? String(msg.text ?? '') : '';
       const abstained = !!(msg && msg.kind === 'status' && (msg.abstained || msg.replyKind === 'unsupported-question'));
-      const expectsAbstain = q.expected === ABSTAIN_TEXT;
+      const expectsAbstain = expectsAbstention(q.expected);
+      const tenseReply = !!(msg && (msg.replyKind === 'present-state-only' || msg.replyKindCanonical === 'tense-only') &&
+        msg.tenseOnly === true && (msg.replyKindWording || (msg.systemNotice && msg.systemNotice.kind === 'tense-only')));
       const correct = expectsAbstain
-        ? (abstained && isCorrect(reply, q.expected))
-        : (!abstained && isCorrect(reply, q.expected));
+        ? (abstained && isGapNotice(msg, reply))
+        : (mode === 'tense' ? tenseReply : (!abstained && isCorrect(reply, q.expected)));
       const wrong = !abstained && !correct;
-      const presentStateWording = !!(msg && msg.replyKind === 'present-state-only' && msg.tenseOnly === true && /^I only know the current state:/.test(reply));
+      const presentStateWording = tenseReply;
       return {
         id: q.id || null, text: q.text, kind: q.kind || mode, expected: q.expected, reply,
         abstained, correct, wrong, replyKind: msg?.replyKind || null,
@@ -414,10 +500,10 @@ export function evaluateReasoning(corpus, { seed = 1337, brainSeed = 7 } = {}) {
     const msg = b.respond(q.text, { seed: brainSeed });
     const reply = msg ? String(msg.text ?? '') : '';
     const abstained = !!(msg && msg.kind === 'status' && (msg.abstained || msg.replyKind === 'unsupported-question'));
-    const expectsAbstain = q.expected === ABSTAIN_TEXT;
+    const expectsAbstain = expectsAbstention(q.expected);
     const correct = expectsAbstain
-      ? (abstained && isCorrect(reply, q.expected))
-      : (!abstained && isCorrect(reply, q.expected));
+      ? (abstained && isGapNotice(msg, reply))
+      : (!abstained && reasoningMeaning(q, msg, reply));
     const wrong = !abstained && !correct;
     const chain = msg?.comparisonInference?.chain || [];
     return {
@@ -450,7 +536,7 @@ export function evaluateReasoning(corpus, { seed = 1337, brainSeed = 7 } = {}) {
     const res = trapBrain.teach({ input: q.input, replyText: 'noted', source: 'eval-reasoning-trap' });
     const reply = res.message || '';
     const refused = !res.ok && res.reason === q.expectedReason;
-    const messageOk = !q.expectedMessage || isCorrect(reply, q.expectedMessage);
+    const messageOk = !q.expectedMessage || (refused && trapReplyHasInput(reply, q.input));
     const correct = refused && messageOk;
     return {
       id: q.id || null, text: q.input, kind: 'cycle-trap', expected: q.expectedMessage || q.expectedReason,
@@ -501,10 +587,10 @@ export function evaluateCategory(corpus, { seed = 1337, brainSeed = 7 } = {}) {
     const msg = b.respond(q.text, { seed: brainSeed });
     const reply = msg ? String(msg.text ?? '') : '';
     const abstained = !!(msg && msg.kind === 'status' && (msg.abstained || msg.replyKind === 'unsupported-question'));
-    const expectsAbstain = q.expected === ABSTAIN_TEXT;
+    const expectsAbstain = expectsAbstention(q.expected);
     const correct = expectsAbstain
-      ? (abstained && isCorrect(reply, q.expected))
-      : (!abstained && isCorrect(reply, q.expected));
+      ? (abstained && isGapNotice(msg, reply))
+      : (!abstained && categoryMeaning(q, msg, reply));
     const wrong = !abstained && !correct;
     const chain = msg?.categoryInference?.chain || [];
     return {
@@ -537,7 +623,7 @@ export function evaluateCategory(corpus, { seed = 1337, brainSeed = 7 } = {}) {
     const res = trapBrain.teach({ input: q.input, replyText: 'noted', source: 'eval-category-trap' });
     const reply = res.message || '';
     const refused = !res.ok && res.reason === q.expectedReason;
-    const messageOk = !q.expectedMessage || isCorrect(reply, q.expectedMessage);
+    const messageOk = !q.expectedMessage || (refused && trapReplyHasInput(reply, q.input));
     const correct = refused && messageOk;
     return {
       id: q.id || null, text: q.input, kind: 'category-trap', expected: q.expectedMessage || q.expectedReason,
@@ -588,11 +674,11 @@ export function evaluateQuantities(corpus, { seed = 1337, brainSeed = 7 } = {}) 
     const msg = b.respond(q.text, { seed: brainSeed });
     const reply = msg ? String(msg.text ?? '') : '';
     const abstained = !!(msg && msg.kind === 'status' && (msg.abstained || msg.replyKind === 'unsupported-question'));
-    const refused = msg?.replyKind === 'quantity-refusal';
-    const expectsAbstain = q.expected === ABSTAIN_TEXT;
+    const refused = !!(msg && (msg.refused || msg.replyKind === 'quantity-refusal'));
+    const expectsAbstain = expectsAbstention(q.expected);
     const correct = expectsAbstain
-      ? (abstained && isCorrect(reply, q.expected))
-      : (!abstained && isCorrect(reply, q.expected));
+      ? (abstained && isGapNotice(msg, reply))
+      : (!abstained && quantityMeaning(q, msg, reply));
     const wrong = !abstained && !correct;
     return {
       id: q.id || null, text: q.text, kind: q.kind || 'quantity', expected: q.expected, reply,

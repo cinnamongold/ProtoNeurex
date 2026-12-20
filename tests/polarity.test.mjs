@@ -91,10 +91,7 @@ test('a conflicting statement is refused with plain words and the original fact 
   const refused = brain.teach({ input: 'the ball is red', replyText: 'noted' });
   assert.equal(refused.ok, false);
   assert.equal(refused.reason, 'fact-conflict');
-  assert.equal(
-    refused.message,
-    'That conflicts with what I know. The ball is not red. Teach it again with a correction if you want to change it.'
-  );
+  assert.equal(refused.message, 'The ball is not red.');
   assert.equal(brain.listFacts().length, 1);
   assert.equal(brain.listFacts()[0].polarity, 'negative');
   assert.equal(brain.listFacts()[0].object, 'red');
@@ -105,10 +102,7 @@ test('a conflicting statement is refused with plain words and the original fact 
   const refusedReverse = reverse.teach({ input: 'the ball is not red', replyText: 'noted' });
   assert.equal(refusedReverse.ok, false);
   assert.equal(refusedReverse.reason, 'fact-conflict');
-  assert.equal(
-    refusedReverse.message,
-    'That conflicts with what I know. The ball is red. Teach it again with a correction if you want to change it.'
-  );
+  assert.equal(refusedReverse.message, 'The ball is red.');
   assert.equal(reverse.listFacts().length, 1);
   assert.equal(reverse.listFacts()[0].object, 'red');
   assert.equal(reverse.listFacts()[0].polarity, undefined);
@@ -163,7 +157,7 @@ test('the existing correction path resolves a conflict without deleting lineage'
 test('past and future questions state only the present and are never plain present answers', () => {
   const brain = new Brain({ seed: 1 });
   brain.teach({ input: 'the ball is red', replyText: 'noted' });
-  const expected = 'I only know the current state: the ball is red.';
+  const expected = ABSTAIN_TEXT;
   for (const question of [
     'what was the color of the ball?',
     'what will the color of the ball be?',
@@ -181,7 +175,8 @@ test('past and future questions state only the present and are never plain prese
   const unknown = ask(brain, 'what was the color of the moon?').msg;
   assert.equal(unknown.abstained, false, 'past/future questions do not abstain');
   assert.equal(unknown.tenseOnly, true);
-  assert.match(unknown.text, /^I only know the current state/);
+  assert.equal(unknown.text, ABSTAIN_TEXT);
+  assert.equal(unknown.systemNotice.kind, 'tense-only');
 });
 
 test('negative and tense facts and flags survive save, reload and storage', () => {

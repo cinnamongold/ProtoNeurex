@@ -339,15 +339,19 @@ nothing. The pending clarification is persisted; a clear answer resolves it
 once and stores the fact, an unclear answer keeps it pending and stores
 nothing, and cancelling clears it.
 
-Reply kinds stay behind the scenes as `does-not-know`, `conflicts` and
-`refused`. Each kind has its own learned wording list. Until a kind has
-wording, messages of that kind keep their existing legacy status text and
-carry `systemNotice` with `The system doesn't know how to respond.
+Reply kinds stay behind the scenes as `answer`, `does-not-know`, `conflicts`,
+`refused`, `clarified`, `tense-only` and `unparsed`. Each kind has its own
+learned wording list. Answer and clarification text is built from learned
+facts, learned chains and owner phrasing; honesty kinds (`does-not-know`,
+`conflicts`, `refused`, `tense-only`, `unparsed`) use their learned wording
+when taught. Until a kind has wording, messages of that kind carry
+`systemNotice` with `The system doesn't know how to respond.
 Double-tap to teach it`. Double-tap/fix on such a message teaches wording for
 that kind only; later replies of that kind use the learned wording and keep
-their honesty flags (`abstained`, `refused`, conflict metadata). No new fixed
-reply sentence frames were added. With the flag off, the original response
-path runs unchanged and no conversation state is updated.
+their honesty flags (`abstained`, `refused`, conflict metadata). No fixed
+reply sentence frames remain in `src/`; `tests/no-fixed-replies.test.mjs`
+guards this. With the flag off, the original response path runs unchanged and
+no conversation state is updated.
 
 Scripted conversation evidence (`tests/conversational.test.mjs`, 20 owner
 turns with invented words/forms and mostly lowercase `!` tone, plus `wow`/

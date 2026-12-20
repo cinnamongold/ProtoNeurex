@@ -334,13 +334,10 @@ export function categoryLoop(facts, candidate) {
 }
 
 export function categoryLoopMessage(candidate, loop) {
-  const subject = lower(candidate.subject);
-  const object = withArticle(candidate.object);
-  if (loop.self) {
-    return 'That conflicts with what I know. ' + upperFirst(subject) + ' cannot be ' + object + '.';
-  }
-  const chain = formatChain(loop.path.map(edge => edge.text));
-  return 'That conflicts with what I know. ' + upperFirst(chain) + ', so ' + subject + ' cannot be ' + object + '.';
+  const statement = candidate.wording || (lowerFirst(candidate.subject) + ' is ' + lower(candidate.object));
+  if (loop.self) return upperFirst(statement) + '.';
+  const chain = loop.path.map(edge => edge.text).join('\n');
+  return chain + '\n' + upperFirst(statement) + '.';
 }
 
 export function categoryConflict(facts, candidate) {
@@ -358,11 +355,9 @@ export function categoryConflict(facts, candidate) {
 }
 
 export function categoryConflictMessage(candidate, conflict) {
-  const subject = upperFirst(lower(candidate.subject));
-  const existingLabel = lower(conflict.existing.toLabel);
-  const incomingLabel = withArticle(candidate.object);
-  return 'That conflicts with what I know. ' + subject + ' is already ' + existingLabel +
-    ', so it cannot also be ' + incomingLabel + '.';
+  const existing = conflict.existing.fact?.wording || conflict.existing.text;
+  const incoming = candidate.wording || (lowerFirst(candidate.subject) + ' is ' + withArticle(candidate.object));
+  return upperFirst(existing) + '\n' + upperFirst(incoming);
 }
 
 function isOwnMemberFact(fact, graph, key) {
@@ -413,11 +408,10 @@ export function answerCategoryQuestion(facts, question) {
     if (!chainEdges.length) return { status: 'abstain', reason: 'unknown-member' };
     const directLabel = lower(direct[0].toLabel);
     const chainTexts = edgeChainTexts(chainEdges);
-    const first = upperFirst(lower(question.subject)) + ' is ' + directLabel + '.';
-    const second = 'Direct category: ' + directLabel + '. Chain: ' + formatChain(chainTexts);
+    const answer = chainTexts.join('\n');
     return {
-      status: 'answer', text: first + '\n' + second,
-      answer: first, directCategory: directLabel, chain: chainTexts,
+      status: 'answer', text: answer,
+      answer, directCategory: directLabel, chain: chainTexts,
       chainText: formatChain(chainTexts), recordIds: [...new Set(chainEdges.map(e => e.fact.recordId).filter(Boolean))],
       inferred: true
     };
@@ -429,9 +423,9 @@ export function answerCategoryQuestion(facts, question) {
       return { status: 'abstain', reason: graph.adj.has(question.subjectKey) ? 'no-category-chain' : 'unknown-member' };
     }
     const chainTexts = edgeChainTexts(path.edges);
-    const answer = 'Yes, ' + lowerFirst(question.subject) + ' is ' + question.object + '.';
+    const answer = chainTexts.join('\n');
     return {
-      status: 'answer', text: answer + '\n' + formatChain(chainTexts), answer,
+      status: 'answer', text: answer, answer,
       chain: chainTexts, chainText: formatChain(chainTexts), inferred: true,
       recordIds: [...new Set(path.edges.map(e => e.fact.recordId).filter(Boolean))]
     };
@@ -447,24 +441,21 @@ export function answerCategoryQuestion(facts, question) {
       (f.form || 'can') === form);
     const ownFact = allOnKey.slice().reverse().find(f => isOwnMemberFact(f, graph, key)) || null;
     if (ownFact) {
-      const ownStatement = statementForProperty(ownFact);
+      const ownStatement = upperFirst(statementForProperty(ownFact)).replace(/\.?$/, '.');
       const actual = polarityOf(ownFact);
-      const first = (actual === question.polarity ? 'Yes' : 'No') + ', ' +
-        lowerFirst(question.subject) + ' ' + predicateFor(question.subject, form, actual, prop) + '.';
       const ancestor = findNearestAncestorProperty(graph, propFacts, key, prop, form);
       const differs = !!(ancestor && polarityOf(ancestor.prop) !== actual);
       if (differs) {
-        const second = upperFirst(lower(ownFact.subject)) + ' has its own fact: ' + ownStatement + '.';
         return {
           status: 'answer', override: true, memberFact: true,
-          text: first + '\n' + second, answer: first, chain: [ownStatement],
+          text: ownStatement, answer: ownStatement, chain: [ownStatement],
           chainText: ownStatement, inferred: true,
           recordIds: [ownFact.recordId, ancestor.prop.recordId].filter(Boolean)
         };
       }
       return {
         status: 'answer', override: false, memberFact: true,
-        text: first + '\n' + ownStatement, answer: first, chain: [ownStatement],
+        text: ownStatement, answer: ownStatement, chain: [ownStatement],
         chainText: ownStatement, inferred: true,
         recordIds: [ownFact.recordId].filter(Boolean)
       };
@@ -481,12 +472,11 @@ export function answerCategoryQuestion(facts, question) {
         }
         const propStatement = statementForProperty(found);
         const chainTexts = edgeChainTexts(edges).concat(propStatement);
-        const first = 'Yes, ' + lowerFirst(question.subject) + ' ' +
-          predicateFor(question.subject, form, question.polarity, prop) + '.';
+        const answer = chainTexts.join('\n');
         const categoryEdges = edges.slice();
         return {
           status: 'answer', override: false,
-          text: first + '\n' + formatChain(chainTexts), answer: first,
+          text: answer, answer,
           chain: chainTexts, chainText: formatChain(chainTexts), inferred: true,
           nearestCategoryKey: cur,
           recordIds: [...new Set(categoryEdges.map(e => e.fact.recordId).concat(found.recordId).filter(Boolean))]

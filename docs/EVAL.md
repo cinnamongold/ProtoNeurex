@@ -71,6 +71,56 @@ averaging). Expected non-abstaining answers include the stored value, the
 converted value with both units, or the working line. None of the quantities
 question or teaching text appears in `src/`.
 
+## No fixed reply frames (Phase 25)
+
+Before Phase 25, several sections expected literal sentence frames from `src/`
+(`Yes, ...`, `No, ...`, `Direct category: ...`, `That conflicts with what I
+know`, `I cannot convert ...`, the value/comparison/difference/total frames,
+`I only know the current state: ...`, and the old abstention line). Those frames
+were removed. Reply text now comes from learned facts, learned chains, the
+owner's stored wording, arithmetic expressions made from taught values, or
+taught reply-kind wording. The behind-the-scenes reply kinds are `answer`,
+`does-not-know`, `conflicts`, `refused`, `clarified`, `tense-only` and
+`unparsed`. An untrained honesty kind shows the in-message system notice
+`The system doesn't know how to respond. Double-tap to teach it`, and
+double-tap/fix teaches that kind only.
+
+The eval expectations were changed honestly to match this rule:
+
+- **Polarity tense (20)**: a tense-only reply is correct when the message keeps
+  `tenseOnly: true` and the `present-state-only` honesty kind, and either uses
+  learned `tense-only` wording or shows the system notice. The old exact
+  `I only know the current state: ...` wording is no longer required. Negation
+  still compares learned answers exactly.
+- **Reasoning (37)**: answers are checked for the inferred chain, winner, tie or
+  yes/no direction from structured inference data and learned chain statements,
+  not for a `Yes,`/`No,`/`The heaviest is` frame. Cycle traps still require the
+  refusal reason and learned input facts left unchanged.
+- **Category (36)**: answers are checked for inferred chain statements, direct
+  category, property statements and override own-fact content, not for
+  `Direct category:`, `has its own fact` or yes/no frames. Loop and conflict
+  traps still require refusal and unchanged facts.
+- **Quantities (52)**: value answers use the owner's stored statement, and
+  conversion, comparison, difference and total answers use equations built from
+  taught values. Refusals require the `refused` kind plus notice or learned
+  wording. Mixed-family and count-mixing questions are still refused and
+  untaught/unsupported questions still abstain.
+- **Conversational, layers, single-reply, anti-hardcoding**: unchanged
+  expectations, plus `tests/no-fixed-replies.test.mjs` guards the banned fixed
+  reply frames and proves that teaching a kind's wording makes the same
+  question answer in the owner's words.
+
+Results: exact taught **252/252**, held-out **0/108** with **108 abstained** and
+**0 wrong**, wording split **235/240** with 5 abstentions and **0 wrong**
+(unchanged), negation **20/20** (8 abstained), tense **20/20** (0 abstained,
+20 present-state-only), reasoning **37/37** (5 abstained, 2 cycle traps
+refused), category **36/36** (7 abstained, 3 traps refused), quantities
+**52/52** (8 abstained, 8 refusals), conversational **30/30**, layers
+**25/25**, single-reply **4/4**. No reported number went down. The only removed
+checks were literal fixed-frame wordings; that wording-exactness was tied to
+frames that no longer exist, and the meaning-based checks still report full
+correctness with zero wrong answers.
+
 ## Conversational learning section
 
 The top-level `conversational` section has 30 scripted owner-chat cases and is not

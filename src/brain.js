@@ -78,7 +78,7 @@ const QUESTION_SUPPORT_ORIGINS = new Set([
   'fact', 'template', 'fuzzy-template', 'frame', 'fuzzy-frame', 'relation', 'latent-role',
   'agreement-frame', 'analogical-map', 'phrase-frame', 'correction-rule'
 ]);
-export const ABSTAIN_TEXT = 'I do not know that yet. Please teach me.';
+export const ABSTAIN_TEXT = SYSTEM_NOTICE_TEXT;
 
 // Explicit arithmetic command. Pure numeric evaluator; no word knowledge.
 export function evaluateArithmetic(raw) {
@@ -2694,7 +2694,13 @@ export class Brain {
       msg.text = wording;
       msg.replyKindWording = true;
       delete msg.systemNotice;
+    } else if (kind === 'answer' || kind === 'clarified') {
+      // Generated answer and clarification wording is already built only from
+      // learned owner material (facts, chains, owner phrasing).
+      msg.replyKindWording = true;
+      delete msg.systemNotice;
     } else {
+      msg.text = SYSTEM_NOTICE_TEXT;
       msg.systemNotice = { kind, text: SYSTEM_NOTICE_TEXT };
     }
     return msg;
@@ -2714,7 +2720,7 @@ export class Brain {
     const reason = res.reason || 'fact-conflict';
     const conflicts = /conflict|cycle|loop/.test(reason);
     const msg = this._reply({
-      kind: 'status', at: now, text: res.message || ABSTAIN_TEXT, replyKind: reason,
+      kind: 'status', at: now, text: res.message || '', replyKind: reason,
       ...(conflicts ? { conflict: res.conflict ? { existing: res.conflict.existing ? { ...res.conflict.existing } : undefined, incoming: res.conflict.incoming ? { ...res.conflict.incoming } : undefined } : true } : { refused: true }),
       ...extra
     });
@@ -2844,7 +2850,7 @@ export class Brain {
     const again = composeOwnerReply(state, pending.raw, { question: true });
     return this._reply({
       kind: 'generated', subtype: 'clarification-question', text: again, at: now,
-      replyKind: 'clarification-question', pendingClarification: true
+      replyKind: 'clarification-question', replyKindCanonical: 'clarified', pendingClarification: true
     });
   }
 
@@ -2857,7 +2863,7 @@ export class Brain {
     state.clarifications.asked += 1;
     const msg = this._reply({
       kind: 'generated', subtype: 'clarification-question', text: question, at: now,
-      replyKind: 'clarification-question', pendingClarification: true
+      replyKind: 'clarification-question', replyKindCanonical: 'clarified', pendingClarification: true
     });
     this.lastDiagnostics = {
       turn: this.seq, seed: null, status: 'clarify', statusText: question, candidates: [],
@@ -2992,7 +2998,7 @@ export class Brain {
     if (allForInput.length === 0) return msg;
     if (msg.kind === 'teaching' || msg.kind === 'tool' || msg.kind === 'status') return msg;
     // Honesty guards: layer wording never overrides a refusal, conflict or abstention.
-    if (msg.refused || msg.conflict || msg.abstained || msg.replyKindCanonical === 'conflicts' || msg.replyKindCanonical === 'refused') return msg;
+    if (msg.refused || msg.conflict || msg.abstained || msg.systemNotice || msg.tenseOnly || msg.replyKindCanonical === 'conflicts' || msg.replyKindCanonical === 'refused') return msg;
     const res = resolveLayers(this.layerState, raw, { now, prevText: moment.prevText, userTurns: moment.userTurns });
     if (res.status === 'none') return msg;
     // Plain teach layers with one shared moment key leave reply choice to the
@@ -3171,7 +3177,7 @@ export class Brain {
           };
           const message = this._reply({
             kind: 'generated', subtype: 'quantity-inference', text: inferred.text, at: now,
-            replyKind: 'quantity-inference', provenance: inferred.recordIds || [],
+            replyKind: 'quantity-inference', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
             quantityInference
           });
           this.lastDiagnostics = {
@@ -3186,27 +3192,32 @@ export class Brain {
             query: quantityQuestion.wording
           };
           const message = this._reply({
-            kind: 'status', text: inferred.text, at: now, replyKind: 'quantity-refusal', refused: true,
+            kind: 'status', at: now, replyKind: 'quantity-refusal', rejected: true,
             quantityInference
           });
+          message.refused = true;
+          message.replyKindCanonical = 'refused';
+          const worded = this._applyConversationKind(message);
           this.lastDiagnostics = {
-            turn: this.seq, seed: useSeed, status: 'refused', statusText: inferred.text,
+            turn: this.seq, seed: useSeed, status: 'refused', statusText: worded.text,
             candidates: [], facts: this.factSummary(), factMatches: [], quantityInference,
             abstention: { abstain: false, reason: inferred.reason || 'quantity-refusal', support: null, queries: [] }
           };
-          return message;
+          return worded;
         }
         if (inferred?.reason !== 'no-quantity-data') {
           const message = this._reply({
-            kind: 'status', text: ABSTAIN_TEXT, at: now, replyKind: 'unsupported-question',
-            abstained: true, factQuery: null
+            kind: 'status', at: now, replyKind: 'unsupported-question',
+            abstained: true, factQuery: null,
+            abstentionReason: inferred?.reason || 'quantity-abstain'
           });
+          const worded = this._applyConversationKind(message);
           this.lastDiagnostics = {
-            turn: this.seq, seed: useSeed, status: 'abstained', statusText: ABSTAIN_TEXT,
+            turn: this.seq, seed: useSeed, status: 'abstained', statusText: worded.text,
             candidates: [], facts: this.factSummary(), factMatches: [],
             abstention: { abstain: true, reason: inferred?.reason || 'quantity-abstain', support: null, queries: [] }
           };
-          return message;
+          return worded;
         }
       }
     }
@@ -3219,11 +3230,16 @@ export class Brain {
           const comparisonInference = {
             type: comparisonQuestion.type, scale: inferred.scale || comparisonQuestion.scale,
             inferred: true, tie: !!inferred.tie, chain: inferred.chain || [],
-            answer: inferred.answer, query: comparisonQuestion.wording
+            answer: inferred.answer, query: comparisonQuestion.wording,
+            ...(inferred.winner ? { winner: inferred.winner } : {}),
+            ...(inferred.tied ? { tied: inferred.tied } : {}),
+            ...(inferred.superlative ? { superlative: inferred.superlative } : {}),
+            ...(inferred.positive ? { positive: true } : {}),
+            ...(inferred.negative ? { negative: true } : {})
           };
           const message = this._reply({
             kind: 'generated', subtype: 'comparison-inference', text: inferred.text, at: now,
-            replyKind: 'comparison-inference', provenance: inferred.recordIds || [],
+            replyKind: 'comparison-inference', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
             comparisonInference
           });
           this.lastDiagnostics = {
@@ -3233,15 +3249,17 @@ export class Brain {
           return message;
         }
         const message = this._reply({
-          kind: 'status', text: ABSTAIN_TEXT, at: now, replyKind: 'unsupported-question',
-          abstained: true, factQuery: null
+          kind: 'status', at: now, replyKind: 'unsupported-question',
+          abstained: true, factQuery: null,
+          abstentionReason: inferred?.reason || 'comparison-abstain'
         });
+        const worded = this._applyConversationKind(message);
         this.lastDiagnostics = {
-          turn: this.seq, seed: useSeed, status: 'abstained', statusText: ABSTAIN_TEXT,
+          turn: this.seq, seed: useSeed, status: 'abstained', statusText: worded.text,
           candidates: [], facts: this.factSummary(), factMatches: [],
           abstention: { abstain: true, reason: inferred?.reason || 'comparison-abstain', support: null, queries: [] }
         };
-        return message;
+        return worded;
       }
     }
     const categoryOn = !!this.settings.features.categoryinference;
@@ -3253,14 +3271,16 @@ export class Brain {
           const categoryInference = {
             type: categoryQuestion.type, inferred: true, chain: inferred.chain || [],
             answer: inferred.answer || inferred.text, override: !!inferred.override,
-            memberFact: !!inferred.memberFact, query: categoryQuestion.wording,
+            memberFact: !!inferred.memberFact,
+            ...(inferred.directCategory ? { directCategory: inferred.directCategory } : {}),
+            query: categoryQuestion.wording,
             subject: categoryQuestion.subject,
             ...(categoryQuestion.object ? { object: categoryQuestion.object } : {}),
             ...(categoryQuestion.property ? { property: categoryQuestion.property, form: categoryQuestion.form, polarity: categoryQuestion.polarity } : {})
           };
           const message = this._reply({
             kind: 'generated', subtype: 'category-inference', text: inferred.text, at: now,
-            replyKind: 'category-inference', provenance: inferred.recordIds || [],
+            replyKind: 'category-inference', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
             categoryInference
           });
           this.lastDiagnostics = {
@@ -3270,15 +3290,17 @@ export class Brain {
           return message;
         }
         const message = this._reply({
-          kind: 'status', text: ABSTAIN_TEXT, at: now, replyKind: 'unsupported-question',
-          abstained: true, factQuery: null
+          kind: 'status', at: now, replyKind: 'unsupported-question',
+          abstained: true, factQuery: null,
+          abstentionReason: inferred?.reason || 'category-abstain'
         });
+        const worded = this._applyConversationKind(message);
         this.lastDiagnostics = {
-          turn: this.seq, seed: useSeed, status: 'abstained', statusText: ABSTAIN_TEXT,
+          turn: this.seq, seed: useSeed, status: 'abstained', statusText: worded.text,
           candidates: [], facts: this.factSummary(), factMatches: [],
           abstention: { abstain: true, reason: inferred?.reason || 'category-abstain', support: null, queries: [] }
         };
-        return message;
+        return worded;
       }
     }
     const polarityOn = !!this.settings.features.negativepolarity;
@@ -3312,16 +3334,16 @@ export class Brain {
       factMatches = this._filterFactMatches(queryText, lookupFacts(factPool, queryText));
     }
     if (tenseKind && !factMatches.length && !negativeQuestion) {
-      const text = 'I only know the current state, and I do not know that yet. Please teach me.';
       const message = this._reply({
-        kind: 'status', text, at: now, replyKind: 'present-state-only',
+        kind: 'status', at: now, replyKind: 'present-state-only',
         tenseOnly: true, tense: tenseKind, abstained: false
       });
+      const worded = this._applyConversationKind(message);
       this.lastDiagnostics = {
-        turn: this.seq, seed: useSeed, status: 'status', statusText: text,
+        turn: this.seq, seed: useSeed, status: 'status', statusText: worded.text,
         candidates: [], facts: this.factSummary(), factMatches: [], tense: tenseKind
       };
-      return message;
+      return worded;
     }
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
@@ -3339,15 +3361,17 @@ export class Brain {
     const questionSupport = this._questionSupport(raw, result, factMatches, { negativeQuestion });
     if (questionSupport.abstain) {
       const message = this._reply({
-        kind: 'status', text: ABSTAIN_TEXT, at: now, replyKind: 'unsupported-question',
-        abstained: true, factQuery: questionSupport.queries?.[0] || null
+        kind: 'status', at: now, replyKind: 'unsupported-question',
+        abstained: true, factQuery: questionSupport.queries?.[0] || null,
+        abstentionReason: questionSupport.reason || 'unsupported-question'
       });
+      const worded = this._applyConversationKind(message);
       this.lastDiagnostics = {
-        turn: this.seq, seed: useSeed, status: 'abstained', statusText: ABSTAIN_TEXT,
+        turn: this.seq, seed: useSeed, status: 'abstained', statusText: worded.text,
         candidates: [], retrieval: result?.retrieval || null,
         facts: this.factSummary(), factMatches: [], abstention: questionSupport
       };
-      return message;
+      return worded;
     }
     // Feature 38: remember real user wording as unlabeled experience for
     // future predictions. Generated output is never observed or stored.
@@ -3377,7 +3401,8 @@ export class Brain {
       ? (inquiryAsked ? inquiry.question : (inquiryAnswered ? resolvedInquiry.selectedOption : shownCandidate.text))
       : '';
     const tenseOnly = !!(tenseKind && factMatches.length);
-    if (tenseOnly) displayedText = presentStateReply(factMatches[0].sourceFact || factMatches[0]);
+    const tenseFact = tenseOnly ? (factMatches[0].sourceFact || factMatches[0]) : null;
+    if (tenseOnly) displayedText = presentStateReply(tenseFact);
     const outcomePrediction = this.language.outcomeProfile
       ? (result.status === 'ok' && result.chosen
         ? this.language.outcomeProfile(raw, displayedText)
@@ -3551,7 +3576,7 @@ export class Brain {
     const reply = this._reply({
       kind: 'generated', subtype: replySubtype, text: displayedText, at: now, replyKind: replySubtype,
       experienceId, provenance, seed: useSeed,
-      ...(tenseOnly ? { tenseOnly: true, tense: tenseKind } : {}),
+      ...(tenseOnly ? { tenseOnly: true, tense: tenseKind, replyKindCanonical: 'tense-only', tenseFact } : {}),
       hedged: hedgedReply,
       metacognition: result.metacognition ? {
         mode: result.metacognition.mode, active: !!result.metacognition.active,
@@ -3680,7 +3705,7 @@ export class Brain {
     if (index < 1) return { ok: false, reason: 'message-not-found' };
     const msg = this.chat[index];
     if (msg.role !== 'brain') return { ok: false, reason: 'not-a-reply' };
-    if (this.settings.features.conversationallearning && msg.kind === 'status' && canonicalReplyKind(msg)) {
+    if (this.settings.features.conversationallearning && (msg.kind === 'status' || msg.systemNotice) && canonicalReplyKind(msg)) {
       const kind = canonicalReplyKind(msg);
       const taught = teachConversationReplyKind(this.conversationState, kind, text, { at: now, turn: this.seq, source: 'fixAnswer' });
       if (!taught.ok) return { ok: false, reason: taught.reason || 'empty-dialogue' };

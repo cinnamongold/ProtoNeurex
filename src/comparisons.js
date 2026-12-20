@@ -291,9 +291,9 @@ export function comparisonCycleMessage(candidate, cycle) {
   const subject = lowerFirst(candidate.subject);
   const object = lowerFirst(candidate.object);
   const assertion = subject + ' is ' + candidate.comparative + ' than ' + object;
-  if (cycle.self) return 'That conflicts with what I know. ' + upperFirst(subject) + ' cannot be ' + candidate.comparative + ' than itself.';
-  const chain = formatChain(cycle.path.map(e => e.text));
-  return 'That conflicts with what I know. ' + upperFirst(chain) + ', so ' + assertion + '.';
+  if (cycle.self) return assertion + '.';
+  const chain = cycle.path.map(e => e.text).join('\n');
+  return chain + '\n' + assertion + '.';
 }
 
 function scaleForCandidates(question, facts) {
@@ -323,9 +323,9 @@ export function answerComparisonQuestion(facts, question) {
       const forward = findPathInGraph(graph, forwardFrom, forwardTo);
       if (forward && forward.edges.length) {
         const chainTexts = pathTexts(forward.edges);
-        const answer = 'Yes, ' + lowerFirst(question.subject) + ' is ' + question.comparative + ' than ' + lowerFirst(question.object) + '.';
+        const answer = chainTexts.join('\n');
         return {
-          status: 'answer', text: answer + '\n' + formatChain(chainTexts), answer,
+          status: 'answer', text: answer, answer, positive: true,
           chain: chainTexts, chainText: formatChain(chainTexts), scale, inferred: true,
           recordIds: [...new Set(forward.edges.map(e => e.fact.recordId).filter(Boolean))]
         };
@@ -333,9 +333,9 @@ export function answerComparisonQuestion(facts, question) {
       const reverse = findPathInGraph(graph, forwardTo, forwardFrom);
       if (reverse && reverse.edges.length) {
         const chainTexts = pathTexts(reverse.edges);
-        const answer = 'No, ' + lowerFirst(question.subject) + ' is not ' + question.comparative + ' than ' + lowerFirst(question.object) + '.';
+        const answer = chainTexts.join('\n');
         return {
-          status: 'answer', text: answer + '\n' + formatChain(chainTexts), answer,
+          status: 'answer', text: answer, answer,
           chain: chainTexts, chainText: formatChain(chainTexts), scale, inferred: true, negative: true,
           recordIds: [...new Set(reverse.edges.map(e => e.fact.recordId).filter(Boolean))]
         };
@@ -368,10 +368,10 @@ export function answerComparisonQuestion(facts, question) {
         paths.push(p);
       }
       const chainTexts = collectChainTexts(paths);
-      const answer = 'The ' + question.superlative + ' is ' + lowerFirst(winnerLabel) + '.';
+      const answer = chainTexts.length ? chainTexts.join('\n') : lowerFirst(winnerLabel);
       const recordIds = [...new Set(paths.flatMap(p => p.edges.map(e => e.fact.recordId)).filter(Boolean))];
       return {
-        status: 'answer', text: answer + '\n' + formatChain(chainTexts), answer,
+        status: 'answer', text: answer, answer, superlative: question.superlative,
         chain: chainTexts, chainText: formatChain(chainTexts), scale, inferred: true,
         winner: winnerLabel, recordIds
       };
@@ -388,11 +388,10 @@ export function answerComparisonQuestion(facts, question) {
         }
       }
       const chainTexts = collectChainTexts(paths);
-      const answer = 'It is a tie between ' + joinAnd(bestLabels.map(lowerFirst)) + '.';
-      const text = chainTexts.length ? answer + '\n' + formatChain(chainTexts) : answer;
+      const answer = chainTexts.length ? chainTexts.join('\n') : bestLabels.map(lowerFirst).join('\n');
       const recordIds = [...new Set(paths.flatMap(p => p.edges.map(e => e.fact.recordId)).filter(Boolean))];
       return {
-        status: 'tie', text, answer, chain: chainTexts, chainText: formatChain(chainTexts),
+        status: 'tie', text: answer, answer, chain: chainTexts, chainText: formatChain(chainTexts),
         scale, inferred: true, tie: true, tied: bestLabels, recordIds
       };
     }

@@ -1,13 +1,14 @@
 // Conversational learning: bounded, persisted language state learned from
 // ordinary owner chat. Pure helpers only; no network access and no fixed reply
-// sentence frames. Reply wording for the three honesty kinds is learned from
-// the owner; when it is absent the UI shows SYSTEM_NOTICE_TEXT.
+// sentence frames. Reply wording for every reply kind is learned from the
+// owner or from owner-taught statements; when a kind has no learned wording
+// the UI shows SYSTEM_NOTICE_TEXT.
 
 import { extractFactFromStatement, isQuestionLike, hasNegationCue, contentTokens } from './facts.js';
 
 export const SYSTEM_NOTICE_TEXT = "The system doesn't know how to respond. Double-tap to teach it";
 
-export const REPLY_KINDS = Object.freeze(['does-not-know', 'conflicts', 'refused']);
+export const REPLY_KINDS = Object.freeze(['answer', 'does-not-know', 'conflicts', 'refused', 'clarified', 'tense-only', 'unparsed']);
 
 export const CONVERSATION_BOUNDS = Object.freeze({
   maxWords: 1200,
@@ -403,15 +404,15 @@ export function styleCheck(state, replyText) {
 }
 
 export function normalizeReplyKind(kind) {
-  const k = String(kind ?? '').toLowerCase().replace(/[^a-z-]+/g, '-');
-  if (k === 'does-not-know' || k === 'doesnt-know' || k === 'unknown' || k === 'conflicts' || k === 'refused') {
-    if (k === 'conflicts') return 'conflicts';
-    if (k === 'refused') return 'refused';
-    return 'does-not-know';
-  }
-  if (k === 'conflict') return 'conflicts';
-  if (k === 'refuse' || k === 'refusal') return 'refused';
-  if (k === 'does-not-know') return 'does-not-know';
+  const k = String(kind ?? '').toLowerCase().replace(/[^a-z-]+/g, '-').replace(/^-+|-+$/g, '');
+  if (REPLY_KINDS.includes(k)) return k;
+  if (k === 'answer' || k === 'reply' || k === 'answered') return 'answer';
+  if (k === 'doesnt-know' || k === 'does-not-know' || k === 'unknown' || k === 'dont-know' || k === 'abstained') return 'does-not-know';
+  if (k === 'conflict' || k === 'conflicts' || k === 'clash' || k === 'clashes') return 'conflicts';
+  if (k === 'refuse' || k === 'refusal' || k === 'refused') return 'refused';
+  if (k === 'clarify' || k === 'clarification' || k === 'clarified' || k === 'clarifying-question') return 'clarified';
+  if (k === 'tense' || k === 'tense-only' || k === 'current-state' || k === 'present-state-only') return 'tense-only';
+  if (k === 'unparsed' || k === 'unparsed-question' || k === 'not-understood') return 'unparsed';
   return null;
 }
 
@@ -420,15 +421,22 @@ export function canonicalReplyKind(msg) {
   if (msg.replyKindCanonical && REPLY_KINDS.includes(msg.replyKindCanonical)) return msg.replyKindCanonical;
   const rk = String(msg.replyKind || '');
   if (msg.kind === 'status') {
-    if (msg.conflict || /^(?:fact-conflict|category-conflict)$/.test(rk) || /cycle|loop/.test(rk)) return 'conflicts';
+    if (msg.conflict || /^(?:fact-conflict|category-conflict|fact-conflict)$/.test(rk) || /cycle|loop/.test(rk)) return 'conflicts';
     if (msg.refused || /refus/.test(rk)) return 'refused';
-    if (msg.abstained || rk === 'unsupported-question' || rk === 'insufficient-language' || rk === 'present-state-only' || rk === 'does-not-know') return 'does-not-know';
+    if (msg.tenseOnly || rk === 'present-state-only') return 'tense-only';
+    if (msg.pendingClarification || rk === 'clarification-question') return 'clarified';
+    if (msg.abstained || rk === 'unsupported-question' || rk === 'insufficient-language' || rk === 'does-not-know') {
+      return (msg.abstentionReason === 'unparsed-question') ? 'unparsed' : 'does-not-know';
+    }
     return null;
   }
   if (msg.kind === 'generated') {
     if (msg.conflict) return 'conflicts';
     if (msg.refused) return 'refused';
-    if (msg.abstained) return 'does-not-know';
+    if (msg.tenseOnly || rk === 'present-state-only') return 'tense-only';
+    if (msg.pendingClarification || rk === 'clarification-question') return 'clarified';
+    if (msg.abstained) return (msg.abstentionReason === 'unparsed-question') ? 'unparsed' : 'does-not-know';
+    return 'answer';
   }
   return null;
 }
@@ -456,6 +464,7 @@ export function teachReplyKind(state, kind, text, { at = '', turn = 0, source = 
 export function noteKindNotice(state, kind) {
   const k = normalizeReplyKind(kind);
   if (!k) return '';
+  if (!state || !state.replyKinds || !state.replyKinds[k]) return '';
   const wording = replyKindWording(state, k);
   if (wording) {
     state.replyKinds[k].used = Math.min(1000000, (state.replyKinds[k].used || 0) + 1);

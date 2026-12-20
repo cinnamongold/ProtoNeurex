@@ -375,18 +375,17 @@ function compareOperands(a, b) {
   return decimalCompare(valueForFamily(a), valueForFamily(b));
 }
 
-function refusalTextForFamilies(op, famA, famB) {
-  if (op === 'convert') return 'I cannot convert ' + famA + ' to ' + famB + '.';
-  if (op === 'compare' || op === 'difference') return 'I cannot compare ' + famA + ' with ' + famB + '.';
-  return 'I cannot add ' + famA + ' and ' + famB + '.';
+function refusalTextForFamilies() {
+  // Refusal wording is learned separately by the refused reply kind.
+  return '';
 }
 
 function countUnitsCompatible(a, b) {
   return a.family !== 'count' || b.family !== 'count' || a.itemKey === b.itemKey;
 }
 
-function countRefusal(a, b) {
-  return 'I cannot compare ' + (a.itemLabel || a.itemKey) + ' with ' + (b.itemLabel || b.itemKey) + '.';
+function countRefusal() {
+  return '';
 }
 
 function parseSubjectPair(text) {
@@ -594,12 +593,10 @@ export function parseQuantityQuestion(text) {
 }
 
 function valueAnswer(fact) {
-  const subject = fact.subject;
-  const value = fact.object;
-  if (fact.quantityFamily === 'mass') return upperFirst(subject) + ' weighs ' + value + '.';
-  if (fact.quantityFamily === 'length') return upperFirst(subject) + ' is ' + value + ' long.';
-  if (fact.quantityFamily === 'volume') return upperFirst(subject) + ' holds ' + value + '.';
-  return upperFirst(subject) + ' has ' + value + '.';
+  // The owner's own stored statement is the answer wording.
+  const wording = String(fact.wording || '').trim();
+  if (wording) return wording.replace(/[.!?]+$/, '') + '.';
+  return upperFirst(fact.subject + ' ' + fact.object);
 }
 
 function answerConversion(q) {
@@ -607,7 +604,7 @@ function answerConversion(q) {
     return { status: 'refuse', text: refusalTextForFamilies('convert', q.sourceFamily, q.targetFamily), reason: 'mixed-family-conversion' };
   }
   if (q.sourceFamily === 'count') {
-    return { status: 'refuse', text: 'I cannot convert count.', reason: 'count-conversion' };
+    return { status: 'refuse', text: '', reason: 'count-conversion' };
   }
   const sourceInfo = parseUnitToken(q.sourceUnit);
   const targetInfo = parseUnitToken(q.targetUnit);
@@ -615,7 +612,7 @@ function answerConversion(q) {
   if (converted == null) return { status: 'abstain', reason: 'conversion-not-possible' };
   const from = formatAmountUnit(q.amount, q.sourceLabel);
   const to = formatAmountUnit(converted, q.targetLabel);
-  return { status: 'answer', text: from + ' is ' + to + '.', answer: from + ' is ' + to, converted, ...{} };
+  return { status: 'answer', text: from + ' = ' + to, answer: from + ' = ' + to, converted, ...{} };
 }
 
 function answerCompare(q, qfacts) {
@@ -636,18 +633,15 @@ function answerCompare(q, qfacts) {
   if (cmp == null) return { status: 'abstain', reason: 'compare-failed' };
   const wantHigher = ['heavier', 'longer', 'more'].includes(q.cue);
   if (cmp === 0) {
-    const text = 'They are the same: ' + opA.display + ' is equal to ' + opB.display + '.';
-    return { status: 'answer', text, answer: text, values: [opA.display, opB.display], recordIds: [a.recordId, b.recordId].filter(Boolean) };
+    const text = opA.display + ' = ' + opB.display;
+    return { status: 'answer', text, answer: text, tied: true, values: [opA.display, opB.display], recordIds: [a.recordId, b.recordId].filter(Boolean) };
   }
   let winner = cmp > 0 ? opA : opB;
   let loser = cmp > 0 ? opB : opA;
   if (!wantHigher) { const tmp = winner; winner = loser; loser = tmp; }
-  let sentence;
-  if (q.family === 'mass') sentence = upperFirst(winner.subjectLabel) + ' is ' + q.cue + ' than ' + loser.subjectLabel + ': ' + winner.display + ' is ' + (compareOperands(winner, loser) > 0 ? 'more' : 'less') + ' than ' + loser.display + '.';
-  else if (q.family === 'length') sentence = upperFirst(winner.subjectLabel) + ' is ' + q.cue + ' than ' + loser.subjectLabel + ': ' + winner.display + ' is ' + (compareOperands(winner, loser) > 0 ? 'more' : 'less') + ' than ' + loser.display + '.';
-  else if (q.family === 'volume') sentence = upperFirst(winner.subjectLabel) + ' holds ' + q.cue + ' than ' + loser.subjectLabel + ': ' + winner.display + ' is ' + (compareOperands(winner, loser) > 0 ? 'more' : 'less') + ' than ' + loser.display + '.';
-  else sentence = upperFirst(winner.subjectLabel) + ' has ' + q.cue + ' ' + (q.itemLabel || winner.itemLabel) + ' than ' + loser.subjectLabel + ': ' + winner.display + ' is ' + (compareOperands(winner, loser) > 0 ? 'more' : 'less') + ' than ' + loser.display + '.';
-  return { status: 'answer', text: sentence, answer: sentence, values: [opA.display, opB.display], recordIds: [a.recordId, b.recordId].filter(Boolean) };
+  const sign = compareOperands(winner, loser) > 0 ? '>' : '<';
+  const sentence = winner.display + ' ' + sign + ' ' + loser.display;
+  return { status: 'answer', text: sentence, answer: sentence, winner: winner.subjectLabel, loser: loser.subjectLabel, values: [opA.display, opB.display], recordIds: [a.recordId, b.recordId].filter(Boolean) };
 }
 
 function answerCompareYesNo(q, qfacts) {
@@ -664,8 +658,7 @@ function answerCompareYesNo(q, qfacts) {
   );
   const lowerCue = cue === 'lighter' || cue === 'shorter' || cue === 'less' || cue === 'fewer';
   const yes = lowerCue ? cmp < 0 : cmp > 0;
-  const text = (yes ? 'Yes, ' : 'No, ') + base.text.charAt(0).toLowerCase() + base.text.slice(1);
-  return { ...base, text, answer: text, yes };
+  return { ...base, yes };
 }
 
 function answerDifference(q, qfacts) {
@@ -686,7 +679,7 @@ function answerDifference(q, qfacts) {
   const wantMore = q.cue === 'heavier' || q.cue === 'longer' || q.cue === 'more';
   const wantLess = q.cue === 'lighter' || q.cue === 'shorter' || q.cue === 'less';
   if ((wantMore && cmp < 0) || (wantLess && cmp > 0)) {
-    const text = upperFirst(a.subjectLabel || subjA) + ' is not ' + (q.cue || 'more') + ' than ' + (b.subjectLabel || subjB) + ': ' + a.display + ' is ' + (cmp < 0 ? 'less' : 'more') + ' than ' + b.display + '.';
+    const text = a.display + (cmp < 0 ? ' < ' : ' > ') + b.display;
     return { status: 'answer', text, answer: text, values: [a.display, b.display], negativeDirection: true, recordIds: [a.recordId, b.recordId].filter(Boolean) };
   }
   let larger = cmp >= 0 ? a : b;
@@ -701,29 +694,7 @@ function answerDifference(q, qfacts) {
     ? formatCountValue(diff, larger.itemKey, larger.itemLabel)
     : formatAmountUnit(diff, larger.unitLabel);
   const working = larger.display + ' - ' + smaller.display + ' = ' + resultDisplay;
-  let text;
-  if (q.family === 'count' && q.cue === 'more') {
-    const subjLabel = upperFirst(a.subjectLabel || subjA);
-    const otherLabel = b.subjectLabel || subjB;
-    if (larger === a) {
-      const moreLabel = diff === '1' ? singularize(q.itemKey || a.itemKey) : (q.itemLabel || a.itemLabel);
-      text = subjLabel + ' has ' + diff + ' more ' + moreLabel + ' than ' + otherLabel + ': ' + working + '.';
-    } else {
-      text = 'The difference is ' + resultDisplay + ': ' + working + '.';
-    }
-  } else if (q.cue === 'heavier' || q.cue === 'lighter' || q.cue === 'longer' || q.cue === 'shorter') {
-    const subject = upperFirst(a.subjectLabel || subjA);
-    const cmpWord = q.cue;
-    if (larger === a) text = subject + ' is ' + resultDisplay + ' ' + cmpWord + ' than ' + (b.subjectLabel || subjB) + ': ' + working + '.';
-    else text = subject + ' is not ' + cmpWord + ' than ' + (b.subjectLabel || subjB) + ': ' + larger.display + ' is more than ' + smaller.display + '.';
-  } else if (q.verb === 'weigh' || q.verb === 'hold') {
-    const subject = upperFirst(a.subjectLabel || subjA);
-    const verb = q.verb === 'weigh' ? 'weighs' : 'holds';
-    if (larger === a) text = subject + ' ' + verb + ' ' + resultDisplay + ' more than ' + (b.subjectLabel || subjB) + ': ' + working + '.';
-    else text = 'The difference is ' + resultDisplay + ': ' + working + '.';
-  } else {
-    text = 'The difference is ' + resultDisplay + ': ' + working + '.';
-  }
+  const text = working;
   void resultUnitExp; void resultUnitLabel;
   return { status: 'answer', text, answer: text, working, difference: diff, values: [a.display, b.display], recordIds: [a.recordId, b.recordId].filter(Boolean) };
 }
@@ -748,7 +719,7 @@ function answerTotal(q, qfacts) {
     ? formatCountValue(total, a.itemKey, a.itemLabel)
     : formatAmountUnit(total, a.unitLabel);
   const working = a.display + ' + ' + b.display + ' = ' + resultDisplay;
-  const text = 'The total is ' + resultDisplay + ': ' + working + '.';
+  const text = working;
   return { status: 'answer', text, answer: text, working, total, values: [a.display, b.display], recordIds: [a.recordId, b.recordId].filter(Boolean) };
 }
 

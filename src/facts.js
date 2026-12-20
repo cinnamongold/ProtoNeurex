@@ -133,12 +133,16 @@ export function factStatement(fact) {
 }
 
 export function presentStateReply(fact) {
-  const clause = factClause(fact);
-  return 'I only know the current state: ' + clause.charAt(0).toLowerCase() + clause.slice(1) + '.';
+  // Use the owner's stored wording when it exists; the reply-kind layer decides
+  // how a tense-only reply is worded for the user.
+  if (fact && fact.wording) return factStatement(fact);
+  return factClause(fact);
 }
 
 export function factConflictMessage(existing) {
-  return 'That conflicts with what I know. ' + factStatement(existing) + ' Teach it again with a correction if you want to change it.';
+  // The conflicting stored fact is the learned material. How a conflict is
+  // worded for the user comes from the learned conflicts reply kind.
+  return factStatement(existing);
 }
 
 const NUMBER_WORD_RE = /^(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred|many|few|several)\b/i;

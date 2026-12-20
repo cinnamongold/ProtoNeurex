@@ -37,10 +37,10 @@ test('quantity facts parse and answer mass, length, volume and count questions',
   const b = new Brain({ seed: 1 });
   assert.equal(b.settings.features.quantityreasoning, true, 'flag defaults on');
   const cases = [
-    ['the box weighs 5 kg', 'mass', 'kg', '5', 'how much does the box weigh?', 'The box weighs 5 kg.'],
-    ['the plank is 2 m long', 'length', 'm', '2', 'how long is the plank?', 'The plank is 2 m long.'],
-    ['the jar holds 3 litres', 'volume', 'litres', '3', 'how much does the jar hold?', 'The jar holds 3 litres.'],
-    ['the bag has 12 apples', 'count', 'apple', '12', 'how many apples are in the bag?', 'The bag has 12 apples.']
+    ['the box weighs 5 kg', 'mass', 'kg', '5', 'how much does the box weigh?', 'the box weighs 5 kg.'],
+    ['the plank is 2 m long', 'length', 'm', '2', 'how long is the plank?', 'the plank is 2 m long.'],
+    ['the jar holds 3 litres', 'volume', 'litres', '3', 'how much does the jar hold?', 'the jar holds 3 litres.'],
+    ['the bag has 12 apples', 'count', 'apple', '12', 'how many apples are in the bag?', 'the bag has 12 apples.']
   ];
   for (const [input, family, unit, amount, question, reply] of cases) {
     const brain = new Brain({ seed: 1 });
@@ -66,42 +66,43 @@ test('quantity facts parse and answer mass, length, volume and count questions',
 
 test('exact conversions work inside one family and mixed families refuse', () => {
   const b = new Brain({ seed: 1 });
-  assert.equal(ask(b, 'how many g are in 5 kg?').msg.text, '5 kg is 5000 g.');
-  assert.equal(ask(b, 'how many cm are in 2 m?').msg.text, '2 m is 200 cm.');
-  assert.equal(ask(b, 'how many km are in 2000 m?').msg.text, '2000 m is 2 km.');
-  assert.equal(ask(b, 'how many ml are in 3 litres?').msg.text, '3 litres is 3000 ml.');
-  assert.equal(ask(b, 'convert 750 g to kg').msg.text, '750 g is 0.75 kg.');
+  assert.equal(ask(b, 'how many g are in 5 kg?').msg.text, '5 kg = 5000 g');
+  assert.equal(ask(b, 'how many cm are in 2 m?').msg.text, '2 m = 200 cm');
+  assert.equal(ask(b, 'how many km are in 2000 m?').msg.text, '2000 m = 2 km');
+  assert.equal(ask(b, 'how many ml are in 3 litres?').msg.text, '3 litres = 3000 ml');
+  assert.equal(ask(b, 'convert 750 g to kg').msg.text, '750 g = 0.75 kg');
 
   const mixed = ask(b, 'how many litres are in 5 kg?').msg;
   assert.equal(mixed.replyKind, 'quantity-refusal');
-  assert.equal(mixed.text, 'I cannot convert mass to volume.');
+  assert.equal(mixed.text, ABSTAIN_TEXT);
+  assert.equal(mixed.replyKindCanonical, 'refused');
   assert.equal(mixed.abstained, undefined);
-  assert.match(ask(b, 'how many kg are in 3 litres?').msg.text, /^I cannot convert volume to mass\.$/);
-  assert.match(ask(b, 'how many kg are in 12 apples?').msg.text, /^I cannot convert count to mass\.$/);
+  assert.equal(ask(b, 'how many kg are in 3 litres?').msg.text, ABSTAIN_TEXT);
+  assert.equal(ask(b, 'how many kg are in 12 apples?').msg.text, ABSTAIN_TEXT);
 
   const s = stores();
-  assert.equal(ask(s, 'how many g does the box weigh?').msg.text, '5 kg is 5000 g.');
-  assert.equal(ask(s, 'how many cm long is the plank?').msg.text, '2 m is 200 cm.');
-  assert.equal(ask(s, 'how long is the rope in m?').msg.text, '150 cm is 1.5 m.');
-  assert.equal(ask(s, 'how many litres does the bottle hold?').msg.text, 'The bottle holds 3 litres.');
-  assert.equal(ask(s, 'how many apples in the bag?').msg.text, 'The bag has 12 apples.');
-  assert.equal(ask(s, 'how many g in 5 kg?').msg.text, '5 kg is 5000 g.');
+  assert.equal(ask(s, 'how many g does the box weigh?').msg.text, '5 kg = 5000 g');
+  assert.equal(ask(s, 'how many cm long is the plank?').msg.text, '2 m = 200 cm');
+  assert.equal(ask(s, 'how long is the rope in m?').msg.text, '150 cm = 1.5 m');
+  assert.equal(ask(s, 'how many litres does the bottle hold?').msg.text, 'the bottle holds 3 litres.');
+  assert.equal(ask(s, 'how many apples in the bag?').msg.text, 'the bag has 12 apples.');
+  assert.equal(ask(s, 'how many g in 5 kg?').msg.text, '5 kg = 5000 g');
 });
 
 test('heavier and lighter comparisons answer from two taught masses in either order', () => {
   const b = stores();
   const forward = ask(b, 'which is heavier, the box or the jar?').msg;
   assert.equal(forward.replyKind, 'quantity-inference');
-  assert.equal(forward.text, 'The box is heavier than the jar: 5 kg is more than 2 kg.');
+  assert.equal(forward.text, '5 kg > 2 kg');
 
   const reverse = ask(b, 'which is heavier, the jar or the box?').msg;
-  assert.equal(reverse.text, 'The box is heavier than the jar: 5 kg is more than 2 kg.');
+  assert.equal(reverse.text, '5 kg > 2 kg');
 
   const lighter = ask(b, 'which is lighter, the box or the jar?').msg;
-  assert.equal(lighter.text, 'The jar is lighter than the box: 2 kg is less than 5 kg.');
+  assert.equal(lighter.text, '2 kg < 5 kg');
 
   const longer = ask(b, 'which is longer, the plank or the rope?').msg;
-  assert.equal(longer.text, 'The plank is longer than the rope: 2 m is more than 150 cm.');
+  assert.equal(longer.text, '2 m > 150 cm');
   const shorter = ask(b, 'which is shorter, the planck or the rope?').msg;
   assert.equal(shorter.text, ABSTAIN_TEXT, 'a misspelled untaught subject abstains');
 });
@@ -110,41 +111,42 @@ test('same-family difference and total show working; cross-family questions refu
   const b = stores();
   const diff = ask(b, 'what is the difference between the box and the jar?').msg;
   assert.equal(diff.replyKind, 'quantity-inference');
-  assert.equal(diff.text, 'The difference is 3 kg: 5 kg - 2 kg = 3 kg.');
+  assert.equal(diff.text, '5 kg - 2 kg = 3 kg');
   assert.equal(diff.quantityInference.working, '5 kg - 2 kg = 3 kg');
   assert.equal(ask(b, 'what is the difference in weight between the box and the jar?').msg.text,
-    'The difference is 3 kg: 5 kg - 2 kg = 3 kg.');
+    '5 kg - 2 kg = 3 kg');
   assert.equal(ask(b, 'how much heavier is the box than the jar?').msg.text,
-    'The box is 3 kg heavier than the jar: 5 kg - 2 kg = 3 kg.');
+    '5 kg - 2 kg = 3 kg');
   assert.equal(ask(b, 'how many more apples does the bag have than the basket?').msg.text,
-    'The bag has 7 more apples than the basket: 12 apples - 5 apples = 7 apples.');
+    '12 apples - 5 apples = 7 apples');
 
   const total = ask(b, 'what is the total weight of the box and the jar?').msg;
-  assert.equal(total.text, 'The total is 7 kg: 5 kg + 2 kg = 7 kg.');
+  assert.equal(total.text, '5 kg + 2 kg = 7 kg');
   assert.equal(total.quantityInference.working, '5 kg + 2 kg = 7 kg');
   assert.equal(ask(b, 'what is the total of the box and the jar?').msg.text,
-    'The total is 7 kg: 5 kg + 2 kg = 7 kg.');
+    '5 kg + 2 kg = 7 kg');
   assert.equal(ask(b, 'what is the total number of apples in the bag and the basket?').msg.text,
-    'The total is 17 apples: 12 apples + 5 apples = 17 apples.');
+    '12 apples + 5 apples = 17 apples');
   assert.equal(ask(b, 'what is 5 kg plus 2 kg?').msg.text,
-    'The total is 7 kg: 5 kg + 2 kg = 7 kg.');
+    '5 kg + 2 kg = 7 kg');
 
   const crossDiff = ask(b, 'what is the difference in weight between the box and the bottle?').msg;
   assert.equal(crossDiff.replyKind, 'quantity-refusal');
-  assert.equal(crossDiff.text, 'I cannot compare mass with volume.');
+  assert.equal(crossDiff.text, ABSTAIN_TEXT);
+  assert.equal(crossDiff.replyKindCanonical, 'refused');
   assert.equal(crossDiff.abstained, undefined);
   const crossTotal = ask(b, 'what is the total of 5 kg and 3 litres?').msg;
   assert.equal(crossTotal.replyKind, 'quantity-refusal');
-  assert.equal(crossTotal.text, 'I cannot add mass and volume.');
+  assert.equal(crossTotal.text, ABSTAIN_TEXT);
   const pair = new Brain({ seed: 1 });
   pair.teach({ input: 'the bag has 12 apples', replyText: 'noted' });
   pair.teach({ input: 'the box weighs 5 kg', replyText: 'noted' });
   const countMass = ask(pair, 'what is the difference between the bag and the box?').msg;
   assert.equal(countMass.replyKind, 'quantity-refusal');
-  assert.equal(countMass.text, 'I cannot compare count with mass.');
+  assert.equal(countMass.text, ABSTAIN_TEXT);
   const countMassTotal = ask(pair, 'what is the total of the bag and the box?').msg;
   assert.equal(countMassTotal.replyKind, 'quantity-refusal');
-  assert.equal(countMassTotal.text, 'I cannot add count and mass.');
+  assert.equal(countMassTotal.text, ABSTAIN_TEXT);
 });
 
 test('an unparseable quantity is stored as unknown and questions about it abstain', () => {
@@ -206,7 +208,7 @@ test('answers never print a number the taught facts do not support', () => {
     assert.doesNotMatch(msg.text, /\d/, 'unsupported question prints no number: ' + msg.text);
   }
   // The only printed conversion numbers are the source and exact converted value.
-  assert.equal(msgs[6].text, '5 kg is 5000 g.');
+  assert.equal(msgs[6].text, '5 kg = 5000 g');
   assert.deepEqual(msgs[6].quantityInference.values, []);
 
   // A mixed total never adds count to mass.

@@ -957,11 +957,13 @@ candidate facts with provenance weight 1; explicit `teach:` lines still work wit
 confirming a passive fact raises support; corrections override the old fact with weight 5, mark
 the new record `corrected`, withdraw the old record with lineage kept, and block later passive or
 teach-line reversions. Unclear input asks one clarifying question and stores nothing until a clear
-answer. Reply kinds `does-not-know`, `conflicts` and `refused` each learn wording independently;
-without wording they show the in-message system notice `The system doesn't know how to respond.
-Double-tap to teach it` and double-tap/fix teaches that kind. No new fixed reply sentence frames
-exist in `src/`; the flag off restores the old path exactly. Evidence: `tests/conversational.test.mjs`
-(8 tests), `docs/eval.phase21.json` conversational 30/30 with 0 wrong, no fixture strings in `src/`.
-Honest limits: morphology and pattern learning are bounded observations of owner text; style
-mimicry is not semantic knowledge; existing fixed status texts remain as legacy text under the
-notice so older contracts stay exact until the owner teaches wording for a kind.
+answer. Reply kinds `answer`, `does-not-know`, `conflicts`, `refused`, `clarified`, `tense-only` and
+`unparsed` each keep wording independently; honesty kinds without wording show the in-message
+system notice `The system doesn't know how to respond. Double-tap to teach it` and double-tap/fix
+teaches that kind. Reply text comes from learned facts, learned chains, owner phrasing or taught
+kind wording; no fixed reply sentence frames remain in `src/` and `tests/no-fixed-replies.test.mjs`
+guards this. The flag off restores the old path exactly. Evidence: `tests/conversational.test.mjs`
+(8 tests), `tests/no-fixed-replies.test.mjs` (2 tests), conversational eval 30/30 with 0 wrong,
+no fixture strings in `src/`. Honest limits: morphology and pattern learning are bounded
+observations of owner text; style mimicry is not semantic knowledge; untrained honesty kinds show
+the notice until the owner teaches wording for that kind.

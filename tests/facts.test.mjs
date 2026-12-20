@@ -146,7 +146,7 @@ test('unsupported questions abstain plainly and ask to be taught', () => {
     assert.equal(msg.replyKind, 'unsupported-question', q);
     assert.equal(msg.abstained, true, q);
     assert.equal(msg.text, ABSTAIN_TEXT, q);
-    assert.match(msg.text, /do not know.*teach/i);
+    assert.match(msg.text, /know how to respond.*teach/i);
     assert.equal(b.lastDiagnostics.status, 'abstained', q);
     assert.equal(b.lastDiagnostics.abstention.abstain, true, q);
     assert.equal(b.lastDiagnostics.candidates.length, 0, q);

@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'no-fixed-replies-2026-12-20',
+    date: '2026-12-20',
+    title: 'Replies come only from learned words',
+    lines: [
+      'Every reply now uses words learned from you or your facts, not a built-in sentence frame.',
+      'If the brain has no wording for a kind of reply, it shows a notice you can double-tap to teach.'
+    ]
+  },
+  {
     id: 'clear-icons-changelog-2026-12-20',
     date: '2026-12-20',
     title: 'Clear icons and a changelog',
