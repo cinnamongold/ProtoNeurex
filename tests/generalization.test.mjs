@@ -6,7 +6,7 @@ import {
 } from '../src/brain.js';
 import {
   extractFactFromPair, extractFactFromStatement, extractQuestionQueries,
-  lookupFacts, spellingDistance, maxSpellingDistance
+  lookupFacts, spellingDistance, maxSpellingDistance, contentTokens
 } from '../src/facts.js';
 
 function fresh(brain) {
@@ -149,4 +149,103 @@ test('unparsed forms and parsed relations with no stored support abstain', () =>
   msg = c.respond('What does the market sell fresh?', { seed: 7 });
   assert.equal(msg.abstained, true);
   assert.equal(msg.text, ABSTAIN_TEXT);
+});
+
+test('short-token typos allow one missing/extra letter or swap, not a 2-letter word or substitution', () => {
+  const cases = [
+    [factRecord('f1', 'the old well', 'shape', 'round'), 'What shape is the old wll?', 'round'],
+    [factRecord('f2', 'the red mug', 'location', 'cupboard'), 'Where is the red mugg?', 'cupboard'],
+    [factRecord('f3', 'the bright sun', 'color', 'yellow'), 'What color is the bright sunn?', 'yellow'],
+    [factRecord('f4', 'the big barn', 'color', 'red'), 'What color is the big brn?', 'red'],
+    [factRecord('f5', 'the horse eat hay', 'time', 'morning'), 'When does the horse eat hya?', 'morning'],
+    [factRecord('f6', 'the map by the door', 'material', 'paper'), 'What is the map by the dor made of?', 'paper']
+  ];
+  for (const [fact, question, answer] of cases) {
+    const hits = lookupFacts([fact], question);
+    assert.equal(hits.length, 1, question);
+    assert.equal(hits[0].object, answer, question);
+  }
+  assert.equal(spellingDistance('hya', 'hay'), 1);
+  assert.equal(maxSpellingDistance('ky', 'key'), 0, 'two-letter words stay exact');
+  const key = factRecord('k1', 'the old key', 'location', 'drawer');
+  assert.equal(lookupFacts([key], 'Where is the old ky?').length, 0, '2-letter typo does not fuzzy match');
+  assert.equal(lookupFacts([key], 'Where is the old koy?').length, 0, '3-letter substitution does not fuzzy match');
+  assert.equal(lookupFacts([key], 'Where is the old key?')[0].object, 'drawer');
+});
+
+test('repeated-letter plural normalization reads egggs as egg without touching normal words', () => {
+  assert.ok(contentTokens('How many egggs does the cook add?').includes('egg'));
+  assert.ok(!contentTokens('How many egggs does the cook add?').includes('eggg'));
+  assert.ok(contentTokens('the glass').includes('glass'));
+  assert.deepEqual(contentTokens('eggs'), ['egg']);
+  const fact = factRecord('f1', 'eggs does the cook add', 'quantity', 'seven');
+  assert.equal(lookupFacts([fact], 'How many egggs does the cook add?')[0].object, 'seven');
+  const b = new Brain({ seed: 1 });
+  b.teach({ input: 'How many eggs does the cook add?', replyText: 'seven' });
+  fresh(b);
+  assert.equal(b.respond('How many egggs does the cook add?', { seed: 7 }).text, 'seven');
+});
+
+test('a typo in the fixed name verb cue is accepted only in that cue position', () => {
+  const fact = factRecord('f1', 'the weather report', 'name', 'Veln');
+  assert.equal(lookupFacts([fact], 'What place does the weather report nme?')[0]?.object, 'Veln');
+  assert.equal(lookupFacts([fact], 'What place does the weather report name?')[0]?.object, 'Veln');
+  assert.equal(lookupFacts([fact], 'What place does the weather report make?').length, 0);
+  const b = new Brain({ seed: 1 });
+  b.teach({ input: 'What place does the weather report name?', replyText: 'Veln' });
+  fresh(b);
+  assert.equal(b.respond('What place does the weather report nme?', { seed: 7 }).text, 'Veln');
+  fresh(b);
+  const msg = b.respond('What place does the weather report make?', { seed: 7 });
+  assert.equal(msg.abstained, true);
+});
+
+test('a misspelled preposition before a determiner acts as a function word, not a subject head', () => {
+  assert.deepEqual(contentTokens('the clouds abov the hill'), ['cloud', 'hill']);
+  assert.ok(contentTokens('the brick oven is warm').includes('oven'));
+  assert.ok(contentTokens('the old wall').includes('wall'));
+  for (const [subject, answer, question] of [
+    ['the clouds above the hill', 'gray', 'What color are the clouds abov the hill?'],
+    ['the lantern above the door', 'red', 'What color is the lantern abov the door?']
+  ]) {
+    const fact = factRecord('f1', subject, 'color', answer);
+    assert.equal(lookupFacts([fact], question)[0]?.object, answer, question);
+  }
+  const b = new Brain({ seed: 1 });
+  b.teach({ input: 'What color are the clouds above the hill?', replyText: 'gray' });
+  fresh(b);
+  assert.equal(b.respond('What color are the clouds abov the hill?', { seed: 7 }).text, 'gray');
+});
+
+test('a postposed what-kind clause links the clause subject to the kind noun', () => {
+  const queries = extractQuestionQueries('The hens sleep in what kind of coop?');
+  assert.ok(queries.some(q => q.relation === 'material' && q.pattern === 'material-kind-postposed'));
+  const b = new Brain({ seed: 1 });
+  b.teach({ input: 'What is the hen coop made of?', replyText: 'stone' });
+  fresh(b);
+  const msg = b.respond('The hens sleep in what kind of coop?', { seed: 7 });
+  assert.equal(msg.text, 'stone');
+  assert.ok(b.lastDiagnostics.factMatches.length > 0);
+});
+
+test('reordered clauses with an omitted subject and the suop tie keep abstaining', () => {
+  const b = new Brain({ seed: 1 });
+  b.teach({ input: 'Where is the shed?', replyText: 'north' });
+  b.teach({ input: 'Where is the sharp knife?', replyText: 'board' });
+  b.teach({ input: 'Where is the soft pillow?', replyText: 'bed' });
+  for (const q of ['North of the pond, what stands there?', 'On the board, what lies there?', 'On the bed, what is there?']) {
+    fresh(b);
+    const msg = b.respond(q, { seed: 7 });
+    assert.equal(msg.kind, 'status', q);
+    assert.equal(msg.replyKind, 'unsupported-question', q);
+    assert.equal(msg.abstained, true, q);
+    assert.equal(msg.text, ABSTAIN_TEXT, q);
+    assert.equal(b.lastDiagnostics.factMatches.length, 0, q);
+  }
+  const facts = [
+    factRecord('f1', 'the bowl for the soup', 'color', 'blue'),
+    factRecord('f2', 'the bus that stops at the museum', 'color', 'blue')
+  ];
+  assert.equal(lookupFacts(facts, 'What color is the bowl for the suop?').length, 0, 'tie stays abstained');
+  assert.equal(lookupFacts(facts, 'What color is the bowl for the soup?')[0].object, 'blue');
 });

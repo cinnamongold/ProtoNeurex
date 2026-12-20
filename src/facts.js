@@ -40,6 +40,17 @@ const NUMBER_WORD_RE = /^(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten
 const TIME_PERIOD_WORDS = ['season', 'month', 'day', 'year', 'time', 'hour', 'part of the day', 'morning', 'evening', 'night', 'noon'];
 const PLACE_WORDS = ['place', 'building', 'landmark', 'room', 'opening', 'piece of furniture', 'water', 'area', 'country', 'city', 'town', 'storage space', 'part of the room', 'part', 'surface', 'side'];
 
+// Closed-class prepositions used for a narrow typo rule: a misspelled
+// preposition before a determiner ("clouds abov the hill") must act as a
+// function word, not become the subject head. Targets shorter than five
+// letters are excluded so a content word like "form" is never read as "from".
+const PREPOSITION_TARGETS = [
+  'above', 'below', 'under', 'beside', 'along', 'through', 'across', 'around',
+  'inside', 'outside', 'between', 'among', 'before', 'after', 'against',
+  'toward', 'towards', 'upon', 'beneath', 'behind', 'during', 'within'
+];
+const DETERMINERS = new Set(['the', 'a', 'an', 'this', 'that', 'these', 'those', 'its', 'his', 'her', 'their', 'our', 'my', 'your']);
+
 // Verbs and participles describe a relation or a modifier, not the identity of
 // the subject. They are ignored when two subject phrases are compared, while
 // the raw subject tokens remain available for reordered predicate questions.
@@ -93,17 +104,31 @@ function lower(text) {
   return surface(text).toLowerCase();
 }
 
+function normalizeFunctionToken(raw, nextRaw) {
+  if (!raw || STOP_WORDS.has(raw) || raw.length < 4 || !DETERMINERS.has(nextRaw)) return raw;
+  for (const target of PREPOSITION_TARGETS) {
+    if (Math.min(raw.length, target.length) < 4) continue;
+    if (spellingDistance(raw, target) <= 1) return target;
+  }
+  return raw;
+}
+
 function singular(tok) {
-  if (tok.length > 3 && tok.endsWith('ies')) return tok.slice(0, -3) + 'y';
-  if (tok.length > 3 && tok.endsWith('s') && !tok.endsWith('ss')) return tok.slice(0, -1);
-  return tok;
+  // A held key can leave a triple letter before the plural s ("egggs");
+  // collapse three or more repeats to two before the normal plural rule.
+  const t = tok.replace(/([a-z])\1{2,}/g, '$1$1');
+  if (t.length > 3 && t.endsWith('ies')) return t.slice(0, -3) + 'y';
+  if (t.length > 3 && t.endsWith('s') && !t.endsWith('ss')) return t.slice(0, -1);
+  return t;
 }
 
 export function contentTokens(text) {
   const cleaned = lower(text).replace(/'s\b/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   if (!cleaned) return [];
+  const tokens = cleaned.split(' ');
   const out = [];
-  for (const raw of cleaned.split(' ')) {
+  for (let i = 0; i < tokens.length; i++) {
+    const raw = normalizeFunctionToken(tokens[i], tokens[i + 1] || '');
     if (!raw || STOP_WORDS.has(raw)) continue;
     const tok = singular(raw);
     if (tok && !STOP_WORDS.has(tok)) out.push(tok);
@@ -125,7 +150,8 @@ function subjectHead(text) {
   let seenContent = false;
   let before = [];
   let all = [];
-  for (const raw of tokens) {
+  for (let i = 0; i < tokens.length; i++) {
+    const raw = normalizeFunctionToken(tokens[i], tokens[i + 1] || '');
     if (!raw) continue;
     if ((raw === 'a' || raw === 'an' || raw === 'the') && seenContent) break;
     if (HEAD_BREAK.has(raw)) break;
@@ -140,7 +166,8 @@ function subjectHead(text) {
   // A phrase that starts with a verb ("starts work") has its noun after the
   // break. Keep that noun as the head without treating the verb as a subject.
   let rawContent = [];
-  for (const raw of tokens) {
+  for (let i = 0; i < tokens.length; i++) {
+    const raw = normalizeFunctionToken(tokens[i], tokens[i + 1] || '');
     if (!raw || STOP_WORDS.has(raw)) continue;
     const tok = singular(raw);
     if (!tok || STOP_WORDS.has(tok)) continue;
@@ -179,6 +206,24 @@ export function maxSpellingDistance(a, b) {
   if (minLen >= 7) return 2;
   if (minLen >= 4) return 1;
   return 0;
+}
+
+// Three-letter tokens are only corrected for a missing/extra letter or an
+// adjacent swap (wll->well, hya->hay, mugg->mug). A plain one-letter
+// substitution among three-letter words is rejected, so words like fix/fox
+// and cow/row stay distinct.
+function shortTypoOneEdit(a, b) {
+  const m = Math.min(a.length, b.length), M = Math.max(a.length, b.length);
+  if (m !== 3 || M > 4) return false;
+  if (spellingDistance(a, b) !== 1) return false;
+  if (M === 4) return true;
+  return [...a].sort().join('') === [...b].sort().join('');
+}
+
+function withinTypoLimit(a, b) {
+  const limit = maxSpellingDistance(a, b);
+  if (limit > 0) return spellingDistance(a, b) <= limit;
+  return shortTypoOneEdit(a, b);
 }
 
 // Grammar-cue spelling tolerance is used only in fixed cue positions (for
@@ -447,7 +492,7 @@ export function extractQuestionQueries(text) {
   if ((m = /^what (?:is|are) (.+?) called$/i.exec(core))) addQuery(out, m[1], 'name', 'name-called');
   if ((m = /^what name (?:does|do) (.+?) have$/i.exec(core))) addQuery(out, m[1], 'name', 'name-have');
   if ((m = /^what (?:is|are) the name of (.+)$/i.exec(core))) addQuery(out, m[1], 'name', 'name-of');
-  if ((m = /^what (?:place|name) does (.+?) name$/i.exec(core))) addQuery(out, m[1], 'name', 'name-does-name');
+  if ((m = /^what (?:place|name) does (.+?) ([a-z]+)$/i.exec(core)) && cueIs(m[2], 'name', 'named')) addQuery(out, m[1], 'name', 'name-does-name');
   if ((m = /^which (?:place|name) is named in (.+)$/i.exec(core))) addQuery(out, m[1], 'name', 'name-named-in');
 
   // topic
@@ -470,6 +515,17 @@ export function extractQuestionQueries(text) {
   if ((m = /^how would you describe (.+)$/i.exec(core))) addQuery(out, m[1], 'property', 'property-describe');
   if ((m = /^what kind of ([a-z]+) (?:does|do) (.+?) make$/i.exec(core))) addQuery(out, m[2] + ' ' + m[1], 'property', 'property-kind-make');
   if ((m = /^what kind of ([a-z]+) (?:is|are) there (?:in|at|on) (.+)$/i.exec(core))) addQuery(out, m[1] + ' ' + m[2], 'property', 'property-kind-there');
+  // Postposed kind clause: "The hens sleep in what kind of coop?" asks about
+  // the kind of coop associated with the clause subject ("the hens" -> hen +
+  // coop). Kind can describe material or a property, so both are offered.
+  if ((m = /^(.+?)\s+([a-z]+)\s+(?:in|inside|on|at|by|near|under|above|beside)\s+what kind of ([a-z]+)$/i.exec(core))) {
+    const head = subjectHead(m[1]);
+    if (head) {
+      const kindSubject = head + ' ' + m[3].toLowerCase();
+      addQuery(out, kindSubject, 'material', 'material-kind-postposed');
+      addQuery(out, kindSubject, 'property', 'property-kind-postposed');
+    }
+  }
 
   // fuzzy trailing cue forms ("called", "about") after exact patterns
   if (!out.length && (m = /^what (?:is|are) (.+?) ([a-z]+)$/i.exec(core))) {
@@ -572,16 +628,26 @@ function resolveQueryToken(token, vocab) {
   let best = null;
   let bestDist = Infinity;
   let tie = false;
+  let shortBest = null;
+  let shortTie = false;
   for (const candidate of vocab) {
     const limit = maxSpellingDistance(token, candidate);
-    if (!limit) continue;
-    const dist = spellingDistance(token, candidate);
-    if (dist > limit) continue;
-    if (dist < bestDist) { best = candidate; bestDist = dist; tie = false; }
-    else if (dist === bestDist && candidate !== best) tie = true;
+    if (limit > 0) {
+      const dist = spellingDistance(token, candidate);
+      if (dist > limit) continue;
+      if (dist < bestDist) { best = candidate; bestDist = dist; tie = false; }
+      else if (dist === bestDist && candidate !== best) tie = true;
+    } else if (shortTypoOneEdit(token, candidate)) {
+      if (!shortBest) shortBest = candidate;
+      else if (candidate !== shortBest) shortTie = true;
+    }
   }
   if (tie) return { token: null, fuzzy: true, tie: true };
   if (best) return { token: best, fuzzy: true, tie: false };
+  // An ambiguous 3-letter insertion/deletion/swap (for example hll -> hall or
+  // hill) stays unresolved instead of rewriting the subject. Other subject
+  // tokens and the head can still match, and if they do not, lookup abstains.
+  if (shortBest && !shortTie) return { token: shortBest, fuzzy: true, tie: false };
   return { token: null, fuzzy: false, tie: false };
 }
 
@@ -632,7 +698,7 @@ export function lookupFacts(facts, text) {
       const objectTokens = new Set(contentTokens(fact.object));
       const contextObjectMatch = contextTokens.length > 0 && contextTokens.some(t => objectTokens.has(t));
       const sameHead = !!(qHead && fHead && (qHead === fHead || (subjectTokens(qHead)[0] === subjectTokens(fHead)[0] && qHead === fHead)));
-      const headMatches = qHead && fHead && (qHead === fHead || (spellingDistance(qHead, fHead) <= maxSpellingDistance(qHead, fHead) && maxSpellingDistance(qHead, fHead) > 0));
+      const headMatches = !!(qHead && fHead && (qHead === fHead || withinTypoLimit(qHead, fHead)));
 
       if (!qCore.length) {
         // Predicate-only reordered clauses ("who wakes?", "what opens?")

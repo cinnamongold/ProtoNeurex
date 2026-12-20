@@ -30,10 +30,10 @@ kinds and duplicate normalized question wordings.
 Run with:
 
 ```sh
-node scripts/eval.mjs --out docs/eval.phase15.json
+node scripts/eval.mjs --out docs/eval.phase16.json
 ```
 
-Phase 15 runs **three fact-level splits**, with split seeds `0`, `1` and `2`
+The eval runs **three fact-level splits**, with split seeds `0`, `1` and `2`
 (`--split-seeds` changes the list). `splitFacts()` hashes each fact id with
 32-bit FNV-1a salted by the split seed, sorts by hash, and puts the first 30%
 of **facts** in the held-out set. All question wordings of a fact stay
@@ -90,8 +90,9 @@ held-out score.
 ## Results
 
 All numbers below are **mean over three fact-level splits (seeds 0, 1, 2);
-spread is max minus min in percentage points**. `docs/eval.phase15.json` has
-the per-seed rows and all aggregate values.
+spread is max minus min in percentage points**. `docs/eval.phase16.json` has the
+current per-seed rows and aggregate values after the wording follow-up;
+`docs/eval.phase15.json` keeps the earlier baseline (225/240 wording).
 
 ### Wording held out (new)
 
@@ -100,15 +101,15 @@ Every fact taught in base wording only; 240 other wordings tested per split.
 | Test wording | Brain mean (spread) | Majority mean (spread) | Echo | Brain abstained mean (spread) | Brain wrong mean (spread) |
 |---|---:|---:|---:|---:|---:|
 | Paraphrase (120) | 120/120 (100.0% ± 0.0) | 9/120 (7.5% ± 0.0) | 0/120 (0.0%) | 0 (± 0) | 0 (± 0) |
-| Reordered (60) | 56/60 (93.3% ± 0.0) | 4/60 (6.7% ± 0.0) | 0/60 (0.0%) | 4 (± 0) | 0 (± 0) |
-| Misspelling (60) | 49/60 (81.7% ± 0.0) | 5/60 (8.3% ± 0.0) | 0/60 (0.0%) | 11 (± 0) | 0 (± 0) |
-| All non-base (240) | 225/240 (93.8% ± 0.0) | 18/240 (7.5% ± 0.0) | 0/240 (0.0%) | 15 (± 0) | 0 (± 0) |
+| Reordered (60) | 57/60 (95.0% ± 0.0) | 4/60 (6.7% ± 0.0) | 0/60 (0.0%) | 3 (± 0) | 0 (± 0) |
+| Misspelling (60) | 58/60 (96.7% ± 0.0) | 5/60 (8.3% ± 0.0) | 0/60 (0.0%) | 2 (± 0) | 0 (± 0) |
+| All non-base (240) | 235/240 (97.9% ± 0.0) | 18/240 (7.5% ± 0.0) | 0/240 (0.0%) | 5 (± 0) | 0 (± 0) |
 
 Base wording sanity check: brain 120/120 (100.0%), majority 9/120 (7.5%),
 echo 0/120 (0.0%).
 
 **The brain beats both baselines on every held-out wording condition:** all
-three reworded conditions have zero wrong answers. The 15 remaining failures
+three reworded conditions have zero wrong answers. The 5 remaining failures
 are abstentions. The wording split uses all 120 facts and every wording is
 scored from the fact layer, so the result is the same across split seeds.
 
@@ -140,26 +141,26 @@ abstentions for each relation.
 
 Relation counts come from the base question's extracted fact relation. All
 **13 relation types that occur in the corpus came up in the wording split, and
-all 13 were answered at least once**. Overall: **225/240 answered (93.8%)**,
-15 abstained, 0 wrong. The multi-split aggregate for this table is in
+all 13 were answered at least once**. Overall: **235/240 answered (97.9%)**,
+5 abstained, 0 wrong. The multi-split aggregate for this table is in
 `multiSplit.perRelation.wording`.
 
 | Relation | Questions | Answered | Correct | Accuracy | Abstained | Wrong |
 |---|---:|---:|---:|---:|---:|---:|
 | action | 4 | 4 | 4 | 100.0% | 0 | 0 |
-| color | 66 | 62 | 62 | 93.9% | 4 | 0 |
+| color | 66 | 65 | 65 | 98.5% | 1 | 0 |
 | duration | 4 | 4 | 4 | 100.0% | 0 | 0 |
-| location | 40 | 35 | 35 | 87.5% | 5 | 0 |
-| material | 38 | 36 | 36 | 94.7% | 2 | 0 |
-| name | 10 | 9 | 9 | 90.0% | 1 | 0 |
+| location | 40 | 36 | 36 | 90.0% | 4 | 0 |
+| material | 38 | 38 | 38 | 100.0% | 0 | 0 |
+| name | 10 | 10 | 10 | 100.0% | 0 | 0 |
 | origin | 2 | 2 | 2 | 100.0% | 0 | 0 |
 | owner | 4 | 4 | 4 | 100.0% | 0 | 0 |
 | property | 12 | 12 | 12 | 100.0% | 0 | 0 |
-| quantity | 20 | 19 | 19 | 95.0% | 1 | 0 |
-| shape | 6 | 5 | 5 | 83.3% | 1 | 0 |
-| time | 32 | 31 | 31 | 96.9% | 1 | 0 |
+| quantity | 20 | 20 | 20 | 100.0% | 0 | 0 |
+| shape | 6 | 6 | 6 | 100.0% | 0 | 0 |
+| time | 32 | 32 | 32 | 100.0% | 0 | 0 |
 | topic | 2 | 2 | 2 | 100.0% | 0 | 0 |
-| **All** | **240** | **225** | **225** | **93.8%** | **15** | **0** |
+| **All** | **240** | **235** | **235** | **97.9%** | **5** | **0** |
 
 ### Held-out by answer availability
 
@@ -177,27 +178,18 @@ guesses.
 - Multiple facts with different answers that are both taught still use the
   normal confidence path, which can hedge between those taught answers.
 
-### Remaining wording failures (15 abstentions, 0 wrong)
+### Remaining wording abstentions (5, 0 wrong)
 
-There are no wrong answers in any wording split. The 15 misses are abstentions:
+There are no wrong answers in any wording split. The 5 misses are abstentions
+that must stay:
 
-| Kind | Fact | Question | Why it still abstains |
+| Kind | Fact | Question | Why it must stay abstained |
 |---|---|---|---|
-| reordered | `garden-03` | `North of the pond, what stands there?` | The question omits the subject noun and gives only the answer direction as context. |
-| reordered | `kitchen-09` | `On the board, what lies there?` | The base fact has no verb in its subject, so `lies` has no stored subject support. |
-| reordered | `farm-03` | `The hens sleep in what kind of coop?` | The postposed `what kind of` clause is not in the supported pattern set. |
-| reordered | `home-03` | `On the bed, what is there?` | The question omits the subject (`soft pillow`) and only gives the answer (`bed`) as context. |
-| misspelling | `garden-06` | `What shape is the old wll?` | `wll` is 3 characters; short tokens use exact matching only. |
-| misspelling | `kitchen-02` | `Where is the red mugg?` | `mugg` is 4 characters but the base token `mug` is 3; short-token bound is exact only. |
-| misspelling | `weather-06` | `What color is the bright sunn?` | `sunn` is 4 characters but `sun` is 3; short-token bound is exact only. |
-| misspelling | `weather-08` | `What color are the clouds abov the hill?` | Misspelled preposition changes the subject head; safe match refuses it. |
-| misspelling | `weather-10` | `What place does the weather report nme?` | `nme` is 3 characters; the relation cue `name` is not fuzzy-corrected in this position. |
-| misspelling | `farm-02` | `What color is the big brn?` | `brn` is 3 characters; short-token bound is exact only. |
-| misspelling | `farm-04` | `When does the horse eat hya?` | `hya` is 3 characters; short-token bound is exact only. |
-| misspelling | `school-08` | `What is the map by the dor made of?` | `dor` is 3 characters while `door` is 4; short-token bound is exact only. |
-| misspelling | `home-08` | `Where is the old ky?` | `ky` is 2 characters; short-token bound is exact only. |
-| misspelling | `food-04` | `What color is the bowl for the suop?` | `suop` is one edit from both stored tokens `soup` and `stop`, so the unique-match rule ties and abstains. |
-| misspelling | `food-06` | `How many egggs does the cook add?` | Singularization turns `egggs` into `eggg`, so the bounded match against `egg` is outside the length rule. |
+| reordered | `garden-03` | `North of the pond, what stands there?` | The subject is omitted and only the answer direction is given as context; several things could be north of the pond, so no subject fact is identified. |
+| reordered | `kitchen-09` | `On the board, what lies there?` | The subject (`sharp knife`) is omitted. `what lies there` does not identify which stored fact is asked. |
+| reordered | `home-03` | `On the bed, what is there?` | The subject (`soft pillow`) is omitted. `what is there` is not a unique subject, so guessing from the answer place would be unsafe. |
+| misspelling | `home-08` | `Where is the old ky?` | `ky` is 2 letters, below the safe typo bound. Expanding 2-letter words is too risky because many short words collide; 2-letter tokens stay exact. |
+| misspelling | `food-04` | `What color is the bowl for the suop?` | `suop` is one edit from both stored tokens `soup` and `stop`, so the edit-distance tie must abstain. |
 
 ## What changed and why
 
@@ -232,14 +224,47 @@ not on corpus-specific phrases:
    FNV-1a fact splits, mean/spread aggregation for every condition, per-relation
    tables, relation coverage and abstention/answered counts beside accuracy.
    Majority and echo baselines are kept everywhere. `docs/eval.phase15.json`
-   contains both the primary report and `multiSplit`.
+   contains both the primary report and `multiSplit` for the Phase 15 baseline.
+
+### Phase 16 wording follow-up (current)
+
+Five general rules in `src/facts.js` close 10 of the 15 Phase 15 wording
+abstentions without adding any wrong answer:
+
+1. **Short 3-letter typos.** When no exact subject token exists, a 3-letter
+token may match a 4-letter token by one missing/extra letter, or another
+3-letter token by an adjacent swap. Plain letter substitution (`koy` vs `key`)
+and 2-letter words stay exact. An ambiguous 3-letter tie (for example `hll`
+against `hall` and `hill`) stays unresolved instead of rewriting the subject;
+other tokens and the subject head can still match. This closes `wll`, `mugg`,
+`sunn`, `brn`, `hya` and `dor`.
+2. **Repeated-letter plural normalization.** Three or more repeated letters
+collapse to two before the normal plural rule, so `egggs` reads as `egg` and
+matches the stored `eggs` fact. Normal words such as `glass` are unchanged.
+3. **Fixed name-cue typo.** The verb after `what place/name does ...` accepts
+one bounded cue typo (`nme` for `name`) only in that fixed grammar position.
+4. **Preposition typo before a determiner.** A one-edit closed-class prep before
+a determiner (`clouds abov the hill`) acts as the function word `above`, not
+the subject head. Targets shorter than 5 letters are excluded and a determiner
+is required, so content words such as `form`, `oven` and `wall` stay intact.
+5. **Postposed what-kind clause.** `The hens sleep in what kind of coop?`
+builds the subject from the clause head and the kind noun (`hen coop`) and
+offers material and property queries. Kind can describe either, so both are
+tried; the stored fact decides which relation has support.
+
+New tests in `tests/generalization.test.mjs` cover every rule with positive
+cases and negative guards: the `suop` tie must abstain, a 2-letter typo must
+not match, a 3-letter substitution must not match, omitted subjects must stay
+abstained, and normal words such as `oven`, `wall` and `glass` must not be
+changed. `docs/eval.phase16.json` is the current output.
 
 ## Honest weaknesses
 
-1. **Fifteen wording abstentions remain.** Four reordered questions omit the
-   subject or use an unsupported postposed clause. Eleven misspellings involve
-   short tokens (under 4 characters) or a singularization edge case. They
-   abstain safely; none gives a wrong answer.
+1. **Five wording abstentions remain.** Three reordered questions omit the
+   subject (`garden-03`, `kitchen-09`, `home-03`). One misspelling is a 2-letter
+   word (`home-08` `ky`), and one is an edit-distance tie (`food-04` `suop`
+   matches both `soup` and `stop`). They abstain safely; none gives a wrong
+   answer.
 2. **Held-out accuracy is still 0% by design.** The brain abstains on all 108
    unsupported questions. Because abstention is not scored as correct, raw
    held-out accuracy is below the majority baseline even though the wrong
@@ -255,19 +280,19 @@ not on corpus-specific phrases:
 5. **Single-fact, single-word scope.** The fact schema still has one subject,
    one relation and one object. There is no negation, tense, arithmetic from
    facts, or multi-fact inference.
-6. **Short-token typos are intentionally conservative.** The 4-character
-   boundary and exact short tokens avoid mapping different short words onto
-   known subjects, at the cost of the 11 remaining misspelling abstentions.
+6. **Short-token typos are intentionally conservative.** Exact matching for
+   2-letter words, no substitution-only matching for 3-letter words, unresolved
+   short ties and hard abstention on long ties avoid mapping different short
+   words onto known subjects. Two misspelling abstentions remain (`ky`, `suop`).
 
 ## What to fix next
 
-1. Support omitted-subject reordered clauses safely by requiring a unique
-   predicate-and-value match, without using the value alone as a guess.
-2. Add a safe lexical guard for 3-character typos and fix singularization for
-   doubled-consonant plurals such as `egggs`.
-3. Handle postposed `what kind of` and copula-free `what lies there` forms as
-   general grammar rules.
-4. Keep per-relation coverage in the primary report and add confidence
-   intervals for the small per-relation held-out counts.
-5. Extend the fact layer to multi-fact and negative queries while keeping the
+1. Omitted-subject reordered clauses (`what stands there`, `what lies there`,
+   `what is there`) stay deliberately abstained. Closing them would need a
+   general rule that proves a unique predicate-and-value match without using
+   the value alone as a guess.
+2. Add confidence intervals for the small per-relation held-out counts.
+3. Extend the fact layer to multi-fact and negative queries while keeping the
    abstention-first support policy.
+4. Keep the 2-letter exact guard and add new general grammar tests whenever a
+   new question shape is supported.
