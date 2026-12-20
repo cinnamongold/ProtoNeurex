@@ -74,7 +74,8 @@ export function runNeuralAblation({ seeds = 20, baseSeed = 2026 } = {}) {
         const idx = cands.findIndex(c => c.text === expected);
         const cidx = cands.findIndex(c => c.text === competing);
         if (idx >= 0) { candidatePresence++; rankSum += idx + 1; mrrSum += 1 / (idx + 1); row.mrr += 1 / (idx + 1); }
-        if (msg.text === expected) { hits++; row.chosenHit++; }
+        const chosenText = diag.selection?.chosenText || msg.text;
+        if (chosenText === expected) { hits++; row.chosenHit++; }
         if (idx >= 0 && cidx >= 0) {
           alignPairs++;
           expectedAlign += cands[idx].neural;

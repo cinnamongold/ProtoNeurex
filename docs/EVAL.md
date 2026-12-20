@@ -143,8 +143,8 @@ memorizing the taught sentence; it must come from the fact layer. This number is
 reported apart from the unseen-fact score above.
 
 Accuracy is a strict normalized exact match after lowercasing, removing accents
-and punctuation, and collapsing whitespace. A hedged reply such as `blue / red`
-does not count as either answer. Each reply is also classified as:
+and punctuation, and collapsing whitespace. A reply that lists two answers such as
+`blue / red` does not count as either answer. Each reply is also classified as:
 
 - **correct**: normalized reply equals the expected answer;
 - **abstained**: status message `I do not know that yet. Please teach me.`
@@ -409,7 +409,9 @@ case questions, three refusal traps and two post-trap questions; the quantities
 section adds 36 case questions and 16 trap questions. `docs/eval.phase21.json`
 keeps all of those numbers and adds the separate `conversational` section described
 below; `docs/eval.phase22.json` keeps all of them and adds the separate `layers`
-section. None changes the 120-fact split.
+section. The eval report also includes a `singleReply` guard: low-confidence
+prompts with two distinct candidates must return exactly one candidate answer,
+never text joined by ` / `. None changes the 120-fact split.
 
 ## Honest weaknesses
 

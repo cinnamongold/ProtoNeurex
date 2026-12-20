@@ -195,7 +195,9 @@ test('weak and absent evidence: single transitions are high-uncertainty and unkn
   assert.equal(b.language.outcomeProfile('', '').reason, 'no-state-keys');
 
   // Message on a real turn with no learned transition still abstains honestly.
-  const r = b.respond('zebo glows', { seed: 1, now: T0 });
+  const quiet = new Brain({ seed: 30 });
+  quiet.teach({ input: 'zebo glows', replyText: 'zebo violet', now: T0 });
+  const r = quiet.respond('zebo glows', { seed: 1, now: T0 });
   assert.equal(r.outcomePrediction.predicted, false);
   assert.equal(r.outcomePrediction.abstain, true);
   assert.equal(r.outcomePrediction.status, 'no-evidence');

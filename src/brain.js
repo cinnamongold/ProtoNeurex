@@ -3364,9 +3364,17 @@ export class Brain {
     const inquiryAsked = !!(inquiry && inquiry.asked);
     if (inquiryAsked) this._recordInquiryAsked(inquiry, { inputKey: this._calibrationKey(raw), turn: this.seq, at: now });
     const inquiryAnswered = !!(resolvedInquiry?.outcome === 'resolved' && resolvedInquiry.selectedOption);
-    const hedgedReply = !inquiryAsked && !inquiryAnswered && !!(calibration?.hedged && result.hedgeText);
+    // Low confidence is kept in details (calibration and alternatives). When a
+    // learned asking question is not chosen, show exactly one reply: the chosen
+    // candidate written normally.
+    const hedgedReply = !inquiryAsked && !inquiryAnswered && !!calibration?.hedged;
+    const chosen = result.chosen;
+    // A low-confidence reply shows exactly one normally written reply: the
+    // highest-evidence candidate (top of the ranked candidate list).
+    const topCandidate = (result.candidates || [])[0];
+    const shownCandidate = hedgedReply && topCandidate ? topCandidate : chosen;
     let displayedText = result.status === 'ok' && result.chosen
-      ? (inquiryAsked ? inquiry.question : (inquiryAnswered ? resolvedInquiry.selectedOption : (hedgedReply ? result.hedgeText : result.chosen.text)))
+      ? (inquiryAsked ? inquiry.question : (inquiryAnswered ? resolvedInquiry.selectedOption : shownCandidate.text))
       : '';
     const tenseOnly = !!(tenseKind && factMatches.length);
     if (tenseOnly) displayedText = presentStateReply(factMatches[0].sourceFact || factMatches[0]);
@@ -3516,9 +3524,9 @@ export class Brain {
     if (result.status !== 'ok' || !result.chosen) {
       return this._reply({ kind: 'status', text: result.statusText, at: now, replyKind: result.status || 'insufficient-language', outcomePrediction, metacognition: result.metacognition || null });
     }
-    const chosen = result.chosen;
     // Map displayed reply to an experience for correction lineage. A hedged
-    // reply lists learned alternatives, so it does not map to one experience.
+    // reply keeps learned alternatives in details, so it does not map to one
+    // experience.
     let experienceId = null;
     if (!hedgedReply && !inquiryAsked && !inquiryAnswered) {
       if (chosen.experienceIds.length === 1 && (chosen.kind === 'reuse' || chosen.kind === 'analogy')) {

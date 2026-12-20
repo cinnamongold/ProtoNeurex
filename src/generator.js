@@ -1485,11 +1485,15 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     options: { refinementPenalty: cfg.refinementPenalty, refinementMaxRounds: scheduledRounds, refinementMinFactor: cfg.refinementMinFactor }
   });
   candidates.sort((a, b) => b.final - a.final || a.text.localeCompare(b.text));
+  // Retracted evidence may stay visible in diagnostics, but it must not win a
+  // reply when any non-retracted candidate exists.
+  const usableCandidates = candidates.filter(c => c.belief?.status !== 'retracted');
+  const selectionBase = usableCandidates.length ? usableCandidates : candidates;
   // An exact direct taught match wins over majority/generic candidates; if no
   // exact match exists, a near-exact direct match wins. All direct replies for
   // the same input stay selectable so seeded variation and evidence features
   // still operate inside the matched tier.
-  const primaryCandidates = candidates.filter(c => !c.fragmentary);
+  const primaryCandidates = selectionBase.filter(c => !c.fragmentary);
   const exactDirect = primaryCandidates.filter(c => c.directMatch?.tier === 'exact');
   const factDirect = primaryCandidates.filter(c => c.factMatch);
   const nearDirect = exactDirect.length || factDirect.length ? [] : primaryCandidates.filter(c => c.directMatch?.tier === 'near');
@@ -1499,7 +1503,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   // input key is known, only coherent BOS-started candidates are primary.
   const allInputUnknown = !!(noveltyProfile?.active && Array.isArray(noveltyProfile.keys)
     && noveltyProfile.keys.length > 0 && noveltyProfile.keys.every(k => k.status === 'unknown'));
-  const selectionCandidates = directPool || ((allInputUnknown || !primaryCandidates.length) ? candidates : primaryCandidates);
+  const selectionCandidates = directPool || ((allInputUnknown || !primaryCandidates.length) ? selectionBase : primaryCandidates);
 
   // Evidence confidence lowers exploration temperature: strong guidance or
   // neural alignment makes the preferred candidate steadier, while a weak
@@ -1557,7 +1561,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const recentRepeatedFor = c => {
     const sig = signature(c.text);
     if (!sig) return 0;
-    return recentSigs.slice(-4).filter(s => s === sig || s.split(' / ').some(part => part.trim() === sig)).length;
+    return recentSigs.slice(-4).filter(s => s === sig).length;
   };
   let metacognition = metacognitiveFailureProfile({
     featureOn: !!language.features?.metacognitiveFailureDetection,
@@ -1603,11 +1607,11 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   // documents), consistency (distinct-candidate margin), observed outcomes
   // (corrections, reliability, belief revisions and recent feedback bias),
   // with penalties for distributional novelty and unresolved conflicts.
-  // Low confidence is surfaced by listing learned alternative replies rather
-  // than asserting one candidate as certain; raw thresholds are documented in
-  // docs/FEATURES.md and never encode domain knowledge.
+  // Low confidence stays in calibration details (confidence, unsure, hedged
+  // and learned alternatives). The reply itself is one normally written best
+  // candidate; raw thresholds are documented in docs/FEATURES.md and never
+  // encode domain knowledge.
   let calibration;
-  let hedgeText = null;
   let hedged = false;
   let unsure = false;
   let uncertaintyLevel = 'off';
@@ -1670,7 +1674,6 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     const directTaughtAnswer = !!(chosen.directMatch && chosen.directMatch.tier);
     unsure = confidenceCal < cfg.calibrationThreshold;
     hedged = unsure && !conflictBypass && altCands.length >= 2 && !directTaughtAnswer;
-    if (hedged) hedgeText = altCands.map(a => a.text).join(' / ');
     const hedgeSuppressed = unsure && !hedged
       ? (conflictBypass ? 'conflict-balancing-path' : (directTaughtAnswer && altCands.length >= 2 ? 'direct-taught-match' : 'single-distinct-candidate'))
       : null;
@@ -1845,7 +1848,6 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       retrievalLimited: 0,
       observed: { retrievalDocs: docPool.length, candidates: candidates.length, poolSize: pool.length, refinementRounds: refinement?.rounds || 0, consolidation: true }
     },
-    hedgeText: hedged ? hedgeText : null,
     guidanceKeys,
     guidance: profile ? {
       keys: profile.keys.map(k => ({ key: k.key, weight: k.weight, docs: k.docs, consistency: k.consistency, conflicted: k.conflicted })),

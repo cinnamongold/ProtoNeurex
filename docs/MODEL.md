@@ -68,13 +68,13 @@ Fact candidates are injected into the generator with origin `fact` and a high
 base score. When all fact matches give the same reply, that reply is put in a
 dedicated direct pool. When several facts match with different objects, they
 stay separate candidates with no forced direct tier, so the existing scoring
-and confidence path choose or hedge between them.
+and confidence path choose between them while keeping alternatives in details.
 
 Fact candidates are injected into the generator with origin `fact` and a high
 base score. When all fact matches give the same reply, that reply is put in a
 dedicated direct pool. When several facts match with different objects, they
 stay separate candidates with no forced direct tier, so the existing scoring
-and confidence path choose or hedge between them.
+and confidence path choose between them while keeping alternatives in details.
 
 ### 3. Truthful abstention
 

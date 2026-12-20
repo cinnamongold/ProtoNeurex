@@ -130,20 +130,20 @@ test('novelty ablation shifts choices away from blind verbatim reuse on held-out
   off.setFeature('noveltyDetection', false);
   const storedReplies = new Set(b.store.snapshot().records.map(r => r.reply.trim().toLowerCase()));
   let onStored = 0, offStored = 0;
-  const onOutputs = new Set(), offOutputs = new Set();
+  const onSelected = new Set(), offSelected = new Set();
   for (let seed = 1; seed <= 20; seed++) {
     const y1 = Brain.fromSave(clone(b.snapshot())); y1.chat = []; y1.recentOutputs = [];
     const m1 = y1.respond('milo glorp', { seed });
-    onOutputs.add(m1.text);
+    onSelected.add(y1.lastDiagnostics.selection?.chosenText || m1.text);
     if (storedReplies.has(m1.text.trim().toLowerCase())) onStored++;
     const y2 = Brain.fromSave(clone(off.snapshot())); y2.chat = []; y2.recentOutputs = [];
     const m2 = y2.respond('milo glorp', { seed });
-    offOutputs.add(m2.text);
+    offSelected.add(y2.lastDiagnostics.selection?.chosenText || m2.text);
     if (storedReplies.has(m2.text.trim().toLowerCase())) offStored++;
   }
   assert.ok(offStored >= 15, 'baseline chooses a verbatim stored reply on most seeds: ' + offStored);
   assert.ok(onStored <= 5, 'novelty reduces blind verbatim reuse: ' + onStored);
-  assert.ok(onOutputs.size > offOutputs.size, 'novelty explores more varied constructed replies');
+  assert.ok(onSelected.size > offSelected.size, 'novelty explores more varied selected candidates: ' + onSelected.size + ' vs ' + offSelected.size);
 });
 
 test('negative controls: known inputs stay neutral and rare or paraphrased inputs are not called novel', () => {

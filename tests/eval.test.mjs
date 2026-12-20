@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import {
-  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, evaluateCategory, evaluateQuantities, evaluateConversational, evaluateLayers, hashFactId, DEFAULT_CORPUS
+  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, evaluateCategory, evaluateQuantities, evaluateConversational, evaluateLayers, evaluateSingleReplyGuard, isJoinedTwoAnswer, hashFactId, DEFAULT_CORPUS
 } from '../scripts/eval.mjs';
 
 const toyCorpus = {
@@ -352,6 +352,25 @@ test('repo corpus has a separate layered replies section with 25 cases, 0 wrong 
       }
     }
   }
+});
+
+test('single-reply eval guard catches two-answer text and passes single-candidate replies', () => {
+  assert.equal(isJoinedTwoAnswer('actually did / good', ['actually did', 'good']), true);
+  assert.equal(isJoinedTwoAnswer('good', ['actually did', 'good']), false);
+  assert.equal(isJoinedTwoAnswer('good / actually did', ['good', 'actually did']), true);
+  const guard = evaluateSingleReplyGuard({ seed: 1337, brainSeed: 7 });
+  assert.ok(guard.total >= 4, 'owner prompt fixtures are checked');
+  assert.ok(guard.twoCandidateRows >= 2, 'low-confidence two-candidate prompts are checked');
+  assert.equal(guard.joined, 0);
+  assert.equal(guard.wrong, 0);
+  assert.equal(guard.failures.length, 0);
+  for (const row of guard.rows) {
+    assert.equal(row.reply.includes(' / '), false, 'no slash join in reply: ' + row.prompt);
+    if (row.twoCandidates) assert.ok(row.alternatives.includes(row.reply), 'reply is one candidate: ' + row.prompt);
+  }
+  const report = evaluate({ corpus: toyCorpus, testFraction: 0.34, seed: 3, brainSeed: 7, verbose: false });
+  assert.ok(report.singleReply, 'eval report includes the single-reply guard');
+  assert.equal(report.singleReply.wrong, 0);
 });
 
 test('corpus validator rejects missing files, empty facts and duplicate questions', () => {

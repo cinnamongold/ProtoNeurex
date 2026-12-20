@@ -53,7 +53,7 @@ export const FEATURE_GROUPS = Object.freeze([
     title: 'Uncertainty and goals',
     items: [
       { key: 'noveltyDetection', number: '22', name: 'Novelty detection', description: 'Marks prompts that contain many unseen words as novel and adjusts the choice and temperature.' },
-      { key: 'calibratedUncertainty', number: '23', name: 'Calibrated uncertainty', description: 'Estimates confidence for a reply and joins close candidates with a hedge when evidence is weak.' },
+      { key: 'calibratedUncertainty', number: '23', name: 'Calibrated uncertainty', description: 'Estimates confidence for a reply and shows the best candidate normally while keeping alternatives in details when evidence is weak.' },
       { key: 'informationSeeking', number: '24', name: 'Information seeking', description: 'Asks a learned clarification question when two plausible replies remain and tracks the answer.' },
       { key: 'goalInference', number: '25', name: 'Goal inference', description: 'Infers the likely reply objective from learned patterns and softly boosts candidates that fit it.' },
       { key: 'subgoalDecomposition', number: '26', name: 'Subgoal decomposition', description: 'Finds learned ways to break a request into ordered subgoals and checks that candidates cover them.' },

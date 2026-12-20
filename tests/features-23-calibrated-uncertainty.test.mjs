@@ -62,7 +62,7 @@ test('calibrated uncertainty data contract combines evidence, consistency and ou
   assert.ok(cal.confidence <= 0.95, 'calibrated confidence never claims certainty');
 });
 
-test('held-out weak and novel inputs rank lower and are hedged with learned alternatives', () => {
+test('held-out weak and novel inputs rank lower and keep alternatives only in details', () => {
   const strong = converse(strongBrain(), ['kavo signal'], 1);
   const one = oneRowBrain();
   const known = converse(one, ['zumi waits'], 1);
@@ -80,19 +80,36 @@ test('held-out weak and novel inputs rank lower and are hedged with learned alte
   assert.equal(novel.message.replyKind, 'hedged');
   assert.equal(novel.diag.calibration.reason, 'low-confidence-learned-alternatives');
   assert.equal(novel.diag.calibration.alternatives.length, 2);
-  assert.equal(novel.message.text, novel.diag.calibration.alternatives.join(' / '));
-  assert.ok(novel.message.text.includes(' / '), 'hedge shows both learned alternatives instead of asserting one');
+  assert.ok(novel.diag.calibration.alternatives.includes(novel.message.text), 'exactly one learned candidate is shown normally');
+  assert.equal(novel.diag.calibration.alternatives.filter(t => t.toLowerCase() === novel.message.text.toLowerCase()).length, 1);
+  assert.equal(novel.message.text.includes(' / '), false, 'two answers are never joined in one reply');
   const candTexts = new Set(novel.cands.map(c => c.text));
   for (const alt of novel.diag.calibration.alternatives) assert.ok(candTexts.has(alt));
   // Wording carries no canned disclaimer words: every word comes from a learned candidate reply.
   const learnedWords = new Set(novel.diag.calibration.alternatives.flatMap(t => t.toLowerCase().split(/\s+/)));
   for (const w of novel.message.text.toLowerCase().split(/\s+/)) {
-    if (w === '/') continue;
     assert.ok(learnedWords.has(w), 'hedge word is learned: ' + w);
   }
   assert.deepEqual(novel.message.alternatives, novel.diag.calibration.alternatives);
   assert.equal(novel.diag.calibration.components.noveltyPenalty, 0.28);
   assert.ok(novel.diag.calibration.confidence < novel.diag.calibration.threshold);
+});
+
+test('low-confidence prompt with two distinct candidates returns exactly one answer and never a slash join', () => {
+  const b = new Brain({ seed: 71 });
+  b.teach({ input: 'are you good', replyText: 'actually did', now: T0 });
+  b.teach({ input: 'you are good', replyText: 'good', now: T0 });
+  const r = converse(b, ['yes you actually did good'], 1);
+  assert.equal(r.diag.calibration.hedged, true);
+  const alts = r.diag.calibration.alternatives;
+  assert.ok(new Set(alts.map(t => t.toLowerCase())).size >= 2, 'two distinct candidates exist');
+  assert.ok(alts.includes(r.message.text), 'reply is exactly one learned candidate');
+  assert.equal(r.message.text.includes(' / '), false, 'no slash join between candidate answers');
+  assert.equal(r.message.text.includes('/'), false, 'reply contains no slash separator');
+  assert.equal(alts.filter(t => t.toLowerCase() === r.message.text.toLowerCase()).length, 1, 'only one candidate is the reply');
+  assert.deepEqual(r.message.alternatives, alts, 'alternatives remain visible in details');
+  // The older answer stays available as an alternative detail, not in the bubble.
+  assert.ok(alts.length >= 2);
 });
 
 test('ablation: disabling calibrated uncertainty returns the raw candidate without hedging', () => {
@@ -103,6 +120,8 @@ test('ablation: disabling calibrated uncertainty returns the raw candidate witho
   const offRun = converse(off, ['zumi glorp'], 1);
   assert.equal(onRun.message.hedged, true);
   assert.equal(offRun.message.hedged, false);
+  assert.ok(onRun.message.alternatives.includes(onRun.message.text), 'calibrated reply shows one learned candidate');
+  assert.equal(offRun.message.alternatives, undefined);
   assert.equal(offRun.message.confidence, null);
   assert.equal(offRun.message.uncertainty, null);
   assert.equal(offRun.diag.calibration.mode, 'off');
@@ -113,7 +132,8 @@ test('ablation: disabling calibrated uncertainty returns the raw candidate witho
   assert.equal(offRun.diag.selection.calibratedConfidence, 0);
   assert.ok(offRun.cands.some(c => c.text === offRun.message.text), 'baseline asserts one raw candidate');
   assert.ok(!offRun.message.text.includes('/'));
-  assert.notEqual(onRun.message.text, offRun.message.text);
+  assert.ok(!onRun.message.text.includes(' / '), 'calibrated reply also shows one answer');
+  assert.ok(offRun.cands.some(c => c.text === offRun.message.text), 'raw baseline still shows its chosen candidate');
   // Candidate generation itself is unchanged by the calibration toggle.
   assert.deepEqual(onRun.cands.map(c => c.text), offRun.cands.map(c => c.text));
   const offSnap = Brain.fromSave(clone(off.snapshot()));
@@ -292,8 +312,10 @@ test('direct taught answers stay unhedged while genuinely low-confidence novel i
   assert.equal(weakNovel.diag.calibration.unsure, true);
   assert.equal(weakNovel.diag.calibration.hedged, true);
   assert.equal(weakNovel.message.hedged, true);
-  assert.equal(weakNovel.message.text, weakNovel.diag.calibration.alternatives.join(' / '));
-  assert.ok(weakNovel.message.text.includes(' / '), 'low-confidence novel input lists learned alternatives');
+  const weakAlts = weakNovel.diag.calibration.alternatives;
+  assert.ok(weakAlts.includes(weakNovel.message.text), 'low-confidence novel input shows one learned candidate');
+  assert.equal(weakNovel.message.text.includes(' / '), false, 'low-confidence reply never joins two answers');
+  assert.equal(weakAlts.filter(t => t.toLowerCase() === weakNovel.message.text.toLowerCase()).length, 1);
 });
 
 test('regression: structural construction evidence is recorded and raises confidence honestly', () => {

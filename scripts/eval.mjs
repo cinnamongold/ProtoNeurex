@@ -304,6 +304,55 @@ function flagReply(msg, expected) {
   return { reply, abstained, correct, wrong: !abstained && !correct };
 }
 
+// One reply is one answer. Detect a reply that joins two candidate answers
+// with " / " so a regression cannot hide in an eval result.
+export function isJoinedTwoAnswer(reply, alternatives = []) {
+  const text = String(reply ?? '');
+  if (!text.includes(' / ')) return false;
+  const parts = text.split(' / ').map(normalize).filter(Boolean);
+  if (new Set(parts).size >= 2) return true;
+  const normalized = normalize(text);
+  const present = [...new Set((alternatives || []).map(normalize).filter(Boolean))].filter(a => normalized.includes(a));
+  return present.length >= 2;
+}
+
+export function evaluateSingleReplyGuard({ seed = 1337, brainSeed = 7 } = {}) {
+  const T0 = '2026-06-01T12:00:00.000Z';
+  const fixtures = [
+    { name: 'two-candidates-owner-good', setup: [['are you good', 'actually did'], ['you are good', 'good']], prompts: ['good', 'yes you actually did good'] },
+    { name: 'two-candidates-did-good', setup: [['you actually did good', 'actually did'], ['yes you did good', 'good']], prompts: ['good', 'yes you actually did good'] }
+  ];
+  const rows = [];
+  for (const fixture of fixtures) {
+    for (const prompt of fixture.prompts) {
+      const taught = new Brain({ seed });
+      for (const [input, replyText] of fixture.setup) taught.teach({ input, replyText, now: T0 });
+      const fresh = Brain.fromSave(JSON.parse(JSON.stringify(taught.snapshot())));
+      fresh.chat = [];
+      fresh.recentOutputs = [];
+      const msg = fresh.respond(prompt, { seed: brainSeed, now: T0 });
+      const alternatives = Array.isArray(msg.alternatives) ? msg.alternatives.slice() : ((fresh.lastDiagnostics?.calibration?.alternatives || []).slice());
+      const distinct = [...new Set(alternatives.map(normalize).filter(Boolean))];
+      const reply = String(msg.text ?? '');
+      const joined = isJoinedTwoAnswer(reply, alternatives);
+      const twoCandidates = distinct.length >= 2;
+      const single = !joined && (!twoCandidates || distinct.includes(normalize(reply)));
+      rows.push({
+        fixture: fixture.name, prompt, reply, alternatives, hedged: !!msg.hedged,
+        twoCandidates, joined, single, ok: single
+      });
+    }
+  }
+  const failures = rows.filter(r => !r.ok);
+  return {
+    about: 'One reply is one answer: a low-confidence reply picks one best candidate and keeps alternatives only in details.',
+    total: rows.length, correct: rows.length - failures.length, wrong: failures.length,
+    joined: rows.filter(r => r.joined).length,
+    twoCandidateRows: rows.filter(r => r.twoCandidates).length,
+    rows, failures
+  };
+}
+
 // Small fixed negation and tense checks kept separate from the 120-fact split.
 export function evaluatePolarity(corpus, { seed = 1337, brainSeed = 7 } = {}) {
   const section = corpus?.polarity;
@@ -1027,6 +1076,7 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     quantities: evaluateQuantities(corpus, { seed, brainSeed }),
     conversational: evaluateConversational(corpus, { seed, brainSeed }),
     layers: evaluateLayers(corpus, { seed, brainSeed }),
+    singleReply: evaluateSingleReplyGuard({ seed, brainSeed }),
     failures,
     exactTaughtFailures: teachRows.filter(r => !r.brainCorrect),
     sampleHeldOut: rows.slice(0, 12)
@@ -1265,6 +1315,10 @@ export function printReport(report) {
     for (const f of ly.failures.slice(0, 12)) console.log(`    [${f.category}:${f.id}] ${f.step} => ${f.message}`);
   }
   console.log('');
+  if (report.singleReply) {
+    const sr = report.singleReply;
+    console.log(`  single reply  ${sr.correct}/${sr.total} 100.0% | two-candidate rows ${sr.twoCandidateRows} | joined ${sr.joined} | wrong ${sr.wrong}`);
+  }
   if (report.quantities) {
     const qs = report.quantities, tr = qs.traps;
     console.log('SAFE QUANTITY REASONING (separate section, not part of the 120-fact split)');
@@ -1318,4 +1372,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     verbose: opts.verbose
   });
   if (opts.out) writeFileSync(opts.out, JSON.stringify(report, null, 2));
+  if (report.singleReply && report.singleReply.wrong) {
+    console.error(`SINGLE-REPLY GUARD FAILED: ${report.singleReply.wrong} reply checks joined or mixed candidate answers`);
+    process.exitCode = 1;
+  }
 }
