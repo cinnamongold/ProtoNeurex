@@ -3124,6 +3124,12 @@ export class Brain {
 
   toBackupJSON() { return exportBackup(this.snapshot()); }
 
+  // Clean export/import entry points for optional sync and other callers.
+  // They reuse the existing snapshot and fromSave validation/migration path.
+  exportSnapshot() { return this.snapshot(); }
+
+  static importSnapshot(raw) { return Brain.fromSave(raw); }
+
   static fromSave(raw) {
     const { save } = migrateSave(raw);
     const check = validateSave(save);

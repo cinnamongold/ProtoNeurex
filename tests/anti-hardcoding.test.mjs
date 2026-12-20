@@ -10,10 +10,50 @@ const source = Object.fromEntries(files.map(f => [f, readFileSync(join(srcDir, f
 const all = Object.values(source).join('\n');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
-test('production code has no external model or network dependency', () => {
-  assert.ok(!/\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource/.test(all), 'no network calls in src');
+const SYNC_ORIGIN = 'https://irquggzuwrhxctjpobgf.supabase.co';
+const SYNC_FILE = 'sync.js';
+
+function networkScopeIssues({ syncSource = '', otherSources = {}, htmlText = '' }) {
+  const issues = [];
+  const netPattern = /\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource/;
+  for (const [file, text] of Object.entries(otherSources)) {
+    if (netPattern.test(text)) issues.push('network call in ' + file);
+    if (/https?:\/\//.test(text)) issues.push('remote URL in ' + file);
+  }
+  if (!syncSource) {
+    issues.push('missing ' + SYNC_FILE);
+  } else {
+    if (!/\bfetch\s*\(/.test(syncSource)) issues.push('sync client has no fetch call');
+    if (/XMLHttpRequest|WebSocket|EventSource/.test(syncSource)) issues.push('non-fetch network API in ' + SYNC_FILE);
+    const urls = [...syncSource.matchAll(/https?:\/\/[^\s'"`)]+/g)].map(m => m[0]);
+    for (const value of new Set(urls)) {
+      if (value !== SYNC_ORIGIN && !value.startsWith(SYNC_ORIGIN + '/')) {
+        issues.push('other host in ' + SYNC_FILE + ': ' + value);
+      }
+    }
+    for (const match of syncSource.matchAll(/\bfetch\s*\(\s*['"`]([^'"`]+)['"`]/g)) {
+      if (!match[1].startsWith(SYNC_ORIGIN)) issues.push('literal fetch target in ' + SYNC_FILE + ': ' + match[1]);
+    }
+  }
+  if (/<script[^>]*\bsrc\s*=\s*["']https?:/i.test(htmlText)) issues.push('remote script in index.html');
+  if (/<img[^>]*\bsrc\s*=\s*["']https?:/i.test(htmlText)) issues.push('remote image in index.html');
+  if (/\b(?:src|href)\s*=\s*["']https?:\/\//i.test(htmlText)) issues.push('remote URL attribute in index.html');
+  return issues;
+}
+
+test('production code has no external model or network dependency except scoped account sync', () => {
+  const otherSources = Object.fromEntries(Object.entries(source).filter(([f]) => f !== SYNC_FILE));
+  const issues = networkScopeIssues({ syncSource: source[SYNC_FILE] || '', otherSources, htmlText: html });
+  assert.deepEqual(issues, [], issues.join('; '));
+  assert.ok((source[SYNC_FILE] || '').includes("SUPABASE_URL = '" + SYNC_ORIGIN + "'"), 'sync points at the project URL');
   assert.ok(!/huggingface|jsdelivr|unpkg|openai|anthropic|transformers|smollm/i.test(all + html), 'no external model or CDN reference');
-  assert.ok(!/https?:\/\//.test(all), 'no remote URLs in src');
+
+  // Negative controls: the scope check must still reject every other route.
+  assert.ok(networkScopeIssues({ syncSource: 'fetch("https://evil.example/");', otherSources, htmlText: html }).length > 0, 'other host fails');
+  assert.ok(networkScopeIssues({ syncSource: source[SYNC_FILE], otherSources: { ...otherSources, 'extra.js': 'fetch("/local")' }, htmlText: html }).length > 0, 'fetch outside sync.js fails');
+  assert.ok(networkScopeIssues({ syncSource: source[SYNC_FILE], otherSources, htmlText: html + '<script src="https://evil.example/x.js"></script>' }).length > 0, 'remote script fails');
+  assert.ok(networkScopeIssues({ syncSource: source[SYNC_FILE], otherSources, htmlText: html + '<img src="https://evil.example/x.png">' }).length > 0, 'remote image fails');
+  assert.ok(networkScopeIssues({ syncSource: 'fetch("https://evil.example/");', otherSources, htmlText: html }).some(x => x.includes('other host')), 'scope reports host');
 });
 
 test('production code has no fixture dialogue, answer tables or keyword-intent maps', () => {

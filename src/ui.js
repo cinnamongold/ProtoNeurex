@@ -3,6 +3,7 @@ import { Brain } from './brain.js';
 import { BrainStorage, MemoryBackend, importBackup, SAVE_VERSION } from './persistence.js';
 import { parseGuidance, guidanceLineMask, formatGuidanceForDisplay } from './guidance.js';
 import { parseSeeds, messageLabel, isCorrectable, buildDiagnosticsReport } from './ui-helpers.js';
+import { createSyncClient } from './sync.js';
 
 const $ = id => document.getElementById(id);
 
@@ -23,6 +24,7 @@ let selectedCell = 0;
 let zoom = 1, panX = 0, panY = 0, dragState = null, mapOpen = false;
 let fixTargetId = null;
 let debugSeed = null;
+let syncClient = null;
 
 // ---------- Guidance editor (live gray highlight, DOM never rebuilt) --------
 class GuidanceEditor {
@@ -78,6 +80,7 @@ function persist() {
   const res = storage.save(brain.snapshot());
   updateStatus();
   if (!res.ok && res.reason !== 'less-developed') notify('Save failed: ' + (res.error || res.reason));
+  if (syncClient) syncClient.scheduleSync();
   return res;
 }
 
@@ -532,6 +535,69 @@ $('exportDiagnostics').addEventListener('click', () => {
   notify('Diagnostics exported');
 });
 
+// ---------- Optional account sync ---------------------------------------------
+function formatSyncTime(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? String(iso) : date.toLocaleString();
+}
+
+function renderAccount(stateArg) {
+  const state = stateArg || (syncClient ? syncClient.getState() : {
+    signedIn: false, status: 'signed-out', message: '', busy: false,
+    email: '', pendingEmail: '', lastSyncAt: null, revision: 0,
+    direction: null, lastDirection: null, lastReason: null
+  });
+  const signedIn = !!state.signedIn;
+  $('accountSummary').textContent = signedIn
+    ? 'Signed in'
+    : state.status === 'check-email' ? 'Check your email' : 'Signed out';
+  $('accountSignedOut').hidden = signedIn;
+  $('accountSignedIn').hidden = !signedIn;
+  $('checkEmailNote').hidden = state.status !== 'check-email';
+  if (state.status === 'check-email' && state.pendingEmail) $('accountEmail').value = state.pendingEmail;
+  $('accountEmailLine').textContent = signedIn ? 'Signed in as ' + (state.email || 'your account') : '';
+  $('lastSyncLine').textContent = signedIn
+    ? (state.lastSyncAt ? 'Last sync: ' + formatSyncTime(state.lastSyncAt) + ' · revision ' + (state.revision || 0) : 'Not synced yet.')
+    : '';
+  $('syncDirectionLine').textContent = state.lastDirection
+    ? 'Last sync: ' + (state.lastDirection === 'pull' ? 'loaded newer cloud state' : 'pushed local state') +
+      (state.lastReason ? ' (' + String(state.lastReason).replace(/-/g, ' ') + ')' : '') + '.'
+    : '';
+  $('accountInfo').textContent = state.message || '';
+  $('sendLink').disabled = !!state.busy;
+  $('syncNow').disabled = !!state.busy || !signedIn;
+  $('signOut').disabled = !signedIn;
+}
+
+function openAccountDialog() {
+  renderAccount();
+  $('accountDialog').showModal();
+}
+$('accountButton').addEventListener('click', openAccountDialog);
+$('sendLink').addEventListener('click', async () => {
+  if (!syncClient) return;
+  await syncClient.sendMagicLink($('accountEmail').value);
+  renderAccount();
+});
+$('accountEmail').addEventListener('keydown', ev => {
+  if (ev.key === 'Enter') {
+    ev.preventDefault();
+    if (!$('sendLink').disabled) $('sendLink').click();
+  }
+});
+$('syncNow').addEventListener('click', async () => {
+  if (!syncClient) return;
+  await syncClient.syncNow();
+  renderAccount();
+});
+$('signOut').addEventListener('click', () => {
+  if (!syncClient) return;
+  syncClient.signOut();
+  renderAccount();
+  notify('Signed out');
+});
+
 // ---------- Advanced Lab -------------------------------------------------------
 function renderLab() {
   const s = brain.stats();
@@ -769,16 +835,41 @@ function boot() {
       notify('Saved brain could not be loaded: ' + err.message);
     }
   }
+  syncClient = createSyncClient({
+    storage: storage.backend,
+    getSnapshot: () => brain.exportSnapshot(),
+    applySnapshot: (snapshot) => {
+      const restored = Brain.importSnapshot(snapshot);
+      brain = restored;
+      renderChat();
+      syncSettingsControls();
+      const saved = storage.save(brain.snapshot(), { force: true });
+      updateStatus();
+      if (!saved.ok) notify('Loaded cloud state, but local save failed: ' + (saved.error || saved.reason));
+      else notify('Loaded newer cloud state');
+    }
+  });
   renderChat();
   updateStatus();
   $('storageLine').textContent = loaded.ok
     ? 'Loaded saved brain (schema v' + SAVE_VERSION + ').'
     : loaded.reason === 'corrupt' ? 'Saved brain was unreadable; starting fresh.' : 'Starting a fresh brain. Data stays in this browser.';
+  const redirect = syncClient.handleAuthRedirect();
+  renderAccount();
+  if (redirect.ok) {
+    notify('Signed in. Syncing...');
+    syncClient.syncNow().then(() => renderAccount()).catch(() => renderAccount());
+  } else if (!redirect.ok && redirect.message && redirect.reason !== 'no-tokens') {
+    notify(redirect.message);
+  } else if (syncClient.getState().signedIn) {
+    syncClient.syncNow().then(() => renderAccount()).catch(() => renderAccount());
+  }
 }
 
 // Expose a small debug handle for manual inspection in the console.
 window.__pnz = {
   get brain() { return brain; },
+  get sync() { return syncClient; },
   storage, persist, parseGuidance
 };
 

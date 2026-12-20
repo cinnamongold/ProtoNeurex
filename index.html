@@ -13,6 +13,7 @@
   <header class="topbar">
     <div class="brand"><span class="mark" aria-hidden="true"></span><div><h1>Protoneuronz <small>next · phase 1</small></h1><small id="statusLine">starting</small></div></div>
     <div class="bar-actions">
+      <button class="round" id="accountButton" aria-label="Account and sync" title="Account">◌</button>
       <button class="round" id="mapButton" aria-label="Neuron map" title="Neuron map">◉</button>
       <button class="round" id="memoryButton" aria-label="Memory browser" title="Memory">▤</button>
       <button class="round" id="settingsButton" aria-label="Settings" title="Settings">⚙</button>
@@ -123,6 +124,26 @@
     </div>
     <p class="muted" id="storageLine" role="status"></p>
     <div class="group"><button id="openLab" type="button">Advanced Lab ›</button></div>
+  </div>
+</dialog>
+
+<dialog id="accountDialog" class="sheet" aria-label="Account and sync">
+  <div class="sheet-inner">
+    <div class="sheet-title"><h2>Account &amp; sync</h2><button type="button" data-close="accountDialog" aria-label="Close">×</button></div>
+    <p class="muted">Optional sync with your Supabase account. The app works offline and signed out.</p>
+    <p class="muted" id="accountSummary" role="status">Signed out</p>
+    <p class="muted" id="accountInfo" role="status"></p>
+    <div id="accountSignedOut">
+      <label class="field">Email<input id="accountEmail" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com"></label>
+      <div class="row"><button type="button" id="sendLink" class="primary">Send sign-in link</button></div>
+      <p class="muted" id="checkEmailNote" hidden>Check your email. Open the link in this browser tab to finish signing in.</p>
+    </div>
+    <div id="accountSignedIn" hidden>
+      <p id="accountEmailLine"></p>
+      <p class="muted" id="lastSyncLine"></p>
+      <p class="muted" id="syncDirectionLine"></p>
+      <div class="row"><button type="button" id="syncNow" class="primary">Sync now</button><button type="button" id="signOut">Sign out</button></div>
+    </div>
   </div>
 </dialog>
 
