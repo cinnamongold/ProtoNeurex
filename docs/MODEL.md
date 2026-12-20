@@ -1,8 +1,8 @@
 # Model and Learning Notes
 
 This file describes what the brain stores, how a reply is built, and which parts
-changed in the declarative-fact phase. Numbers come from the offline evaluation
-in `docs/EVAL.md` and `docs/eval.phase15.json`.
+changed in the declarative-fact and polarity phases. Numbers come from the
+offline evaluation in `docs/EVAL.md` and `docs/eval.phase17.json`.
 
 ## What the model is
 
@@ -157,6 +157,32 @@ abstains on 108/108 (100.0%) in every split and gives 0 wrong answers.
   held-out majority baseline varies with which answers happen to be in the
   training split.
 
+## Negation and simple tense
+
+When the `negativepolarity` flag is on (default on), the fact layer records a
+polarity with each fact. A statement with `not`, `never` or an `n't` contraction
+is parsed after removing the cue, so `the ball is not red` becomes a negative
+fact about the ball's color with value `red`. Positive lookup reads only
+positive facts. `Brain.teach` refuses a new fact with the same subject key,
+relation and value but the opposite polarity, stores nothing, and returns a
+plain conflict message that names the stored fact. The existing correction
+path can change the fact and keeps revision history.
+
+A negative question goes only to negative-fact lookup. It answers with the
+matching subject when a stored negative fact supports it; otherwise it abstains
+with the normal plain abstention text. A past or future question (`was`, `were`,
+`did`, `will`, or habit `used to`) is rewritten to a present-state question for
+lookup, and the reply is prefixed with `I only know the current state:`. It is
+marked `replyKind: 'present-state-only'` and is not counted as a plain present
+answer. With the flag off, all of these paths are skipped and the earlier
+behaviour is restored.
+
+The fact schema still stores one subject, one relation, one value and one
+polarity. It does **not** model event times, a history of past values, or any
+inference across time. It also does not model general logical negation
+(quantifiers, double negation, nested clauses) or tense forms outside the
+listed simple markers and question shapes.
+
 ## Honest weaknesses and next fixes
 
 1. **Fifteen wording abstentions remain.** Four reordered forms omit the
@@ -165,9 +191,10 @@ abstains on 108/108 (100.0%) in every split and gives 0 wrong answers.
 2. **Short-token typos are conservative.** Tokens under 4 characters need an
    exact match; that prevents different short words from mapping onto each
    other but leaves the short-token misspellings unresolved.
-3. **No negation or multi-fact inference.** The fact schema still has one
-   subject, one relation and one object. Negation, tense and combining facts
-   are not modelled.
+3. **No multi-fact inference or event times.** The fact schema still has one
+   subject, one relation and one object, plus a narrow polarity flag. It has no
+   event times, no inference across time and no combining of facts. Negation
+   and simple tense cover only the narrow patterns described above.
 4. **Wording split has zero spread.** All 120 facts are taught in that split;
    repeated runs produced the same wording counts.
 5. **Small corpus and single-word answers.** Per-relation held-out counts are

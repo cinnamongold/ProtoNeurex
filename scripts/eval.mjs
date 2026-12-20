@@ -8,7 +8,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { Brain } from '../src/brain.js';
+import { Brain, ABSTAIN_TEXT } from '../src/brain.js';
 import { extractFactFromPair } from '../src/facts.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,6 +41,25 @@ export function loadCorpus(path = DEFAULT_CORPUS) {
   }
   const seenIds = new Set();
   const seenQuestions = new Set();
+  if (raw.polarity !== undefined) {
+    if (!raw.polarity || typeof raw.polarity !== 'object') throw new Error('polarity section must be an object');
+    for (const name of ['negation', 'tense']) {
+      const section = raw.polarity[name];
+      if (!section || !Array.isArray(section.teach) || !Array.isArray(section.questions) || !section.questions.length) {
+        throw new Error('polarity ' + name + ' section needs teach and questions arrays');
+      }
+      for (const row of section.teach) {
+        if (!row || typeof row.input !== 'string' || !row.input.trim() || typeof row.replyText !== 'string' || !row.replyText.trim()) {
+          throw new Error('polarity ' + name + ' teach row is incomplete');
+        }
+      }
+      for (const row of section.questions) {
+        if (!row || typeof row.text !== 'string' || !row.text.trim() || typeof row.expected !== 'string' || !row.expected.trim()) {
+          throw new Error('polarity ' + name + ' question is incomplete');
+        }
+      }
+    }
+  }
   for (const fact of raw.facts) {
     if (!fact || typeof fact.id !== 'string' || !fact.id) throw new Error('fact id missing');
     if (seenIds.has(fact.id)) throw new Error('duplicate fact id: ' + fact.id);
@@ -131,6 +150,54 @@ function flagReply(msg, expected) {
   const abstained = !!(msg && msg.kind === 'status' && (msg.abstained || msg.replyKind === 'unsupported-question'));
   const correct = !abstained && isCorrect(reply, expected);
   return { reply, abstained, correct, wrong: !abstained && !correct };
+}
+
+// Small fixed negation and tense checks kept separate from the 120-fact split.
+export function evaluatePolarity(corpus, { seed = 1337, brainSeed = 7 } = {}) {
+  const section = corpus?.polarity;
+  if (!section) return null;
+  const run = (part, mode) => {
+    const brain = new Brain({ seed });
+    const setupFailures = [];
+    for (const row of part.teach) {
+      const res = brain.teach({ input: row.input, replyText: row.replyText, source: 'eval-polarity' });
+      if (!res.ok) setupFailures.push({ id: row.id || null, input: row.input, reason: res.reason || 'setup-failed', message: res.message || null });
+    }
+    const snapshot = JSON.parse(JSON.stringify(brain.snapshot()));
+    const rows = part.questions.map(q => {
+      const b = Brain.fromSave(JSON.parse(JSON.stringify(snapshot)));
+      b.chat = []; b.recentOutputs = [];
+      const msg = b.respond(q.text, { seed: brainSeed });
+      const reply = msg ? String(msg.text ?? '') : '';
+      const abstained = !!(msg && msg.kind === 'status' && (msg.abstained || msg.replyKind === 'unsupported-question'));
+      const expectsAbstain = q.expected === ABSTAIN_TEXT;
+      const correct = expectsAbstain
+        ? (abstained && isCorrect(reply, q.expected))
+        : (!abstained && isCorrect(reply, q.expected));
+      const wrong = !abstained && !correct;
+      const presentStateWording = !!(msg && msg.replyKind === 'present-state-only' && msg.tenseOnly === true && /^I only know the current state:/.test(reply));
+      return {
+        id: q.id || null, text: q.text, kind: q.kind || mode, expected: q.expected, reply,
+        abstained, correct, wrong, replyKind: msg?.replyKind || null,
+        tenseOnly: !!msg?.tenseOnly, presentStateWording,
+        plainPresent: mode === 'tense' ? (!presentStateWording && !abstained) : undefined
+      };
+    });
+    const summary = summarize(rows);
+    return {
+      ...summary,
+      setupFailures,
+      answeredWithPresentState: mode === 'tense' ? rows.filter(r => r.presentStateWording).length : undefined,
+      plainPresentAnswers: mode === 'tense' ? rows.filter(r => r.plainPresent).length : undefined,
+      rows,
+      failures: rows.filter(r => !r.correct)
+    };
+  };
+  return {
+    about: section.about || '',
+    negation: run(section.negation, 'negation'),
+    tense: run(section.tense, 'tense')
+  };
 }
 
 export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 1337, brainSeed = 7, splitSeed = 0, verbose = false } = {}) {
@@ -333,6 +400,7 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     heldOutHedged,
     heldOutAbstention,
     wordingSplit,
+    polarity: evaluatePolarity(corpus, { seed, brainSeed }),
     failures,
     exactTaughtFailures: teachRows.filter(r => !r.brainCorrect),
     sampleHeldOut: rows.slice(0, 12)
@@ -382,6 +450,14 @@ function summarizeMulti(reports, { seeds, testFraction, seed, brainSeed }) {
     add('wordingAll.brain.' + metric, r => r.wordingSplit.heldOut.brain[metric]);
     add('wordingAll.majority.accuracy', r => r.wordingSplit.heldOut.majority.accuracy);
     add('wordingAll.echo.accuracy', r => r.wordingSplit.heldOut.echo.accuracy);
+  }
+  if (reports.every(r => r.polarity)) {
+    add('polarity.negation.accuracy', r => r.polarity.negation.accuracy);
+    add('polarity.negation.wrong', r => r.polarity.negation.wrong);
+    add('polarity.tense.accuracy', r => r.polarity.tense.accuracy);
+    add('polarity.tense.wrong', r => r.polarity.tense.wrong);
+    add('polarity.tense.answeredWithPresentState', r => r.polarity.tense.answeredWithPresentState);
+    add('polarity.tense.plainPresentAnswers', r => r.polarity.tense.plainPresentAnswers);
   }
   for (const kind of ['base', 'paraphrase', 'reordered', 'misspelling']) {
     for (const metric of ['accuracy', 'abstained', 'wrong', 'answered', 'answeredRate']) {
@@ -481,6 +557,17 @@ export function printReport(report) {
       const isRate = name.endsWith('.accuracy') || name.endsWith('.answeredRate');
       const fmt = v => v == null ? 'n/a' : (isRate ? (v * 100).toFixed(1) + '%' : String(+v.toFixed(2)));
       console.log(`  ${name.padEnd(44)} mean ${fmt(s.mean)} spread ${fmt(s.spread)} [${fmt(s.min)}..${fmt(s.max)}]`);
+    }
+  }
+  console.log('');
+  if (report.polarity) {
+    const neg = report.polarity.negation, ten = report.polarity.tense;
+    console.log('NEGATION AND TENSE (separate section, not part of the 120-fact split)');
+    console.log(`  negation  ${neg.correct}/${neg.total} ${pct(neg.accuracy)} | abstained ${neg.abstained} wrong ${neg.wrong} | setup failures ${neg.setupFailures.length}`);
+    console.log(`  tense     ${ten.correct}/${ten.total} ${pct(ten.accuracy)} | abstained ${ten.abstained} wrong ${ten.wrong} | present-state wording ${ten.answeredWithPresentState}/${ten.total} | plain present answers ${ten.plainPresentAnswers}`);
+    for (const part of [neg, ten]) {
+      if (!part.failures.length) continue;
+      for (const f of part.failures.slice(0, 12)) console.log(`    [${f.kind}] ${f.text} => got "${f.reply}" want "${f.expected}"`);
     }
   }
   console.log('');

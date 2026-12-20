@@ -656,8 +656,8 @@ continual history intentionally preserves rollback/regression events.
 
 ## Owner extra — Neuromodulator / chemistry layer
 
-An optional 41st flag, `neurochemistry` (default on), adds a bounded brain-chemistry proxy beyond
-features 01–40. Sources are in `docs/CHEMISTRY_RESEARCH.md` (14 real papers with DOIs); design,
+The final catalog flag, `neurochemistry` (default on), adds a bounded brain-chemistry proxy beyond
+features 01–40 and the negative-polarity flag above. Sources are in `docs/CHEMISTRY_RESEARCH.md` (14 real papers with DOIs); design,
 wiring, parameter table, controls and limits are in `docs/CHEMISTRY.md`. Module: `src/chemistry.js`.
 Real-path wiring: `Brain.teach` (novelty encoding + duplicate confirmation outcome +
 chemistry-modulated neural reward), `Brain.fixAnswer` (failure outcome with NE reset + ACh boost +
@@ -674,8 +674,47 @@ factors; bounded/NaN/long-run checks pass (6,000 mixed updates/tick + 6,000 tick
 baseline). Limits: bounded proxy, hand-set constants, invented fixture, repeated duplicate teaches
 used as confirmations, coarse coverage gate, no continuous time, support counts stored examples
 not truth, no biological/clinical claim. `tests/chemistry.test.mjs` has 8 tests; full `npm test`
-is 456 tests. See `docs/AUDIT.md` for the Phase 11 release audit and the
+is 465 tests. See `docs/AUDIT.md` for the Phase 11 release audit and the
 current hard-to-spot failure audit, with the honest status table.
+
+## Negative polarity and simple tense (flag 41, default on)
+
+`negativepolarity` is its own row in the **Language honesty** group of the
+Features panel. Its live readout shows `on` or `off` and the number of stored
+negative facts. When on, `src/facts.js` strips a negation cue (`not`, `never`,
+`n't` contractions) before parsing a plain statement, keeps the plain value,
+and marks the fact `polarity: 'negative'`. Positive lookup uses only positive
+facts. `Brain.teach` refuses a new fact that has the same subject key, relation
+and value as a stored fact with the opposite polarity. The refusal uses plain
+words, names the existing fact, stores nothing, and leaves the original fact
+unchanged. The existing correction path (`fixAnswer` or a corrected taught
+record) can change the fact and keeps its revision history.
+
+Negative questions are routed only to `lookupNegativeFacts`, which matches
+stored negative facts and answers with the subject. Supported shapes include
+`what is not red?`, `which object is not a tool?`, `which object isn't silver?`
+and `what is not made of glass?`. A negative question with no matching negative
+fact abstains with the normal plain abstention text. A positive question never
+answers from a stored negative fact.
+
+Simple past and future markers in questions (`was`, `were`, `did`, `will`,
+`used to` as a habit marker, not the passive `is used to make`) are rewritten
+to a present-state question for fact lookup. The reply says
+`I only know the current state: <present fact>.`, and carries
+`replyKind: 'present-state-only'` plus `tenseOnly: true`. These questions do not
+abstain and are not counted as plain present answers. The feature-off path
+skips all four behaviours and keeps the earlier code path.
+
+Fixtures live only in `tests/polarity.test.mjs` and the separate `polarity`
+section of `data/eval-corpus.json`; no fixture question appears in `src/`.
+Tests: 8 new polarity/tense tests plus one eval corpus test.
+
+What is **not** modelled: event times (a fact has no start/end/history), any
+inference across time (past causes, future predictions or state changes),
+general logical negation (quantifiers, double negation, De Morgan rules,
+nested clauses), and arbitrary tense prose beyond the listed simple markers and
+question shapes. The separate temporal-knowledge feature reads explicit dates
+only and does not add event times to the fact schema.
 
 ## Honest limitations and what remains weak
 
@@ -683,7 +722,8 @@ current hard-to-spot failure audit, with the honest status table.
   on controlled tests, not general language understanding or open-domain intelligence.
 - Features remain statistical, greedy and bounded: cosine clustering, PPMI neighbour vectors, exact
   tokens, positional skeletons and n-grams; no parser, morphology, semantic role labelling,
-  coreference, negation/polarity or paraphrase robustness beyond fuzzy token similarity.
+  coreference or paraphrase robustness beyond fuzzy token similarity. Negation and simple tense
+  are now handled only by the narrow `negativepolarity` fact-layer rules described above.
 - Thresholds (support floors, 0.5/0.45 cosine, 0.34 context similarity, 0.2 conflict resolution,
   gains, caps) were tuned on invented fixtures; they are documented heuristics, not subject
   knowledge, and larger corpora will need calibration.

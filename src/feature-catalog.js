@@ -1,6 +1,6 @@
 // Single source of truth for the owner-facing Features panel.
 // FEATURE_KEYS in features.js defines the runtime flags; every flag must have
-// exactly one catalog entry here, in one of the seven theme groups.
+// exactly one catalog entry here, in one of the eight theme groups.
 
 export const FEATURE_GROUPS = Object.freeze([
   {
@@ -80,6 +80,13 @@ export const FEATURE_GROUPS = Object.freeze([
     ]
   },
   {
+    id: 'language-honesty',
+    title: 'Language honesty',
+    items: [
+      { key: 'negativepolarity', number: '41', name: 'Negative polarity and tense', description: 'Stores negative statements as negative, refuses conflicts and says when a question is past or future.' }
+    ]
+  },
+  {
     id: 'chemistry',
     title: 'Chemistry',
     items: [
@@ -140,6 +147,10 @@ export function featureReadout(brain, key) {
   if (key === 'subwordInduction') {
     const enabled = !!brain.tokenizer?.auto?.enabled;
     return enabled ? 'auto-merges on' : 'off';
+  }
+  if (key === 'negativepolarity') {
+    const negative = (brain.factEntries || []).filter(f => f.polarity === 'negative').length;
+    return (brain.settings.features.negativepolarity ? 'on' : 'off') + ' · ' + negative + ' negative ' + (negative === 1 ? 'fact' : 'facts');
   }
   if (key === 'neurochemistry') {
     const summary = brain.chemistrySummary();

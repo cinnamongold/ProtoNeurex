@@ -1,9 +1,9 @@
 // Offline evaluation corpus, split and script checks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import {
-  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, hashFactId, DEFAULT_CORPUS
+  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, hashFactId, DEFAULT_CORPUS
 } from '../scripts/eval.mjs';
 
 const toyCorpus = {
@@ -166,6 +166,30 @@ test('multi-split evaluation reports mean, spread, abstentions and per-relation 
   const a = splitFacts(toyCorpus.facts, { testFraction: 0.34, seed: 0 });
   const b = splitFacts(toyCorpus.facts, { testFraction: 0.34, seed: 1 });
   assert.notDeepEqual(a.test.map(f => f.id).sort(), b.test.map(f => f.id).sort(), 'a split seed changes held-out facts');
+});
+
+test('repo corpus has a separate negation and tense section with 20 questions each and no source copies', () => {
+  const corpus = loadCorpus(DEFAULT_CORPUS);
+  assert.ok(corpus.polarity, 'polarity section exists');
+  assert.equal(corpus.polarity.negation.questions.length, 20);
+  assert.equal(corpus.polarity.tense.questions.length, 20);
+  assert.ok(corpus.facts.length === 120, 'original fact split is unchanged');
+  const report = evaluatePolarity(corpus, { seed: 1337, brainSeed: 7 });
+  assert.equal(report.negation.setupFailures.length, 0);
+  assert.equal(report.tense.setupFailures.length, 0);
+  assert.equal(report.negation.total, 20);
+  assert.equal(report.negation.correct, 20);
+  assert.equal(report.negation.wrong, 0);
+  assert.equal(report.negation.abstained, 8, '4 no-match negative questions and 4 positive guards abstain');
+  assert.equal(report.tense.total, 20);
+  assert.equal(report.tense.correct, 20);
+  assert.equal(report.tense.wrong, 0);
+  assert.equal(report.tense.abstained, 0);
+  assert.equal(report.tense.answeredWithPresentState, 20);
+  assert.equal(report.tense.plainPresentAnswers, 0);
+  const src = readFileSync(new URL('../src/facts.js', import.meta.url), 'utf8') + readFileSync(new URL('../src/brain.js', import.meta.url), 'utf8');
+  for (const q of corpus.polarity.negation.questions) assert.equal(src.includes(q.text), false, 'negation question stays out of src: ' + q.text);
+  for (const q of corpus.polarity.tense.questions) assert.equal(src.includes(q.text), false, 'tense question stays out of src: ' + q.text);
 });
 
 test('corpus validator rejects missing files, empty facts and duplicate questions', () => {

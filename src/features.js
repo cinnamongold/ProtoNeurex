@@ -43,6 +43,7 @@ export const FEATURE_KEYS = Object.freeze([
   'selfSupervisedLearning',
   'resourceAwareScheduling',
   'continualEvaluation',
+  'negativepolarity',
   'neurochemistry'
 ]);
 
@@ -87,6 +88,7 @@ export const FEATURE_DEFAULTS = Object.freeze({
   selfSupervisedLearning: true,
   resourceAwareScheduling: true,
   continualEvaluation: true,
+  negativepolarity: true,
   neurochemistry: true
 });
 

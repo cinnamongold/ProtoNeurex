@@ -25,12 +25,23 @@ The `about` field in the JSON states the same origin note. The validator in
 `scripts/eval.mjs` rejects duplicate fact ids, empty answers/questions, unknown
 kinds and duplicate normalized question wordings.
 
+The file also has a separate top-level `polarity` section with **20 negation
+questions** and **20 tense questions**. It is not part of the 120-fact split and
+does not change the 360 original questions. The negation section teaches seven
+statements (six negative facts and one positive guard fact). Twelve questions
+ask about matching negative facts, four ask negative questions with no negative
+support, and four ask positive questions about facts that exist only as
+negative. The tense section teaches five present-state statements and asks four
+past or future forms of each, across `was`, `were`, `did`, `will` and `used to`.
+The questions are general invented sentences written for this section; none is
+copied from the 120 facts or appears in `src/`.
+
 ## Protocol
 
 Run with:
 
 ```sh
-node scripts/eval.mjs --out docs/eval.phase16.json
+node scripts/eval.mjs --out docs/eval.phase17.json
 ```
 
 The eval runs **three fact-level splits**, with split seeds `0`, `1` and `2`
@@ -90,9 +101,10 @@ held-out score.
 ## Results
 
 All numbers below are **mean over three fact-level splits (seeds 0, 1, 2);
-spread is max minus min in percentage points**. `docs/eval.phase16.json` has the
-current per-seed rows and aggregate values after the wording follow-up;
-`docs/eval.phase15.json` keeps the earlier baseline (225/240 wording).
+spread is max minus min in percentage points**. `docs/eval.phase17.json` has the
+current per-seed rows, aggregate values and new `polarity` section;
+`docs/eval.phase16.json` keeps the earlier 120-fact baseline (235/240 wording);
+`docs/eval.phase15.json` keeps the 225/240 baseline before that.
 
 ### Wording held out (new)
 
@@ -136,6 +148,29 @@ abstentions for each relation.
 | Condition | Brain mean (spread) | Majority mean (spread) | Echo |
 |---|---:|---:|---:|
 | Exact taught questions (252 per split) | 252/252 (100.0% ± 0.0) | 16.0/252 (6.3% ± 1.2 pp) | 0/252 (0.0%) |
+
+### Negation and tense (separate section)
+
+These checks use fresh brains taught only the small setup lists in the
+`polarity` section. They are reported outside the 120-fact split.
+
+| Section | Questions | Correct | Abstained | Wrong | Setup failures |
+|---|---:|---:|---:|---:|---:|
+| Negation | 20 | 20/20 (100.0%) | 8 | 0 | 0 |
+| Tense | 20 | 20/20 (100.0%) | 0 | 0 | 0 |
+
+The 8 negation abstentions are the 4 negative questions with no negative fact
+and the 4 positive questions about negative-only facts. The 12 supported
+negative questions return the subject from stored negative facts. No
+conflicting statement or positive question returns a wrong answer.
+
+For tense, **20/20 replies use the present-state wording**
+(`I only know the current state: ...`, `replyKind: 'present-state-only'`,
+`tenseOnly: true`), **0 abstain**, **0 are wrong**, and **0 are counted as plain
+present answers**. The same numbers hold in all three split runs (spread 0).
+Compared with the phase-16 baseline, every 120-fact number is unchanged:
+wording stays 235/240 with 5 abstained and 0 wrong, exact taught 252/252,
+held-out 0/108 with all abstained and 0 wrong, coverage 13/13.
 
 ### Per-relation coverage (primary split, wording held out)
 
@@ -256,7 +291,7 @@ New tests in `tests/generalization.test.mjs` cover every rule with positive
 cases and negative guards: the `suop` tie must abstain, a 2-letter typo must
 not match, a 3-letter substitution must not match, omitted subjects must stay
 abstained, and normal words such as `oven`, `wall` and `glass` must not be
-changed. `docs/eval.phase16.json` is the current output.
+changed. `docs/eval.phase17.json` is the current output.
 
 ## Honest weaknesses
 
@@ -278,8 +313,10 @@ changed. `docs/eval.phase16.json` is the current output.
    vary (for example `time` has 9-18 questions). Wrong answers stay zero in
    every split, but per-relation held-out rates have small denominators.
 5. **Single-fact, single-word scope.** The fact schema still has one subject,
-   one relation and one object. There is no negation, tense, arithmetic from
-   facts, or multi-fact inference.
+   one relation and one object, plus a narrow polarity flag. Negation and
+   simple tense cover only the listed patterns. There are no event times, no
+   inference across time, no arithmetic from facts, and no multi-fact
+   inference.
 6. **Short-token typos are intentionally conservative.** Exact matching for
    2-letter words, no substitution-only matching for 3-letter words, unresolved
    short ties and hard abstention on long ties avoid mapping different short

@@ -1323,5 +1323,321 @@
         { "text": "What is the music teacher calld?", "kind": "misspelling" }
       ]
     }
-  ]
+  ],
+  "polarity": {
+    "about": "Small separate negation and tense checks. These do not change the 120-fact split. Negation checks teach negative statements plus one positive guard fact, then ask negative questions and positive questions about negative-only facts. Tense checks teach present-state statements and ask past or future questions that must state the present state with a clear prefix.",
+    "negation": {
+      "teach": [
+        {
+          "id": "neg-setup-1",
+          "input": "the copper kettle is not silver",
+          "replyText": "noted"
+        },
+        {
+          "id": "neg-setup-2",
+          "input": "the rope ladder is never green",
+          "replyText": "noted"
+        },
+        {
+          "id": "neg-setup-3",
+          "input": "the clay jug is not made of glass",
+          "replyText": "noted"
+        },
+        {
+          "id": "neg-setup-4",
+          "input": "the wooden crate is not round",
+          "replyText": "noted"
+        },
+        {
+          "id": "neg-setup-5",
+          "input": "the small cart is not a tool",
+          "replyText": "noted"
+        },
+        {
+          "id": "neg-setup-6",
+          "input": "the harbor bell is not red",
+          "replyText": "noted"
+        },
+        {
+          "id": "neg-setup-7",
+          "input": "the brass scale is silver",
+          "replyText": "noted"
+        }
+      ],
+      "questions": [
+        {
+          "id": "neg-01",
+          "text": "What is not silver?",
+          "expected": "the copper kettle",
+          "kind": "negative-answer"
+        },
+        {
+          "id": "neg-02",
+          "text": "Which object is not silver?",
+          "expected": "the copper kettle",
+          "kind": "negative-answer"
+        },
+        {
+          "id": "neg-03",
+          "text": "Which object isn't silver?",
+          "expected": "the copper kettle",
+          "kind": "negative-answer"
+        },
+        {
+          "id": "neg-04",
+          "text": "What is never green?",
+          "expected": "the rope ladder",
+          "kind": "negative-answer"
+        },
+        {
+          "id": "neg-05",
+          "text": "Which object is not green?",
+          "expected": "the rope ladder",
+          "kind": "negative-answer"
+        },
+        {
+          "id": "neg-06",
+          "text": "Which object is not made of glass?",
+          "expected": "the clay jug",
+          "kind": "negative-answer"
+        },
+        {
+          "id": "neg-07",
+          "text": "What is not made of glass?",
+          "expected": "the clay jug",
+          "kind": "negative-answer"
+        },
+        {
+          "id": "neg-08",
+          "text": "Which object is not round?",
+          "expected": "the wooden crate",
+          "kind": "negative-answer"
+        },
+        {
+          "id": "neg-09",
+          "text": "What is not a tool?",
+          "expected": "the small cart",
+          "kind": "negative-answer"
+        },
+        {
+          "id": "neg-10",
+          "text": "Which object is not a tool?",
+          "expected": "the small cart",
+          "kind": "negative-answer"
+        },
+        {
+          "id": "neg-11",
+          "text": "Which object isn't a tool?",
+          "expected": "the small cart",
+          "kind": "negative-answer"
+        },
+        {
+          "id": "neg-12",
+          "text": "What is not red?",
+          "expected": "the harbor bell",
+          "kind": "negative-answer"
+        },
+        {
+          "id": "neg-13",
+          "text": "What is not blue?",
+          "expected": "I do not know that yet. Please teach me.",
+          "kind": "negative-abstain"
+        },
+        {
+          "id": "neg-14",
+          "text": "Which object is not made of wood?",
+          "expected": "I do not know that yet. Please teach me.",
+          "kind": "negative-abstain"
+        },
+        {
+          "id": "neg-15",
+          "text": "What is not square?",
+          "expected": "I do not know that yet. Please teach me.",
+          "kind": "negative-abstain"
+        },
+        {
+          "id": "neg-16",
+          "text": "Which object is not a vehicle?",
+          "expected": "I do not know that yet. Please teach me.",
+          "kind": "negative-abstain"
+        },
+        {
+          "id": "neg-17",
+          "text": "What color is the copper kettle?",
+          "expected": "I do not know that yet. Please teach me.",
+          "kind": "positive-guard"
+        },
+        {
+          "id": "neg-18",
+          "text": "What is the clay jug made of?",
+          "expected": "I do not know that yet. Please teach me.",
+          "kind": "positive-guard"
+        },
+        {
+          "id": "neg-19",
+          "text": "What shape is the wooden crate?",
+          "expected": "I do not know that yet. Please teach me.",
+          "kind": "positive-guard"
+        },
+        {
+          "id": "neg-20",
+          "text": "What color is the harbor bell?",
+          "expected": "I do not know that yet. Please teach me.",
+          "kind": "positive-guard"
+        }
+      ]
+    },
+    "tense": {
+      "teach": [
+        {
+          "id": "tense-setup-1",
+          "input": "the copper kettle is silver",
+          "replyText": "noted"
+        },
+        {
+          "id": "tense-setup-2",
+          "input": "the garden gate is made of wood",
+          "replyText": "noted"
+        },
+        {
+          "id": "tense-setup-3",
+          "input": "the paper lantern is round",
+          "replyText": "noted"
+        },
+        {
+          "id": "tense-setup-4",
+          "input": "the blue scarf is soft",
+          "replyText": "noted"
+        },
+        {
+          "id": "tense-setup-5",
+          "input": "the stone bridge stands in the old park",
+          "replyText": "noted"
+        }
+      ],
+      "questions": [
+        {
+          "id": "tense-01",
+          "text": "What was the color of the copper kettle?",
+          "kind": "tense",
+          "expected": "I only know the current state: the copper kettle is silver."
+        },
+        {
+          "id": "tense-02",
+          "text": "Which color did the copper kettle have?",
+          "kind": "tense",
+          "expected": "I only know the current state: the copper kettle is silver."
+        },
+        {
+          "id": "tense-03",
+          "text": "What color did the copper kettle used to have?",
+          "kind": "tense",
+          "expected": "I only know the current state: the copper kettle is silver."
+        },
+        {
+          "id": "tense-04",
+          "text": "What will the color of the copper kettle be?",
+          "kind": "tense",
+          "expected": "I only know the current state: the copper kettle is silver."
+        },
+        {
+          "id": "tense-05",
+          "text": "What was the garden gate made of?",
+          "kind": "tense",
+          "expected": "I only know the current state: the garden gate is made of wood."
+        },
+        {
+          "id": "tense-06",
+          "text": "Which material was the garden gate made from?",
+          "kind": "tense",
+          "expected": "I only know the current state: the garden gate is made of wood."
+        },
+        {
+          "id": "tense-07",
+          "text": "What will the garden gate be made of?",
+          "kind": "tense",
+          "expected": "I only know the current state: the garden gate is made of wood."
+        },
+        {
+          "id": "tense-08",
+          "text": "Which material will the garden gate be made from?",
+          "kind": "tense",
+          "expected": "I only know the current state: the garden gate is made of wood."
+        },
+        {
+          "id": "tense-09",
+          "text": "What shape was the paper lantern?",
+          "kind": "tense",
+          "expected": "I only know the current state: the paper lantern is round."
+        },
+        {
+          "id": "tense-10",
+          "text": "What shape did the paper lantern have?",
+          "kind": "tense",
+          "expected": "I only know the current state: the paper lantern is round."
+        },
+        {
+          "id": "tense-11",
+          "text": "Which shape will the paper lantern have?",
+          "kind": "tense",
+          "expected": "I only know the current state: the paper lantern is round."
+        },
+        {
+          "id": "tense-12",
+          "text": "What shape did the paper lantern used to have?",
+          "kind": "tense",
+          "expected": "I only know the current state: the paper lantern is round."
+        },
+        {
+          "id": "tense-13",
+          "text": "What was the blue scarf like?",
+          "kind": "tense",
+          "expected": "I only know the current state: the blue scarf is soft."
+        },
+        {
+          "id": "tense-14",
+          "text": "How did the blue scarf feel?",
+          "kind": "tense",
+          "expected": "I only know the current state: the blue scarf is soft."
+        },
+        {
+          "id": "tense-15",
+          "text": "What will the blue scarf be like?",
+          "kind": "tense",
+          "expected": "I only know the current state: the blue scarf is soft."
+        },
+        {
+          "id": "tense-16",
+          "text": "What condition did the blue scarf stay in?",
+          "kind": "tense",
+          "expected": "I only know the current state: the blue scarf is soft."
+        },
+        {
+          "id": "tense-17",
+          "text": "Where was the stone bridge?",
+          "kind": "tense",
+          "expected": "I only know the current state: the stone bridge is in the old park."
+        },
+        {
+          "id": "tense-18",
+          "text": "Where was the stone bridge located?",
+          "kind": "tense",
+          "expected": "I only know the current state: the stone bridge is in the old park."
+        },
+        {
+          "id": "tense-19",
+          "text": "Where will the stone bridge be?",
+          "kind": "tense",
+          "expected": "I only know the current state: the stone bridge is in the old park."
+        },
+        {
+          "id": "tense-20",
+          "text": "Where will the stone bridge be located?",
+          "kind": "tense",
+          "expected": "I only know the current state: the stone bridge is in the old park."
+        }
+      ]
+    }
+  }
+
 }

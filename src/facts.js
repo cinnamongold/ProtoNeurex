@@ -35,6 +35,107 @@ const SHAPE_WORDS = new Set([
 ]);
 
 const DIRECTION_RE = /^(north|south|east|west|northeast|northwest|southeast|southwest)\b/i;
+const GENERIC_OBJECT_NOUNS = new Set(['object', 'objects', 'thing', 'things', 'item', 'items', 'one', 'ones', 'entity', 'entities']);
+
+// Normalize common negative contractions so one cue check covers "isn't",
+// "doesn't" and the plain "is not" spelling.
+function normalizeNegationText(text) {
+  const map = {
+    "isn't": 'is not', "aren't": 'are not', "wasn't": 'was not', "weren't": 'were not',
+    "doesn't": 'does not', "don't": 'do not', "didn't": 'did not', "can't": 'can not',
+    'cannot': 'can not', "won't": 'will not', "wouldn't": 'would not', "shouldn't": 'should not',
+    "couldn't": 'could not', "hasn't": 'has not', "haven't": 'have not', "hadn't": 'had not'
+  };
+  return String(text ?? '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b(?:isn't|aren't|wasn't|weren't|doesn't|don't|didn't|can't|cannot|won't|wouldn't|shouldn't|couldn't|hasn't|haven't|hadn't)\b/gi, m => map[m.toLowerCase()] || m);
+}
+
+export function hasNegationCue(text) {
+  const t = normalizeNegationText(text);
+  return /\b(?:not|never)\b/i.test(t);
+}
+
+// Remove a negation cue and its auxiliary so the existing positive statement
+// and question patterns can extract the underlying subject, relation and value.
+export function stripNegationCue(text) {
+  let t = normalizeNegationText(text);
+  t = t.replace(/\b(is|are|was|were|be|been|being|do|does|did|can|could|would|should|will|has|have|had)\s+(?:not|never)\b/gi, '$1');
+  t = t.replace(/\b(?:not|never)\b\s*/gi, '');
+  return surface(t);
+}
+
+export function factPolarity(fact) {
+  return fact && fact.polarity === 'negative' ? 'negative' : 'positive';
+}
+
+// Detect the simple past/future markers the fact layer does not model. The
+// passive phrase "is used to make" is not a past-habit marker.
+const USED_TO_HABIT_RE = /(?<!\b(?:is|are|was|were|be|been|being|get|gets|got)\s)\bused to\b/i;
+
+export function detectQuestionTense(text) {
+  const raw = surface(text);
+  if (!raw || !isQuestionLike(raw)) return null;
+  const t = normalizeNegationText(raw);
+  if (/\bwas\b|\bwere\b/i.test(t)) return 'past';
+  if (/\bdid\b/i.test(t) || USED_TO_HABIT_RE.test(t)) return 'past';
+  if (/\bwill\b/i.test(t)) return 'future';
+  return null;
+}
+
+// Rewrite a simple past/future question into its present-state equivalent so
+// the same fact lookup can find the one stored present state.
+export function toPresentQuestion(text) {
+  let s = surface(text);
+  s = s.replace(/^(what|which)\s+will\s+(.+?)\s+be(\?*)$/i, '$1 is $2$3');
+  s = s.replace(/^(what|which)\s+(.+?)\s+will\s+(.+?)\s+be(\?*)$/i, '$1 $2 is $3$4');
+  s = s.replace(/^(.*?)\bwill\s+(.+?)\s+be\s+((?:made|built)\s+(?:of|from|out of)|like|located|kept|found|situated)(\?*)$/i, '$1is $2 $3$4');
+  s = s.replace(/\bused to\b/gi, ' ');
+  s = s.replace(/\bwas\b/gi, 'is').replace(/\bwere\b/gi, 'are');
+  s = s.replace(/\bwill\b/gi, 'does');
+  s = s.replace(/\bdid\b/gi, 'does');
+  s = s.replace(/\s+/g, ' ').trim();
+  return surface(s);
+}
+
+// One plain present-state clause for a stored fact. Polarity is kept, so a
+// negative fact is still stated as negative.
+function factClause(fact) {
+  const s = surface(fact.subject);
+  const o = surface(fact.object);
+  const neg = factPolarity(fact) === 'negative';
+  switch (fact.relation) {
+    case 'material': return neg ? s + ' is not made of ' + o : s + ' is made of ' + o;
+    case 'capital': return neg ? 'the capital of ' + s + ' is not ' + o : 'the capital of ' + s + ' is ' + o;
+    case 'name': return neg ? s + ' is not called ' + o : s + ' is called ' + o;
+    case 'owner': return neg ? s + ' does not belong to ' + o : s + ' belongs to ' + o;
+    case 'location': {
+      const direction = DIRECTION_RE.test(o);
+      if (neg) return s + ' is not ' + (direction ? o : 'in ' + o);
+      return s + ' is ' + (direction ? o : 'in ' + o);
+    }
+    case 'quantity': return neg ? s + ' does not have ' + o : s + ' has ' + o;
+    case 'origin': return neg ? s + ' does not come from ' + o : s + ' comes from ' + o;
+    case 'topic': return neg ? s + ' is not about ' + o : s + ' is about ' + o;
+    default: return neg ? s + ' is not ' + o : s + ' is ' + o;
+  }
+}
+
+export function factStatement(fact) {
+  const clause = factClause(fact);
+  return clause.charAt(0).toUpperCase() + clause.slice(1) + '.';
+}
+
+export function presentStateReply(fact) {
+  const clause = factClause(fact);
+  return 'I only know the current state: ' + clause.charAt(0).toLowerCase() + clause.slice(1) + '.';
+}
+
+export function factConflictMessage(existing) {
+  return 'That conflicts with what I know. ' + factStatement(existing) + ' Teach it again with a correction if you want to change it.';
+}
 
 const NUMBER_WORD_RE = /^(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred|many|few|several)\b/i;
 const TIME_PERIOD_WORDS = ['season', 'month', 'day', 'year', 'time', 'hour', 'part of the day', 'morning', 'evening', 'night', 'noon'];
@@ -265,7 +366,7 @@ export function entityKey(text) {
   return [...new Set(subjectTokens(text))].sort().join(' ');
 }
 
-function makeFact(subject, relation, object, wording, kind) {
+function makeFact(subject, relation, object, wording, kind, polarity = 'positive') {
   const s = surface(subject);
   const o = surface(object);
   if (!s || !o || !relation) return null;
@@ -276,15 +377,19 @@ function makeFact(subject, relation, object, wording, kind) {
     object: o,
     wording: surface(wording),
     kind,
+    ...(polarity === 'negative' ? { polarity: 'negative' } : {}),
     subjectKey: entityKey(s)
   };
 }
 
-function factFromStatement(text) {
+function factFromStatement(text, { negativePolarity = true } = {}) {
   const w = surface(text);
   if (!w) return null;
   if (/\?\s*$/.test(String(text || '').trim())) return null;
   if (/^(?:what|which|where|when|who|whom|whose|why|how|is|are|was|were|do|does|did|could|would|should|will|has|have)\b/i.test(w)) return null;
+  const negated = negativePolarity && hasNegationCue(w);
+  const core = negated ? stripNegationCue(w) : w;
+  if (!core) return null;
   const rules = [
     [/^(?:the )?capital(?: city)? of (.+?) is (.+)$/i, m => makeFact(m[1], 'capital', m[2], w, 'statement')],
     [/^(.+?)'s capital(?: city)? is (.+)$/i, m => makeFact(m[1], 'capital', m[2], w, 'statement')],
@@ -322,18 +427,22 @@ function factFromStatement(text) {
     }]
   ];
   for (const [re, build] of rules) {
-    const m = re.exec(w);
-    if (m) return build(m);
+    const m = re.exec(core);
+    if (m) {
+      const fact = build(m);
+      if (fact && negated) fact.polarity = 'negative';
+      return fact;
+    }
   }
   return null;
 }
 
 // Extract a typed fact from a plain statement such as "the capital of X is Y".
-export function extractFactFromStatement(text) {
+export function extractFactFromStatement(text, options = {}) {
   if (/\?\s*$/.test(String(text || '').trim())) return null;
   const w = surface(text);
   if (!w) return null;
-  const fact = factFromStatement(w);
+  const fact = factFromStatement(w, options);
   return fact && FACT_RELATIONS.includes(fact.relation) ? fact : null;
 }
 
@@ -552,39 +661,110 @@ export function extractQuestionQueries(text) {
   return out;
 }
 
+// Parse a question that asks about a negative fact, such as "what is not
+// red?" or "which object is not a tool?". It returns the underlying relation,
+// excluded value and optional subject constraint; the answer is the subject.
+export function parseNegativeQuestion(text) {
+  const raw = surface(text);
+  if (!raw || !isQuestionLike(raw) || !hasNegationCue(raw)) return null;
+  const core = normalizeNegationText(raw)
+    .replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:tell\s+me|say)|do\s+you\s+know|tell\s+me)\s+/i, '')
+    .trim();
+  let m;
+  if ((m = /^(?:what|which)(?: ([a-z]+))? (?:is|are) (?:not|never) (?:made|built) (?:of|from|out of) (.+?)\??$/i.exec(core))) {
+    const noun = lower(m[1] || '');
+    return { relation: 'material', object: surface(m[2]), subjectConstraint: GENERIC_OBJECT_NOUNS.has(noun) ? null : noun, pattern: 'negative-material' };
+  }
+  if ((m = /^(?:what|which)(?: ([a-z]+))? (?:is|are) (?:not|never) (.+?)\??$/i.exec(core))) {
+    const noun = lower(m[1] || '');
+    const pred = surface(m[2]);
+    const tokens = contentTokens(pred);
+    const last = tokens[tokens.length - 1] || '';
+    const relation = COLOR_WORDS.has(last) ? 'color' : (MATERIAL_WORDS.has(last) ? 'material' : (SHAPE_WORDS.has(last) ? 'shape' : 'property'));
+    return { relation, object: pred, subjectConstraint: GENERIC_OBJECT_NOUNS.has(noun) ? null : noun, pattern: 'negative-predicate' };
+  }
+  return null;
+}
+
+function sameFactObject(a, b) {
+  const x = contentTokens(a).join(' '), y = contentTokens(b).join(' ');
+  return x && y ? x === y : lower(a) === lower(b);
+}
+
+// Look up stored negative facts that support a negative question. Only facts
+// explicitly recorded with negative polarity can match.
+export function lookupNegativeFacts(facts, text) {
+  const query = parseNegativeQuestion(text);
+  if (!query) return { query: null, matches: [] };
+  const constraintTokens = query.subjectConstraint ? contentTokens(query.subjectConstraint) : [];
+  const matches = (facts || []).filter(f => {
+    if (!f || factPolarity(f) !== 'negative') return false;
+    if (f.relation !== query.relation || !sameFactObject(f.object, query.object)) return false;
+    if (constraintTokens.length) {
+      const subject = new Set(contentTokens(f.subject));
+      if (!constraintTokens.every(t => subject.has(t))) return false;
+    }
+    return true;
+  });
+  return { query, matches };
+}
+
 // Extract a typed fact from a taught question/answer pair. The question supplies
 // the relation and subject; the taught reply supplies the object. This is the
 // main path for ordinary question/answer teaching.
-export function extractFactFromQuestion(text, answer) {
-  const ans = surface(answer);
+export function extractFactFromQuestion(text, answer, options = {}) {
+  const negativePolarity = options.negativePolarity !== false;
+  let ans = surface(answer);
+  if (!ans) return null;
+  const negativeQuery = negativePolarity ? parseNegativeQuestion(text) : null;
+  if (negativeQuery) {
+    const statement = extractFactFromStatement(ans, options);
+    if (statement) return statement;
+    return makeFact(ans, negativeQuery.relation, negativeQuery.object, text, 'question', 'negative');
+  }
+  const quotedNegation = negativePolarity && hasNegationCue(ans);
+  const answerPolarity = quotedNegation ? 'negative' : 'positive';
+  if (quotedNegation) ans = stripNegationCue(ans);
   if (!ans) return null;
   const queries = extractQuestionQueries(text);
   if (!queries.length) return null;
   const q = queries[0];
-  return makeFact(q.subject, q.relation, ans, text, 'question');
+  return makeFact(q.subject, q.relation, ans, text, 'question', answerPolarity);
 }
 
 // Extract a typed fact from any taught pair. Statements are parsed directly
 // (the stated object wins); otherwise the question wording supplies the
 // subject/relation and the reply supplies the object.
-export function extractFactFromPair(input, replyText) {
-  const statement = extractFactFromStatement(input);
+export function extractFactFromPair(input, replyText, options = {}) {
+  const statement = extractFactFromStatement(input, options);
   if (statement) {
+    // A correction that supplies a full statement can replace an original
+    // negative statement (the correction path for a polarity conflict).
+    if (options.negativePolarity !== false && statement.polarity === 'negative') {
+      const correctedStatement = extractFactFromStatement(replyText, options);
+      if (correctedStatement) return correctedStatement;
+    }
     const ans = surface(replyText);
     if (ans && statement.relation === 'property' && lower(statement.object) !== lower(ans) && lower(statement.object).endsWith(' ' + lower(ans))) {
       return { ...statement, object: ans };
     }
     return statement;
   }
-  return extractFactFromQuestion(input, replyText);
+  // A correction to a negative question can be given as a full statement
+  // ("the ball is red"); prefer that explicit corrected fact.
+  if (options.negativePolarity !== false && hasNegationCue(input) && isQuestionLike(input)) {
+    const correctedStatement = extractFactFromStatement(replyText, options);
+    if (correctedStatement) return correctedStatement;
+  }
+  return extractFactFromQuestion(input, replyText, options);
 }
 
-export function collectFacts(recordsOrStore) {
+export function collectFacts(recordsOrStore, options = {}) {
   const records = Array.isArray(recordsOrStore) ? recordsOrStore : (recordsOrStore?.all ? recordsOrStore.all() : []);
   const out = [];
   for (const rec of records) {
     if (!rec || rec.kind === 'equivalence' || rec.withdrawn) continue;
-    const fact = rec.fact || extractFactFromPair(rec.input, rec.reply);
+    const fact = rec.fact || extractFactFromPair(rec.input, rec.reply, options);
     if (!fact || !fact.subject || !fact.relation || !fact.object) continue;
     out.push({
       recordId: rec.id,
@@ -593,6 +773,7 @@ export function collectFacts(recordsOrStore) {
       object: fact.object,
       wording: fact.wording || rec.input,
       kind: fact.kind || 'statement',
+      ...(factPolarity(fact) === 'negative' ? { polarity: 'negative' } : {}),
       subjectKey: fact.subjectKey || entityKey(fact.subject),
       support: Math.max(1, Number(rec.support) || 1),
       source: rec.provenance?.origin || 'teach'
@@ -655,13 +836,16 @@ function resolveQueryToken(token, vocab) {
 // subject agreement; multiple matches with the same subject are kept so the
 // generator can use its normal candidate selection and confidence path.
 // Different subjects that tie are ambiguous and abstain.
-export function lookupFacts(facts, text) {
+export function lookupFacts(facts, text, { polarity = null } = {}) {
+  // A negative question is never treated as its positive form; callers use
+  // lookupNegativeFacts to answer from stored negative facts instead.
+  if (hasNegationCue(text)) return [];
   const queries = extractQuestionQueries(text);
   if (!queries.length) return [];
   const matches = [];
   const seen = new Set();
   for (const query of queries) {
-    const sameRel = (facts || []).filter(f => f && f.relation === query.relation);
+    const sameRel = (facts || []).filter(f => f && f.relation === query.relation && (polarity === null || factPolarity(f) === polarity));
     if (!sameRel.length) continue;
     const vocab = new Set();
     for (const fact of sameRel) for (const t of contentTokens(fact.subject)) vocab.add(t);

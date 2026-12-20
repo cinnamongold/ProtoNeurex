@@ -43,7 +43,11 @@ import {
   CHEMISTRY_BOUNDS, emptyChemistryState, restoreChemistryState, chemistryObserveExample, chemistryOutcomeUpdate,
   chemistryTick, chemistryNeuralReward, summarizeChemistry
 } from './chemistry.js';
-import { collectFacts, lookupFacts, extractQuestionQueries, isQuestionLike, contentTokens } from './facts.js';
+import {
+  collectFacts, lookupFacts, extractQuestionQueries, isQuestionLike, contentTokens,
+  extractFactFromPair, factPolarity, factConflictMessage, lookupNegativeFacts,
+  hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply
+} from './facts.js';
 
 const MAX_CHAT = 150;
 const MAX_RECENT = 12;
@@ -2161,7 +2165,7 @@ export class Brain {
   rebuild() {
     this.language.setFeatures(this.settings.features);
     this.language.rebuild(this.store);
-    this.factEntries = collectFacts(this.store);
+    this.factEntries = collectFacts(this.store, { negativePolarity: !!this.settings.features.negativepolarity });
     if (this.tokenizer && typeof this.tokenizer.setAutoSubwords === 'function') {
       this.tokenizer.setAutoSubwords(!!this.settings.features.subwordInduction);
     }
@@ -2211,9 +2215,12 @@ export class Brain {
   // fact match or an exact taught pair counts as support. An unparsed question,
   // or a parsed question whose relation has no stored fact support, abstains
   // instead of guessing from a nearby wording or a composed sentence.
-  _questionSupport(raw, result, factMatches) {
+  _questionSupport(raw, result, factMatches, { negativeQuestion = false } = {}) {
     const queries = extractQuestionQueries(raw);
     if (!isQuestionLike(raw)) return { abstain: false, reason: 'not-question', support: 'dialogue', queries };
+    if (negativeQuestion && !(Array.isArray(factMatches) && factMatches.length)) {
+      return { abstain: true, reason: 'negative-question-no-negative-fact', support: null, queries };
+    }
     if (!result || result.status === 'insufficient-language') {
       return { abstain: false, reason: 'no-language-yet', support: 'dialogue', queries };
     }
@@ -2287,9 +2294,36 @@ export class Brain {
     return { mode, trained: true, ...this.neural.learnSequence(promptIds, replyIds, { rewardValue: reward, negativeIds }) };
   }
 
+  // Find a stored fact about the same subject, relation and value with the
+  // opposite polarity. Such a pair cannot both be true.
+  _findFactConflict(candidate) {
+    if (!candidate) return null;
+    const objectKey = contentTokens(candidate.object).join(' ').toLowerCase() || String(candidate.object || '').trim().toLowerCase();
+    return (this.factEntries || []).find(f => {
+      if (!f || f.subjectKey !== candidate.subjectKey || f.relation !== candidate.relation) return false;
+      if (factPolarity(f) === factPolarity(candidate)) return false;
+      const storedKey = contentTokens(f.object).join(' ').toLowerCase() || String(f.object || '').trim().toLowerCase();
+      return storedKey === objectKey;
+    }) || null;
+  }
+
   // Learn one taught experience (Teach panel, seeds, teach: command).
   teach({ input, replyText, context = '', source = 'teach', now = this._now() }) {
-    const res = this.store.teach({ input, replyText, context, source, now });
+    const negativePolarity = !!this.settings.features.negativepolarity;
+    if (negativePolarity) {
+      const parsed = parseGuidance(replyText);
+      const dialogue = parsed.dialogue.trim();
+      const candidate = dialogue && input ? extractFactFromPair(input, dialogue, { negativePolarity: true }) : null;
+      const conflict = candidate ? this._findFactConflict(candidate) : null;
+      if (conflict) {
+        return {
+          ok: false, reason: 'fact-conflict',
+          message: factConflictMessage(conflict),
+          conflict: { existing: { ...conflict }, incoming: { ...candidate } }
+        };
+      }
+    }
+    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity });
     if (!res.ok) return res;
     const chemistryOn = !!this.settings.features.neurochemistry;
     const chemistryNovelty = chemistryOn ? this._chemistryNoveltyShare(input) : 0;
@@ -2302,7 +2336,7 @@ export class Brain {
     // existing record's weight, so that case rebuilds from the store.
     if (!res.deduped) this.language.appendExperience(res.record);
     else this.rebuild();
-    this.factEntries = collectFacts(this.store);
+    this.factEntries = collectFacts(this.store, { negativePolarity });
     let chemistryEncoding = null, chemistryOutcome = null;
     if (chemistryOn) {
       chemistryEncoding = this._applyChemistryEncoding({ novelty: chemistryNovelty, source: res.deduped ? 'confirmation' : 'teach', turn: this.seq, at: now });
@@ -2529,9 +2563,10 @@ export class Brain {
     if (teachCmd) {
       const res = this.teach({ input: teachCmd[1].trim(), replyText: teachCmd[2], source: 'teach-command', now });
       if (!res.ok) {
-        const message = res.reason === 'guidance-only'
-          ? 'Guidance lines were kept separate, but no dialogue target was given.'
-          : 'Nothing was learned: the example was empty or storage is full.';
+        const message = res.reason === 'fact-conflict' ? res.message
+          : res.reason === 'guidance-only'
+            ? 'Guidance lines were kept separate, but no dialogue target was given.'
+            : 'Nothing was learned: the example was empty or storage is full.';
         return this._reply({ kind: 'status', text: message, at: now, replyKind: res.reason || 'empty' });
       }
       return this._reply({
@@ -2559,7 +2594,45 @@ export class Brain {
     const schedulerPlan = this._planInference();
     const buildStart = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
     const chemistryTurn = this._tickChemistry({ turn: this.seq, at: now });
-    const factMatches = this._filterFactMatches(raw, lookupFacts(this.factEntries, raw));
+    const polarityOn = !!this.settings.features.negativepolarity;
+    const tenseKind = polarityOn ? detectQuestionTense(raw) : null;
+    const queryText = tenseKind ? toPresentQuestion(raw) : raw;
+    const negativeQuestion = polarityOn && isQuestionLike(queryText) && hasNegationCue(queryText);
+    let factMatches = [];
+    if (negativeQuestion) {
+      const negative = lookupNegativeFacts(this.factEntries, queryText);
+      const matches = negative.matches || [];
+      if (matches.length) {
+        const subjects = [...new Set(matches.map(m => m.subject))];
+        const answer = subjects.length === 1 ? subjects[0]
+          : subjects.slice(0, -1).join(', ') + ' and ' + subjects[subjects.length - 1];
+        const first = matches[0];
+        factMatches = [{
+          ...first, object: answer, score: 1,
+          querySubject: first.subject,
+          queryTokens: [...new Set(contentTokens(first.subject))],
+          queryPattern: negative.query?.pattern || 'negative-question',
+          negativeQuery: true, sourceFact: first
+        }];
+      }
+    } else {
+      const factPool = polarityOn
+        ? (this.factEntries || []).filter(f => factPolarity(f) === 'positive')
+        : (this.factEntries || []);
+      factMatches = this._filterFactMatches(queryText, lookupFacts(factPool, queryText));
+    }
+    if (tenseKind && !factMatches.length && !negativeQuestion) {
+      const text = 'I only know the current state, and I do not know that yet. Please teach me.';
+      const message = this._reply({
+        kind: 'status', text, at: now, replyKind: 'present-state-only',
+        tenseOnly: true, tense: tenseKind, abstained: false
+      });
+      this.lastDiagnostics = {
+        turn: this.seq, seed: useSeed, status: 'status', statusText: text,
+        candidates: [], facts: this.factSummary(), factMatches: [], tense: tenseKind
+      };
+      return message;
+    }
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
@@ -2573,7 +2646,7 @@ export class Brain {
       }
     });
     const buildMs = Math.max(0, ((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now()) - buildStart);
-    const questionSupport = this._questionSupport(raw, result, factMatches);
+    const questionSupport = this._questionSupport(raw, result, factMatches, { negativeQuestion });
     if (questionSupport.abstain) {
       const message = this._reply({
         kind: 'status', text: ABSTAIN_TEXT, at: now, replyKind: 'unsupported-question',
@@ -2602,9 +2675,11 @@ export class Brain {
     if (inquiryAsked) this._recordInquiryAsked(inquiry, { inputKey: this._calibrationKey(raw), turn: this.seq, at: now });
     const inquiryAnswered = !!(resolvedInquiry?.outcome === 'resolved' && resolvedInquiry.selectedOption);
     const hedgedReply = !inquiryAsked && !inquiryAnswered && !!(calibration?.hedged && result.hedgeText);
-    const displayedText = result.status === 'ok' && result.chosen
+    let displayedText = result.status === 'ok' && result.chosen
       ? (inquiryAsked ? inquiry.question : (inquiryAnswered ? resolvedInquiry.selectedOption : (hedgedReply ? result.hedgeText : result.chosen.text)))
       : '';
+    const tenseOnly = !!(tenseKind && factMatches.length);
+    if (tenseOnly) displayedText = presentStateReply(factMatches[0].sourceFact || factMatches[0]);
     const outcomePrediction = this.language.outcomeProfile
       ? (result.status === 'ok' && result.chosen
         ? this.language.outcomeProfile(raw, displayedText)
@@ -2758,6 +2833,8 @@ export class Brain {
     if (!hedgedReply && !inquiryAsked && !inquiryAnswered) {
       if (chosen.experienceIds.length === 1 && (chosen.kind === 'reuse' || chosen.kind === 'analogy')) {
         experienceId = chosen.experienceIds[0];
+      } else if (chosen.factMatch && factMatches[0]?.negativeQuery && factMatches[0].recordId) {
+        experienceId = factMatches[0].recordId;
       } else if (chosen.verbatim) {
         const match = this.language.docs.find(d => signature(d.rec.reply) === signature(chosen.text));
         if (match) experienceId = match.id;
@@ -2767,7 +2844,8 @@ export class Brain {
     // A generated reply is a hypothesis, not evidence: it is recorded in a
     // transient list and never added to the store, support counts or learning.
     this.selfGeneratedTurns = (this.selfGeneratedTurns || 0) + 1;
-    const replySubtype = inquiryAsked ? 'inquiry' : (inquiryAnswered ? 'inquiry-resolution' : (hedgedReply ? 'hedged' : chosen.kind));
+    const replySubtype = tenseOnly ? 'present-state-only'
+      : (inquiryAsked ? 'inquiry' : (inquiryAnswered ? 'inquiry-resolution' : (hedgedReply ? 'hedged' : chosen.kind)));
     this.hypotheses.push({ text: displayedText, kind: replySubtype, seed: useSeed, at: now });
     while (this.hypotheses.length > 24) this.hypotheses.shift();
     const answeredCand = inquiryAnswered ? (result.candidates || []).find(c => c.text === resolvedInquiry.selectedOption) : null;
@@ -2775,6 +2853,7 @@ export class Brain {
     const reply = this._reply({
       kind: 'generated', subtype: replySubtype, text: displayedText, at: now, replyKind: replySubtype,
       experienceId, provenance, seed: useSeed,
+      ...(tenseOnly ? { tenseOnly: true, tense: tenseKind } : {}),
       hedged: hedgedReply,
       metacognition: result.metacognition ? {
         mode: result.metacognition.mode, active: !!result.metacognition.active,
@@ -2922,7 +3001,8 @@ export class Brain {
       scopeAfter: !!scopeToPrevious && !!priorUser,
       prevText: priorUser,
       tokenize: t => this.language.tokensWithOffsets(t),
-      now
+      now,
+      negativePolarity: !!this.settings.features.negativepolarity
     });
     if (!res.ok) return res;
     if (!res.changed) return { ok: true, changed: false, record: res.record };
