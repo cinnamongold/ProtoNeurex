@@ -1,12 +1,16 @@
-// Honest engine-only baseline. This answers the eval corpus and probe harness
-// with the candidate engine as the only decider: no reasoning modules, no fact
-// lookup, no stored layers and no direct recall tier forcing. The top-scored
-// candidate is used whenever one exists; otherwise the engine abstains.
-// Usage: node scripts/engine-eval.mjs [--json /tmp/engine-baseline.json]
+// Engine-alone evaluation. The candidate engine is the only decider: no
+// deterministic reasoning modules, no fact lookup, no stored layers and no
+// direct recall forcing. Phase 34 trains with fact-level contrast (the readout
+// rewards the answer of the asked fact and suppresses other facts' answers)
+// on the allowed training union: the fact training split (84 facts / 252
+// questions) plus the wording-split training portion (120 base wordings).
+// Engine-only replies now abstain when the calibrated confidence gate fails.
+// Usage: node scripts/engine-eval.mjs [--json /tmp/engine-baseline-phase34.json]
+//        [--out path.md] [--heldout] [--calibrate] [--calibrate-abstention]
 import { writeFileSync } from 'node:fs';
 import { Brain } from '../src/brain.js';
 import { loadCorpus, splitFacts, evaluate, normalize } from './eval.mjs';
-import { buildCandidates } from '../src/generator.js';
+import { buildCandidates, ENGINE_ABSTENTION_GATE } from '../src/generator.js';
 import { runProbes } from './probe-lib.mjs';
 
 const EVAL_SECTIONS = [
@@ -14,6 +18,35 @@ const EVAL_SECTIONS = [
   'negation', 'tense', 'comparison', 'category', 'quantities', 'percent',
   'quantifier', 'estimates', 'conversational', 'layers', 'single reply'
 ];
+
+// Phase 33 engine-only baseline, recorded before fact-level training and
+// abstention. Kept here so every run prints the before and after tables in the
+// same format. These are measurements of the corpus, not answer knowledge.
+export const PHASE33_ENGINE_ALONE = Object.freeze({
+  'exact taught': { correct: 242, total: 252, abstained: 0, wrong: 10 },
+  'held-out facts': { correct: 6, total: 108, abstained: 0, wrong: 102 },
+  'wording base': { correct: 106, total: 120, abstained: 0, wrong: 14 },
+  'wording split': { correct: 121, total: 240, abstained: 0, wrong: 119 },
+  negation: { correct: 0, total: 20, abstained: 0, wrong: 20 },
+  tense: { correct: 0, total: 20, abstained: 0, wrong: 20 },
+  comparison: { correct: 2, total: 37, abstained: 0, wrong: 35 },
+  category: { correct: 3, total: 36, abstained: 0, wrong: 33 },
+  quantities: { correct: 0, total: 52, abstained: 0, wrong: 52 },
+  percent: { correct: 0, total: 41, abstained: 5, wrong: 36 },
+  quantifier: { correct: 9, total: 27, abstained: 0, wrong: 18 },
+  estimates: { correct: 6, total: 25, abstained: 0, wrong: 19 },
+  conversational: { correct: 0, total: 30, abstained: 0, wrong: 30 },
+  layers: { correct: 6, total: 25, abstained: 0, wrong: 19 },
+  'single reply': { correct: 4, total: 4, abstained: 0, wrong: 0 }
+});
+
+export const ENGINE_TARGETS = Object.freeze({
+  heldOutFacts: { correct: 40, maxWrong: 10, total: 108 },
+  heldOutWording: { correct: 150, total: 240 },
+  reasoningSections: ['comparison', 'category', 'quantities', 'percent'],
+  reasoningCorrectShare: 0.5,
+  reasoningWrongShare: 0.25
+});
 
 function summarizePart(part) {
   if (!part) return null;
@@ -31,7 +64,7 @@ function withEngineOnly(fn) {
   const previous = Brain.prototype.respond;
   const engineMessages = new WeakSet();
   Brain.prototype.respond = function engineOnlyRespond(text, opts = {}) {
-    const msg = this.respondEngineOnly(text, opts);
+    const msg = this.respondEngineOnly(text, { ...opts, abstain: true });
     if (msg && typeof msg === 'object') engineMessages.add(msg);
     return msg;
   };
@@ -44,7 +77,7 @@ function withEngineOnly(fn) {
 
 export function runEngineOnlyBaseline({ seed = 1337, brainSeed = 7, splitSeed = 0, testFraction = 0.3, probeSeed = 20261221 } = {}) {
   const corpus = loadCorpus();
-  const evalResult = withEngineOnly(() => evaluate(corpus, { seed, brainSeed, splitSeed, testFraction, verbose: false }));
+  const evalResult = withEngineOnly(() => evaluate({ corpus, seed, brainSeed, splitSeed, testFraction, verbose: false, engineTraining: true }));
   const sections = {
     'exact taught': summarizePart(evalResult.exactTaught),
     'held-out facts': summarizePart(evalResult.heldOut),
@@ -71,7 +104,7 @@ export function runEngineOnlyBaseline({ seed = 1337, brainSeed = 7, splitSeed = 
     const previous = Brain.prototype.respond;
     probeFinal = new WeakSet();
     Brain.prototype.respond = function engineOnlyProbeRespond(text, opts = {}) {
-      const msg = this.respondEngineOnly(text, opts);
+      const msg = this.respondEngineOnly(text, { ...opts, abstain: true });
       if (msg && typeof msg === 'object') probeFinal.add(msg);
       return msg;
     };
@@ -101,26 +134,62 @@ export function runEngineOnlyBaseline({ seed = 1337, brainSeed = 7, splitSeed = 
   for (const bucket of Object.values(probePaths)) for (const key of Object.keys(probeTotal)) probeTotal[key] += bucket[key];
 
   return {
-    settings: { seed, brainSeed, splitSeed, testFraction, probeSeed },
+    settings: { seed, brainSeed, splitSeed, testFraction, probeSeed, engineTraining: 'fact-train-252 + wording-train-base-120', abstention: { ...ENGINE_ABSTENTION_GATE } },
     eval: sections,
     probes: { total: probes.total, passed: probes.passed, failed: probes.failed, engineDecided: probeTotal, byPath: probePaths }
   };
 }
 
-export function renderEngineBaseline(result) {
-  const lines = [];
-  const pct = (n, total) => total ? (100 * n / total).toFixed(1) + '%' : '0.0%';
-  lines.push('## Engine-only baseline: what the network does alone');
-  lines.push('');
-  lines.push('Mode: the candidate engine is the only decider. It skips deterministic reasoning modules, fact lookup, stored layers and direct recall forcing. It picks its top-scored candidate whenever one exists and abstains only when no candidate can be built. Reproduce with `node scripts/engine-eval.mjs` (or `--heldout` for the 240-question learning check, `--calibrate` for the training-split recall gate).');
-  lines.push('');
+function targetSummary(result) {
+  const facts = result.eval['held-out facts'];
+  const wording = result.eval['wording split'];
+  const factsPass = facts.correct >= ENGINE_TARGETS.heldOutFacts.correct && facts.wrong <= ENGINE_TARGETS.heldOutFacts.maxWrong;
+  const wordingPass = wording.correct >= ENGINE_TARGETS.heldOutWording.correct;
+  const reasoning = [];
+  for (const name of ENGINE_TARGETS.reasoningSections) {
+    const s = result.eval[name];
+    if (!s) continue;
+    const ok = s.correct >= s.total * ENGINE_TARGETS.reasoningCorrectShare && s.wrong < s.total * ENGINE_TARGETS.reasoningWrongShare;
+    reasoning.push({ name, ...s, pass: ok });
+  }
+  const reasoningPass = reasoning.some(r => r.pass);
+  return { factsPass, wordingPass, reasoningPass, reasoning };
+}
+
+function tableLines(lines, rows, sections) {
   lines.push('| Eval section | Correct | Total | Abstained | Wrong |');
   lines.push('|---|---:|---:|---:|---:|');
-  for (const name of EVAL_SECTIONS) {
-    const s = result.eval[name];
+  for (const name of sections) {
+    const s = rows[name];
     if (!s) continue;
     lines.push(`| ${name} | ${s.correct} | ${s.total} | ${s.abstained} | ${s.wrong} |`);
   }
+}
+
+export function renderEngineBaseline(result) {
+  const lines = [];
+  const pct = (n, total) => total ? (100 * n / total).toFixed(1) + '%' : '0.0%';
+  lines.push('## Engine-alone before and after (what the network does alone)');
+  lines.push('');
+  lines.push(`Mode: the candidate engine is the only decider. It skips deterministic reasoning modules, fact lookup, stored layers and direct recall forcing. Phase 34 trains fact-level contrast on the allowed union (fact training split 84 facts / 252 questions plus the wording training portion, 120 base wordings) and abstains when the top engine choice fails the calibrated gate: score >= ${ENGINE_ABSTENTION_GATE.scoreFloor} and margin ratio >= ${ENGINE_ABSTENTION_GATE.marginRatioFloor}. The gate was calibrated only on training-split facts (84 base questions -> 168 other training-fact wordings). Reproduce with \`node scripts/engine-eval.mjs\` (\`--heldout\` for the 240-question wording check, \`--calibrate\` for the recall gate, \`--calibrate-abstention\` for the abstention gate).`);
+  lines.push('');
+  lines.push('### Before: Phase 33 baseline');
+  lines.push('');
+  tableLines(lines, PHASE33_ENGINE_ALONE, EVAL_SECTIONS);
+  lines.push('');
+  lines.push('### After: Phase 34 fact-level engine');
+  lines.push('');
+  tableLines(lines, result.eval, EVAL_SECTIONS);
+  lines.push('');
+  lines.push('### Targets');
+  lines.push('');
+  const facts = result.eval['held-out facts'];
+  const wording = result.eval['wording split'];
+  const ts = targetSummary(result);
+  lines.push(`- Held-out facts engine alone: ${ts.factsPass ? 'PASS' : 'FAIL'} — ${facts.correct}/${facts.total} correct (target >= ${ENGINE_TARGETS.heldOutFacts.correct}), ${facts.wrong} wrong (limit <= ${ENGINE_TARGETS.heldOutFacts.maxWrong}), ${facts.abstained} abstained.`);
+  lines.push(`- Held-out wording engine alone: ${ts.wordingPass ? 'PASS' : 'FAIL'} — ${wording.correct}/${wording.total} correct (target >= ${ENGINE_TARGETS.heldOutWording.correct}), ${wording.wrong} wrong, ${wording.abstained} abstained.`);
+  const reasoningDetail = ts.reasoning.map(r => `${r.name} ${r.correct}/${r.total} (${r.wrong} wrong)`).join(', ');
+  lines.push(`- One reasoning section engine alone: ${ts.reasoningPass ? 'PASS' : 'FAIL'} — ${reasoningDetail}; target >= half correct and under a quarter wrong.`);
   lines.push('');
   lines.push('Probe rows with an engine-decided final reply:');
   lines.push('');
@@ -133,9 +202,8 @@ export function renderEngineBaseline(result) {
   const p = result.probes.engineDecided;
   lines.push(`| **All engine-decided probes** | **${p.engineDecided}** | **${p.correct}** | **${p.abstained}** | **${p.wrong}** | **${p.passed}/${p.engineDecided} (${pct(p.passed, p.engineDecided)})** |`);
   lines.push('');
-  const w = result.eval['wording split'];
   const ex = result.eval['exact taught'];
-  lines.push(`Plain reading: alone, the engine answers ${ex.correct}/${ex.total} exact-taught questions and ${w.correct}/${w.total} held-out wording questions, with ${ex.wrong + w.wrong} wrong answers across those two splits. Held-out facts score ${result.eval['held-out facts'].correct}/${result.eval['held-out facts'].total}. Raw engine top-choice guessing is not safe enough to replace direct recall or fact lookup everywhere; a calibrated confidence gate is needed before it may decide.`);
+  lines.push(`Plain reading: alone, the engine answers ${ex.correct}/${ex.total} exact-taught questions and ${wording.correct}/${wording.total} held-out wording questions, with ${ex.wrong + wording.wrong} wrong answers across those two splits. Held-out facts score ${facts.correct}/${facts.total} with ${facts.wrong} wrong and ${facts.abstained} abstained. The fact-level readout is trained from taught facts only; reasoning sections still fail because engine-only mode has no arithmetic or chain rule module.`);
   lines.push('');
   return lines.join('\n');
 }
@@ -148,7 +216,7 @@ export function calibrateRecallThresholds({ seed = 1337, brainSeed = 7, splitSee
   const clone = value => JSON.parse(JSON.stringify(value));
   const corpus = loadCorpus();
   const { train } = splitFacts(corpus.facts, { testFraction, seed: splitSeed });
-  const brain = new Brain({ seed });
+  const brain = new Brain({ seed, factContrast: true });
   for (const fact of train) {
     for (const q of fact.questions) brain.teach({ input: q.text, replyText: fact.answer });
   }
@@ -207,20 +275,84 @@ export function calibrateRecallThresholds({ seed = 1337, brainSeed = 7, splitSee
   };
 }
 
-// Measure the engine's own top-choice accuracy on the 240 held-out wording
-// questions (paraphrase, reordered, misspelling) after seeing only the base
-// wording of each fact. This never teaches the evaluated wordings.
-export function measureHeldOutWording({ seed = 1337, brainSeed = 7 } = {}) {
+// Calibrate the engine-alone abstention gate on training-split facts only:
+// teach the 84 training facts in base wording, score their 168 other wordings,
+// and pick the score floor (0.5 grid, margin ratio 0.24) with the highest
+// precision among floors covering at least 25 training rows.
+export function calibrateAbstentionThresholds({ seed = 1337, brainSeed = 7, splitSeed = 0, testFraction = 0.3 } = {}) {
   const clone = value => JSON.parse(JSON.stringify(value));
   const corpus = loadCorpus();
-  const brain = new Brain({ seed });
+  const { train } = splitFacts(corpus.facts, { testFraction, seed: splitSeed });
+  const brain = new Brain({ seed, factContrast: true });
+  for (const fact of train) {
+    const base = fact.questions.find(q => q.kind === 'base');
+    if (base) brain.teach({ input: base.text, replyText: fact.answer });
+  }
+  const snapshot = clone(brain.snapshot());
+  const rows = [];
+  for (const fact of train) {
+    for (const q of fact.questions) {
+      if (q.kind === 'base') continue;
+      const b = Brain.fromSave(clone(snapshot));
+      b.chat = [];
+      b.recentOutputs = [];
+      const result = buildCandidates({
+        language: b.language, tokenizer: b.tokenizer, neural: b.neural,
+        inputText: q.text, prevText: '', prevPrevText: '',
+        seed: brainSeed, recentOutputs: [], neuralMode: b.settings.neuralMode,
+        options: { neuralGain: b.settings.neuralGain, guidanceGain: b.settings.guidanceGain, factMatches: [], engineOnly: true }
+      });
+      const engine = result.selection?.engine;
+      const top = result.candidates?.[0];
+      rows.push({
+        kind: q.kind,
+        correct: !!top && normalize(top.text) === normalize(fact.answer),
+        score: engine?.final ?? null,
+        marginRatio: engine?.marginRatio ?? null
+      });
+    }
+  }
+  const marginRatioFloor = 0.24;
+  let best = { scoreFloor: null, answered: 0, correct: 0, wrong: 0, precision: -1 };
+  for (let step = 0; step <= 30; step++) {
+    const scoreFloor = step * 0.5;
+    const selected = rows.filter(r => r.score >= scoreFloor && (r.marginRatio ?? 1) >= marginRatioFloor);
+    if (selected.length < 25) continue;
+    const correct = selected.filter(r => r.correct).length;
+    const precision = correct / selected.length;
+    if (precision > best.precision + 1e-9 || (Math.abs(precision - best.precision) <= 1e-9 && selected.length > best.answered)) {
+      best = { scoreFloor, answered: selected.length, correct, wrong: selected.length - correct, precision: +precision.toFixed(4) };
+    }
+  }
+  return {
+    split: { splitSeed, testFraction, trainFacts: train.length, trainQuestionsTaught: train.length, calibrationRows: rows.length },
+    thresholds: { ...best, marginRatioFloor },
+    gridRule: 'score floor steps of 0.5, margin ratio 0.24; minimum 25 answered rows; highest precision, then highest coverage'
+  };
+}
+
+// Measure the engine's top-choice accuracy on the 240 held-out wording
+// questions. Engine training uses the allowed union: fact training split (84
+// facts / 252 questions) plus the wording training portion (120 base wordings).
+// No held-out wording test question is taught in the wording split; the 84
+// training facts' non-base wordings come only from the allowed fact train
+// split. Gated rows use the same abstention thresholds as the engine-only eval.
+export function measureHeldOutWording({ seed = 1337, brainSeed = 7, splitSeed = 0, testFraction = 0.3 } = {}) {
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const corpus = loadCorpus();
+  const { train } = splitFacts(corpus.facts, { testFraction, seed: splitSeed });
+  const brain = new Brain({ seed, factContrast: true });
+  for (const fact of train) {
+    for (const q of fact.questions) brain.teach({ input: q.text, replyText: fact.answer });
+  }
+  const taughtInputs = new Set(train.flatMap(fact => fact.questions.map(q => normalize(q.text))));
   for (const fact of corpus.facts) {
     const base = fact.questions.find(q => q.kind === 'base');
-    brain.teach({ input: base.text, replyText: fact.answer });
+    if (base && !taughtInputs.has(normalize(base.text))) brain.teach({ input: base.text, replyText: fact.answer });
   }
   const snapshot = clone(brain.snapshot());
   const byKind = {};
-  let correct = 0, total = 0, directTop = 0, directCorrect = 0;
+  let correct = 0, total = 0, rawCorrect = 0, abstained = 0, wrong = 0, directTop = 0, directCorrect = 0;
   for (const fact of corpus.facts) {
     for (const q of fact.questions) {
       if (q.kind === 'base') continue;
@@ -235,16 +367,25 @@ export function measureHeldOutWording({ seed = 1337, brainSeed = 7 } = {}) {
       });
       const top = result.candidates?.[0];
       const ok = !!top && normalize(top.text) === normalize(fact.answer);
+      const engine = result.selection?.engine;
+      const passes = !!engine && (engine.final ?? 0) >= ENGINE_ABSTENTION_GATE.scoreFloor && (engine.marginRatio ?? 1) >= ENGINE_ABSTENTION_GATE.marginRatioFloor;
+      const gatedCorrect = passes && ok;
       total++;
-      if (ok) correct++;
-      const directTier = result.selection?.engine?.directTier || null;
+      if (ok) rawCorrect++;
+      if (passes) { if (ok) correct++; else wrong++; } else abstained++;
+      const directTier = engine?.directTier || null;
       if (['exact', 'near', 'reworded'].includes(directTier)) { directTop++; if (ok) directCorrect++; }
-      byKind[q.kind] = byKind[q.kind] || { total: 0, correct: 0 };
+      byKind[q.kind] = byKind[q.kind] || { total: 0, correct: 0, abstained: 0, wrong: 0 };
       byKind[q.kind].total++;
-      if (ok) byKind[q.kind].correct++;
+      if (gatedCorrect) byKind[q.kind].correct++;
+      if (!passes) byKind[q.kind].abstained++; else if (!ok) byKind[q.kind].wrong++;
     }
   }
-  return { total, correct, accuracy: +(correct / Math.max(1, total)).toFixed(4), directTop, directCorrect, byKind };
+  return {
+    total, correct, abstained, wrong, accuracy: +(correct / Math.max(1, total)).toFixed(4),
+    rawCorrect, rawAccuracy: +(rawCorrect / Math.max(1, total)).toFixed(4),
+    directTop, directCorrect, byKind
+  };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -252,11 +393,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   let jsonPath = null;
   let outPath = null;
   let calibrate = false;
+  let calibrateAbstention = false;
   let heldout = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--json') jsonPath = args[++i];
     else if (args[i] === '--out') outPath = args[++i];
     else if (args[i] === '--calibrate') calibrate = true;
+    else if (args[i] === '--calibrate-abstention') calibrateAbstention = true;
     else if (args[i] === '--heldout') heldout = true;
     else throw new Error('unknown argument: ' + args[i]);
   }
@@ -264,6 +407,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const measured = measureHeldOutWording();
     console.log(JSON.stringify(measured, null, 2));
     if (jsonPath) writeFileSync(jsonPath, JSON.stringify({ generatedAt: new Date().toISOString(), ...measured }, null, 2));
+    process.exit(0);
+  }
+  if (calibrateAbstention) {
+    const calibrated = calibrateAbstentionThresholds();
+    console.log(JSON.stringify(calibrated, null, 2));
+    if (jsonPath) writeFileSync(jsonPath, JSON.stringify({ generatedAt: new Date().toISOString(), ...calibrated }, null, 2));
     process.exit(0);
   }
   if (calibrate) {

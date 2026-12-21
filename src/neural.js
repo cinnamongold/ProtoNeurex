@@ -236,12 +236,13 @@ export class NeuralNetwork {
   // Learn an association from prompt-context activity to the reply tokens a
   // confirmed example used. The generator reads the same readout weights, so
   // this is the causal interface between learning and inference.
-  learnPromptReply(promptIds, replyIds, { lr = 0.12, negativesPerPositive = 2, negativePool = [], epochs = 2 } = {}) {
+  learnPromptReply(promptIds, replyIds, { lr = 0.12, negativesPerPositive = 2, negativePool = [], contrastIds = [], epochs = 2 } = {}) {
     const positives = [...new Set((replyIds || []).filter(id => id >= 0))];
     const prompts = (promptIds || []).filter(id => id >= 0);
-    const report = { trained: [], positives: positives.length, negatives: 0, error: 0 };
+    const report = { trained: [], positives: positives.length, negatives: 0, contrastNegatives: 0, error: 0 };
     if (!positives.length || !prompts.length) return report;
     const pool = (negativePool || []).filter(id => id >= 0 && !positives.includes(id));
+    const contrast = [...new Set((contrastIds || []).filter(id => id >= 0 && !positives.includes(id)))];
     const trained = new Set();
     for (let epoch = 0; epoch < epochs; epoch++) {
       for (const id of prompts) this.stimulateToken(id, 1);
@@ -257,6 +258,14 @@ export class NeuralNetwork {
           trained.add(neg);
           report.negatives++;
         }
+        // Fact-level competition: suppress the answer tokens of other known
+        // facts on this prompt, so the same fact's answer is rewarded against
+        // competing fact answers rather than only against random vocabulary.
+        for (const neg of contrast) {
+          report.error += this.trainReadout(neg, act, 0, lr * 0.45);
+          trained.add(neg);
+          report.contrastNegatives++;
+        }
       }
     }
     report.trained = [...trained];
@@ -265,7 +274,7 @@ export class NeuralNetwork {
 
   // Send confirmed learning into the network and the readout.
   // Returns a report used by diagnostics and tests.
-  learnSequence(promptIds, replyIds, { rewardValue = 0.8, trainReadout: doReadout = true, negativeIds = [] } = {}) {
+  learnSequence(promptIds, replyIds, { rewardValue = 0.8, trainReadout: doReadout = true, negativeIds = [], contrastIds = [] } = {}) {
     const beforeWeights = this.weights.slice(0, this.n * SNN.K);
     const beforeReadout = new Map();
     for (const [id, w] of this.readout) beforeReadout.set(id, w.slice(0, this.n));
@@ -273,9 +282,9 @@ export class NeuralNetwork {
     let readoutError = 0;
     // Phase A: prompt context -> reply tokens. This lets inference score a
     // candidate reply from neural activity after the input prompt alone.
-    let association = { trained: [], positives: 0, negatives: 0, error: 0 };
+    let association = { trained: [], positives: 0, negatives: 0, contrastNegatives: 0, error: 0 };
     if (doReadout) {
-      association = this.learnPromptReply(promptIds, replyIds, { negativePool: negativeIds });
+      association = this.learnPromptReply(promptIds, replyIds, { negativePool: negativeIds, contrastIds });
       for (const id of association.trained) trained.add(id);
       readoutError += association.error;
     }
@@ -317,7 +326,7 @@ export class NeuralNetwork {
       readoutDelta,
       readoutTokens: [...trained],
       readoutError,
-      association: { positives: association.positives, negatives: association.negatives, tokens: association.trained.length }
+      association: { positives: association.positives, negatives: association.negatives, contrastNegatives: association.contrastNegatives || 0, tokens: association.trained.length }
     };
   }
 

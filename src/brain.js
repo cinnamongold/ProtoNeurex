@@ -8,7 +8,7 @@ import { Tokenizer, UNK_ID } from './tokenizer.js';
 import { ExperienceStore } from './experiences.js';
 import { LanguageModel } from './language.js';
 import { NeuralNetwork } from './neural.js';
-import { buildCandidates, GENERATOR_DEFAULTS, signature } from './generator.js';
+import { buildCandidates, GENERATOR_DEFAULTS, ENGINE_ABSTENTION_GATE, signature } from './generator.js';
 import { guidanceText } from './guidance.js';
 import { parseQuantifierStatement, parseQuantifierQuestion, answerQuantifierQuestion, quantifierLoop, quantifierConflict, quantifierLoopMessage, quantifierConflictMessage, quantifierRuleCount, propertyRuleConflict } from './quantifiers.js';
 import { parseEstimateStatement, parseEstimateQuestion, answerEstimateQuestion, estimateConflict, estimateConflictMessage, estimateFactCount } from './estimates.js';
@@ -160,12 +160,15 @@ const EQUIV_RE = /^([\p{L}][\p{L}'-]{0,36})\s*=\s*([\p{L}][\p{L}'-]{0,36})$/u;
 const NEURAL_REVIEW_DELAYS = [12, 36];
 
 export class Brain {
-  constructor({ seed = 1337, cap = 512 } = {}) {
+  constructor({ seed = 1337, cap = 512, factContrast = false } = {}) {
     this.seed = seed >>> 0;
     this.created = new Date().toISOString();
     this.tokenizer = new Tokenizer();
     this.store = new ExperienceStore();
     this.settings = { ...DEFAULT_SETTINGS, features: normalizeFeatureFlags(DEFAULT_SETTINGS.features) };
+    // Opt-in fact-level contrast readout training (Phase 34 engine-only mode).
+    // Off by default so the full system and its calibrated gates stay unchanged.
+    if (factContrast) this.settings.factContrast = true;
     this.language = new LanguageModel(this.tokenizer, this.settings.features);
     this.neural = new NeuralNetwork(this.seed, cap);
     this.chat = [];
@@ -2405,7 +2408,7 @@ export class Brain {
   // Repeated exposure (passes > 1) repeats the same prompt/reply association
   // with fresh negative samples so the readout keeps strengthening it instead
   // of stopping after one pass.
-  _feedback(input, reply, { reward = 0.8, passes = 1 } = {}) {
+  _feedback(input, reply, { reward = 0.8, passes = 1, contrastIds = [] } = {}) {
     const mode = this.settings.neuralMode;
     if (mode === 'off') return { mode, skipped: true };
     const promptIds = this._tokenIds(input);
@@ -2424,11 +2427,11 @@ export class Brain {
     const merged = {
       stimulated: 0, neurons: this.neural.n, spikes: 0, dopamine: 0,
       synapseDelta: 0, readoutDelta: 0, readoutTokens: [], readoutError: 0,
-      association: { positives: 0, negatives: 0, tokens: 0 }
+      association: { positives: 0, negatives: 0, contrastNegatives: 0, tokens: 0 }
     };
     const trained = new Set();
     for (let pass = 0; pass < totalPasses; pass++) {
-      const report = this.neural.learnSequence(promptIds, replyIds, { rewardValue: reward, negativeIds });
+      const report = this.neural.learnSequence(promptIds, replyIds, { rewardValue: reward, negativeIds, contrastIds });
       merged.stimulated += report.stimulated;
       merged.spikes = report.spikes;
       merged.dopamine = report.dopamine;
@@ -2438,10 +2441,28 @@ export class Brain {
       for (const id of report.readoutTokens || []) trained.add(id);
       merged.association.positives = Math.max(merged.association.positives, report.association?.positives ?? 0);
       merged.association.negatives += report.association?.negatives ?? 0;
+      merged.association.contrastNegatives += report.association?.contrastNegatives ?? 0;
     }
     merged.readoutTokens = [...trained];
     merged.association.tokens = trained.size;
     return { mode, trained: true, passes: totalPasses, ...merged };
+  }
+
+  // Fact-level contrast set: answer tokens from other known facts. Training
+  // against these makes the readout reward the answer that names the asked
+  // fact, not just any reply word in the vocabulary. Derived only from
+  // taught records; no fixed domain list.
+  _factContrastIds(reply) {
+    const sig = signature(reply);
+    const positive = new Set(this._tokenIds(reply));
+    const others = new Set();
+    for (const doc of this.language.docs || []) {
+      if (!doc?.rec || signature(doc.rec.reply) === sig) continue;
+      for (const id of doc.replyIds || []) {
+        if (id >= 0 && !positive.has(id)) others.add(id);
+      }
+    }
+    return [...others].sort((a, b) => a - b).slice(0, 48);
   }
 
   // Spaced repeated exposure: each newly taught pair is reviewed after 12 and
@@ -2667,7 +2688,8 @@ export class Brain {
     }
     if (!res.deduped) {
       const neuralReward = chemistryOn ? chemistryNeuralReward(this.chemistryState, 0.8) : 0.8;
-      this.lastNeuralFeedback = this._feedback(input, res.record.reply, { reward: neuralReward });
+      const contrastIds = this.settings.factContrast ? this._factContrastIds(res.record.reply) : [];
+      this.lastNeuralFeedback = this._feedback(input, res.record.reply, { reward: neuralReward, contrastIds });
       if (this.lastNeuralFeedback?.trained) {
         const reviews = this._queueSpacedNeuralReviews(input, res.record.reply, neuralReward);
         if (reviews.length) this.lastNeuralFeedback.spacedReviews = reviews.length;
@@ -3246,7 +3268,7 @@ export class Brain {
   // Diagnostic baseline: answer from the candidate engine alone. It skips
   // reasoning modules, fact lookup, stored layers and direct recall forcing.
   // The top-scored candidate is the only decider; no other shortcut answers.
-  respondEngineOnly(text, { seed = null, now = this._now() } = {}) {
+  respondEngineOnly(text, { seed = null, now = this._now(), abstain = false } = {}) {
     const raw = String(text ?? '').trim();
     if (!raw) return null;
     const useSeed = Number.isFinite(seed) ? (seed >>> 0) : freshSeed();
@@ -3264,6 +3286,22 @@ export class Brain {
       neuralMode: this.settings.neuralMode,
       options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, factMatches: [], engineOnly: true }
     });
+    const engine = result.selection?.engine || null;
+    const gateMargin = engine ? (engine.marginRatio ?? 1) : 0;
+    let abstainReason = 'no-candidate';
+    let passesGate = false;
+    if (engine) {
+      if ((engine.final ?? 0) < ENGINE_ABSTENTION_GATE.scoreFloor) abstainReason = 'low-score';
+      else if (gateMargin < ENGINE_ABSTENTION_GATE.marginRatioFloor) abstainReason = 'small-margin';
+      else { passesGate = true; abstainReason = 'passed'; }
+    }
+    const abstention = {
+      mode: abstain ? 'calibrated' : 'off', passed: !abstain || passesGate,
+      scoreFloor: ENGINE_ABSTENTION_GATE.scoreFloor, marginRatioFloor: ENGINE_ABSTENTION_GATE.marginRatioFloor,
+      topScore: engine ? engine.final : null, topMarginRatio: engine ? engine.marginRatio : null,
+      reason: !abstain ? 'abstention-off' : (passesGate ? 'passed' : abstainReason)
+    };
+    if (result.selection) result.selection.engineAbstention = abstention;
     const mapCandidate = c => ({
       text: c.text, kind: c.kind, origins: c.origins, base: +c.base.toFixed(4),
       directMatch: c.directMatch || null, factMatch: false,
@@ -3284,6 +3322,14 @@ export class Brain {
         kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now,
         replyKind: 'unsupported-question', abstained: true, engineOnly: true,
         systemNotice: { kind: 'unparsed', text: SYSTEM_NOTICE_TEXT }
+      });
+    }
+    if (abstain && !passesGate) {
+      return this._reply({
+        kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now,
+        replyKind: 'engine-abstained', abstained: true, engineOnly: true,
+        engineAbstention: abstention,
+        systemNotice: { kind: 'low-confidence', text: SYSTEM_NOTICE_TEXT }
       });
     }
     const chosen = result.chosen;

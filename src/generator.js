@@ -14,15 +14,38 @@ import { selfSupervisedCandidateFactor } from './selfsupervised.js';
 
 // Recall-only engine gate. Calibrated on the training split of the fact corpus
 // (splitFacts seed 0: 84 facts, 252 questions), never on the held-out split.
-// Thresholds are the 5th percentile of the 240 correct direct-recall engine
-// tops, floored (score 7.9, margin ratio 0.24). The top must also be a direct
-// recall candidate: on that training split all 240 such tops were correct,
-// while all 12 non-direct tops were wrong, including 5 high-scoring ones.
+// Thresholds are the 5th percentile of the 241 correct direct-recall engine
+// tops, floored (score 6.2, margin ratio 0.32). The top must also be a direct
+// recall candidate: on that training split all 241 such tops were correct,
+// while all 11 non-direct tops were wrong, including 4 high-scoring ones.
 // Recalibrate with scripts/engine-eval.mjs --calibrate after neural changes.
 export const RECALL_ENGINE_GATE = Object.freeze({
-  scoreFloor: 7.9,
+  scoreFloor: 6.2,
+  marginRatioFloor: 0.32,
+  calibration: 'train split seed 0: 84 facts / 252 questions; 5th percentile of 241 correct direct-recall tops, floored; direct-recall top requirement: 241/241 correct vs 0/11 non-direct (4 high-scoring non-direct tops were wrong)'
+});
+
+// Engine-alone abstention gate. Calibrated only on the training split of the
+// fact corpus: teach the 84 training facts in their base wording and score
+// their 168 other wordings. On that cross-wording calibration, score >= 6.5
+// with margin ratio >= 0.24 gave the highest precision among floors with at
+// least 25 answered rows (26/30 correct, 4 wrong, 86.7% precision); margin
+// ratio 0.24 is the same training-split floor as the recall gate. Held-out
+// facts, held-out wording and probe rows were not used to choose thresholds.
+export const ENGINE_ABSTENTION_GATE = Object.freeze({
+  scoreFloor: 6.5,
   marginRatioFloor: 0.24,
-  calibration: 'train split seed 0: 84 facts / 252 questions; 5th percentile of 240 correct direct-recall tops, floored; direct-recall top requirement: 240/240 correct vs 0/12 non-direct (5 high-scoring non-direct tops were wrong)'
+  calibration: 'train split seed 0: 84 training facts taught in base wording; 168 other training-fact wordings; score floor 6.5 at margin ratio 0.24 gave 26/30 correct (4 wrong, 86.7% precision), highest precision among floors with at least 25 answered; held-out rows never consulted'
+});
+
+// Fact-route engine gate. A fact lookup with one distinct fact answer stays
+// unchanged in text; this gate lets the engine take the decision only when
+// its top candidate is that same unique fact candidate and passes the
+// training-split floors below. Calibrated on the 84-fact training split only.
+export const FACT_ENGINE_GATE = Object.freeze({
+  scoreFloor: 8.7,
+  marginRatioFloor: 0.59,
+  calibration: 'train split seed 0: 84 facts / 252 questions; 52 unique-fact engine tops, 52/52 correct; 5th percentile score 8.73 and margin ratio 0.60, floored to 8.7 and 0.59; fact-route only, engine top must equal the single fact answer'
 });
 
 export const GENERATOR_DEFAULTS = Object.freeze({
@@ -1627,20 +1650,33 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   // input key is known, only coherent BOS-started candidates are primary.
   const allInputUnknown = !!(noveltyProfile?.active && Array.isArray(noveltyProfile.keys)
     && noveltyProfile.keys.length > 0 && noveltyProfile.keys.every(k => k.status === 'unknown'));
-  // Recall-only engine-first competition: the network's own top candidate may
-  // answer a direct recall question only when it is one of that question's
-  // direct recall candidates, its score clears the calibrated floor and its
-  // margin over the runner-up clears the calibrated margin floor. Otherwise
-  // plain recall keeps control. Fact lookups and non-recall routes are untouched.
+  // Engine-first competition: the network's own top candidate may answer a
+  // direct recall question only when it is one of that question's direct
+  // recall candidates and clears the calibrated recall floors. A fact-route
+  // question with one distinct fact answer may be decided by the engine only
+  // when its top candidate is that exact unique fact answer and clears the
+  // separate fact floors, so the answer text cannot change. Reasoning modules,
+  // stored layers and conflict paths are untouched.
+  const uniqueFactCandidate = factDirect.length === 1 ? factDirect[0] : null;
+  const topIsUniqueFact = !!(uniqueFactCandidate && engineTop && signature(engineTop.text) === signature(uniqueFactCandidate.text));
   const gateMarginRatio = engineChoice ? (engineChoice.marginRatio ?? 1) : 0;
+  // A direct recall tier with two or more distinct reply texts is ambiguous;
+  // the engine gate must not collapse that choice to one seeded winner.
+  const recallDistinctReplies = recallPool ? new Set(recallPool.map(c => signature(c.text))).size : 0;
   let gateReason = 'not-recall';
   if (engineOnly) gateReason = 'engine-only';
-  else if (!recallPool) gateReason = 'not-recall';
-  else if (!engineTop || !recallPool.includes(engineTop)) gateReason = 'top-not-recall';
-  else if ((engineChoice?.final ?? 0) < RECALL_ENGINE_GATE.scoreFloor) gateReason = 'low-score';
-  else if (gateMarginRatio < RECALL_ENGINE_GATE.marginRatioFloor) gateReason = 'small-margin';
-  else gateReason = 'passed';
-  const engineDecided = !engineOnly && gateReason === 'passed';
+  else if (recallPool) {
+    if (!engineTop || !recallPool.includes(engineTop)) gateReason = 'top-not-recall';
+    else if (recallDistinctReplies > 1) gateReason = 'ambiguous-recall';
+    else if ((engineChoice?.final ?? 0) < RECALL_ENGINE_GATE.scoreFloor) gateReason = 'low-score';
+    else if (gateMarginRatio < RECALL_ENGINE_GATE.marginRatioFloor) gateReason = 'small-margin';
+    else gateReason = 'passed';
+  } else if (topIsUniqueFact) {
+    if ((engineChoice?.final ?? 0) < FACT_ENGINE_GATE.scoreFloor) gateReason = 'fact-low-score';
+    else if (gateMarginRatio < FACT_ENGINE_GATE.marginRatioFloor) gateReason = 'fact-small-margin';
+    else gateReason = 'passed-fact';
+  }
+  const engineDecided = !engineOnly && (gateReason === 'passed' || gateReason === 'passed-fact');
   const selectionCandidates = engineOnly
     ? engineRanked
     : (engineDecided ? [engineTop] : (directPool || ((allInputUnknown || !primaryCandidates.length) ? selectionBase : primaryCandidates)));
@@ -1841,8 +1877,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
       engine: engineChoice,
       engineGate: {
         passed: engineDecided,
-        scoreFloor: RECALL_ENGINE_GATE.scoreFloor,
-        marginRatioFloor: RECALL_ENGINE_GATE.marginRatioFloor,
+        gateKind: gateReason === 'passed-fact' ? 'fact' : 'recall',
+        scoreFloor: gateReason === 'passed-fact' ? FACT_ENGINE_GATE.scoreFloor : RECALL_ENGINE_GATE.scoreFloor,
+        marginRatioFloor: gateReason === 'passed-fact' ? FACT_ENGINE_GATE.marginRatioFloor : RECALL_ENGINE_GATE.marginRatioFloor,
         topScore: engineChoice ? engineChoice.final : null,
         topMarginRatio: engineChoice ? engineChoice.marginRatio : null,
         topDirectTier: engineChoice ? engineChoice.directTier : null,

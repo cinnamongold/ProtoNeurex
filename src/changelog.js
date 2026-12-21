@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'engine-fact-level-generalization-2026-12-21',
+    date: '2026-12-21',
+    title: 'Neural engine learns facts, not just wording',
+    lines: [
+      'The candidate engine now trains against answers of other taught facts, so it can pick the asked fact beyond exact wording.',
+      'Engine-only runs abstain when unsure, and held-out fact and wording scores rise with no new full-system wrong answers.'
+    ]
+  },
+  {
     id: 'engine-recall-competition-2026-12-21',
     date: '2026-12-21',
     title: 'Neural engine competes on recall',

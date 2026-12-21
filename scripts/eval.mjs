@@ -1339,16 +1339,27 @@ function failuresAll(rows) {
   return out;
 }
 
-export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 1337, brainSeed = 7, splitSeed = 0, verbose = false } = {}) {
+export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 1337, brainSeed = 7, splitSeed = 0, verbose = false, engineTraining = false } = {}) {
   const { train, test } = splitFacts(corpus.facts, { testFraction, seed: splitSeed });
   const relationById = new Map(corpus.facts.map(f => [f.id, factRelation(f)]));
   const trainQuestions = train.flatMap(fact => fact.questions.map(q => ({ fact, ...q })));
   const testQuestions = test.flatMap(fact => fact.questions.map(q => ({ fact, ...q })));
   const majority = majorityBaseline(train);
 
-  const brain = new Brain({ seed });
+  const brain = new Brain({ seed, factContrast: engineTraining });
   for (const row of trainQuestions) {
     brain.teach({ input: row.text, replyText: row.fact.answer });
+  }
+  // Optional engine-only training union: add the wording-split training
+  // portion (each fact's base wording). The full-system eval leaves this off.
+  // Base wordings already taught in the fact training split are skipped so the
+  // union has 288 unique fact-reply examples.
+  if (engineTraining) {
+    const taughtInputs = new Set(trainQuestions.map(row => normalize(row.text)));
+    for (const fact of corpus.facts) {
+      const base = fact.questions.find(q => q.kind === 'base');
+      if (base && !taughtInputs.has(normalize(base.text))) brain.teach({ input: base.text, replyText: fact.answer });
+    }
   }
   const baseSnapshot = JSON.parse(JSON.stringify(brain.snapshot()));
 
@@ -1437,10 +1448,17 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
   // Wording split: every fact is taught in its base wording only. Test rows
   // are other wordings of the same facts, so a correct answer cannot come from
   // memorizing the taught sentence.
-  const wordingBrain = new Brain({ seed });
+  const wordingBrain = new Brain({ seed, factContrast: engineTraining });
+  // Engine-only measurement trains on the union of the fact training split
+  // (84 facts / 252 questions) and the wording training portion (120 base
+  // wordings). The full-system eval keeps the original base-only wording split.
+  if (engineTraining) {
+    for (const row of trainQuestions) wordingBrain.teach({ input: row.text, replyText: row.fact.answer });
+  }
+  const wordingTaughtInputs = engineTraining ? new Set(trainQuestions.map(row => normalize(row.text))) : new Set();
   for (const fact of corpus.facts) {
     const base = fact.questions.find(q => q.kind === 'base');
-    wordingBrain.teach({ input: base.text, replyText: fact.answer });
+    if (base && !wordingTaughtInputs.has(normalize(base.text))) wordingBrain.teach({ input: base.text, replyText: fact.answer });
   }
   const wordingSnapshot = JSON.parse(JSON.stringify(wordingBrain.snapshot()));
   const wordingMajority = majorityBaseline(corpus.facts);

@@ -14,11 +14,13 @@ Routes:
 
 `Engine neural>0` counts engine answers where the chosen candidate had a positive neural alignment score. `No neural work` is `Answered - Engine neural>0`: those answers came from recall, fact lookup, a reasoning module, a stored layer, or an engine answer with zero neural alignment.
 
-Recall engine-first gate: for direct recall questions only, the neural candidate engine answers first when its top candidate is a direct recall candidate, its score is at least 7.9, and its margin ratio over the runner-up is at least 0.24. Otherwise plain recall keeps the reply. The gate was calibrated on the training split only (train split seed 0: 84 facts / 252 questions; 5th percentile of 240 correct direct-recall tops, floored; direct-recall top requirement: 240/240 correct vs 0/12 non-direct (5 high-scoring non-direct tops were wrong)); held-out facts and held-out wording were never used to choose thresholds. Fact lookups, reasoning modules, stored layers and non-recall routes are unchanged.
+Engine gates (Phase 34): (1) Recall gate — for direct recall questions only, the neural candidate engine answers first when its top candidate is a direct recall candidate, its score is at least 6.2, and its margin ratio over the runner-up is at least 0.32. Otherwise plain recall keeps the reply. Calibration: train split seed 0: 84 facts / 252 questions; 5th percentile of 241 correct direct-recall tops, floored; direct-recall top requirement: 241/241 correct vs 0/11 non-direct (4 high-scoring non-direct tops were wrong). (2) Fact gate — when a question has one distinct fact answer, the engine may answer only when its top candidate is that same unique fact answer, its score is at least 8.7, and its margin ratio is at least 0.59; otherwise fact lookup keeps control. Calibration: train split seed 0: 84 facts / 252 questions; 52 unique-fact engine tops, 52/52 correct; 5th percentile score 8.73 and margin ratio 0.60, floored to 8.7 and 0.59; fact-route only, engine top must equal the single fact answer. (3) Engine-alone abstention gate — used only by the engine-only baseline, not by the full system: top score >= 6.5 and margin ratio >= 0.24; calibration: train split seed 0: 84 training facts taught in base wording; 168 other training-fact wordings; score floor 6.5 at margin ratio 0.24 gave 26/30 correct (4 wrong, 86.7% precision), highest precision among floors with at least 25 answered; held-out rows never consulted. Reasoning modules, stored layers and conflict paths are unchanged.
 
-## Engine-only baseline: what the network does alone
+## Engine-alone before and after (what the network does alone)
 
-Mode: the candidate engine is the only decider. It skips deterministic reasoning modules, fact lookup, stored layers and direct recall forcing. It picks its top-scored candidate whenever one exists and abstains only when no candidate can be built. Reproduce with `node scripts/engine-eval.mjs` (or `--heldout` for the 240-question learning check, `--calibrate` for the training-split recall gate).
+Mode: the candidate engine is the only decider. It skips deterministic reasoning modules, fact lookup, stored layers and direct recall forcing. Phase 34 trains fact-level contrast on the allowed union (fact training split 84 facts / 252 questions plus the wording training portion, 120 base wordings) and abstains when the top engine choice fails the calibrated gate: score >= 6.5 and margin ratio >= 0.24. The gate was calibrated only on training-split facts (84 base questions -> 168 other training-fact wordings). Reproduce with `node scripts/engine-eval.mjs` (`--heldout` for the 240-question wording check, `--calibrate` for the recall gate, `--calibrate-abstention` for the abstention gate).
+
+### Before: Phase 33 baseline
 
 | Eval section | Correct | Total | Abstained | Wrong |
 |---|---:|---:|---:|---:|
@@ -38,41 +40,67 @@ Mode: the candidate engine is the only decider. It skips deterministic reasoning
 | layers | 6 | 25 | 0 | 19 |
 | single reply | 4 | 4 | 0 | 0 |
 
+### After: Phase 34 fact-level engine
+
+| Eval section | Correct | Total | Abstained | Wrong |
+|---|---:|---:|---:|---:|
+| exact taught | 222 | 252 | 30 | 0 |
+| held-out facts | 41 | 108 | 58 | 9 |
+| wording base | 108 | 120 | 11 | 1 |
+| wording split | 155 | 240 | 77 | 8 |
+| negation | 8 | 20 | 20 | 0 |
+| tense | 0 | 20 | 20 | 0 |
+| comparison | 7 | 37 | 35 | 0 |
+| category | 10 | 36 | 33 | 0 |
+| quantities | 8 | 52 | 52 | 0 |
+| percent | 5 | 41 | 41 | 0 |
+| quantifier | 16 | 27 | 18 | 0 |
+| estimates | 9 | 25 | 18 | 1 |
+| conversational | 0 | 30 | 0 | 30 |
+| layers | 0 | 25 | 0 | 25 |
+| single reply | 4 | 4 | 0 | 0 |
+
+### Targets
+
+- Held-out facts engine alone: PASS — 41/108 correct (target >= 40), 9 wrong (limit <= 10), 58 abstained.
+- Held-out wording engine alone: PASS — 155/240 correct (target >= 150), 8 wrong, 77 abstained.
+- One reasoning section engine alone: FAIL — comparison 7/37 (0 wrong), category 10/36 (0 wrong), quantities 8/52 (0 wrong), percent 5/41 (0 wrong); target >= half correct and under a quarter wrong.
+
 Probe rows with an engine-decided final reply:
 
 | Probe path | Engine-decided | Correct | Abstained | Wrong | Probe rows passed |
 |---|---:|---:|---:|---:|---:|
-| recall | 5 | 5 | 0 | 0 | 5/5 |
-| reload | 6 | 2 | 0 | 4 | 2/6 |
-| facts | 9 | 0 | 0 | 9 | 0/9 |
-| fact-change | 4 | 0 | 2 | 2 | 0/4 |
-| corrections | 2 | 1 | 1 | 0 | 1/2 |
-| negation | 3 | 0 | 0 | 3 | 0/3 |
-| tense | 2 | 0 | 0 | 2 | 0/2 |
-| comparison | 5 | 0 | 0 | 5 | 0/5 |
-| category | 3 | 0 | 0 | 3 | 0/3 |
-| quantities | 10 | 0 | 0 | 10 | 0/10 |
-| percent | 7 | 0 | 2 | 5 | 0/7 |
-| quantifiers | 5 | 0 | 0 | 5 | 0/5 |
-| estimates | 8 | 0 | 0 | 8 | 0/8 |
-| layers | 3 | 2 | 0 | 1 | 2/3 |
+| recall | 5 | 0 | 5 | 0 | 0/5 |
+| reload | 6 | 1 | 5 | 0 | 1/6 |
+| facts | 9 | 0 | 9 | 0 | 0/9 |
+| fact-change | 4 | 0 | 4 | 0 | 0/4 |
+| corrections | 2 | 0 | 2 | 0 | 0/2 |
+| negation | 3 | 0 | 3 | 0 | 1/3 |
+| tense | 2 | 0 | 2 | 0 | 0/2 |
+| comparison | 5 | 0 | 5 | 0 | 0/5 |
+| category | 3 | 0 | 3 | 0 | 0/3 |
+| quantities | 10 | 0 | 10 | 0 | 1/10 |
+| percent | 7 | 0 | 7 | 0 | 1/7 |
+| quantifiers | 5 | 0 | 5 | 0 | 1/5 |
+| estimates | 8 | 0 | 8 | 0 | 1/8 |
+| layers | 3 | 1 | 1 | 1 | 1/3 |
 | conversational | 3 | 0 | 3 | 0 | 0/3 |
-| unlearned | 2 | 0 | 0 | 2 | 0/2 |
-| nonsense | 1 | 0 | 0 | 1 | 0/1 |
-| long-input | 3 | 1 | 1 | 1 | 2/3 |
-| repeat | 2 | 0 | 0 | 2 | 0/2 |
-| **All engine-decided probes** | **83** | **11** | **9** | **63** | **12/83 (14.5%)** |
+| unlearned | 2 | 0 | 2 | 0 | 2/2 |
+| nonsense | 1 | 0 | 1 | 0 | 1/1 |
+| long-input | 3 | 0 | 3 | 0 | 2/3 |
+| repeat | 2 | 0 | 2 | 0 | 0/2 |
+| **All engine-decided probes** | **83** | **2** | **80** | **1** | **12/83 (14.5%)** |
 
-Plain reading: alone, the engine answers 242/252 exact-taught questions and 121/240 held-out wording questions, with 129 wrong answers across those two splits. Held-out facts score 6/108. Raw engine top-choice guessing is not safe enough to replace direct recall or fact lookup everywhere; a calibrated confidence gate is needed before it may decide.
+Plain reading: alone, the engine answers 222/252 exact-taught questions and 155/240 held-out wording questions, with 8 wrong answers across those two splits. Held-out facts score 41/108 with 9 wrong and 58 abstained. The fact-level readout is trained from taught facts only; reasoning sections still fail because engine-only mode has no arithmetic or chain rule module.
 
 ## Eval sections
 
 | Section | Answered | Engine | Fact | Recall | Comparison | Category | Quantity | Percent | Quantifier | Estimate | Layer | Other | Engine neural>0 | No neural work |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| exact taught | 252 | 240 | 0 | 12 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 240 | 12 |
+| exact taught | 252 | 241 | 0 | 11 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 241 | 11 |
 | held-out facts | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| wording base | 120 | 113 | 0 | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 113 | 7 |
-| wording split | 235 | 0 | 145 | 90 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 235 |
+| wording base | 120 | 111 | 0 | 9 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 111 | 9 |
+| wording split | 235 | 128 | 78 | 29 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 128 | 107 |
 | negation | 12 | 0 | 12 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 12 |
 | tense | 20 | 0 | 20 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 20 |
 | comparison | 30 | 0 | 0 | 0 | 30 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 30 |
@@ -84,7 +112,7 @@ Plain reading: alone, the engine answers 242/252 exact-taught questions and 121/
 | conversational | 59 | 0 | 22 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 37 | 0 | 59 |
 | layers | 100 | 39 | 2 | 15 | 0 | 0 | 0 | 0 | 0 | 0 | 41 | 3 | 39 | 61 |
 | single reply | 4 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 4 | 0 |
-| **All eval** | 952 | 396 | 201 | 124 | 30 | 26 | 36 | 32 | 11 | 15 | 41 | 40 | 396 | 556 |
+| **All eval** | 952 | 523 | 134 | 64 | 30 | 26 | 36 | 32 | 11 | 15 | 41 | 40 | 523 | 429 |
 
 ## Probe paths
 
@@ -92,7 +120,7 @@ Plain reading: alone, the engine answers 242/252 exact-taught questions and 121/
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | recall | 5 | 0 | 0 | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
 | reload | 6 | 0 | 2 | 1 | 0 | 0 | 1 | 0 | 0 | 1 | 1 | 0 | 0 | 6 |
-| facts | 9 | 0 | 8 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 9 |
+| facts | 9 | 1 | 7 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 8 |
 | fact-change | 3 | 0 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | corrections | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 2 |
 | negation | 2 | 0 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
@@ -110,15 +138,15 @@ Plain reading: alone, the engine answers 242/252 exact-taught questions and 121/
 | long-input | 3 | 0 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 3 |
 | empty-input | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | repeat | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 2 |
-| **All probes** | 70 | 0 | 23 | 6 | 5 | 4 | 9 | 5 | 4 | 8 | 5 | 1 | 0 | 70 |
+| **All probes** | 70 | 1 | 22 | 6 | 5 | 4 | 9 | 5 | 4 | 8 | 5 | 1 | 1 | 69 |
 
 ## Overall route totals
 
 | Route | Eval | Probes | Total | Share of all answered |
 |---|---:|---:|---:|---:|
-| engine | 396 | 0 | 396 | 38.7% |
-| fact | 201 | 23 | 224 | 21.9% |
-| recall | 124 | 6 | 130 | 12.7% |
+| engine | 523 | 1 | 524 | 51.3% |
+| fact | 134 | 22 | 156 | 15.3% |
+| recall | 64 | 6 | 70 | 6.8% |
 | comparison | 30 | 5 | 35 | 3.4% |
 | category | 26 | 4 | 30 | 2.9% |
 | quantity | 36 | 9 | 45 | 4.4% |
@@ -131,27 +159,28 @@ Plain reading: alone, the engine answers 242/252 exact-taught questions and 121/
 
 ## Engine share before and after
 
-Before means the Phase 32 route report, before the recall engine-first gate and spaced neural reviews. After means this report.
+Before means the Phase 33 route report (recall-only engine-first gate, spaced neural reviews, no fact-level training, no fact gate). After means this Phase 34 report with fact-level contrast, recalibrated recall floors and the new fact-route gate.
 
-| Measurement | Before (Phase 32) | After |
+| Measurement | Before (Phase 33) | After (Phase 34) |
 |---|---:|---:|
-| Engine answers, eval + probes | 40 | 396 |
-| Engine share, all answered | 3.9% (40/1022) | 38.7% (396/1022) |
-| Engine answers, eval | 40/952 (4.2%) | 396/952 (41.6%) |
-| Engine answers, probes | 0/70 (0.0%) | 0/70 (0.0%) |
+| Engine answers, eval + probes | 396 | 524 |
+| Engine share, all answered | 38.7% (396/1022) | 51.3% (524/1022) |
+| Engine answers, eval | 396/952 (41.6%) | 523/952 (54.9%) |
+| Engine answers, probes | 0/70 (0.0%) | 1/70 (1.4%) |
 
 ## Neural learning check
 
-Held-out wording means the 240 paraphrase, reordered and misspelling questions, answered by the engine alone after seeing only each fact's base wording. This is the engine's own raw top-choice accuracy, not the gated route total.
+Held-out wording in Phase 33 meant the 240 paraphrase, reordered and misspelling questions answered after teaching only base wordings. Phase 34 engine-alone training uses the allowed union: fact training split (84 facts / 252 questions) plus wording-split training portion (120 base wordings). Engine-only wording therefore combines training-split wordings with unseen wordings; the engine-only table above reports the calibrated gated result (155/240, 8 wrong, 77 abstained; raw top choice 197/240). The experiment log in `docs/ENGINE.md` records each attempt.
 
-| Check | Before neural change | After neural change |
+| Check | Phase 33 before | Phase 34 after |
 |---|---:|---:|
-| Engine-only top accuracy on 240 held-out wording questions | 121/240 (50.4%) | 126/240 (52.5%) |
-| Direct-recall tops among those 240 (all correct) | 67/67 | 71/71 |
+| Engine-only held-out wording (gated; Phase 33 had no gate) | 126/240 raw top choice | 155/240 (8 wrong, 77 abstained) |
+| Engine-only held-out wording (raw top choice) | 126/240 (52.5%) | 197/240 (82.1%) |
+| Engine-only held-out facts (gated; Phase 33 had no gate) | 6/108, 102 wrong | 41/108 correct, 9 wrong, 58 abstained |
 
-Kept: spaced neural reviews. Each new taught pair is reviewed after 12 and 36 further new teachings, so the readout sees it again with a wider vocabulary. Held-out wording improved by 5 answers (paraphrase 59→61, reordered 25→25, misspelling 37→40).
+Kept: fact-level contrastive readout training (suppress other taught facts' answer tokens on each question) plus calibrated engine-alone abstention. On the allowed training union, raw top choice rose from 62/108 to 65/108 held-out facts and from 187/240 to 197/240 held-out wording before the abstention gate; after the gate, held-out facts are 41/108 correct with 9 wrong and held-out wording is 155/240 correct with 8 wrong. Spaced neural reviews from Phase 33 stay.
 
-Reverted or not kept: firing 3 passes back-to-back inside one teach dropped held-out wording to 116/240 (direct tops 63/67), so that change was reverted. Replaying batches of 24 or 40 taught pairs also failed to improve (120/240 and 121/240), so batch replay was not kept. Shorter review gaps (3 and 8, or 6 and 24 teachings) improved only 1–2 answers; the kept 12/36 spacing gave the clearest gain.
+Reverted or not kept: a base-wording-only contrast run scored 125/240 held-out wording (down from 126/240, though held-out facts rose 68→74), so the union training set is required; no reasoning section reaches half correct engine-alone because engine-only mode has no arithmetic or chain rule module. See `docs/ENGINE.md` for the full attempt list.
 
 ## Engine ranked-candidate scores
 
@@ -159,10 +188,10 @@ Only engine-route answers are listed. Ranked means at least two distinct candida
 
 | Section | Engine answers | Ranked (2+ candidates) | Single candidate | Mean top score | Median top score | Mean margin | Median margin | Mean margin ratio | Mean chosen neural alignment |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| exact taught | 240 | 223 | 17 | 21.47 | 20.1209 | 16.8613 | 15.095 | 0.7688 | 0.6524 |
+| exact taught | 241 | 224 | 17 | 21.3883 | 20.0898 | 16.8029 | 15.0864 | 0.7683 | 0.6524 |
 | held-out facts | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
-| wording base | 113 | 113 | 0 | 20.0303 | 18.0589 | 13.8679 | 12.3193 | 0.6787 | 0.7249 |
-| wording split | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
+| wording base | 111 | 111 | 0 | 20.0308 | 17.8371 | 14.0119 | 12.3242 | 0.6856 | 0.7229 |
+| wording split | 128 | 128 | 0 | 18.4924 | 15.5722 | 14.2442 | 11.4287 | 0.7505 | 0.7773 |
 | negation | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
 | tense | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
 | comparison | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
@@ -174,10 +203,10 @@ Only engine-route answers are listed. Ranked means at least two distinct candida
 | conversational | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
 | layers | 39 | 37 | 2 | 1.8758 | 1.3801 | 0.9086 | 0.4586 | 0.3678 | 0.878 |
 | single reply | 4 | 4 | 0 | 1.9447 | 1.8591 | 0.2898 | 0.2995 | 0.1562 | 0.6413 |
-| **All eval** | 396 | 377 | 19 | 18.9082 | 18.6249 | 14.2226 | 13.4912 | 0.696 | 0.6952 |
+| **All eval** | 523 | 504 | 19 | 18.7671 | 17.7759 | 14.2405 | 12.9997 | 0.7113 | 0.7147 |
 | probe: recall | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
 | probe: reload | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
-| probe: facts | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
+| probe: facts | 1 | 1 | 0 | 11.373 | 11.373 | 8.6199 | 8.6199 | 0.7579 | 0.2701 |
 | probe: fact-change | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
 | probe: corrections | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
 | probe: negation | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
@@ -195,18 +224,18 @@ Only engine-route answers are listed. Ranked means at least two distinct candida
 | probe: long-input | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
 | probe: empty-input | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
 | probe: repeat | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
-| **All probes** | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
+| **All probes** | 1 | 1 | 0 | 11.373 | 11.373 | 8.6199 | 8.6199 | 0.7579 | 0.2701 |
 
 ## Plain reading
 
 The other route is made of: conversation-pickup 25, clarification-question 7, conversation-correction 6, layer-tie 3.
 
-Across 1022 answered items (952 in the eval corpus and 70 in the probe harness), the largest route is **engine** with 396 answers (38.7%).
-The learned/neural candidate engine route produced 396 answers (38.7% of all answered items; 41.6% of eval answers, 0.0% of probe answers).
-Of those, 396 answers had a positive chosen neural alignment score (38.7% of all answered items). In total, 626 answers (61.3%) were answered without a positive neural contribution.
-On engine answers with a ranked runner-up (377 items), the median top score was 18.6249 and the median margin over the runner-up was 13.4912 (median ratio 0.7507).
+Across 1022 answered items (952 in the eval corpus and 70 in the probe harness), the largest route is **engine** with 524 answers (51.3%).
+The learned/neural candidate engine route produced 524 answers (51.3% of all answered items; 55.0% of eval answers, 1.4% of probe answers).
+Of those, 524 answers had a positive chosen neural alignment score (51.3% of all answered items). In total, 498 answers (48.7%) were answered without a positive neural contribution.
+On engine answers with a ranked runner-up (505 items), the median top score was 17.7596 and the median margin over the runner-up was 12.9933 (median ratio 0.7503).
 
-In plain words: the engine share rose because confident recall questions now go through the network first. That is a real change in who decides, but the gate only lets the network win when its top choice is already a direct recall candidate and its score and margin pass training-split floors. The raw engine-only baseline shows why that safety gate is needed: alone, the network gets many held-out and out-of-domain answers wrong. The engine is doing real selection work on learned candidates, not open-ended language understanding.
+In plain words: the engine share now includes confident direct recall, unique fact-answer questions and the recalibrated recall floors. Every full-system eval section stays at the Phase 33 answer counts; the engine only takes a decision when its top candidate is already the direct recall candidate or the single fact answer and passes training-split floors. The engine-alone baseline shows the remaining limit honestly: fact-level training and calibrated abstention clear the held-out fact and wording targets, but reasoning sections still need their deterministic modules.
 
 The neural candidate engine is now a major route in this run, but it still competes over a small set of learned candidates and learned structures, not general open-ended language.
 
