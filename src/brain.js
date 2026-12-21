@@ -20,8 +20,9 @@ import {
 import { freshSeed } from './prng.js';
 import { FEATURE_KEYS, normalizeFeatureFlags } from './features.js';
 import { runChainReasoning } from './chain.js';
+import { learnedAbstentionDecision, LEARNED_ABSTENTION_MODEL } from './abstention.js';
 const CHAIN_ROUTE_FEATURE = { comparison: 'transitivecomparison', category: 'categoryinference', quantity: 'quantityreasoning', percent: 'percentreasoning' };
-import { oneLine, capLineageText, ENGINE_LINEAGE_MAX_FACTS } from './lineage.js';
+import { oneLine, composeLineageParts, ENGINE_LINEAGE_MAX_FACTS } from './lineage.js';
 import {
   CREDIT_BOUNDS, emptyCreditState, selectiveCreditAssignments, applyCreditAssignments,
   creditAssignmentSummary as summarizeCredit
@@ -3282,6 +3283,26 @@ export class Brain {
     const priorUser = priorUsers[0] || '';
     const prevPrevUser = priorUsers[1] || '';
     this._pushChat({ id: this._id(), role: 'user', text: raw, at: now });
+    const layerState = this.layerSummary ? this.layerSummary() : null;
+    const explicitLayer = !!(layerState && Array.isArray(layerState.layers) && layerState.layers.some(l => l && (l.stated === true || String(l.when || '').trim().length > 0)));
+    const questionLike = /\?\s*$/.test(raw) || /^(?:what|which|where|when|who|whom|whose|why|how)\b/i.test(raw);
+    const routeExcluded = explicitLayer
+      ? { route: 'layers', reason: 'needs-dialogue-context' }
+      : ((priorUsers.length > 0 || !questionLike) ? { route: 'conversational', reason: 'needs-dialogue-context' } : null);
+    if (routeExcluded) {
+      const selection = { engineDecided: false, engineOnly: true, passed: false, routeExcluded };
+      this.lastDiagnostics = {
+        turn: this.seq, seed: useSeed, status: 'abstained', statusText: SYSTEM_NOTICE_TEXT,
+        candidates: [], facts: this.factSummary(), factMatches: [],
+        selection, engineOnly: true, routeExcluded, engineDecided: false
+      };
+      return this._reply({
+        kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now,
+        replyKind: 'engine-route-excluded', abstained: true, engineOnly: true,
+        routeExcluded, engineDecided: false,
+        systemNotice: { kind: 'route-excluded', text: SYSTEM_NOTICE_TEXT }
+      });
+    }
     const chainResult = runChainReasoning(raw, { facts: this.factEntries, fullSystem: false });
     if (chainResult && this.settings.features[CHAIN_ROUTE_FEATURE[chainResult.route]]) return this._chainReply(chainResult, raw, { seed: useSeed, now, engineOnly: true });
     const result = buildCandidates({
@@ -3293,17 +3314,27 @@ export class Brain {
     });
     const engine = result.selection?.engine || null;
     const gateMargin = engine ? (engine.marginRatio ?? 1) : 0;
+    const evidence = engine ? learnedAbstentionDecision(this.factEntries || [], raw, engine) : null;
     let abstainReason = 'no-candidate';
     let passesGate = false;
     if (engine) {
       if ((engine.final ?? 0) < ENGINE_ABSTENTION_GATE.scoreFloor) abstainReason = 'low-score';
       else if (gateMargin < ENGINE_ABSTENTION_GATE.marginRatioFloor) abstainReason = 'small-margin';
+      else if (!evidence || !evidence.evidenceOk) abstainReason = 'no-fact-evidence';
+      else if (evidence.probability < evidence.threshold) abstainReason = 'model-rejected';
       else { passesGate = true; abstainReason = 'passed'; }
     }
     const abstention = {
       mode: abstain ? 'calibrated' : 'off', passed: !abstain || passesGate,
       scoreFloor: ENGINE_ABSTENTION_GATE.scoreFloor, marginRatioFloor: ENGINE_ABSTENTION_GATE.marginRatioFloor,
       topScore: engine ? engine.final : null, topMarginRatio: engine ? engine.marginRatio : null,
+      model: LEARNED_ABSTENTION_MODEL.kind, modelThreshold: LEARNED_ABSTENTION_MODEL.threshold,
+      probability: evidence ? evidence.probability : null,
+      evidence: evidence ? {
+        supportFacts: evidence.supportFacts, supportWordings: evidence.supportWordings,
+        agreement: evidence.agreement, bestCandOverlap: evidence.bestCandOverlap,
+        bestCandSubject: evidence.bestCandSubject, evidenceOk: evidence.evidenceOk
+      } : null,
       reason: !abstain ? 'abstention-off' : (passesGate ? 'passed' : abstainReason)
     };
     if (result.selection) result.selection.engineAbstention = abstention;
@@ -4185,7 +4216,7 @@ export class Brain {
       parts.push({ id, wording: oneLine(wording) });
     }
     if (!parts.length) return null;
-    const text = capLineageText(parts.map(p => p.wording ? p.id + ': ' + p.wording : p.id).join('; '));
+    const text = composeLineageParts(parts);
     return { factIds: parts.map(p => p.id), text };
   }
 

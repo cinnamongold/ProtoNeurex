@@ -2,6 +2,9 @@
 // (mass, length, volume, count). Exact factors only, no estimation, no
 // multiplication or percentages, and every answer is backed by taught facts.
 
+import { normalizeDecimal, shiftDecimal, decimalCompare, decimalAddSub, singularize, formatAmountUnit, formatCountValue } from './exact.js';
+export { normalizeDecimal, shiftDecimal } from './exact.js';
+
 const NUMBER_RE = /^\d+(?:\.\d+)?$/;
 
 const UNITS = {
@@ -72,13 +75,6 @@ function subjectLabel(text) {
   return 'the ' + s;
 }
 
-function singularize(word) {
-  if (word.endsWith('ies') && word.length > 3) return word.slice(0, -3) + 'y';
-  if (/(?:ses|xes|zes|ches|shes)$/.test(word)) return word.slice(0, -2);
-  if (word.endsWith('s') && !/(?:ss|us|is)$/.test(word)) return word.slice(0, -1);
-  return word;
-}
-
 export function parseUnitToken(text) {
   const key = lower(text);
   const info = UNITS[key];
@@ -91,75 +87,9 @@ function isQuestionText(text) {
   return /^(?:what|which|where|when|who|whom|whose|why|how|is|are|was|were|do|does|did|could|would|should|will|can|has|have|convert|add)\b/i.test(surface(raw));
 }
 
-export function normalizeDecimal(value) {
-  const s = String(value);
-  if (!NUMBER_RE.test(s)) return null;
-  let [intPart, fracPart = ''] = s.split('.');
-  intPart = intPart.replace(/^0+(?=\d)/, '') || '0';
-  fracPart = fracPart.replace(/0+$/, '');
-  return fracPart ? intPart + '.' + fracPart : intPart;
-}
-
-export function shiftDecimal(value, places) {
-  const norm = normalizeDecimal(value);
-  if (norm == null) return null;
-  if (!places) return norm;
-  const [intPart, fracPart = ''] = norm.split('.');
-  const digits = intPart + fracPart;
-  const point = intPart.length + places;
-  if (point <= 0) return normalizeDecimal('0.' + '0'.repeat(-point) + digits);
-  if (point >= digits.length) return normalizeDecimal(digits + '0'.repeat(point - digits.length));
-  return normalizeDecimal(digits.slice(0, point) + '.' + digits.slice(point));
-}
-
-function decimalCompare(a, b) {
-  const na = normalizeDecimal(a), nb = normalizeDecimal(b);
-  if (na == null || nb == null) return null;
-  const [ai, af = ''] = na.split('.');
-  const [bi, bf = ''] = nb.split('.');
-  if (ai.length !== bi.length) return ai.length < bi.length ? -1 : 1;
-  if (ai !== bi) return ai < bi ? -1 : 1;
-  const len = Math.max(af.length, bf.length);
-  const x = af.padEnd(len, '0'), y = bf.padEnd(len, '0');
-  return x === y ? 0 : (x < y ? -1 : 1);
-}
-
-function decimalAddSub(a, b, op) {
-  const na = normalizeDecimal(a), nb = normalizeDecimal(b);
-  if (na == null || nb == null) return null;
-  const [ai, af = ''] = na.split('.');
-  const [bi, bf = ''] = nb.split('.');
-  const frac = Math.max(af.length, bf.length);
-  const av = BigInt(ai + af.padEnd(frac, '0'));
-  const bv = BigInt(bi + bf.padEnd(frac, '0'));
-  let result = op === '+' ? av + bv : av - bv;
-  let negative = false;
-  if (result < 0n) { negative = true; result = -result; }
-  let digits = result.toString();
-  if (frac > 0) {
-    digits = digits.padStart(frac + 1, '0');
-    digits = digits.slice(0, -frac) + '.' + digits.slice(-frac);
-  }
-  const normalized = normalizeDecimal(digits);
-  return (negative ? '-' : '') + normalized;
-}
-
 function convertAmount(amount, fromInfo, toInfo) {
   if (!fromInfo || !toInfo || fromInfo.family !== toInfo.family || fromInfo.family === 'count') return null;
   return shiftDecimal(amount, fromInfo.exp - toInfo.exp);
-}
-
-export function formatAmountUnit(amount, label) {
-  return normalizeDecimal(amount) + ' ' + label;
-}
-
-function countLabel(itemKey, itemLabel, amount) {
-  if (normalizeDecimal(amount) === '1') return singularize(itemKey);
-  return itemLabel || itemKey;
-}
-
-function formatCountValue(amount, itemKey, itemLabel) {
-  return normalizeDecimal(amount) + ' ' + countLabel(itemKey, itemLabel, amount);
 }
 
 export function parseAmountAndUnit(text, { allowed = null } = {}) {

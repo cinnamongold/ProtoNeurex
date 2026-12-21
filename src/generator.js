@@ -25,17 +25,20 @@ export const RECALL_ENGINE_GATE = Object.freeze({
   calibration: 'train split seed 0: 84 facts / 252 questions; 5th percentile of 241 correct direct-recall tops, floored; direct-recall top requirement: 241/241 correct vs 0/11 non-direct (4 high-scoring non-direct tops were wrong)'
 });
 
-// Engine-alone abstention gate. Calibrated only on the training split of the
-// fact corpus: teach the 84 training facts in their base wording and score
-// their 168 other wordings. On that cross-wording calibration, score >= 6.5
-// with margin ratio >= 0.24 gave the highest precision among floors with at
-// least 25 answered rows (26/30 correct, 4 wrong, 86.7% precision); margin
-// ratio 0.24 is the same training-split floor as the recall gate. Held-out
-// facts, held-out wording and probe rows were not used to choose thresholds.
+// Engine-alone abstention gate. Phase 36 replaces the single threshold rule
+// with a learned fact-evidence logistic model fitted on the training split
+// only (84 training facts in base wording; 168 other training wordings).
+// The legacy score and margin floors stay as a necessary safety screen with
+// their low-score / small-margin reasons; the learned model adds candidate
+// fact support, subject overlap and wording agreement. Held-out facts,
+// held-out wording and probe rows were never used to fit weights or pick the
+// threshold. Reproduce with scripts/engine-eval.mjs --calibrate-abstention.
 export const ENGINE_ABSTENTION_GATE = Object.freeze({
   scoreFloor: 6.5,
   marginRatioFloor: 0.24,
-  calibration: 'train split seed 0: 84 training facts taught in base wording; 168 other training-fact wordings; score floor 6.5 at margin ratio 0.24 gave 26/30 correct (4 wrong, 86.7% precision), highest precision among floors with at least 25 answered; held-out rows never consulted'
+  model: 'facts-evidence-logistic-v1',
+  modelThreshold: 0.615,
+  calibration: 'train split seed 0: 84 training facts taught in base wording; 168 other training-fact wordings; learned 6-feature fact-evidence logistic model (logScore, marginRatio, candOverlap, candSubject, agreement, logSupportFacts), threshold 0.615 answers 89 training rows correctly with 0 wrong and abstains on 79; legacy score 6.5 / margin ratio 0.24 kept as a safety screen; held-out rows never consulted'
 });
 
 // Fact-route engine gate. A fact lookup with one distinct fact answer stays

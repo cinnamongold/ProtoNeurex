@@ -33,6 +33,30 @@ export function capLineageText(text, cap = ENGINE_LINEAGE_BYTE_CAP) {
   return (prefix ? prefix + ' ' : '') + marker(shown);
 }
 
+export function composeLineageParts(parts, cap = ENGINE_LINEAGE_BYTE_CAP) {
+  const list = (Array.isArray(parts) ? parts : []).map(p => ({ id: String(p.id ?? ''), wording: oneLine(p.wording || '') }));
+  if (!list.length) return '';
+  const render = p => p.wording ? p.id + ': ' + p.wording : p.id;
+  let joined = list.map(render).join('; ');
+  if (byteLength(joined) <= cap) return joined;
+  const working = list.map(p => ({ ...p }));
+  for (let guard = 0; guard < 400; guard++) {
+    joined = working.map(render).join('; ');
+    if (byteLength(joined) <= cap) return joined;
+    let longest = -1, longestBytes = 0;
+    for (let i = 0; i < working.length; i++) {
+      const bytes = byteLength(working[i].wording);
+      if (bytes > longestBytes) { longestBytes = bytes; longest = i; }
+    }
+    if (longest < 0) break;
+    const chars = Array.from(working[longest].wording);
+    const nextLen = Math.max(0, Math.min(chars.length - 1, Math.floor(chars.length * 0.7)));
+    working[longest].wording = chars.slice(0, nextLen).join('').trimEnd();
+  }
+  // If even bare ids cannot fit, capLineageText keeps the line capped.
+  return capLineageText(joined, cap);
+}
+
 export function hasEngineLineage(msg) {
   const lin = msg?.engineLineage;
   return !!(lin && Array.isArray(lin.factIds) && lin.factIds.length > 0 &&

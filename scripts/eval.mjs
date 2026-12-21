@@ -1128,6 +1128,7 @@ export function evaluateConversational(corpus, { seed = 1337, brainSeed = 7 } = 
     const brain = new Brain({ seed });
     const failures = [];
     const stepRows = [];
+    const respondMessages = [];
     let lastMsg = null;
     const fail = (step, message, detail) => {
       failures.push({ step, message, detail: detail || null });
@@ -1176,6 +1177,7 @@ export function evaluateConversational(corpus, { seed = 1337, brainSeed = 7 } = 
     for (const step of part.steps) {
       if (step.do === 'say') {
         lastMsg = brain.respond(step.text, { seed: brainSeed });
+        if (lastMsg) respondMessages.push(lastMsg);
         checkMessage(step, lastMsg, 'say:' + step.text);
         if (step.expectKind === null || (step.expectNotice === undefined && step.expectQuestion === undefined && step.expected === undefined && step.expectText === undefined)) {
           // Only structural expectations were checked.
@@ -1183,6 +1185,7 @@ export function evaluateConversational(corpus, { seed = 1337, brainSeed = 7 } = 
         pass('say:' + step.text, lastMsg?.text || '');
       } else if (step.do === 'ask') {
         lastMsg = brain.respond(step.text, { seed: brainSeed });
+        if (lastMsg) respondMessages.push(lastMsg);
         checkMessage(step, lastMsg, 'ask:' + step.text);
         pass('ask:' + step.text, lastMsg?.text || '');
       } else if (step.do === 'fix') {
@@ -1195,6 +1198,7 @@ export function evaluateConversational(corpus, { seed = 1337, brainSeed = 7 } = 
         else pass('teachKind', step.kind + ': ' + step.wording);
       } else if (step.do === 'teach') {
         lastMsg = brain.respond(step.text, { seed: brainSeed });
+        if (lastMsg) respondMessages.push(lastMsg);
         const ok = lastMsg?.kind === 'teaching';
         if (step.expectTeachOk !== undefined && ok !== !!step.expectTeachOk) {
           fail('teach', 'teach command expected ok=' + step.expectTeachOk + ' got ' + lastMsg?.kind + ' ' + lastMsg?.replyKind, lastMsg?.text || '');
@@ -1213,11 +1217,18 @@ export function evaluateConversational(corpus, { seed = 1337, brainSeed = 7 } = 
         pass('check', step.expectPriority || step.expectSupport || '');
       }
     }
-    const row = {
-      id: part.id, category: part.category, abstained: false,
-      correct: failures.length === 0, wrong: failures.length > 0,
-      steps: stepRows, failures
-    };
+    const engineOnlyNoDecision = respondMessages.length > 0 && respondMessages.every(m => m && (m.routeExcluded || (m.engineOnly === true && m.abstained === true)));
+    const excludedInfo = respondMessages.find(m => m && m.routeExcluded)?.routeExcluded || { route: 'conversational', reason: 'engine-alone-abstain' };
+    const row = engineOnlyNoDecision
+      ? {
+        id: part.id, category: part.category, abstained: true, correct: false, wrong: false,
+        routeExcluded: excludedInfo, steps: stepRows, failures: []
+      }
+      : {
+        id: part.id, category: part.category, abstained: false,
+        correct: failures.length === 0, wrong: failures.length > 0,
+        steps: stepRows, failures
+      };
     rows.push(row);
     cases.push({ ...row });
   }
@@ -1237,6 +1248,7 @@ export function evaluateLayers(corpus, { seed = 1337, brainSeed = 7 } = {}) {
     const brain = new Brain({ seed });
     const failures = [];
     const stepRows = [];
+    const respondMessages = [];
     let lastMsg = null;
     const fail = (step, message, detail) => {
       failures.push({ step, message, detail: detail ?? null });
@@ -1297,6 +1309,7 @@ export function evaluateLayers(corpus, { seed = 1337, brainSeed = 7 } = {}) {
         pass(kind, res.ok ? 'learned' : (res.reason || 'not learned'));
       } else if (step.do === 'say' || step.do === 'ask') {
         lastMsg = brain.respond(step.text, { seed: brainSeed, now: step.now || T0 });
+        if (lastMsg) respondMessages.push(lastMsg);
         checkLayerExpectations(step, lastMsg, kind);
         pass(kind, lastMsg?.text || '');
       } else if (step.do === 'fix') {
@@ -1319,11 +1332,18 @@ export function evaluateLayers(corpus, { seed = 1337, brainSeed = 7 } = {}) {
         pass(kind, 'checked');
       }
     }
-    const row = {
-      id: part.id, category: part.category, abstained: false,
-      correct: failures.length === 0, wrong: failures.length > 0,
-      steps: stepRows, failures
-    };
+    const engineOnlyNoDecision = respondMessages.length > 0 && respondMessages.every(m => m && (m.routeExcluded || (m.engineOnly === true && m.abstained === true)));
+    const excludedInfo = respondMessages.find(m => m && m.routeExcluded)?.routeExcluded || { route: 'conversational', reason: 'engine-alone-abstain' };
+    const row = engineOnlyNoDecision
+      ? {
+        id: part.id, category: part.category, abstained: true, correct: false, wrong: false,
+        routeExcluded: excludedInfo, steps: stepRows, failures: []
+      }
+      : {
+        id: part.id, category: part.category, abstained: false,
+        correct: failures.length === 0, wrong: failures.length > 0,
+        steps: stepRows, failures
+      };
     rows.push(row);
     cases.push({ ...row });
   }

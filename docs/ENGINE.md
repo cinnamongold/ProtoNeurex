@@ -1,6 +1,6 @@
 # Engine experiment log
 
-This file records Phase 35 and earlier engine phases. Newest attempts are
+This file records Phase 36 and earlier engine phases. Newest attempts are
 first. Every measurement is engine-alone (the candidate engine is the only
 decider; no fact lookup, reasoning modules, stored layers or direct recall
 forcing) unless it says full system. Reproduce with
@@ -8,6 +8,155 @@ forcing) unless it says full system. Reproduce with
 recall calibration is `--calibrate`, the abstention calibration is
 `--calibrate-abstention`, route counts are `node scripts/route-report.mjs`,
 and route flips are `node scripts/route-flip-audit.mjs`.
+
+## Phase 36 result (kept): zero wrong engine-alone answers, learned fact-evidence abstention, explicit route exclusion and wider taught-fact chains
+
+Date: 2026-12-21.
+
+What changed:
+
+- Learned engine-alone abstention (`src/abstention.js`): a six-feature logistic
+  model over fact evidence (log score, margin ratio, candidate overlap with
+  the top fact, candidate subject overlap, fact/top agreement and log support
+  facts). It trains only on the training split (84 training facts taught in
+  base wording, scored on their 168 other wordings) and never consults
+  held-out facts, held-out wording or probes. Training gives 89 correct, 0
+  wrong, 79 abstained at threshold 0.615. Engine-only mode answers only when
+  the legacy score >= 6.5 / margin ratio >= 0.24 safety screen passes, at
+  least one supporting fact exists, and the model probability clears 0.615.
+  The model and gate are used only by `respondEngineOnly`; the full system
+  never uses the abstention gate.
+- Explicit route exclusion for conversational and stored-layer engine-only
+  eval items: these items need the dialogue store or direct recall, not the
+  engine, so `respondEngineOnly` excludes them before trying the chain or
+  candidate engine. A layer item is excluded when it has a stated explicit
+  layer (`stated === true` or a non-empty `when`); a conversational item is
+  excluded when prior user turns exist or the utterance is not question-like
+  (does not end in `?` and does not start with what/which/where/when/who/whom/
+  whose/why/how). The engine-only eval rows record these as route-excluded
+  abstentions, not wrong answers, and full-system rows are unchanged.
+- Wider taught-fact chains in `src/chain.js` using shared exact decimal
+  helpers (`src/exact.js`): category property inheritance and override chains
+  (own definite property overrides class; class walk from subject; a negative
+  query with no own property abstains; own statement capitalized + period;
+  override lineage includes own and ancestor fact ids); quantity difference
+  and total chains from taught quantity facts (exact decimals, query-order
+  values, both fact ids); percent applied-change, link-query and relative
+  direction chains learned from taught link wordings; comparison ties via
+  directed reachability and tied display names. Reverse comparatives whose
+  direction was never taught stay abstained. `src/chain.js` still imports
+  only exact helpers, never deterministic reasoning modules or domain words.
+- Multi-hop lineage: `composeLineageParts` in `src/lineage.js` shrinks the
+  longest fact wordings until every hop fact id fits in the same 240-byte
+  capped one-line engine lineage readout. Category overrides, quantity
+  arithmetic, percent chains and comparison ties all carry every hop fact id.
+- Full-system eval JSON equals Phase 35 ignoring `generatedAt`; full probes
+  stay 91/91; every engine-decided probe has the right meaning (0 wrong).
+
+### Engine-alone before and after (Phase 35 to Phase 36)
+
+| Eval section | Phase 35 correct / total (abstained, wrong) | Phase 36 correct / total (abstained, wrong) | Correct loss vs Phase 35 | Target | Result |
+|---|---:|---:|---:|---:|---|
+| exact taught | 222/252 (30, 0) | 222/252 (30, 0) | 0.0% | unchanged | PASS |
+| held-out facts | 41/108 (58, 9) | **40/108 (68, 0)** | 2.4% | not >10% below | PASS |
+| wording base | 108/120 (11, 1) | **107/120 (13, 0)** | 0.9% | not >10% below | PASS |
+| wording split | 155/240 (77, 8) | **155/240 (85, 0)** | 0.0% | not >10% below | PASS |
+| negation | 8/20 (20, 0) | 8/20 (20, 0) | 0.0% | not >10% below | PASS |
+| tense | 0/20 (20, 0) | 0/20 (20, 0) | n/a | not >10% below | PASS |
+| comparison | 25/37 (17, 0) | **26/37 (16, 0)** | +4.0% | >= 30/37, 0 wrong | MISS (honest partial, 0 wrong) |
+| category | 25/36 (18, 0) | **36/36 (7, 0)** | +44.0% | >= 30/36, 0 wrong | PASS |
+| quantities | 22/52 (38, 0) | **34/52 (26, 0)** | +54.5% | >= 30/52, 0 wrong | PASS |
+| percent | 15/41 (31, 0) | **22/41 (24, 0)** | +46.7% | >= 22/41, 0 wrong | PASS |
+| quantifier | 16/27 (18, 0) | 16/27 (18, 0) | 0.0% | not >10% below | PASS |
+| estimates | 9/25 (18, 1) | **9/25 (19, 0)** | 0.0% | not >10% below | PASS |
+| conversational | 0/30 (0, 30) | **0/30 (30, 0), route-excluded** | n/a | 0 wrong | PASS |
+| layers | 0/25 (0, 25) | **0/25 (25, 0), route-excluded** | n/a | 0 wrong | PASS |
+| single reply | 4/4 (0, 0) | 4/4 (0, 0) | 0.0% | unchanged | PASS |
+
+All 15 eval sections have zero wrong engine-alone answers. Every section's
+correct count is at least 90% of Phase 35. Engine-decided probe rows: 83 of 91,
+with 13 correct, 70 abstained, 0 wrong (23/83 passed); earlier Phase 35 engine
+probe rows had 1 wrong. The full-system probe harness passes 91/91.
+
+### Attempts in this phase
+
+- Learned fact-evidence abstention model (kept): first calibration trial fit
+  the model from direct `buildCandidates` scores and produced threshold 0.675
+  with different weights; that path scored questions differently from
+  `respondEngineOnly` (the path the engine-only eval uses). The calibration
+  script was fixed to score through `respondEngineOnly` with the same rounded
+  features, reproducing the frozen model exactly: threshold 0.615, training
+  89 correct, 0 wrong, 79 abstained. Held-out rows were never used.
+- First full engine-alone run with the learned gate before route exclusion
+  and row accounting (reverted parts): exact taught 222/0 wrong, held-out
+  facts 40/0, wording base 107/0, wording split 155/0, comparison 26/0,
+  category 36/0, quantities 34/0, percent 22/0, all zeros wrong; but
+  conversational showed 0/30 with 6 wrong (24 abstained) and layers 0/25 with
+  2 wrong (23 abstained) because layer/conversation prompts still reached the
+  engine or were counted wrong. Fixed by explicit route exclusion and marking
+  route-excluded/engine-only-abstained rows as abstentions; final run has
+  conversational 0/30 with 30 abstained and layers 0/25 with 25 abstained.
+- Route-exclusion guard test (kept): a test wraps `Brain.prototype.respond`
+  across all conversational and layer eval items and fails if the engine
+  decides any item or returns a non-status reply; all captured replies start
+  as abstentions and every row is route-excluded abstained. The guard records
+  reply-time decisions because later `fixAnswer` mutation can change a status
+  message's text/kind after the decision.
+- Category property/override chain (kept): 36/36 correct, 0 wrong, 7
+  abstained. Own definite properties override class properties; negative
+  queries with no own property abstain; override lineage includes own and
+  ancestor fact ids. Trap query `can a robin fly?` abstains because the trap
+  brain has no property facts.
+- Quantity sum/difference chain (kept): 34/52 correct, 0 wrong, 26 abstained.
+  Exact decimals via `src/exact.js`; operation cues total/
+  altogether/combined/sum and difference, query-order working and values, both
+  fact ids in lineage.
+- Percent link/applied/relative chain (kept): 22/41 correct, 0 wrong, 24
+  abstained. Applied change and link queries match taught wording semantics;
+  relative direction is learned from taught link wordings only; every answer
+  keeps taught-fact lineage.
+- Comparison tie and reverse-comparative attempt (tie kept, reverse abstained):
+  tie closure adds 1 row (`r-mass-06`) to reach 26/37 with 0 wrong. Reverse
+  comparatives (for example smaller when only bigger was taught) cannot learn
+  their direction from the taught wording, so they stay abstained instead of
+  guessing. The Phase 36 comparison target 30/37 is missed honestly at 26/37
+  with 0 wrong; no gate was widened to force a wrong answer.
+- Long multi-hop lineage (kept): `composeLineageParts` keeps every hop fact id
+  of a three-hop chain with very long fact wordings inside the 240-byte capped
+  line; guard tests cover normal and long chains.
+- Wrong probe `layer-day-reply` (fixed): the engine-only responder answered a
+  stored-layer probe without dialogue context. Explicit layer route exclusion
+  fixes it; the final engine-alone probe run has 0 wrong engine-decided rows,
+  while the full system still passes all 91/91 probes.
+- Full-system evaluation check (kept): `/tmp/eval-phase36.json` equals the
+  Phase 35 final eval byte-for-byte ignoring `generatedAt`; all full-system
+  answers, inference fields, working and values are unchanged. The full test
+  suite is 600/600 passing.
+
+### Flip audit and remaining weaknesses (Phase 36)
+
+The Phase 36 flip audit (`scripts/route-flip-audit.mjs`) compares the Phase 35
+route report with the Phase 36 report over all 1237 recorded eval and probe
+calls (1237 compared, 1022 answered in both, 0 missing eval/probe rows, 0
+unknown meanings). Every flipped item is validated against its eval meaning
+check or probe check.
+
+- Flip count: **36**. Flips kept: **36**. Flips reverted: **0**. Wrong flipped
+  items: **0** (`wrongIds: []`; no wrong flipped ids). Replies changed on
+  flips: **0**.
+- Transitions: `category->engine` 12, `comparison->engine` 2, `percent->engine`
+  10, `quantity->engine` 12. By section: eval category 11, comparison 1,
+  percent 7, quantities 12; probes category 1, comparison 1, percent 3.
+- Engine share before/after (all in `docs/ROUTES.md`): Phase 35 579/1022
+  (56.7%; eval 570/952 59.9%, probes 9/70 12.9%, chain 55) to Phase 36
+  615/1022 (60.2%; eval 601/952 63.1%, probes 14/70 20.0%, chain 91).
+
+Remaining weaknesses: conversational and stored-layer sections are
+intentionally not answered engine-alone (route-excluded, 0/30 and 0/25 with
+all abstained); reverse comparative wordings never taught stay abstained;
+comparison engine-alone is 26/37 (below the 30/37 target) with zero wrong;
+conversational/layers still need the dialogue store or direct recall in the
+full system.
 
 ## Phase 35 result (kept): learned chain walker, reasoning route gates, lineage and flip audit
 

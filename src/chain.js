@@ -5,6 +5,8 @@
 // stop-versus-continue scorer from walks over those entries, and abstains
 // when a walk or retrieval is not reliable.
 
+import { normalizeDecimal, shiftDecimal, decimalCompare, decimalAddSub, formatAmountUnit, formatCountValue } from './exact.js';
+
 const STEP_THRESHOLD = 0.5;
 const REL_SIM_FLOOR = 0.55;
 const FUNCTION_WORDS = new Set(['a', 'an', 'the', 'is', 'are', 'was', 'were', 'be', 'been', 'do', 'does', 'did', 'have', 'has', 'had', 'how', 'much', 'many', 'what', 'which', 'who', 'whom', 'whose', 'where', 'when', 'why', 'in', 'on', 'of', 'to', 'for', 'with', 'by', 'at', 'from', 'and', 'or', 'it', 'this', 'that', 'these', 'those', 'i', 'you', 'we', 'they', 'he', 'she']);
@@ -82,17 +84,21 @@ function mentionsKey(tokens, key) {
 function keyMentionIndex(tokens, key) {
   const keyTokens = textTokens(key);
   if (!keyTokens.length) return -1;
-  for (let i = 0; i < tokens.length; i++) {
-    if (tokens[i] === keyTokens[0] || stemMatch(tokens[i], keyTokens[0])) {
+  const pass = (exactOnly) => {
+    for (let i = 0; i < tokens.length; i++) {
+      const firstOk = tokens[i] === keyTokens[0] || (!exactOnly && stemMatch(tokens[i], keyTokens[0]));
+      if (!firstOk) continue;
       if (keyTokens.length === 1) return i;
       let ok = true;
       for (let j = 1; j < keyTokens.length; j++) {
-        if (!tokens[i + j] || !(tokens[i + j] === keyTokens[j] || stemMatch(tokens[i + j], keyTokens[j]))) { ok = false; break; }
+        if (!tokens[i + j] || !(tokens[i + j] === keyTokens[j] || (!exactOnly && stemMatch(tokens[i + j], keyTokens[j])))) { ok = false; break; }
       }
       if (ok) return i;
     }
-  }
-  return -1;
+    return -1;
+  };
+  const exact = pass(true);
+  return exact >= 0 ? exact : pass(false);
 }
 
 function sigmoid(z) {
@@ -191,6 +197,7 @@ function buildCategoryGraph(facts) {
   const edges = [];
   const nodes = new Map();
   const properties = new Set();
+  const propFacts = [];
   for (const f of facts) {
     if (!f) continue;
     if (f.relation === 'category' && f.subjectKey && f.objectKey) {
@@ -200,9 +207,19 @@ function buildCategoryGraph(facts) {
       if (!nodes.has(f.objectKey)) nodes.set(f.objectKey, f.object);
     } else if (f.relation === 'category-property' && f.objectKey) {
       properties.add(f.objectKey);
+      const subjectKey = f.subjectKey || cleanKey(f.subject);
+      if (!subjectKey) continue;
+      propFacts.push({
+        id: f.recordId || ('prop-' + propFacts.length),
+        fact: f, subjectKey,
+        propertyKey: String(f.objectKey || '').toLowerCase(),
+        form: String(f.form || 'can'),
+        polarity: f.polarity === 'negative' ? 'negative' : 'positive',
+        style: String(f.subjectStyle || 'plural')
+      });
     }
   }
-  return { edges, nodes, properties };
+  return { edges, nodes, properties, propFacts };
 }
 
 function buildQuantityData(facts) {
@@ -212,7 +229,11 @@ function buildQuantityData(facts) {
   const unitToken = new Map();
   for (const f of facts) {
     if (!f || f.relation !== 'quantity' || !f.subjectKey) continue;
-    const row = { fact: f, subjectKey: f.subjectKey, display: f.subject || f.subjectKey, numeric: !!f.quantityKnown && f.quantityValue != null && Number.isFinite(Number(f.quantityValue)) };
+    const row = {
+      fact: f, subjectKey: f.subjectKey, display: f.subject || f.subjectKey,
+      valueDisplay: f.object || (f.quantityValue != null ? String(f.quantityValue) + (f.quantityUnitLabel ? ' ' + f.quantityUnitLabel : '') : f.subjectKey),
+      numeric: !!f.quantityKnown && f.quantityValue != null && Number.isFinite(Number(f.quantityValue))
+    };
     all.push(row);
     if (row.numeric) numeric.push(row);
     for (const u of [f.quantityUnit, f.quantityUnitLabel, f.quantityItem, f.quantityItemLabel]) {
@@ -228,15 +249,31 @@ function buildQuantityData(facts) {
 
 function buildPercentData(facts) {
   const bases = [];
+  const links = [];
+  const changes = [];
   for (const f of facts) {
     if (!f) continue;
     if (f.relation === 'percent-base' && f.subjectKey && f.percentValue != null) {
-      bases.push({ fact: f, subjectKey: f.subjectKey, display: f.object || String(f.percentValue), value: String(f.percentValue), unit: f.percentUnit || '' });
+      bases.push({ fact: f, id: f.recordId, subjectKey: f.subjectKey, display: f.object || String(f.percentValue), value: String(f.percentValue), unit: f.percentUnit || '' });
     } else if (f.relation === 'quantity' && f.quantityKnown && f.subjectKey && f.quantityValue != null) {
-      bases.push({ fact: f, subjectKey: f.subjectKey, display: f.object || (f.quantityValue + (f.quantityUnitLabel ? ' ' + f.quantityUnitLabel : '')), value: String(f.quantityValue), unit: f.quantityUnitLabel || f.quantityUnit || '' });
+      bases.push({ fact: f, id: f.recordId, subjectKey: f.subjectKey, display: f.object || (f.quantityValue + (f.quantityUnitLabel ? ' ' + f.quantityUnitLabel : '')), value: String(f.quantityValue), unit: f.quantityUnitLabel || f.quantityUnit || '' });
+    }
+    if (f.relation === 'percent-link' && f.subjectKey && f.percentKey && f.percentValue != null) {
+      links.push({
+        fact: f, id: f.recordId, subjectKey: f.subjectKey, baseKey: f.percentKey,
+        percent: String(f.percentValue), direction: f.percentDirection === 'less' ? 'less' : 'more',
+        wording: String(f.wording || ''), tokens: uniqueTokens(f.wording || '')
+      });
+    }
+    if (f.relation === 'percent-change' && f.subjectKey && f.percentValue != null) {
+      changes.push({
+        fact: f, id: f.recordId, subjectKey: f.subjectKey,
+        percent: String(f.percentValue), direction: f.percentDirection === 'down' ? 'down' : 'up',
+        wording: String(f.wording || '')
+      });
     }
   }
-  return { bases };
+  return { bases, links, changes };
 }
 
 function learnChainModel(graph) {
@@ -404,6 +441,47 @@ function gateOk(route, confidence, margin) {
   return confidence >= g.scoreFloor && margin >= g.marginFloor;
 }
 
+function directedReachable(edges, startKey) {
+  const seen = new Set([startKey]);
+  const queue = [startKey];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const e of edges) {
+      if (e.from !== cur || seen.has(e.to)) continue;
+      seen.add(e.to);
+      queue.push(e.to);
+    }
+  }
+  return seen;
+}
+
+function directedPath(edges, startKey, targetKey) {
+  const prev = new Map();
+  const queue = [startKey];
+  const seen = new Set([startKey]);
+  while (queue.length) {
+    const cur = queue.shift();
+    if (cur === targetKey) {
+      const path = [];
+      let node = targetKey;
+      while (node !== startKey) {
+        const step = prev.get(node);
+        if (!step) return null;
+        path.unshift(step);
+        node = step.from;
+      }
+      return path;
+    }
+    for (const e of edges) {
+      if (e.from !== cur || seen.has(e.to)) continue;
+      seen.add(e.to);
+      prev.set(e.to, e);
+      queue.push(e.to);
+    }
+  }
+  return null;
+}
+
 function answerComparison(queryText, facts) {
   const groups = buildComparisonGroups(facts);
   if (!groups.length) return null;
@@ -470,7 +548,38 @@ function answerComparison(queryText, facts) {
       winners.push({ start, display: display.get(start), path: far?.w || paths.values().next().value });
     }
   }
-  if (winners.length !== 1) return null;
+  if (winners.length !== 1) {
+    const reach = new Map(keys.map(k => [k, directedReachable(bestGroup.edges, k)]));
+    const topKeys = keys.filter(k => !keys.some(o => o !== k && reach.get(o).has(k)));
+    const restKeys = keys.filter(k => !topKeys.includes(k));
+    if (topKeys.length > 1 && restKeys.length && topKeys.every(k => restKeys.every(t => reach.get(k).has(t)))) {
+      const tieEdges = [];
+      let tieOk = true;
+      for (const k of topKeys) {
+        for (const t of restKeys) {
+          const path = directedPath(bestGroup.edges, k, t);
+          if (!path || !path.length) { tieOk = false; break; }
+          for (const e of path) if (!tieEdges.some(x => x.id === e.id)) tieEdges.push(e);
+        }
+        if (!tieOk) break;
+      }
+      if (tieOk) {
+        const ordered = bestGroup.edges.filter(e => tieEdges.some(x => x.id === e.id));
+        const chain = ordered.map(e => e.fact.wording);
+        const text = chain.join('\n');
+        return {
+          route: 'comparison', text, factIds: ordered.map(e => e.id),
+          confidence: 1, margin: 1, model: model.training,
+          inference: {
+            type: 'superlative', scale: bestGroup.scale, inferred: true, tie: true,
+            tied: topKeys.map(k => display.get(k)), chain, answer: text,
+            query: queryText.replace(/\?+$/, ''), winner: null
+          }
+        };
+      }
+    }
+    return null;
+  }
   const win = winners[0];
   const w = win.path;
   if (!w || !gateOk('comparison', w.confidence, w.margin)) return null;
@@ -493,21 +602,132 @@ function categoryStatement(f) {
   return String(f?.wording || '');
 }
 
-function answerCategory(queryText, facts) {
-  const graph = buildCategoryGraph(facts);
-  if (!graph.edges.length) return null;
-  const tokens = textTokens(queryText);
+function lowerFirstText(text) {
+  const s = String(text || '').trim();
+  return s ? s.charAt(0).toLowerCase() + s.slice(1) : '';
+}
+
+function upperFirstText(text) {
+  const s = String(text || '').trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+}
+
+function propertyStatement(prop) {
+  const wording = String(prop.fact?.wording || '').trim();
+  return lowerFirstText(wording) || lowerFirstText(prop.fact?.subject + ' ' + (prop.fact?.property || prop.fact?.object));
+}
+
+function ownStatementFor(prop) {
+  const raw = propertyStatement(prop).replace(/\.+$/, '');
+  return raw ? upperFirstText(raw) + '.' : '';
+}
+
+function detectPropertyKey(tokens, propFacts) {
+  const keys = [...new Set(propFacts.map(p => p.propertyKey).filter(Boolean))];
+  const hits = keys.filter(key => {
+    const kt = textTokens(key);
+    return kt.length > 0 && kt.every(w => tokens.some(t => t === w || tokenSim(t, w) >= 0.86));
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
+function detectPropertyForm(tokens, propFacts, propertyKey) {
+  if (tokens.some(t => t === 'can' || t === 'cannot')) return 'can';
+  if (tokens.some(t => t === 'have' || t === 'has')) return 'have';
+  const forms = [...new Set(propFacts.filter(p => p.propertyKey === propertyKey).map(p => p.form))];
+  return forms.length === 1 ? forms[0] : null;
+}
+
+function isOwnProperty(prop, graph, key) {
+  if (prop.style === 'plural') return false;
+  if (prop.style === 'definite') return true;
+  return graph.edges.some(e => e.from === key);
+}
+
+function findInheritedProperty(graph, propFacts, startKey, propertyKey, form, { skipStart = false } = {}) {
+  const walk = (cur, edges, visited) => {
+    if (!skipStart || edges.length > 0) {
+      const found = propFacts.filter(p => p.subjectKey === cur && p.propertyKey === propertyKey && p.form === form);
+      if (found.length) return { prop: found[found.length - 1], edges: edges.slice() };
+    }
+    for (const edge of graph.edges) {
+      if (edge.from !== cur || visited.has(edge.to)) continue;
+      const nextVisited = new Set(visited);
+      nextVisited.add(edge.to);
+      const out = walk(edge.to, edges.concat(edge), nextVisited);
+      if (out) return out;
+    }
+    return null;
+  };
+  return walk(startKey, [], new Set([startKey]));
+}
+
+function answerCategoryProperty(queryText, tokens, graph, propFacts, propertyKey) {
+  const form = detectPropertyForm(tokens, propFacts, propertyKey);
+  if (!form) return null;
   const mentions = [];
   for (const [key, display] of graph.nodes) {
     const pos = keyMentionIndex(tokens, key);
     if (pos >= 0) mentions.push({ key, display, pos });
   }
   mentions.sort((a, b) => a.pos - b.pos);
-  // Any mention of a known property key means this is a property request;
-  // property answers stay out of this route for now.
-  for (const key of graph.properties) {
-    if (keyMentionIndex(tokens, key) >= 0) return null;
+  if (!mentions.length) return null;
+  const subject = mentions[0];
+  const negatedQuery = tokens.some(t => t === 'not' || t === 'never' || t === 'cannot' || t === 'no');
+  const queryPolarity = negatedQuery ? 'negative' : 'positive';
+  const onKey = propFacts.filter(p => p.subjectKey === subject.key && p.propertyKey === propertyKey && p.form === form);
+  const ownFact = onKey.slice().reverse().find(p => isOwnProperty(p, graph, subject.key));
+  if (ownFact) {
+    const ownStatement = ownStatementFor(ownFact);
+    if (!ownStatement) return null;
+    const ancestor = findInheritedProperty(graph, propFacts, subject.key, propertyKey, form, { skipStart: true });
+    const override = !!(ancestor && ancestor.prop.polarity !== ownFact.polarity);
+    const factIds = [ownFact.id].concat(ancestor ? [ancestor.prop.id] : []);
+    const chain = [ownStatement];
+    const text = ownStatement;
+    if (!gateOk('category', 1, 1)) return null;
+    return {
+      route: 'category', text, factIds: [...new Set(factIds)],
+      confidence: 1, margin: 1, model: { retrieval: 'category-property', memberFact: true },
+      inference: {
+        type: 'property', inferred: true, chain, answer: text, override,
+        memberFact: true, query: queryText.replace(/\?+$/, ''), subject: subject.display,
+        property: propertyKey, form, polarity: queryPolarity
+      }
+    };
   }
+  const inherited = findInheritedProperty(graph, propFacts, subject.key, propertyKey, form);
+  if (!inherited) return null;
+  if (inherited.prop.polarity !== queryPolarity) return null;
+  const chain = inherited.edges.map(e => categoryStatement(e.fact)).concat(propertyStatement(inherited.prop));
+  const text = chain.join('\n');
+  const factIds = [...new Set(inherited.edges.map(e => e.id).concat(inherited.prop.id))];
+  if (!gateOk('category', 1, 1)) return null;
+  return {
+    route: 'category', text, factIds,
+    confidence: 1, margin: 1, model: { retrieval: 'category-property', inherited: true },
+    inference: {
+      type: 'property', inferred: true, chain, answer: text, override: false,
+      memberFact: false, query: queryText.replace(/\?+$/, ''), subject: subject.display,
+      property: propertyKey, form, polarity: queryPolarity
+    }
+  };
+}
+
+function answerCategory(queryText, facts) {
+  const graph = buildCategoryGraph(facts);
+  if (!graph.edges.length) return null;
+  const tokens = textTokens(queryText);
+  if (graph.propFacts.length) {
+    const propertyKey = detectPropertyKey(tokens, graph.propFacts);
+    if (propertyKey) return answerCategoryProperty(queryText, tokens, graph, graph.propFacts, propertyKey);
+  }
+  const mentions = [];
+  for (const [key, display] of graph.nodes) {
+    const pos = keyMentionIndex(tokens, key);
+    if (pos >= 0) mentions.push({ key, display, pos });
+  }
+  mentions.sort((a, b) => a.pos - b.pos);
   if (!mentions.length) return null;
   const subject = mentions[0];
   const model = learnChainModel({ edges: graph.edges });
@@ -529,11 +749,12 @@ function answerCategory(queryText, facts) {
       }
     };
   }
-  // With only the subject named, require that nothing follows the subject
-  // phrase. This keeps "what is a robin" separate from unmodelled requests.
   const subjectPos = keyMentionIndex(tokens, subject.key);
-  const subjectLen = textTokens(subject.key).length;
-  if (subjectPos + subjectLen < tokens.length) return null;
+  const subjectLen = tokens.filter(t => t === 'can' || t === 'cannot' || t === 'have' || t === 'has' || t === 'not' || t === 'no' || t === 'never');
+  const before = tokens.slice(0, subjectPos).filter(t => !FUNCTION_WORDS.has(t));
+  const after = tokens.slice(subjectPos + textTokens(subject.key).length).filter(t => !FUNCTION_WORDS.has(t));
+  if (before.length || after.length) return null;
+  void subjectLen;
   const w = walkChain({ edges: graph.edges, model, startKey: subject.key, targetKey: null, queryText, relToken: 'category' });
   if (!w.ok || !w.chain.length) return null;
   if (!gateOk('category', w.confidence, w.margin)) return null;
@@ -599,6 +820,78 @@ function answerQuantity(queryText, facts) {
       route: 'quantity', refuse: true, reason: 'family-mismatch',
       factIds: [...new Set(refs.flatMap(r => r.factIds))].slice(0, 6),
       confidence: 0.99, margin: 1
+    };
+  }
+  if (mentioned.length >= 2) {
+    if (mentioned.length !== 2) return null;
+    const [rowA, rowB] = mentioned;
+    if (!rowA.numeric || !rowB.numeric) return null;
+    const hasToken = (...words) => tokens.some(t => words.includes(t));
+    let op = null;
+    if (hasToken('total', 'altogether', 'combined', 'sum')) op = 'sum';
+    else if (hasToken('difference')) op = 'diff';
+    else if (tokens[0] === 'how' && hasToken('much', 'many') && hasToken('than')) op = 'diff';
+    if (!op) return null;
+    const fa = rowA.fact, fb = rowB.fact;
+    const famA = fa.quantityFamily || fa.quantityMeasure || null;
+    const famB = fb.quantityFamily || fb.quantityMeasure || null;
+    if (!famA || famA !== famB) return null;
+    const isCount = famA === 'count';
+    if (isCount) {
+      const itemA = String(fa.quantityItem || fa.quantityItemLabel || '').toLowerCase();
+      const itemB = String(fb.quantityItem || fb.quantityItemLabel || '').toLowerCase();
+      if (!itemA || itemA !== itemB) return null;
+    }
+    const makeOperand = row => {
+      const f = row.fact;
+      const display = String(row.valueDisplay || f.object || (f.quantityValue + ' ' + (f.quantityUnitLabel || f.quantityItemLabel || ''))).trim();
+      return {
+        amount: normalizeDecimal(String(f.quantityValue)),
+        exp: Number.isFinite(Number(f.quantityExp)) ? Number(f.quantityExp) : 0,
+        unitLabel: f.quantityUnitLabel || f.quantityUnit || '',
+        itemKey: f.quantityItem || null,
+        itemLabel: f.quantityItemLabel || f.quantityItem || null,
+        display, id: f.recordId
+      };
+    };
+    const a = makeOperand(rowA), b = makeOperand(rowB);
+    if (a.amount == null || b.amount == null) return null;
+    const convert = (from, toExp) => isCount ? from.amount : shiftDecimal(from.amount, from.exp - toExp);
+    const formatResult = (amount, unit) => isCount
+      ? formatCountValue(amount, unit.itemKey, unit.itemLabel)
+      : formatAmountUnit(amount, unit.unitLabel);
+    let text = '';
+    const factIds = [a.id, b.id].filter(Boolean);
+    if (op === 'sum') {
+      const bInA = convert(b, a.exp);
+      if (bInA == null) return null;
+      const total = decimalAddSub(a.amount, bInA, '+');
+      if (total == null) return null;
+      const resultDisplay = formatResult(total, a);
+      text = a.display + ' + ' + b.display + ' = ' + resultDisplay;
+    } else {
+      const bInA = convert(b, a.exp);
+      if (bInA == null) return null;
+      const cmp = decimalCompare(a.amount, bInA);
+      if (cmp == null) return null;
+      const high = cmp >= 0 ? a : b;
+      const low = cmp >= 0 ? b : a;
+      const lowConverted = convert(low, high.exp);
+      if (lowConverted == null) return null;
+      const diff = decimalAddSub(high.amount, lowConverted, '-');
+      if (diff == null) return null;
+      const resultDisplay = formatResult(diff, high);
+      text = high.display + ' - ' + low.display + ' = ' + resultDisplay;
+    }
+    const confidence = 0.95;
+    if (!gateOk('quantity', confidence, 1)) return null;
+    return {
+      route: 'quantity', text, factIds: [...new Set(factIds)],
+      confidence, margin: 1, model: { arithmetic: 'quantity-chain', operation: op },
+      inference: {
+        type: op === 'sum' ? 'total' : 'difference', inferred: true, answer: text,
+        working: text, values: [a.display, b.display], query: queryText.replace(/\?+$/, '')
+      }
     };
   }
   if (mentioned.length !== 1) return null;
@@ -682,63 +975,177 @@ function parsePercentExpression(tokens) {
   return null;
 }
 
+function percentDisplay(amount, base) {
+  const n = normalizeDecimal(amount);
+  return n + (base.unit ? ' ' + base.unit : '');
+}
+
+function percentBaseMatches(restTokens, bases) {
+  if (!restTokens.length) return [];
+  const clean = (restTokens[0] === 'the' || restTokens[0] === 'a' || restTokens[0] === 'an') ? restTokens.slice(1) : restTokens;
+  return bases.filter(b => {
+    const pos = keyMentionIndex(clean, b.subjectKey);
+    return pos === 0 && pos + textTokens(b.subjectKey).length === clean.length;
+  });
+}
+
+function percentDerived(base, percent, direction) {
+  const pctNorm = normalizeDecimal(String(percent));
+  if (pctNorm == null) return null;
+  const delta = decimalMultiplyPercent(pctNorm, base.value);
+  if (delta == null) return null;
+  const deltaDisplay = percentDisplay(delta, base);
+  const result = decimalAddSub(base.value, delta, direction === 'less' || direction === 'down' ? '-' : '+');
+  if (result == null || result.startsWith('-')) return null;
+  const resultDisplay = percentDisplay(result, base);
+  const pctDisplay = pctNorm + '%';
+  const sign = direction === 'less' || direction === 'down' ? ' - ' : ' + ';
+  const working = pctDisplay + ' of ' + base.display + ' is ' + deltaDisplay + '; ' + base.display + sign + deltaDisplay + ' = ' + resultDisplay;
+  return { working, resultDisplay, deltaDisplay, pctDisplay, pctNorm };
+}
+
 function answerPercent(queryText, facts) {
   const tokens = textTokens(queryText);
   const pct = parsePercentExpression(tokens);
-  if (!pct) return null;
-  const ofIndex = tokens.indexOf('of', pct.end);
-  if (ofIndex < 0 || ofIndex !== pct.end) return null;
-  const rest = tokens.slice(ofIndex + 1);
-  if (!rest.length) return null;
-  let base = null;
   const baseData = buildPercentData(facts);
-  // A percent after "of" is percent-of-percent and stays unanswered.
-  if (parsePercentExpression(rest) || rest.includes('%') || rest.includes('percent')) return null;
-  const firstNum = /^-?\d+(?:\.\d+)?$/.test(rest[0]) ? rest[0] : null;
-  if (firstNum) {
-    if (rest.length === 1) {
-      base = { display: firstNum, value: firstNum, unit: '', factIds: [] };
-    } else if (rest.length === 2 && /^[a-zA-Z]+$/.test(rest[1])) {
-      base = { display: firstNum + ' ' + rest[1], value: firstNum, unit: rest[1], factIds: [] };
-    } else {
-      return null;
+  if (pct) {
+    const ofIndex = tokens.indexOf('of', pct.end);
+    if (ofIndex === pct.end) {
+      const rest = tokens.slice(ofIndex + 1);
+      if (!rest.length) return null;
+      let base = null;
+      if (parsePercentExpression(rest) || rest.includes('%') || rest.includes('percent')) return null;
+      const firstNum = /^-?\d+(?:\.\d+)?$/.test(rest[0]) ? rest[0] : null;
+      if (firstNum) {
+        if (rest.length === 1) {
+          base = { display: firstNum, value: firstNum, unit: '', factIds: [] };
+        } else if (rest.length === 2 && /^[a-zA-Z]+$/.test(rest[1])) {
+          base = { display: firstNum + ' ' + rest[1], value: firstNum, unit: rest[1], factIds: [] };
+        } else {
+          return null;
+        }
+      } else {
+        const matches = percentBaseMatches(rest, baseData.bases);
+        if (matches.length !== 1) return null;
+        const b = matches[0];
+        base = { display: String(b.display || b.value).trim(), value: String(b.value), unit: b.unit || '', factIds: [b.fact.recordId] };
+      }
+      if (!base || !base.factIds.length) return null;
+      const result = decimalMultiplyPercent(pct.value, base.value);
+      if (result == null) return null;
+      const pctDisplay = pct.value + '%';
+      const resultDisplay = result + (base.unit ? ' ' + base.unit : '');
+      const text = pctDisplay + ' of ' + base.display + ' is ' + resultDisplay;
+      let overlap = 1;
+      const f = facts.find(x => x.recordId === base.factIds[0]);
+      const ft = uniqueTokens(f?.wording || '');
+      const qt = uniqueTokens(queryText);
+      const hits = hitCount(qt, ft);
+      overlap = qt.length ? hits / qt.length : 0;
+      const confidence = Math.min(0.99, 0.6 + overlap * 0.35);
+      if (!gateOk('percent', confidence, 1)) return null;
+      return {
+        route: 'percent', text, factIds: base.factIds.slice(),
+        confidence, margin: 1, model: { arithmetic: 'percent-of', baseValue: base.value, percentValue: pct.value },
+        inference: {
+          type: 'of', inferred: true, answer: text, working: text,
+          values: [base.display, resultDisplay], percent: pct.value, rounded: false, comparison: null,
+          query: queryText.replace(/\?+$/, '')
+        }
+      };
     }
-  } else {
-    const restClean = (rest[0] === 'the' || rest[0] === 'a' || rest[0] === 'an') ? rest.slice(1) : rest;
-    const matches = baseData.bases.filter(b => {
-      const pos = keyMentionIndex(restClean, b.subjectKey);
-      return pos === 0 && pos + textTokens(b.subjectKey).length === restClean.length;
-    });
+    const thanIndex = tokens.indexOf('than', pct.end);
+    if (thanIndex <= pct.end) return null;
+    const between = tokens.slice(pct.end, thanIndex);
+    const rest = tokens.slice(thanIndex + 1);
+    if (!between.length || !rest.length) return null;
+    const matches = percentBaseMatches(rest, baseData.bases);
     if (matches.length !== 1) return null;
-    const b = matches[0];
-    base = { display: String(b.display || b.value).trim(), value: String(b.value), unit: b.unit || '', factIds: [b.fact.recordId] };
+    const base = matches[0];
+    if (!base.id) return null;
+    const pctNorm = normalizeDecimal(pct.value);
+    if (pctNorm == null) return null;
+    const matchedLinks = baseData.links.filter(l =>
+      normalizeDecimal(l.percent) === pctNorm && l.baseKey === base.subjectKey &&
+      between.every(bt => l.tokens.some(lt => lt === bt || tokenSim(lt, bt) >= 0.7 || stemMatch(bt, lt))));
+    if (!matchedLinks.length) return null;
+    const dirs = [...new Set(matchedLinks.map(l => l.direction))];
+    if (dirs.length !== 1) return null;
+    const derived = percentDerived(base, pctNorm, dirs[0]);
+    if (!derived) return null;
+    const text = derived.working;
+    const confidence = 0.95;
+    if (!gateOk('percent', confidence, 1)) return null;
+    return {
+      route: 'percent', text, factIds: [base.id],
+      confidence, margin: 1, model: { arithmetic: 'percent-relative', baseValue: base.value, percentValue: pctNorm },
+      inference: {
+        type: 'relative', inferred: true, answer: text, working: derived.working,
+        values: [base.display, derived.resultDisplay], percent: pctNorm, rounded: false, comparison: null,
+        query: queryText.replace(/\?+$/, '')
+      }
+    };
   }
-  if (!base) return null;
-  if (!base.factIds.length) return null;
-  const result = decimalMultiplyPercent(pct.value, base.value);
-  if (result == null) return null;
-  const pctDisplay = pct.value + '%';
-  const resultDisplay = result + (base.unit ? ' ' + base.unit : '');
-  const text = pctDisplay + ' of ' + base.display + ' is ' + resultDisplay;
-  let overlap = 1;
-  if (base.factIds.length) {
-    const f = facts.find(x => x.recordId === base.factIds[0]);
-    const ft = uniqueTokens(f?.wording || '');
-    const qt = uniqueTokens(queryText);
-    const hits = hitCount(qt, ft);
-    overlap = qt.length ? hits / qt.length : 0;
+  const linkHits = baseData.links.filter(l => keyMentionIndex(tokens, l.subjectKey) >= 0);
+  if (linkHits.length) {
+    const keys = [...new Set(linkHits.map(l => l.subjectKey))];
+    if (keys.length !== 1) return null;
+    const link = linkHits[linkHits.length - 1];
+    if (keyMentionIndex(tokens, link.baseKey) >= 0) return null;
+    const content = tokens.filter(t => !FUNCTION_WORDS.has(t));
+    const subjectToks = textTokens(link.subjectKey);
+    const extra = content.filter(t => !subjectToks.some(st => t === st || stemMatch(t, st)));
+    if (tokens[0] !== 'how' || !tokens.some(t => t === 'much' || t === 'many') || extra.length === 0) return null;
+    const baseMatches = baseData.bases.filter(b => b.subjectKey === link.baseKey);
+    if (baseMatches.length !== 1) return null;
+    const base = baseMatches[0];
+    if (!base.id) return null;
+    const derived = percentDerived(base, link.percent, link.direction);
+    if (!derived) return null;
+    const text = link.wording + ': ' + derived.working;
+    const confidence = 0.95;
+    if (!gateOk('percent', confidence, 1)) return null;
+    return {
+      route: 'percent', text, factIds: [link.id, base.id],
+      confidence, margin: 1, model: { arithmetic: 'percent-link', baseValue: base.value, percentValue: derived.pctNorm },
+      inference: {
+        type: 'link-query', inferred: true, answer: text, working: derived.working,
+        values: [base.display, derived.resultDisplay], percent: derived.pctNorm, rounded: false, comparison: null,
+        query: queryText.replace(/\?+$/, '')
+      }
+    };
   }
-  const confidence = Math.min(0.99, 0.6 + overlap * 0.35);
-  if (!gateOk('percent', confidence, 1)) return null;
-  return {
-    route: 'percent', text, factIds: base.factIds.slice(),
-    confidence, margin: 1, model: { arithmetic: 'percent-of', baseValue: base.value, percentValue: pct.value },
-    inference: {
-      type: 'of', inferred: true, answer: text, working: text,
-      values: [base.display, resultDisplay], percent: pct.value, rounded: false,
-      query: queryText.replace(/\?+$/, '')
-    }
-  };
+  const changeHits = baseData.changes.filter(c => keyMentionIndex(tokens, c.subjectKey) >= 0);
+  if (changeHits.length) {
+    const keys = [...new Set(changeHits.map(c => c.subjectKey))];
+    if (keys.length !== 1) return null;
+    const change = changeHits[changeHits.length - 1];
+    const content = tokens.filter(t => !FUNCTION_WORDS.has(t));
+    const subjectToks = textTokens(change.subjectKey);
+    const extra = content.filter(t => !subjectToks.some(st => t === st || stemMatch(t, st)));
+    const cues = ['now', 'after', 'increase', 'decrease', 'change', 'rise', 'drop', 'up', 'down', 'current', 'new'];
+    if (!extra.length || !extra.every(t => cues.some(c => t === c || tokenSim(t, c) >= 0.8))) return null;
+    const baseMatches = baseData.bases.filter(b => b.subjectKey === change.subjectKey);
+    if (baseMatches.length !== 1) return null;
+    const base = baseMatches[0];
+    if (!base.id) return null;
+    const derived = percentDerived(base, change.percent, change.direction);
+    if (!derived) return null;
+    const label = String(base.fact?.subject || base.subjectKey).trim().toLowerCase();
+    const text = label + ' is ' + derived.resultDisplay + ': ' + derived.working;
+    const confidence = 0.95;
+    if (!gateOk('percent', confidence, 1)) return null;
+    return {
+      route: 'percent', text, factIds: [change.id, base.id],
+      confidence, margin: 1, model: { arithmetic: 'percent-change-applied', baseValue: base.value, percentValue: derived.pctNorm },
+      inference: {
+        type: 'after-change', inferred: true, answer: text, working: text,
+        values: [base.display, derived.resultDisplay], percent: derived.pctNorm, rounded: false, comparison: null,
+        query: queryText.replace(/\?+$/, '')
+      }
+    };
+  }
+  return null;
 }
 
 export function runChainReasoning(queryText, { facts = [], fullSystem = false } = {}) {

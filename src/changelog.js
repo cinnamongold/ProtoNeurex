@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'engine-honesty-zero-wrong-2026-12-21',
+    date: '2026-12-21',
+    title: 'Engine alone never answers wrong',
+    lines: [
+      'The engine alone now skips chat/layer routes and uses a learned fact-evidence gate, so every engine-alone section has zero wrong answers.',
+      'The chain covers category properties, overrides, quantity sums and differences, percent links and ties, keeping every hop id in lineage.'
+    ]
+  },
+  {
     id: 'engine-chain-reasoning-2026-12-21',
     date: '2026-12-21',
     title: 'The engine walks taught facts',

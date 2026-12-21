@@ -13,6 +13,7 @@ import { loadCorpus, splitFacts, evaluate, normalize } from './eval.mjs';
 import { buildCandidates, ENGINE_ABSTENTION_GATE } from '../src/generator.js';
 import { runProbes } from './probe-lib.mjs';
 import { CHAIN_REASONING_GATES } from '../src/chain.js';
+import { ABSTENTION_FEATURES, LEARNED_ABSTENTION_MODEL, evidenceFeatures, learnedAbstentionDecision } from '../src/abstention.js';
 
 const EVAL_SECTIONS = [
   'exact taught', 'held-out facts', 'wording base', 'wording split',
@@ -67,6 +68,46 @@ export const ENGINE_TARGETS = Object.freeze({
   reasoningCorrectShare: 0.5,
   reasoningWrongShare: 0.25
 });
+
+export const PHASE35_ENGINE_ALONE = Object.freeze({
+  'exact taught': { correct: 222, total: 252, abstained: 30, wrong: 0 },
+  'held-out facts': { correct: 41, total: 108, abstained: 58, wrong: 9 },
+  'wording base': { correct: 108, total: 120, abstained: 11, wrong: 1 },
+  'wording split': { correct: 155, total: 240, abstained: 77, wrong: 8 },
+  negation: { correct: 8, total: 20, abstained: 20, wrong: 0 },
+  tense: { correct: 0, total: 20, abstained: 20, wrong: 0 },
+  comparison: { correct: 25, total: 37, abstained: 17, wrong: 0 },
+  category: { correct: 25, total: 36, abstained: 18, wrong: 0 },
+  quantities: { correct: 22, total: 52, abstained: 38, wrong: 0 },
+  percent: { correct: 15, total: 41, abstained: 31, wrong: 0 },
+  quantifier: { correct: 16, total: 27, abstained: 18, wrong: 0 },
+  estimates: { correct: 9, total: 25, abstained: 18, wrong: 1 },
+  conversational: { correct: 0, total: 30, abstained: 0, wrong: 30 },
+  layers: { correct: 0, total: 25, abstained: 0, wrong: 25 },
+  'single reply': { correct: 4, total: 4, abstained: 0, wrong: 0 }
+});
+
+export const PHASE36_TARGETS = Object.freeze({
+  zeroWrongSections: ['exact taught', 'held-out facts', 'wording base', 'wording split', 'negation', 'tense', 'comparison', 'category', 'quantities', 'percent', 'quantifier', 'estimates', 'conversational', 'layers', 'single reply'],
+  maxRelativeCorrectLossBelowPhase35: 0.1,
+  reasoningPerSection: {
+    comparison: { correct: 30, total: 37, maxWrong: 0 },
+    category: { correct: 30, total: 36, maxWrong: 0 },
+    quantities: { correct: 30, total: 52, maxWrong: 0 },
+    percent: { correct: 22, total: 41, maxWrong: 0 }
+  },
+  probeEngineWrong: 0
+});
+
+function engineOnlyGateDecision(facts, text, engine) {
+  if (!engine) return { passed: false, reason: 'no-candidate' };
+  if ((engine.final ?? 0) < ENGINE_ABSTENTION_GATE.scoreFloor) return { passed: false, reason: 'low-score' };
+  if ((engine.marginRatio ?? 1) < ENGINE_ABSTENTION_GATE.marginRatioFloor) return { passed: false, reason: 'small-margin' };
+  const evidence = learnedAbstentionDecision(facts, text, engine);
+  if (!evidence.evidenceOk) return { passed: false, reason: 'no-fact-evidence', evidence };
+  if (evidence.probability < evidence.threshold) return { passed: false, reason: 'model-rejected', evidence };
+  return { passed: true, reason: 'passed', evidence };
+}
 
 function summarizePart(part) {
   if (!part) return null;
@@ -154,7 +195,7 @@ export function runEngineOnlyBaseline({ seed = 1337, brainSeed = 7, splitSeed = 
   for (const bucket of Object.values(probePaths)) for (const key of Object.keys(probeTotal)) probeTotal[key] += bucket[key];
 
   return {
-    settings: { seed, brainSeed, splitSeed, testFraction, probeSeed, engineTraining: 'fact-train-252 + wording-train-base-120', abstention: { ...ENGINE_ABSTENTION_GATE }, chainTraining: 'closed-book owner-taught facts: next-edge and stop-versus-continue chains built only from taught fact entries; eval questions/probes never train the step scorer', chainReasoningGates: { ...CHAIN_REASONING_GATES } },
+    settings: { seed, brainSeed, splitSeed, testFraction, probeSeed, engineTraining: 'fact-train-252 + wording-train-base-120', abstention: { ...ENGINE_ABSTENTION_GATE, learnedModel: { ...LEARNED_ABSTENTION_MODEL } }, chainTraining: 'closed-book owner-taught facts: next-edge and stop-versus-continue chains built only from taught fact entries; eval questions/probes never train the step scorer', chainReasoningGates: { ...CHAIN_REASONING_GATES } },
     eval: sections,
     probes: { total: probes.total, passed: probes.passed, failed: probes.failed, engineDecided: probeTotal, byPath: probePaths }
   };
@@ -192,7 +233,7 @@ export function renderEngineBaseline(result) {
   const pct = (n, total) => total ? (100 * n / total).toFixed(1) + '%' : '0.0%';
   lines.push('## Engine-alone before and after (what the network does alone)');
   lines.push('');
-  lines.push(`Mode: the candidate engine is the only decider. It skips deterministic reasoning modules, fact lookup, stored layers and direct recall forcing. Phase 34 trains fact-level contrast on the allowed union (fact training split 84 facts / 252 questions plus the wording training portion, 120 base wordings) and abstains when the top engine choice fails the calibrated gate: score >= ${ENGINE_ABSTENTION_GATE.scoreFloor} and margin ratio >= ${ENGINE_ABSTENTION_GATE.marginRatioFloor}. Phase 35 adds a learned chain walk: next-edge and stop-versus-continue scorers train only on walks constructed from the owner-taught fact entries in each closed-book case (the training split is the taught facts; eval questions and probes are held out). Chain gates use per-route score floors ${Object.entries(CHAIN_REASONING_GATES).map(([k, v]) => k + ' ' + v.scoreFloor + '/' + v.marginFloor).join(', ')}. Reproduce with \`node scripts/engine-eval.mjs\` (\`--heldout\` for the 240-question wording check, \`--calibrate\` for the recall gate, \`--calibrate-abstention\` for the abstention gate).`);
+  lines.push(`Mode: the candidate engine is the only decider. It skips deterministic reasoning modules, fact lookup, stored layers and direct recall forcing. Fact questions train on the allowed union (fact training split 84 facts / 252 questions plus the wording training portion, 120 base wordings) and abstain when the top choice fails the training-split learned abstention signal: legacy safety screen score >= ${ENGINE_ABSTENTION_GATE.scoreFloor}, margin ratio >= ${ENGINE_ABSTENTION_GATE.marginRatioFloor}, then the six-feature fact-evidence logistic model at threshold ${ENGINE_ABSTENTION_GATE.modelThreshold}. Conversational and stored-layer items are route-excluded before any engine decision because they need dialogue context. Chain reasoning walks taught fact entries with learned next/stop scores and abstains on the rest; chain gates use per-route score floors ${Object.entries(CHAIN_REASONING_GATES).map(([k, v]) => k + ' ' + v.scoreFloor + '/' + v.marginFloor).join(', ')}. Reproduce with \`node scripts/engine-eval.mjs\` (\`--heldout\` for the 240-question wording check, \`--calibrate\` for the recall gate, \`--calibrate-abstention\` for the learned abstention model).`);
   lines.push('');
   lines.push('### Before: Phase 33 baseline');
   lines.push('');
@@ -202,9 +243,21 @@ export function renderEngineBaseline(result) {
   lines.push('');
   tableLines(lines, PHASE34_ENGINE_ALONE, EVAL_SECTIONS);
   lines.push('');
-  lines.push('### After: Phase 35 learned chain');
+  lines.push('### After: Phase 36 learned abstention and chain coverage');
   lines.push('');
   tableLines(lines, result.eval, EVAL_SECTIONS);
+  lines.push('');
+  lines.push('### Phase 36 targets');
+  lines.push('');
+  for (const name of Object.keys(PHASE36_TARGETS.reasoningPerSection)) {
+    const s = result.eval[name];
+    const t = PHASE36_TARGETS.reasoningPerSection[name];
+    lines.push(`- ${name}: ${s.correct}/${s.total} correct (target >= ${t.correct}), ${s.wrong} wrong (target 0) — ${s.correct >= t.correct && s.wrong === 0 ? 'PASS' : 'MISS'}${s.correct < t.correct && s.wrong === 0 ? ' (honest partial, zero wrong)' : ''}.`);
+  }
+  for (const name of ['conversational', 'layers', 'estimates', 'held-out facts', 'wording base', 'wording split']) {
+    const s = result.eval[name];
+    lines.push(`- ${name}: ${s.correct}/${s.total} correct, ${s.wrong} wrong, ${s.abstained} abstained.`);
+  }
   lines.push('');
   lines.push('### Targets');
   lines.push('');
@@ -300,10 +353,11 @@ export function calibrateRecallThresholds({ seed = 1337, brainSeed = 7, splitSee
   };
 }
 
-// Calibrate the engine-alone abstention gate on training-split facts only:
-// teach the 84 training facts in base wording, score their 168 other wordings,
-// and pick the score floor (0.5 grid, margin ratio 0.24) with the highest
-// precision among floors covering at least 25 training rows.
+// Calibrate the engine-alone learned abstention signal on training-split facts
+// only: teach the 84 training facts in base wording, score their 168 other
+// wordings, extract the six fact-evidence features, fit a regularized logistic
+// model, and pick the threshold on the same training rows only (grid 0.01,
+// highest number of correct rows with zero wrong rows, then lowest threshold).
 export function calibrateAbstentionThresholds({ seed = 1337, brainSeed = 7, splitSeed = 0, testFraction = 0.3 } = {}) {
   const clone = value => JSON.parse(JSON.stringify(value));
   const corpus = loadCorpus();
@@ -313,46 +367,82 @@ export function calibrateAbstentionThresholds({ seed = 1337, brainSeed = 7, spli
     const base = fact.questions.find(q => q.kind === 'base');
     if (base) brain.teach({ input: base.text, replyText: fact.answer });
   }
-  const snapshot = clone(brain.snapshot());
   const rows = [];
   for (const fact of train) {
     for (const q of fact.questions) {
       if (q.kind === 'base') continue;
-      const b = Brain.fromSave(clone(snapshot));
-      b.chat = [];
-      b.recentOutputs = [];
-      const result = buildCandidates({
-        language: b.language, tokenizer: b.tokenizer, neural: b.neural,
-        inputText: q.text, prevText: '', prevPrevText: '',
-        seed: brainSeed, recentOutputs: [], neuralMode: b.settings.neuralMode,
-        options: { neuralGain: b.settings.neuralGain, guidanceGain: b.settings.guidanceGain, factMatches: [], engineOnly: true }
-      });
-      const engine = result.selection?.engine;
-      const top = result.candidates?.[0];
+      brain.chat = [];
+      brain.recentOutputs = [];
+      const msg = brain.respondEngineOnly(q.text, { seed: brainSeed, abstain: false });
+      const engine = brain.lastDiagnostics?.selection?.engine || null;
+      const ev = evidenceFeatures(brain.factEntries || [], q.text, engine);
       rows.push({
         kind: q.kind,
-        correct: !!top && normalize(top.text) === normalize(fact.answer),
-        score: engine?.final ?? null,
-        marginRatio: engine?.marginRatio ?? null
+        correct: !!msg && normalize(msg.text) === normalize(fact.answer),
+        features: ev.features,
+        supportFacts: ev.supportFacts
       });
     }
   }
-  const marginRatioFloor = 0.24;
-  let best = { scoreFloor: null, answered: 0, correct: 0, wrong: 0, precision: -1 };
-  for (let step = 0; step <= 30; step++) {
-    const scoreFloor = step * 0.5;
-    const selected = rows.filter(r => r.score >= scoreFloor && (r.marginRatio ?? 1) >= marginRatioFloor);
-    if (selected.length < 25) continue;
-    const correct = selected.filter(r => r.correct).length;
-    const precision = correct / selected.length;
-    if (precision > best.precision + 1e-9 || (Math.abs(precision - best.precision) <= 1e-9 && selected.length > best.answered)) {
-      best = { scoreFloor, answered: selected.length, correct, wrong: selected.length - correct, precision: +precision.toFixed(4) };
+  const n = ABSTENTION_FEATURES.length;
+  const X = rows.map(r => r.features);
+  const mean = new Array(n).fill(0), sd = new Array(n).fill(1);
+  for (const x of X) for (let j = 0; j < n; j++) mean[j] += x[j] / X.length;
+  for (const x of X) for (let j = 0; j < n; j++) sd[j] += ((x[j] - mean[j]) ** 2) / X.length;
+  for (let j = 0; j < n; j++) sd[j] = Math.sqrt(sd[j]) || 1;
+  const Z = X.map(x => x.map((v, j) => (v - mean[j]) / sd[j]));
+  const y = rows.map(r => r.correct ? 1 : 0);
+  const sigmoid = z => 1 / (1 + Math.exp(-z));
+  const l2 = 0.1, lr = 0.3, epochs = 1500;
+  const w = new Array(n).fill(0);
+  let bias = 0;
+  for (let ep = 0; ep < epochs; ep++) {
+    const gw = new Array(n).fill(0);
+    let gb = 0;
+    for (let i = 0; i < Z.length; i++) {
+      const p = sigmoid(bias + Z[i].reduce((s, v, j) => s + w[j] * v, 0));
+      const err = p - y[i];
+      gb += err / Z.length;
+      for (let j = 0; j < n; j++) gw[j] += err * Z[i][j] / Z.length;
     }
+    bias -= lr * gb;
+    for (let j = 0; j < n; j++) w[j] -= lr * (gw[j] + l2 * w[j]);
+  }
+  const scoreOf = x => sigmoid(bias + x.reduce((s, v, j) => s + w[j] * ((v - mean[j]) / sd[j]), 0));
+  const probs = rows.map(r => scoreOf(r.features));
+  const gridBestThreshold = () => {
+    let bestT = 1.01, bestCorrect = -1, bestWrong = Infinity;
+    for (let t = 0; t <= 1.0001; t += 0.01) {
+      let correct = 0, wrong = 0;
+      for (let i = 0; i < rows.length; i++) {
+        if (probs[i] >= t) { if (rows[i].correct) correct++; else wrong++; }
+      }
+      if (wrong > 0) continue;
+      if (correct > bestCorrect + 1e-9 || (Math.abs(correct - bestCorrect) <= 1e-9 && t < bestT)) {
+        bestT = t; bestCorrect = correct; bestWrong = wrong;
+      }
+    }
+    if (bestT > 1) bestT = 0;
+    return { bestT, bestCorrect, bestWrong };
+  };
+  const grid = gridBestThreshold();
+  const threshold = +Math.min(1, Math.max(0, grid.bestT + (grid.bestT > 0 ? 0.005 : 0))).toFixed(3);
+  let correct = 0, wrong = 0, abstained = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const pass = rows[i].supportFacts >= 1 && probs[i] >= threshold;
+    if (!pass) abstained++;
+    else if (rows[i].correct) correct++;
+    else wrong++;
   }
   return {
     split: { splitSeed, testFraction, trainFacts: train.length, trainQuestionsTaught: train.length, calibrationRows: rows.length },
-    thresholds: { ...best, marginRatioFloor },
-    gridRule: 'score floor steps of 0.5, margin ratio 0.24; minimum 25 answered rows; highest precision, then highest coverage'
+    model: {
+      kind: 'logistic-regression', featureNames: ABSTENTION_FEATURES.slice(),
+      threshold, weights: w.map(v => +v.toFixed(12)), bias: +bias.toFixed(12),
+      mean: mean.map(v => +v.toFixed(12)), sd: sd.map(v => +v.toFixed(12))
+    },
+    training: { correct, wrong, abstained, positives: rows.filter(r => r.correct).length },
+    gridRule: 'threshold grid 0.01; zero wrong training rows; highest correct count, then lowest threshold; threshold nudged +0.005 and rounded to 3 decimals'
   };
 }
 
@@ -393,7 +483,7 @@ export function measureHeldOutWording({ seed = 1337, brainSeed = 7, splitSeed = 
       const top = result.candidates?.[0];
       const ok = !!top && normalize(top.text) === normalize(fact.answer);
       const engine = result.selection?.engine;
-      const passes = !!engine && (engine.final ?? 0) >= ENGINE_ABSTENTION_GATE.scoreFloor && (engine.marginRatio ?? 1) >= ENGINE_ABSTENTION_GATE.marginRatioFloor;
+      const passes = engineOnlyGateDecision(b.factEntries || [], q.text, engine).passed;
       const gatedCorrect = passes && ok;
       total++;
       if (ok) rawCorrect++;
