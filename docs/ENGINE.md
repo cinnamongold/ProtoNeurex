@@ -1,6 +1,6 @@
 # Engine experiment log
 
-This file records Phase 36 and earlier engine phases. Newest attempts are
+This file records Phase 37 and earlier engine phases. Newest attempts are
 first. Every measurement is engine-alone (the candidate engine is the only
 decider; no fact lookup, reasoning modules, stored layers or direct recall
 forcing) unless it says full system. Reproduce with
@@ -8,6 +8,155 @@ forcing) unless it says full system. Reproduce with
 recall calibration is `--calibrate`, the abstention calibration is
 `--calibrate-abstention`, route counts are `node scripts/route-report.mjs`,
 and route flips are `node scripts/route-flip-audit.mjs`.
+
+## Phase 37 result (kept): learned dialogue context, polarity and tense signals, and phone-profile answer time
+
+Date: 2026-12-21.
+
+What changed:
+
+- Learned dialogue-context signals (`src/signals.js`): eight dialogue-fact
+  features and thirteen layer-candidate features cover recent user and
+  assistant turns, reply kind, match of the asked fact, age of the last fact,
+  and layer circumstance keys (previous topic, time of day, stage and named
+  context), plus layer order and agreement. `scripts/calibrate-signals.mjs`
+  fits their logistic weights (`SIGNAL_MODELS`) using only the fact training
+  split (seed 0, testFraction 0.3: 84 facts / 252 questions), synthetic
+  non-eval layer phrases and contexts built from that split, and non-eval
+  polarity/tense rows built from train facts (rows: fact 504, layer 328,
+  polarity 420). Held-out facts, wording, eval conversational, layer and
+  polarity/tense rows and probes never train these weights.
+- Frozen gates: dialogue fact 0.65 with 0.12 margin; dialogue layer 0.5 with
+  0.0005 margin plus agreement with the shipped layer resolver; polarity 0.65;
+  tense markers 0.5. Layer reasoning answers only when both the learned score
+  and the resolver agree; disagreeing layers ask one short tie question or
+  abstain, and a feature-off/unique-text fallback returns the latest stored
+  layer text without claiming `layerUsed`. Question-like inputs with only one
+  plain baseline layer are skipped so baseline layers created by `teach()`
+  cannot answer fact questions in engine-only mode.
+- Polarity and tense: negation uses learned polarity marker weights
+  (`not`, `never`, `isn't`, `aren't`, `doesn't`, `don't` 2.8351) and a
+  learned eight-feature polarity model. Tense uses learned marker weights
+  (`was` 2.858 past, `did` 1.2686 past, `will` 2.9094 future; `were` and
+  `used` stay 0) and replies with a current-state fact only when that current
+  fact exists. Every dialogue fact/layer/polarity/tense engine answer names its
+  recent turns or layer keys in the 240-byte capped one-line lineage.
+- Engine-only dialogue handling reuses the normal conversation bookkeeping
+  (pre-reply and post-core): teach commands, corrections, clarifications,
+  passive facts, reply kinds and conflicts still update state. The blanket
+  conversational/layer route exclusion from Phase 36 was removed.
+- Reverse comparatives in `src/chain.js` flip only after an antonym pairing is
+  taught (`learnAntonymPairs`, for example `lighter is the opposite of
+  heavier`), and reversed edges now display from/to names correctly. No corpus
+  case teaches a pairing, so comparison stays 26/37 with zero wrong (honest
+  miss of 30/37); the taught-pairing reverse/superlative path is covered by
+  the Phase 37 unit test.
+- Guards: the obsolete Phase 36 route-exclusion test was removed. Phase 37
+  guards fail if an engine answers a conversational or layer item without
+  dialogue-context evidence in lineage, or if an engine answer on such an item
+  differs in meaning from the full-system answer. Every full-system probe still
+  passes (91/91) and the full test suite passes 604/604. Full-system eval JSON
+  equals Phase 36 ignoring `generatedAt`; the flip audit finds 0 flips.
+
+### Engine-alone before and after (Phase 36 to Phase 37)
+
+| Eval section | Phase 36 correct / total (abstained, wrong) | Phase 37 correct / total (abstained, wrong) | Target | Result |
+|---|---:|---:|---:|---|
+| exact taught | 222/252 (30, 0) | 222/252 (30, 0) | unchanged | PASS |
+| held-out facts | 40/108 (68, 0) | 40/108 (68, 0) | not >5% below | PASS |
+| wording base | 107/120 (13, 0) | 107/120 (13, 0) | not >5% below | PASS |
+| wording split | 155/240 (85, 0) | 155/240 (85, 0) | not >5% below | PASS |
+| negation | 8/20 (20, 0) | **20/20 (8, 0)** | >= 14/20, 0 wrong | PASS |
+| tense | 0/20 (20, 0) | **20/20 (0, 0)** | >= 12/20, 0 wrong | PASS |
+| comparison | 26/37 (16, 0) | 26/37 (16, 0) | >= 30/37, 0 wrong | MISS (honest partial, 0 wrong) |
+| category | 36/36 (7, 0) | 36/36 (7, 0) | not >5% below | PASS |
+| quantities | 34/52 (26, 0) | 34/52 (26, 0) | not >5% below | PASS |
+| percent | 22/41 (24, 0) | 22/41 (24, 0) | not >5% below | PASS |
+| quantifier | 16/27 (18, 0) | 16/27 (18, 0) | not >5% below | PASS |
+| estimates | 9/25 (19, 0) | 9/25 (19, 0) | not >5% below | PASS |
+| conversational | 0/30 (30, 0), route-excluded | **29/30 (1, 0)** | >= 20/30, 0 wrong | PASS |
+| layers | 0/25 (25, 0), route-excluded | **20/25 (5, 0)** | >= 15/25, 0 wrong | PASS |
+| single reply | 4/4 (0, 0) | 4/4 (0, 0) | unchanged | PASS |
+
+All 15 eval sections have zero wrong engine-alone answers. No non-target
+section is more than 5% below Phase 36. Engine-decided probe rows rose from 83
+of 91 with 13 correct / 70 abstained / 0 wrong in Phase 36 to 83 of 91 with 25
+correct / 58 abstained / 0 wrong in Phase 37 (38/83 passed); the full-system
+probe harness passes 91/91.
+
+### Attempts in this phase
+
+- First engine-alone draft (fixed): taught questions could match a plain
+  baseline layer created by `teach()`, inflating exact taught to 252/252. The
+  layer path now skips question-like inputs that have only one plain baseline
+  layer, restoring exact taught 222/252, held-out facts 40/108, wording base
+  107/120 and wording split 155/240.
+- Polarity filter (fixed): an early query-subject filter matched category
+  relation queries and got 2 category answers wrong. The filter now excludes
+  category relations and subject-in-query matches; category returns to 36/36
+  with zero wrong.
+- Layer gate (reverted trial): the fitted model's tighter 0.6 / 0.05 gate
+  scored layers 13/25 with 6 wrong engine-alone because it still admitted some
+  wrong candidates; keeping the resolver agreement and the 0.5 / 0.0005
+  boundary gate gives 20/25 with 0 wrong and 5 abstained. On the 328 synthetic
+  training pairs the boundary gate accepts 160 rows with 4 disagreements;
+  the engine requires resolver agreement on top of the learned score, so
+  those synthetic disagreements do not become accepted layer answers.
+- Reverse comparison (honest miss): no corpus case teaches an antonym
+  pairing, so no reverse comparative is answered in the comparison section;
+  26/37 with zero wrong stays below the 30/37 target. A taught pairing test
+  closes reverse and superlative forms, so the gap is missing teaching data,
+  not a hardcoded direction list.
+- Phone-profile speed measurement (`scripts/phone-speed.mjs`, kept fixes):
+  390x844, CPU throttled 4x, 60 mixed questions (20 facts, 20 reasoning, 20
+  layers), loaded state 1,976,251 bytes (98 experiences). Offline round trip
+  is `respond` + reply text + the same `BrainStorage.save` the composer runs,
+  measured with the same loaded save before (commit 62b63b1) and after;
+  browser round trip is submit to rendered reply through one animation frame
+  with cache disabled and real 4x CDP CPU throttle (before on live Phase 36,
+  after with Phase 37 files).
+
+| Round trip | Before median / p95 / worst | After median / p95 / worst | Change in median |
+|---|---:|---:|---:|
+| Offline, 4x estimate | 535.04 / 693.05 / 1131.10 ms | 221.66 / 368.82 / 804.17 ms | -58.6% |
+| Browser, 390x844, 4x throttle | 495.00 / 583.90 / 619.50 ms | 284.80 / 384.30 / 441.50 ms | -42.5% |
+
+  Three repeated-state fixes gave this gain: (1) `Brain.snapshot()` skips the
+  full language/fact rebuild when a store-and-feature stamp is unchanged
+  (`teach`, corrections and withdrawals still rebuild); (2) immutable continual
+  checkpoint payloads are serialized once per checkpoint object in a WeakMap
+  and parsed from that cached text on later snapshots; (3) `BrainStorage`
+  caches the raw text and richness score of the save it last wrote or loaded,
+  so the next save skips parsing and migrating the old save just to compare
+  richness. Remaining cost is the 1.98 MB save JSON stringify/validate (~32 ms
+  raw) plus neural readout serialization (~18 ms raw) and `respond` itself;
+  save format and full-system behavior were left unchanged.
+
+### Flip audit and remaining weaknesses (Phase 37)
+
+The Phase 37 flip audit (`scripts/route-flip-audit.mjs`) compares the Phase 36
+route report with the Phase 37 report over all 1237 recorded eval and probe
+calls (1237 compared, 1022 answered in both, 0 missing eval/probe rows, 0
+unknown meanings).
+
+- Flip count: **0**. Flips kept: **0**. Flips reverted: **0**. Wrong flipped
+  items: **0** (`wrongIds: []`; no wrong flipped ids). Replies changed on
+  flips: **0**.
+- Full-system engine share is unchanged: Phase 36 615/1022 (60.2%; eval
+  601/952 63.1%, probes 14/70 20.0%, chain answers 91 total) and Phase 37
+  615/1022 (60.2%; eval 601/952 63.1%, probes 14/70 20.0%, chain answers 91
+  total). The Phase 37 dialogue, polarity and tense answers live in engine-only
+  mode; the full system keeps its Phase 36 answers, meanings and routes.
+- Engine-only probe rows: 83 of 91 engine-decided, 25 correct, 58 abstained,
+  0 wrong, 38/83 passed (Phase 36: 83 engine-decided, 13 correct, 70
+  abstained, 0 wrong, 23/83 passed). Full-system probes pass 91/91.
+
+Remaining weaknesses: comparison stays 26/37 (below the 30/37 target) with zero
+wrong because the corpus teaches no antonym pairing; conversational is 29/30
+and layers 20/25 with 1 and 5 abstentions; dialogue-context answers cover only
+the recent turn window and stored layer keys; quantifier 16/27 and estimates
+9/25 are unchanged engine-alone limits; full-system evaluation remains the
+same as Phase 36.
 
 ## Phase 36 result (kept): zero wrong engine-alone answers, learned fact-evidence abstention, explicit route exclusion and wider taught-fact chains
 

@@ -424,8 +424,8 @@ function queryRelationMatch(tokens, group) {
 function mentionEntities(tokens, edgeList) {
   const keys = new Map();
   for (const e of edgeList) {
-    if (!keys.has(e.from)) keys.set(e.from, e.fact?.subject || e.from);
-    if (!keys.has(e.to)) keys.set(e.to, e.fact?.object || e.to);
+    if (!keys.has(e.from)) keys.set(e.from, e.displayFrom || e.fact?.subject || e.from);
+    if (!keys.has(e.to)) keys.set(e.to, e.displayTo || e.fact?.object || e.to);
   }
   const hits = [];
   for (const [key, display] of keys) {
@@ -482,16 +482,69 @@ function directedPath(edges, startKey, targetKey) {
   return null;
 }
 
+import { learnAntonymPairs } from './signals.js';
+
+function baseStem(word) {
+  let w = String(word || '').toLowerCase();
+  if (w.endsWith('iest')) w = w.slice(0, -4) + 'y';
+  else if (w.endsWith('ier')) w = w.slice(0, -3) + 'y';
+  else if (w.endsWith('est')) w = w.slice(0, -3);
+  else if (w.endsWith('er')) w = w.slice(0, -2);
+  return w.replace(/(.)\1$/, '$1');
+}
+
+function relationWord(queryText) {
+  const raw = String(queryText || '').toLowerCase();
+  const binary = /\b([a-z]+)\s+than\b/.exec(raw);
+  if (binary) return binary[1];
+  const sup = /\bwhich\s+(?:is|are)\s+the\s+([a-z]+)\s+of\b/.exec(raw);
+  if (sup) return sup[1];
+  return '';
+}
+
+// Learned pairing only: returns { flip } when the query relation word differs
+// from the taught relation word but a taught opposite pairing connects them.
+function learnedRelationFlip(queryText, group, pairs) {
+  const queryWord = relationWord(queryText);
+  if (!queryWord || !pairs || !pairs.size) return null;
+  const edgeWords = [...new Set(group.edges.map(e => String(e.fact?.comparative || e.rel || '').toLowerCase()).filter(Boolean))];
+  if (!edgeWords.length) return null;
+  for (const wt of edgeWords) {
+    if (wt === queryWord || baseStem(wt) === baseStem(queryWord)) return { flip: false, edgeWord: wt };
+    const opposite = pairs.get(wt);
+    if (!opposite) continue;
+    if (opposite === queryWord || baseStem(opposite) === baseStem(queryWord)) return { flip: true, edgeWord: wt };
+  }
+  return null;
+}
+
 function answerComparison(queryText, facts) {
   const groups = buildComparisonGroups(facts);
   if (!groups.length) return null;
   const tokens = textTokens(queryText);
-  let bestGroup = null, bestRel = { score: 0, token: '' };
+  const learnedPairs = learnAntonymPairs(facts.map(f => String(f?.wording || '') + ' ' + String(f?.input || '') + ' ' + String(f?.answer || '')));
+  let bestGroup = null, bestRel = { score: 0, token: '' }, relationFlip = false;
   for (const g of groups) {
     const m = queryRelationMatch(tokens, g);
     if (m.score > bestRel.score) { bestRel = m; bestGroup = g; }
   }
-  if (!bestGroup || bestRel.score < REL_SIM_FLOOR) return null;
+  if (!bestGroup || bestRel.score < REL_SIM_FLOOR) {
+    let found = null;
+    for (const g of groups) {
+      const flip = learnedRelationFlip(queryText, g, learnedPairs);
+      if (flip) { found = { g, flip }; break; }
+    }
+    if (!found) return null;
+    bestGroup = found.g;
+    relationFlip = found.flip;
+    bestRel = { score: 1, token: relationWord(queryText) };
+  }
+  if (relationFlip) {
+    bestGroup = {
+      ...bestGroup,
+      edges: bestGroup.edges.map(e => ({ ...e, from: e.to, to: e.from, displayFrom: e.fact?.object, displayTo: e.fact?.subject }))
+    };
+  }
   const mentions = mentionEntities(tokens, bestGroup.edges);
   if (mentions.length < 2) return null;
   const model = learnChainModel(bestGroup);

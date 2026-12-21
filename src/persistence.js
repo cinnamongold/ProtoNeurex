@@ -563,6 +563,11 @@ export class BrainStorage {
     this.backend = backend;
     this.currentKey = 'pnznext.current';
     this.previousKey = 'pnznext.previous';
+    // Cache the score and raw text of the save we last wrote or loaded. The
+    // next save can reuse it instead of parsing and migrating the old save
+    // again just to compare richness.
+    this._lastRaw = null;
+    this._lastScore = null;
   }
 
   load() {
@@ -570,6 +575,8 @@ export class BrainStorage {
     if (!currentRaw) return { ok: false, reason: 'empty', save: null };
     try {
       const res = migrateSave(JSON.parse(currentRaw));
+      this._lastRaw = currentRaw;
+      this._lastScore = developmentScore(res.save);
       return { ok: true, save: res.save, migrated: res.migrated, steps: res.steps, fromBackup: false };
     } catch (error) {
       const prevRaw = this.backend.getItem(this.previousKey);
@@ -589,12 +596,18 @@ export class BrainStorage {
     if (!check.ok) return { ok: false, reason: 'invalid', error: check.error };
     const oldRaw = this.backend.getItem(this.currentKey);
     let existing = null;
+    let existingScore = null;
     if (oldRaw) {
-      try { existing = migrateSave(JSON.parse(oldRaw)).save; } catch { existing = null; }
+      if (oldRaw === this._lastRaw && this._lastScore !== null) {
+        existingScore = this._lastScore;
+      } else {
+        try { existing = migrateSave(JSON.parse(oldRaw)).save; } catch { existing = null; }
+        if (existing) existingScore = developmentScore(existing);
+      }
     }
-    if (!force) {
-      const guard = shouldReplace(existing, save);
-      if (!guard.allow) return { ok: false, reason: guard.reason, ...guard };
+    const currentScore = developmentScore(save);
+    if (!force && existingScore !== null && currentScore < existingScore) {
+      return { ok: false, reason: 'less-developed', existingScore, incomingScore: currentScore };
     }
     const payload = JSON.stringify(save);
     try {
@@ -608,7 +621,9 @@ export class BrainStorage {
       } catch { /* backend is unusable */ }
       return { ok: false, reason: 'write-failed', error: error.message };
     }
-    return { ok: true, previous: existing ? developmentScore(existing) : null, current: developmentScore(save) };
+    this._lastRaw = payload;
+    this._lastScore = currentScore;
+    return { ok: true, previous: existingScore, current: currentScore };
   }
 
   // Import a backup through the same richness guard.

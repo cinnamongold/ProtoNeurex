@@ -1,5 +1,5 @@
 // Pure UI helpers, importable from Node tests.
-import { lineageReadout } from './lineage.js';
+import { lineageReadout, hasEngineLineage } from './lineage.js';
 import { parseGuidance } from './guidance.js';
 
 // Hard byte cap for every diagnostic block the app shows or saves.
@@ -1003,6 +1003,7 @@ export function lastAnswerRoute(msg, diag) {
   if (refused) return 'refusal';
   const abstained = !!msg.abstained || msg.replyKindCanonical === 'does-not-know' || replyKind === 'unsupported-question' || (msg.kind === 'status' && !msg.tenseOnly && !msg.layerUsed);
   if (abstained) return 'abstain';
+  if (msg.engineDecided && msg.engineOnly && hasEngineLineage(msg)) return 'engine';
   if (msg.layerUsed) return 'layer';
   if (msg.engineDecided) return 'engine';
   for (const [name, field] of [['comparison', 'comparisonInference'], ['category', 'categoryInference'], ['quantity', 'quantityInference'], ['percent', 'percentInference'], ['quantifier', 'quantifierInference'], ['estimate', 'estimateInference']]) {

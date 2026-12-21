@@ -87,6 +87,34 @@ export const PHASE35_ENGINE_ALONE = Object.freeze({
   'single reply': { correct: 4, total: 4, abstained: 0, wrong: 0 }
 });
 
+export const PHASE36_ENGINE_ALONE = Object.freeze({
+  'exact taught': { correct: 222, total: 252, abstained: 30, wrong: 0 },
+  'held-out facts': { correct: 40, total: 108, abstained: 68, wrong: 0 },
+  'wording base': { correct: 107, total: 120, abstained: 13, wrong: 0 },
+  'wording split': { correct: 155, total: 240, abstained: 85, wrong: 0 },
+  negation: { correct: 8, total: 20, abstained: 20, wrong: 0 },
+  tense: { correct: 0, total: 20, abstained: 20, wrong: 0 },
+  comparison: { correct: 26, total: 37, abstained: 16, wrong: 0 },
+  category: { correct: 36, total: 36, abstained: 7, wrong: 0 },
+  quantities: { correct: 34, total: 52, abstained: 26, wrong: 0 },
+  percent: { correct: 22, total: 41, abstained: 24, wrong: 0 },
+  quantifier: { correct: 16, total: 27, abstained: 18, wrong: 0 },
+  estimates: { correct: 9, total: 25, abstained: 19, wrong: 0 },
+  conversational: { correct: 0, total: 30, abstained: 30, wrong: 0 },
+  layers: { correct: 0, total: 25, abstained: 25, wrong: 0 },
+  'single reply': { correct: 4, total: 4, abstained: 0, wrong: 0 }
+});
+
+export const PHASE37_TARGETS = Object.freeze({
+  zeroWrongSections: ['exact taught', 'held-out facts', 'wording base', 'wording split', 'negation', 'tense', 'comparison', 'category', 'quantities', 'percent', 'quantifier', 'estimates', 'conversational', 'layers', 'single reply'],
+  conversational: { correct: 20, total: 30, maxWrong: 0 },
+  layers: { correct: 15, total: 25, maxWrong: 0 },
+  negation: { correct: 14, total: 20, maxWrong: 0 },
+  tense: { correct: 12, total: 20, maxWrong: 0 },
+  comparison: { correct: 30, total: 37, maxWrong: 0 },
+  maxRelativeCorrectLossBelowPhase36: 0.05
+});
+
 export const PHASE36_TARGETS = Object.freeze({
   zeroWrongSections: ['exact taught', 'held-out facts', 'wording base', 'wording split', 'negation', 'tense', 'comparison', 'category', 'quantities', 'percent', 'quantifier', 'estimates', 'conversational', 'layers', 'single reply'],
   maxRelativeCorrectLossBelowPhase35: 0.1,
@@ -233,7 +261,7 @@ export function renderEngineBaseline(result) {
   const pct = (n, total) => total ? (100 * n / total).toFixed(1) + '%' : '0.0%';
   lines.push('## Engine-alone before and after (what the network does alone)');
   lines.push('');
-  lines.push(`Mode: the candidate engine is the only decider. It skips deterministic reasoning modules, fact lookup, stored layers and direct recall forcing. Fact questions train on the allowed union (fact training split 84 facts / 252 questions plus the wording training portion, 120 base wordings) and abstain when the top choice fails the training-split learned abstention signal: legacy safety screen score >= ${ENGINE_ABSTENTION_GATE.scoreFloor}, margin ratio >= ${ENGINE_ABSTENTION_GATE.marginRatioFloor}, then the six-feature fact-evidence logistic model at threshold ${ENGINE_ABSTENTION_GATE.modelThreshold}. Conversational and stored-layer items are route-excluded before any engine decision because they need dialogue context. Chain reasoning walks taught fact entries with learned next/stop scores and abstains on the rest; chain gates use per-route score floors ${Object.entries(CHAIN_REASONING_GATES).map(([k, v]) => k + ' ' + v.scoreFloor + '/' + v.marginFloor).join(', ')}. Reproduce with \`node scripts/engine-eval.mjs\` (\`--heldout\` for the 240-question wording check, \`--calibrate\` for the recall gate, \`--calibrate-abstention\` for the learned abstention model).`);
+  lines.push(`Mode: the candidate engine is the only decider. It skips deterministic reasoning modules, fact lookup, stored layers and direct recall forcing. Fact questions train on the allowed union (fact training split 84 facts / 252 questions plus the wording training portion, 120 base wordings) and abstain when the top choice fails the training-split learned abstention signal: legacy safety screen score >= ${ENGINE_ABSTENTION_GATE.scoreFloor}, margin ratio >= ${ENGINE_ABSTENTION_GATE.marginRatioFloor}, then the six-feature fact-evidence logistic model at threshold ${ENGINE_ABSTENTION_GATE.modelThreshold}. Conversational and stored-layer items are not route-excluded: the engine answers them only when learned dialogue-context features (recent user/assistant turns, reply kind and layer circumstance keys) pass calibrated thresholds, and every such answer names its turns or layer evidence in the capped lineage. Negation uses learned polarity marker weights; tense uses learned tense wording weights and replies with a current-state fact only when one exists. Reverse comparatives flip only after an antonym pairing is taught. Chain reasoning walks taught fact entries with learned next/stop scores and abstains on the rest; chain gates use per-route score floors ${Object.entries(CHAIN_REASONING_GATES).map(([k, v]) => k + ' ' + v.scoreFloor + '/' + v.marginFloor).join(', ')}. Reproduce with \`node scripts/engine-eval.mjs\` (\`--heldout\` for the 240-question wording check, \`--calibrate\` for the recall gate, \`--calibrate-abstention\` for the learned abstention model, and \`node scripts/calibrate-signals.mjs\` for the Phase 37 signal weights).`);
   lines.push('');
   lines.push('### Before: Phase 33 baseline');
   lines.push('');
@@ -245,7 +273,27 @@ export function renderEngineBaseline(result) {
   lines.push('');
   lines.push('### After: Phase 36 learned abstention and chain coverage');
   lines.push('');
+  tableLines(lines, PHASE36_ENGINE_ALONE, EVAL_SECTIONS);
+  lines.push('');
+  lines.push('### After: Phase 37 learned dialogue context, polarity and tense');
+  lines.push('');
   tableLines(lines, result.eval, EVAL_SECTIONS);
+  lines.push('');
+  lines.push('### Phase 37 targets');
+  lines.push('');
+  for (const name of ['conversational', 'layers', 'negation', 'tense', 'comparison']) {
+    const s = result.eval[name];
+    const t = PHASE37_TARGETS[name];
+    lines.push(`- ${name}: ${s.correct}/${s.total} correct (target >= ${t.correct}), ${s.wrong} wrong (target 0) — ${s.correct >= t.correct && s.wrong === 0 ? 'PASS' : 'MISS'}${s.correct < t.correct && s.wrong === 0 ? ' (honest partial, zero wrong)' : ''}.`);
+  }
+  const dropped = [];
+  for (const name of EVAL_SECTIONS) {
+    if (['conversational', 'layers', 'negation', 'tense', 'comparison'].includes(name)) continue;
+    const now = result.eval[name], was = PHASE36_ENGINE_ALONE[name];
+    if (was && now.correct < was.correct * (1 - PHASE37_TARGETS.maxRelativeCorrectLossBelowPhase36)) dropped.push(`${name} ${was.correct}->${now.correct}`);
+  }
+  lines.push(`- other sections: none more than 5% below Phase 36 — ${dropped.length ? 'FAIL (' + dropped.join(', ') + ')' : 'PASS'}.`);
+  lines.push(`- zero wrong in every section: ${EVAL_SECTIONS.every(name => result.eval[name].wrong === 0) ? 'PASS' : 'FAIL'}.`);
   lines.push('');
   lines.push('### Phase 36 targets');
   lines.push('');
@@ -281,7 +329,7 @@ export function renderEngineBaseline(result) {
   lines.push(`| **All engine-decided probes** | **${p.engineDecided}** | **${p.correct}** | **${p.abstained}** | **${p.wrong}** | **${p.passed}/${p.engineDecided} (${pct(p.passed, p.engineDecided)})** |`);
   lines.push('');
   const ex = result.eval['exact taught'];
-  lines.push(`Plain reading: alone, the engine answers ${ex.correct}/${ex.total} exact-taught questions and ${wording.correct}/${wording.total} held-out wording questions, with ${ex.wrong + wording.wrong} wrong answers across those two splits. Held-out facts score ${facts.correct}/${facts.total} with ${facts.wrong} wrong and ${facts.abstained} abstained. The chain walker answers a conservative subset of reasoning questions by walking taught fact entries with learned next/stop scores and abstains on the rest; conversational and stored-layer sections still fail engine alone because those need the dialogue store or direct recall.`);
+  lines.push(`Plain reading: alone, the engine answers ${ex.correct}/${ex.total} exact-taught questions and ${wording.correct}/${wording.total} held-out wording questions, with ${ex.wrong + wording.wrong} wrong answers across those two splits. Held-out facts score ${facts.correct}/${facts.total} with ${facts.wrong} wrong and ${facts.abstained} abstained. The chain walker answers a conservative subset of reasoning questions by walking taught fact entries with learned next/stop scores and abstains on the rest. With learned dialogue-context, polarity and tense features, the engine alone answers conversational ${result.eval.conversational.correct}/${result.eval.conversational.total} and layers ${result.eval.layers.correct}/${result.eval.layers.total} with ${result.eval.conversational.wrong + result.eval.layers.wrong} wrong, and every such answer names its dialogue evidence in lineage; comparison stays ${result.eval.comparison.correct}/${result.eval.comparison.total} with ${result.eval.comparison.wrong} wrong because the corpus teaches no antonym pairing.`);
   lines.push('');
   return lines.join('\n');
 }

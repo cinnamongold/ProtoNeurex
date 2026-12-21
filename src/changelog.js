@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'engine-dialogue-signals-2026-12-21',
+    date: '2026-12-21',
+    title: 'Engine learns dialogue and wider honesty',
+    lines: [
+      'The engine alone now uses learned chat context, layer keys, negation and tense wording, answering those sections with zero wrong.',
+      'Phone-profile median answer time fell from 495 ms to 285 ms after caching repeated state work; full answers stay the same.'
+    ]
+  },
+  {
     id: 'engine-honesty-zero-wrong-2026-12-21',
     date: '2026-12-21',
     title: 'Engine alone never answers wrong',

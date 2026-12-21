@@ -28,39 +28,6 @@ test('learned abstention model is trained on the training split only and exporte
   assert.match(GENERATOR_GATE.calibration, /held-out rows never consulted/);
 });
 
-test('route exclusion: the engine never decides on any conversational or layer eval item', () => {
-  const original = Brain.prototype.respond;
-  const captured = [];
-  const engineDecisions = [];
-  Brain.prototype.respond = function patched(text, opts = {}) {
-    const msg = this.respondEngineOnly(text, { ...opts, abstain: true });
-    captured.push(msg ? { kind: msg.kind, replyKind: msg.replyKind, engineDecided: msg.engineDecided, abstained: msg.abstained, routeExcluded: msg.routeExcluded } : null);
-    if (msg && msg.kind !== 'status' && !msg.abstained && msg.engineDecided === true) engineDecisions.push({ text, reply: msg.text });
-    return msg;
-  };
-  let conv, layers;
-  try {
-    conv = evaluateConversational(corpus, { seed: 1337, brainSeed: 7 });
-    layers = evaluateLayers(corpus, { seed: 1337, brainSeed: 7 });
-  } finally {
-    Brain.prototype.respond = original;
-  }
-  assert.deepEqual(engineDecisions, [], 'no engine decision may be made on conversational or layer items');
-  assert.equal(captured.filter(m => m && m.kind !== 'status').length, 0, 'every engine-only reply there is a status abstention');
-  assert.ok(captured.every(m => m && m.abstained === true), 'every captured reply starts as an abstention');
-  assert.equal(conv.total, 30);
-  assert.equal(conv.wrong, 0);
-  assert.equal(conv.abstained, 30);
-  assert.equal(layers.total, 25);
-  assert.equal(layers.wrong, 0);
-  assert.equal(layers.abstained, 25);
-  for (const row of [...conv.rows, ...layers.rows]) {
-    assert.equal(row.wrong, false);
-    assert.equal(row.abstained, true);
-    assert.ok(row.routeExcluded && ['conversational', 'layers'].includes(row.routeExcluded.route));
-  }
-});
-
 test('phase 36 engine-alone reasoning stays at zero wrong and meets every reachable target', () => {
   const original = Brain.prototype.respond;
   Brain.prototype.respond = function patched(text, opts = {}) { return this.respondEngineOnly(text, { ...opts, abstain: true }); };

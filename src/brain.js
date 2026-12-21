@@ -21,6 +21,11 @@ import { freshSeed } from './prng.js';
 import { FEATURE_KEYS, normalizeFeatureFlags } from './features.js';
 import { runChainReasoning } from './chain.js';
 import { learnedAbstentionDecision, LEARNED_ABSTENTION_MODEL } from './abstention.js';
+import {
+  SIGNAL_MODELS, recentUserTexts, dialogueFactFeatures, scoreOf,
+  layerCandidateFeatures, dialogueLayerScore, polarityFeatures,
+  learnedQueryNegation, learnedTense, contentWords as signalContentWords
+} from './signals.js';
 const CHAIN_ROUTE_FEATURE = { comparison: 'transitivecomparison', category: 'categoryinference', quantity: 'quantityreasoning', percent: 'percentreasoning' };
 import { oneLine, composeLineageParts, ENGINE_LINEAGE_MAX_FACTS } from './lineage.js';
 import {
@@ -183,6 +188,7 @@ export class Brain {
     this._neuralTeachCount = 0;
     this._neuralReviewQueue = [];
     this.factEntries = [];
+    this._lastRebuildStamp = null;
     // Unfamiliar terms seen in conversation: contextual observations only,
     // never definitions. Bounded; oldest least-seen entries are evicted.
     this.unfamiliar = new Map();
@@ -1596,8 +1602,15 @@ export class Brain {
 
   _continualSnapshot() {
     const s = this.continualState || emptyContinualState();
+    const cache = this._checkpointJsonCache || (this._checkpointJsonCache = new WeakMap());
     return {
-      checkpoints: (s.checkpoints || []).slice(-CONTINUAL_BOUNDS.maxCheckpoints).map(cp => JSON.parse(JSON.stringify(cp))),
+      // Checkpoints are immutable once stored. Cache their serialized text so a
+      // snapshot does not stringify the same large payloads on every turn.
+      checkpoints: (s.checkpoints || []).slice(-CONTINUAL_BOUNDS.maxCheckpoints).map(cp => {
+        let raw = cache.get(cp);
+        if (raw === undefined) { raw = JSON.stringify(cp); cache.set(cp, raw); }
+        return JSON.parse(raw);
+      }),
       evaluations: (s.evaluations || []).slice(-CONTINUAL_BOUNDS.maxEvaluations).map(e => JSON.parse(JSON.stringify(e))),
       updates: Number.isInteger(s.updates) && s.updates >= 0 ? s.updates : 0,
       totals: { ...emptyContinualState().totals, ...(s.totals || {}) },
@@ -2200,6 +2213,17 @@ export class Brain {
   _id() { return 'm' + (this.seq++); }
   _now() { return new Date().toISOString(); }
 
+  // Cheap signature of everything rebuild() derives from. Used to skip a full
+  // language/fact rebuild in snapshot() when the store and features are unchanged.
+  _storeStamp() {
+    return JSON.stringify({
+      features: this.settings.features,
+      records: this.store.all().map(r => [r.id, r.kind, r.input, r.reply, r.originalReply, r.a || '', r.b || '',
+        r.guidance, r.guidanceSource || '', r.context?.after || '', r.revisions, r.corrections || [],
+        r.withdrawn ? 1 : 0, r.support, r.fact || null])
+    });
+  }
+
   rebuild() {
     this.language.setFeatures(this.settings.features);
     this.language.rebuild(this.store);
@@ -2215,6 +2239,7 @@ export class Brain {
     if (this.tokenizer && typeof this.tokenizer.setAutoSubwords === 'function') {
       this.tokenizer.setAutoSubwords(!!this.settings.features.subwordInduction);
     }
+    this._lastRebuildStamp = this._storeStamp();
     return this;
   }
 
@@ -3272,6 +3297,299 @@ export class Brain {
   // Diagnostic baseline: answer from the candidate engine alone. It skips
   // reasoning modules, fact lookup, stored layers and direct recall forcing.
   // The top-scored candidate is the only decider; no other shortcut answers.
+  _engineDialogueAbstain(now, { replyKind = 'unsupported-question', noticeKind = 'low-confidence', extra = {}, preserveDiagnostics = false } = {}) {
+    const msg = this._reply({
+      kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now,
+      replyKind, abstained: true, engineOnly: true,
+      systemNotice: { kind: noticeKind, text: SYSTEM_NOTICE_TEXT },
+      ...extra
+    });
+    if (!preserveDiagnostics) this.lastDiagnostics = {
+      turn: this.seq, status: 'abstained', statusText: msg.text, candidates: [],
+      facts: this.factSummary ? this.factSummary() : [], factMatches: [],
+      engineOnly: true, abstained: true, dialogueAbstain: noticeKind,
+      selection: { engineDecided: false, engineOnly: true, passed: false, reason: noticeKind }
+    };
+    return this._applyConversationKind(msg);
+  }
+
+  _engineDialogueFactReply(raw, { now, useSeed, priorTurns }) {
+    const facts = this.factEntries || [];
+    if (!facts.length) return null;
+    const queryWords = new Set(signalContentWords(raw));
+    const priorUsers = priorTurns.filter(t => t.role === 'user').slice(-6).map(t => t.text);
+    const recentText = priorUsers.join(' ');
+    const lastFact = this.conversationState?.lastFact || null;
+    const assistantTurns = priorTurns.filter(t => t.role === 'brain').slice(-4).map(t => t.text);
+    const recentAll = recentText + ' ' + assistantTurns.join(' ');
+    const candidates = [];
+    for (const fact of facts) {
+      const subj = signalContentWords(fact.subject || '');
+      if (!subj.length || !subj.every(w => queryWords.has(w))) continue;
+      const age = lastFact && lastFact.recordId === fact.recordId ? Math.max(0, priorTurns.length - (lastFact.turn || 1)) : Math.min(6, priorTurns.length);
+      const features = dialogueFactFeatures({
+        query: raw, fact, recentText: recentAll,
+        lastFactId: lastFact?.recordId || null, age
+      });
+      const score = scoreOf(SIGNAL_MODELS.dialogueFact, features);
+      const evidenceOk = features[2] === 1 || features[4] >= 0.5 || features[5] === 1;
+      if (!evidenceOk) continue;
+      let turnNo = lastFact && lastFact.recordId === fact.recordId ? lastFact.turn : null;
+      if (turnNo == null) {
+        const factWords = new Set(signalContentWords(fact.wording || ''));
+        for (let i = priorTurns.length - 1; i >= 0; i--) {
+          const turn = priorTurns[i];
+          if (turn.role !== 'user') continue;
+          const tw = signalContentWords(turn.text);
+          if (tw.some(w => factWords.has(w)) && tw.some(w => signalContentWords(fact.object || '').includes(w))) { turnNo = i + 1; break; }
+        }
+      }
+      candidates.push({ fact, features, score, turnNo: turnNo || (priorTurns.length + 1) });
+    }
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => b.score - a.score || (b.features[2] - a.features[2]) || (b.features[5] - a.features[5]));
+    const top = candidates[0];
+    const second = candidates[1] || null;
+    if (top.score < SIGNAL_MODELS.dialogueFact.threshold) return null;
+    if (second && top.score - second.score < SIGNAL_MODELS.dialogueFact.margin) return null;
+    const fact = top.fact;
+    const answerText = String(fact.object ?? '').trim();
+    if (!answerText) return null;
+    const msg = this._reply({
+      kind: 'generated', subtype: 'engine-dialogue-fact', text: answerText, at: now,
+      replyKind: 'engine-only', replyKindCanonical: 'answer', seed: useSeed,
+      provenance: [fact.recordId], engineDecided: true, engineOnly: true
+    });
+    const turnNo = top.turnNo;
+    const lineageText = composeLineageParts([{
+      id: fact.recordId,
+      wording: (fact.wording || fact.object || '') + ' (turn ' + turnNo + ')'
+    }]);
+    msg.engineLineage = { factIds: [fact.recordId], text: lineageText };
+    msg.dialogueContext = {
+      kind: 'conversation', factId: fact.recordId, turn: turnNo,
+      recentTurns: priorTurns.length, evidence: 'recent-turn', score: +top.score.toFixed(4)
+    };
+    this.lastDiagnostics = {
+      turn: this.seq, seed: useSeed, status: 'ok', statusText: answerText,
+      candidates: [{ text: answerText, final: +top.score.toFixed(6), dialogue: true }],
+      facts: this.factSummary(), factMatches: [], engineOnly: true, engineDecided: true,
+      dialogueContext: msg.dialogueContext
+    };
+    return msg;
+  }
+
+  _engineLayerReply(raw, { now, useSeed, priorTurns, moment, priorUserTurns }) {
+    const all = layersForInput(this.layerState, raw);
+    if (!all.length) return null;
+    const planned = moment || momentFrom({ now, prevText: priorTurns.filter(t => t.role === 'user').slice(-1)[0]?.text || '', userTurns: priorUserTurns });
+    const prevUser = planned.prevText ?? (priorTurns.filter(t => t.role === 'user').slice(-1)[0]?.text || '');
+    const userTurns = planned.userTurns ?? priorUserTurns;
+    const newestOrder = Math.max(...all.map(l => l.order || 0), 0);
+    const scoredAll = all.map(layer => {
+      const features = layerCandidateFeatures(layer, {
+        input: raw, prevText: prevUser, timeOfDay: planned.timeOfDay,
+        userTurns, order: layer.order || 0, newestOrder
+      });
+      return { layer, features, score: dialogueLayerScore(features) };
+    });
+    const res = resolveLayers(this.layerState, raw, { now, prevText: prevUser, userTurns });
+    const totalLayers = countLayers(this.layerState);
+    if (!this.settings.features.layeredreplies) {
+      const latest = all.slice().sort((a, b) => (b.order || 0) - (a.order || 0))[0];
+      const pub = publicLayer(latest);
+      const reason = (latest.when || 'fixed message') + ' · ' + layerLabel(latest) + ' (layers off)';
+      const msg = this._reply({
+        kind: 'generated', subtype: 'engine-dialogue-layer', replyKind: 'engine-only', replyKindCanonical: 'answer',
+        text: latest.text, at: now, layerCount: all.length,
+        provenance: [latest.id], seed: useSeed, engineDecided: true, engineOnly: true
+      });
+      msg.engineLineage = { factIds: [latest.id], text: composeLineageParts([{ id: latest.id, wording: reason }]) };
+      msg.dialogueContext = {
+        kind: 'layer-previous', layerId: latest.id, when: latest.when || '',
+        evidence: 'stored-layer-text', score: +(scoredAll.find(c => c.layer.id === latest.id)?.score || 0).toFixed(4)
+      };
+      this.lastDiagnostics = {
+        turn: this.seq, seed: useSeed, status: 'ok', statusText: latest.text,
+        candidates: scoredAll.map(c => ({ text: c.layer.text, final: +c.score.toFixed(6), layerId: c.layer.id })),
+        facts: this.factSummary(), factMatches: [], engineOnly: true, engineDecided: true,
+        selection: { engineDecided: true, engineOnly: true, passed: true, dialogue: { route: 'layers', layerId: latest.id, featureOff: true } },
+        dialogueContext: msg.dialogueContext
+      };
+      return msg;
+    }
+    if (res.status === 'tie') {
+      const question = composeOwnerReply(this.conversationState || emptyConversationState(), raw, { question: true });
+      const msg = this._reply({
+        kind: 'generated', subtype: 'layer-tie', replyKind: 'layer-tie', text: question, at: now,
+        layerTie: { options: res.options, matchedCount: res.matchedCount },
+        layerCount: all.length, engineOnly: true, abstained: true, engineDecided: false
+      });
+      this.lastLayerUsed = null;
+      this.lastDiagnostics = {
+        turn: this.seq, seed: useSeed, status: 'ok', candidates: [], facts: this.factSummary(), factMatches: [],
+        selection: { engineDecided: false, engineOnly: true, passed: false, dialogue: { route: 'layers', tie: true } },
+        engineOnly: true, dialogueContext: { kind: 'layer', tie: true, options: res.options.map(o => o.id), matchedKeys: 0, score: 0 }
+      };
+      return msg;
+    }
+    const strictAny = scoredAll.some(c => c.features[2] === 1);
+    let pool = strictAny ? scoredAll.filter(c => c.features[2] === 1) : scoredAll.filter(c => c.layer.stated !== true);
+    if (res.status !== 'win' || !res.layer) {
+      const uniqueTexts = [...new Set(all.map(l => normalizeLayerInput(l.text)))];
+      if (uniqueTexts.length !== 1) return this._engineDialogueAbstain(now, { noticeKind: 'layer-no-context' });
+      const latest = all.slice().sort((a, b) => (b.order || 0) - (a.order || 0))[0];
+      const score = scoredAll.find(c => c.layer.id === latest.id)?.score || 0;
+      const reason = (latest.when || 'fixed message') + ' · ' + layerLabel(latest) + ' (fallback)';
+      const msg = this._reply({
+        kind: 'generated', subtype: 'engine-dialogue-layer', replyKind: 'engine-only', replyKindCanonical: 'answer',
+        text: latest.text, at: now, layerCount: all.length,
+        provenance: [latest.id], seed: useSeed, engineDecided: true, engineOnly: true
+      });
+      msg.engineLineage = { factIds: [latest.id], text: composeLineageParts([{ id: latest.id, wording: reason }]) };
+      msg.dialogueContext = {
+        kind: 'layer-fallback', layerId: latest.id, when: latest.when || '',
+        evidence: 'fixed-message', score: +score.toFixed(4)
+      };
+      this.lastDiagnostics = {
+        turn: this.seq, seed: useSeed, status: 'ok', statusText: latest.text,
+        candidates: scoredAll.map(c => ({ text: c.layer.text, final: +c.score.toFixed(6), layerId: c.layer.id })),
+        facts: this.factSummary(), factMatches: [], engineOnly: true, engineDecided: true,
+        selection: { engineDecided: true, engineOnly: true, passed: true, dialogue: { route: 'layers', layerId: latest.id, fallback: true } },
+        dialogueContext: msg.dialogueContext
+      };
+      return msg;
+    }
+    pool = pool.slice().sort((a, b) => b.score - a.score || (b.layer.order || 0) - (a.layer.order || 0));
+    const candidates = pool;
+    if (!candidates.length) return this._engineDialogueAbstain(now, { noticeKind: 'layer-no-context' });
+    const top = candidates[0];
+    const second = candidates[1] || null;
+    const margin = second ? top.score - second.score : top.score;
+    if (!top || top.layer.id !== res.layer.id) {
+      return this._engineDialogueAbstain(now, { noticeKind: 'layer-model-disagree' });
+    }
+    if (top.score < SIGNAL_MODELS.dialogueLayer.threshold || margin < SIGNAL_MODELS.dialogueLayer.margin) {
+      return this._engineDialogueAbstain(now, { noticeKind: 'layer-low-margin' });
+    }
+    const matchedKeys = top.features[3] || 0;
+    const recentTurns = priorTurns.length;
+    const evidenceOk = matchedKeys > 0 || top.layer.stated === true || recentTurns > 0 || top.layer.circumstance?.fixedText;
+    if (!evidenceOk) return this._engineDialogueAbstain(now, { noticeKind: 'layer-no-evidence' });
+    const layer = res.layer;
+    const pub = { ...publicLayer(layer), score: res.score };
+    const label = layerLabel(layer);
+    const reason = layer.stated && layer.when ? layer.when : (layer.source === 'fixAnswer' ? 'corrected reply' : 'fixed message') + ' · ' + label;
+    const lineageText = composeLineageParts([{ id: layer.id, wording: reason + ' (turn ' + priorTurns.length + ')' }]);
+    const msg = this._reply({
+      kind: 'generated', subtype: 'engine-dialogue-layer', replyKind: 'engine-only', replyKindCanonical: 'answer',
+      text: layer.text, at: now, layerUsed: pub, layerCount: all.length,
+      provenance: [layer.id], seed: useSeed, engineDecided: true, engineOnly: true
+    });
+    msg.engineLineage = { factIds: [layer.id], text: lineageText };
+    msg.dialogueContext = {
+      kind: 'layer', layerId: layer.id, when: layer.when || '', matchedKeys,
+      recentTurns, contextKeys: Object.keys(layer.circumstance || {}),
+      evidence: layer.stated ? 'named-context' : (matchedKeys > 0 ? 'circumstance-key' : 'recent-turn'),
+      score: +top.score.toFixed(4), margin: +margin.toFixed(4), features: top.features.slice()
+    };
+    this.lastLayerUsed = layer;
+    this.lastDiagnostics = {
+      turn: this.seq, seed: useSeed, status: 'ok', statusText: layer.text,
+      candidates: candidates.map(c => ({ text: c.layer.text, final: +c.score.toFixed(6), layerId: c.layer.id })),
+      facts: this.factSummary(), factMatches: [], engineOnly: true, engineDecided: true,
+      layers: { status: 'win', used: pub, score: res.score, matchedCount: res.matchedCount, total: totalLayers },
+      selection: { engineDecided: true, engineOnly: true, passed: true, dialogue: { route: 'layers', layerId: layer.id, score: +top.score.toFixed(4) } },
+      dialogueContext: msg.dialogueContext
+    };
+    return msg;
+  }
+
+  _attachFactDialogueEvidence(msg, fact, signalKind, score) {
+    if (!msg || !fact) return msg;
+    const layer = allLayers(this.layerState).find(l => normalizeLayerInput(l.input) === normalizeLayerInput(fact.wording || ''));
+    if (!layer) {
+      this._attachEngineLineage(msg, [fact.recordId]);
+      return msg;
+    }
+    const evidenceText = layer.when ? layer.when : 'taught layer';
+    msg.engineLineage = {
+      factIds: [fact.recordId, layer.id],
+      text: composeLineageParts([
+        { id: fact.recordId, wording: fact.wording || '' },
+        { id: layer.id, wording: evidenceText + ' (turn ' + this.seq + ')' }
+      ])
+    };
+    msg.dialogueContext = {
+      kind: 'layer', layerId: layer.id, when: layer.when || '', factId: fact.recordId,
+      signal: signalKind, score: +Number(score || 0).toFixed(4),
+      evidence: 'taught-layer', turn: this.seq
+    };
+    return msg;
+  }
+
+  _enginePolarityReply(raw, { now, useSeed }) {
+    const neg = learnedQueryNegation(raw, SIGNAL_MODELS);
+    if (!neg.negated) return null;
+    const queryWords = new Set(signalContentWords(raw));
+    const facts = this.factEntries || [];
+    const negative = facts.filter(f => f && f.polarity === 'negative' && f.relation !== 'category' && f.relation !== 'category-property');
+    const matches = negative.filter(f => {
+      const obj = signalContentWords(f.object || '');
+      return obj.length > 0 && obj.every(w => queryWords.has(w));
+    });
+    if (matches.length !== 1) return null;
+    const fact = matches[0];
+    const features = polarityFeatures({ query: raw, fact, queryNegated: true, matchCount: matches.length, factCount: negative.length });
+    const score = scoreOf(SIGNAL_MODELS.polarity, features);
+    if (score < SIGNAL_MODELS.polarity.threshold) return null;
+    if (features[4] !== 1 || features[3] !== 1 || features[6] !== 1 || features[5] === 1) return null;
+    const answerText = String(fact.subject ?? '').trim();
+    if (!answerText) return null;
+    const msg = this._reply({
+      kind: 'generated', subtype: 'engine-dialogue-polarity', text: answerText, at: now,
+      replyKind: 'engine-only', replyKindCanonical: 'answer', seed: useSeed,
+      provenance: [fact.recordId], engineDecided: true, engineOnly: true
+    });
+    this._attachFactDialogueEvidence(msg, fact, 'polarity', score);
+    msg.dialogueSignal = { kind: 'polarity', factId: fact.recordId, score: +score.toFixed(4), features };
+    this.lastDiagnostics = {
+      turn: this.seq, seed: useSeed, status: 'ok', statusText: answerText,
+      candidates: [{ text: answerText, final: +score.toFixed(6), dialogue: true }],
+      facts: this.factSummary(), factMatches: [], engineOnly: true, engineDecided: true,
+      dialogueSignal: msg.dialogueSignal
+    };
+    return msg;
+  }
+
+  _engineTenseReply(raw, { now, useSeed }) {
+    const tense = learnedTense(raw, SIGNAL_MODELS);
+    if (!tense.kind || tense.score < SIGNAL_MODELS.tenseThreshold) return null;
+    const queryWords = new Set(signalContentWords(raw));
+    const facts = (this.factEntries || []).filter(f => {
+      const subj = signalContentWords(f.subject || '');
+      return subj.length > 0 && subj.every(w => queryWords.has(w));
+    });
+    if (facts.length !== 1) return null;
+    const fact = facts[0];
+    if (!fact || typeof presentStateReply !== 'function') return null;
+    const answerText = presentStateReply(fact);
+    const msg = this._reply({
+      kind: 'status', subtype: 'present-state-only', text: answerText, at: now,
+      replyKind: 'present-state-only', replyKindCanonical: 'tense-only',
+      tenseOnly: true, tense: tense.kind, replyKindWording: true, seed: useSeed,
+      provenance: [fact.recordId], engineDecided: true, engineOnly: true, abstained: false
+    });
+    this._attachFactDialogueEvidence(msg, fact, 'tense', tense.score);
+    msg.dialogueSignal = { kind: 'tense', tense: tense.kind, factId: fact.recordId, score: +tense.score.toFixed(4) };
+    this.lastDiagnostics = {
+      turn: this.seq, seed: useSeed, status: 'ok', statusText: answerText,
+      candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: true, engineDecided: true,
+      tense: tense.kind, dialogueSignal: msg.dialogueSignal
+    };
+    return msg;
+  }
+
   respondEngineOnly(text, { seed = null, now = this._now(), abstain = false } = {}) {
     const raw = String(text ?? '').trim();
     if (!raw) return null;
@@ -3282,27 +3600,62 @@ export class Brain {
     }
     const priorUser = priorUsers[0] || '';
     const prevPrevUser = priorUsers[1] || '';
-    this._pushChat({ id: this._id(), role: 'user', text: raw, at: now });
-    const layerState = this.layerSummary ? this.layerSummary() : null;
-    const explicitLayer = !!(layerState && Array.isArray(layerState.layers) && layerState.layers.some(l => l && (l.stated === true || String(l.when || '').trim().length > 0)));
-    const questionLike = /\?\s*$/.test(raw) || /^(?:what|which|where|when|who|whom|whose|why|how)\b/i.test(raw);
-    const routeExcluded = explicitLayer
-      ? { route: 'layers', reason: 'needs-dialogue-context' }
-      : ((priorUsers.length > 0 || !questionLike) ? { route: 'conversational', reason: 'needs-dialogue-context' } : null);
-    if (routeExcluded) {
-      const selection = { engineDecided: false, engineOnly: true, passed: false, routeExcluded };
-      this.lastDiagnostics = {
-        turn: this.seq, seed: useSeed, status: 'abstained', statusText: SYSTEM_NOTICE_TEXT,
-        candidates: [], facts: this.factSummary(), factMatches: [],
-        selection, engineOnly: true, routeExcluded, engineDecided: false
-      };
-      return this._reply({
-        kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now,
-        replyKind: 'engine-route-excluded', abstained: true, engineOnly: true,
-        routeExcluded, engineDecided: false,
-        systemNotice: { kind: 'route-excluded', text: SYSTEM_NOTICE_TEXT }
-      });
+    const priorTurns = recentUserTexts(this.chat, 8);
+    const priorUserTurns = this.chat.filter(m => m?.role === 'user').length;
+    const moment = momentFrom({ now, prevText: priorUser, userTurns: priorUserTurns });
+    const conversationOn = !!this.settings.features.conversationallearning;
+    if (conversationOn) {
+      const pre = this._conversationPreReply(raw, { now });
+      if (pre) return pre;
     }
+    this._pushChat({ id: this._id(), role: 'user', text: raw, at: now });
+    const rawLayers = layersForInput(this.layerState, raw);
+    const layerQuestionLike = isQuestionMessage(raw);
+    const explicitLayerReply = rawLayers.some(l => l.stated === true || l.source === 'fixAnswer' || l.source === 'layer-reuse' || String(l.when || '').trim().length > 0);
+    const layerKeyCount = new Set(rawLayers.map(l => JSON.stringify([l.stated ? 1 : 0, l.when || '', l.circumstance?.timeOfDay || '', l.circumstance?.topic || '', l.circumstance?.stage || '']))).size;
+    if (rawLayers.length > 0 && (explicitLayerReply || layerKeyCount > 1 || !layerQuestionLike)) {
+      const layerMsg = this._engineLayerReply(raw, { now, useSeed, priorTurns, moment, priorUserTurns });
+      if (layerMsg) return layerMsg;
+    }
+    if (/^teach\s*:/i.test(raw)) {
+      const teachCmd = raw.match(/^teach:\s*([\s\S]+?)\s*=>\s*([\s\S]+)$/i);
+      let msg;
+      if (teachCmd) {
+        const teachParts = splitWhenFromText(teachCmd[1].trim());
+        const res = this.teach({ input: teachParts.text, replyText: teachCmd[2], when: teachParts.when, source: 'teach-command', now });
+        if (!res.ok) {
+          const message = (res.reason === 'fact-conflict' || res.reason === 'comparison-cycle' || res.reason === 'category-loop' || res.reason === 'category-conflict' || res.reason === 'quantifier-loop' || res.reason === 'quantifier-conflict' || res.reason === 'estimate-conflict') ? res.message
+            : res.reason === 'guidance-only'
+              ? 'Guidance lines were kept separate, but no dialogue target was given.'
+              : 'Nothing was learned: the example was empty or storage is full.';
+          msg = this._reply({ kind: 'status', text: message, at: now, replyKind: res.reason || 'empty' });
+        } else {
+          msg = this._reply({
+            kind: 'teaching', text: 'Learned · ' + teachParts.text + ' → ' + res.record.reply, at: now,
+            replyKind: 'taught', experienceId: res.record.id, provenance: [res.record.id],
+            guidanceCount: res.record.guidance.length, layer: res.layer || null
+          });
+        }
+      } else {
+        msg = this._reply({ kind: 'status', text: 'Nothing was learned: the example was empty or storage is full.', at: now, replyKind: 'empty' });
+      }
+      if (conversationOn) this._conversationAfterCore(raw, msg, { now });
+      return msg;
+    }
+    if (conversationOn && !isQuestionMessage(raw) && !isCommandMessage(raw)) {
+      const msg = this._reply({
+        kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question',
+        abstained: true, engineOnly: true
+      });
+      this._conversationAfterCore(raw, msg, { now });
+      return msg;
+    }
+    const polarityReply = this._enginePolarityReply(raw, { now, useSeed });
+    if (polarityReply) return polarityReply;
+    const tenseReply = this._engineTenseReply(raw, { now, useSeed });
+    if (tenseReply) return tenseReply;
+    const dialogueFact = this._engineDialogueFactReply(raw, { now, useSeed, priorTurns });
+    if (dialogueFact) return dialogueFact;
     const chainResult = runChainReasoning(raw, { facts: this.factEntries, fullSystem: false });
     if (chainResult && this.settings.features[CHAIN_ROUTE_FEATURE[chainResult.route]]) return this._chainReply(chainResult, raw, { seed: useSeed, now, engineOnly: true });
     const result = buildCandidates({
@@ -3354,19 +3707,10 @@ export class Brain {
       engineOnly: true
     };
     if (result.status !== 'ok' || !result.chosen) {
-      return this._reply({
-        kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now,
-        replyKind: 'unsupported-question', abstained: true, engineOnly: true,
-        systemNotice: { kind: 'unparsed', text: SYSTEM_NOTICE_TEXT }
-      });
+      return this._engineDialogueAbstain(now, { noticeKind: 'unparsed', preserveDiagnostics: true });
     }
     if (abstain && !passesGate) {
-      return this._reply({
-        kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now,
-        replyKind: 'engine-abstained', abstained: true, engineOnly: true,
-        engineAbstention: abstention,
-        systemNotice: { kind: 'low-confidence', text: SYSTEM_NOTICE_TEXT }
-      });
+      return this._engineDialogueAbstain(now, { replyKind: 'engine-abstained', extra: { engineAbstention: abstention }, preserveDiagnostics: true });
     }
     const chosen = result.chosen;
     this._rememberOutput(chosen.text);
@@ -4239,6 +4583,7 @@ export class Brain {
         ...(infField ? { [infField]: inference } : {})
       });
       this._attachEngineLineage(msg, result.factIds);
+      if (engineOnly) this._applyConversationKind(msg);
       const selection = {
         engineDecided: true, engineOnly, passed: true,
         engine: { final: result.confidence ?? 1, marginRatio: 1 },
@@ -4510,7 +4855,7 @@ export class Brain {
 
   // --- persistence --------------------------------------------------------
   snapshot() {
-    this.rebuild();
+    if (this._lastRebuildStamp !== this._storeStamp()) this.rebuild();
     return {
       format: SAVE_FORMAT,
       version: SAVE_VERSION,
