@@ -5773,7 +5773,7 @@
       }
     ]
   },
-  "percent":   {
+  "percent": {
     "about": "Separate safe percentage checks: taught bases and plain numbers, increases and decreases, relative links, percent change and percent-versus-number comparisons, plus mixed-unit, zero-base, untaught-base and percent-of-percent traps. Never part of the 120-fact split.",
     "cases": [
       {
@@ -6113,6 +6113,276 @@
           "id": "pct-t9",
           "kind": "trap-percent-of-percent",
           "text": "what is 10% of 10 percent?",
+          "expected": "I do not know that yet. Please teach me."
+        }
+      ]
+    }
+  },
+  "quantifier": {
+    "about": "Separate safe quantifier checks: all, no, most and some rules in chat, chained all rules, weak-rule abstentions, probably answers, and traps for repetition, strengthening, subclasses, not-all, cycles and conflicts. Never part of the 120-fact split.",
+    "cases": [
+      {
+        "id": "all-are",
+        "domain": "all-are",
+        "teach": [
+          {
+            "input": "all dogs are animals",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-all-1",
+            "kind": "all-are",
+            "text": "is a dog an animal?",
+            "expected": "all dogs are animals"
+          },
+          {
+            "id": "q-all-2",
+            "kind": "all-are",
+            "text": "are dogs animals?",
+            "expected": "all dogs are animals"
+          }
+        ]
+      },
+      {
+        "id": "no-are",
+        "domain": "no-have",
+        "teach": [
+          {
+            "input": "no fish have feathers",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-no-1",
+            "kind": "no-rule",
+            "text": "do fish have feathers?",
+            "expected": "no fish have feathers"
+          },
+          {
+            "id": "q-no-2",
+            "kind": "no-rule",
+            "text": "does a fish probably have feathers?",
+            "expected": "no fish have feathers"
+          }
+        ]
+      },
+      {
+        "id": "most-can",
+        "domain": "most-weak",
+        "teach": [
+          {
+            "input": "most birds can fly",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-most-1",
+            "kind": "weak-abstain",
+            "text": "can a bird fly?",
+            "expected": "I do not know that yet. Please teach me."
+          },
+          {
+            "id": "q-most-2",
+            "kind": "probably",
+            "text": "is a bird probably able to fly?",
+            "expected": "most birds can fly"
+          }
+        ]
+      },
+      {
+        "id": "some-verb",
+        "domain": "some-weak",
+        "teach": [
+          {
+            "input": "some students like math",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-some-1",
+            "kind": "weak-abstain",
+            "text": "do students like math?",
+            "expected": "I do not know that yet. Please teach me."
+          },
+          {
+            "id": "q-some-2",
+            "kind": "probably",
+            "text": "do students probably like math?",
+            "expected": "some students like math"
+          }
+        ]
+      },
+      {
+        "id": "chain-are",
+        "domain": "all-chain",
+        "teach": [
+          {
+            "input": "all puppies are dogs",
+            "replyText": "noted"
+          },
+          {
+            "input": "all dogs are animals",
+            "replyText": "noted"
+          },
+          {
+            "input": "all animals are living things",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-chain-1",
+            "kind": "chain",
+            "text": "is a puppy an animal?",
+            "expected": "all puppies are dogs\nall dogs are animals\nall puppies are animals"
+          },
+          {
+            "id": "q-chain-2",
+            "kind": "chain",
+            "text": "is a puppy a living thing?",
+            "expected": "all puppies are dogs\nall dogs are animals\nall animals are living things\nall puppies are living things"
+          }
+        ]
+      },
+      {
+        "id": "chain-property",
+        "domain": "all-property-chain",
+        "teach": [
+          {
+            "input": "all birds can fly",
+            "replyText": "noted"
+          },
+          {
+            "input": "all robins are birds",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-prop-1",
+            "kind": "chain",
+            "text": "can a robin fly?",
+            "expected": "all robins are birds\nall birds can fly\nall robins can fly"
+          }
+        ]
+      }
+    ],
+    "traps": {
+      "teach": [
+        {
+          "input": "most dogs are friendly",
+          "replyText": "noted"
+        },
+        {
+          "input": "all dogs are animals",
+          "replyText": "noted"
+        },
+        {
+          "input": "all puppies are dogs",
+          "replyText": "noted"
+        },
+        {
+          "input": "not all cats are friendly",
+          "replyText": "noted"
+        },
+        {
+          "input": "no fish have feathers",
+          "replyText": "noted"
+        }
+      ],
+      "attempts": [
+        {
+          "input": "most dogs are friendly",
+          "replyText": "noted",
+          "expectedReason": "allowed-repetition"
+        },
+        {
+          "input": "all dogs are animals",
+          "replyText": "noted",
+          "expectedReason": "allowed-existing"
+        },
+        {
+          "input": "no dogs are animals",
+          "replyText": "noted",
+          "expectedReason": "quantifier-conflict"
+        },
+        {
+          "input": "all animals are dogs",
+          "replyText": "noted",
+          "expectedReason": "quantifier-loop"
+        },
+        {
+          "input": "all cats are friendly",
+          "replyText": "noted",
+          "expectedReason": "quantifier-conflict"
+        },
+        {
+          "input": "some puppies are animals",
+          "replyText": "noted",
+          "expectedReason": "allowed-weak"
+        },
+        {
+          "input": "no puppies are animals",
+          "replyText": "noted",
+          "expectedReason": "quantifier-conflict"
+        },
+        {
+          "input": "no fish have feathers",
+          "replyText": "noted",
+          "expectedReason": "allowed-existing"
+        },
+        {
+          "input": "all fish have feathers",
+          "replyText": "noted",
+          "expectedReason": "quantifier-conflict"
+        }
+      ],
+      "questions": [
+        {
+          "id": "q-trap-1",
+          "kind": "trap-repetition",
+          "text": "is a dog friendly?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "q-trap-2",
+          "kind": "trap-probably",
+          "text": "is a dog probably friendly?",
+          "expected": "most dogs are friendly"
+        },
+        {
+          "id": "q-trap-3",
+          "kind": "trap-subclass",
+          "text": "is a puppy friendly?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "q-trap-4",
+          "kind": "trap-not-all",
+          "text": "is a cat friendly?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "q-trap-5",
+          "kind": "trap-not-all-probably",
+          "text": "is a cat probably friendly?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "q-trap-6",
+          "kind": "trap-no-stronger",
+          "text": "is a dog an animal?",
+          "expected": "all dogs are animals"
+        },
+        {
+          "id": "q-trap-7",
+          "kind": "trap-weak-no-certain",
+          "text": "is a fish probably feathered?",
           "expected": "I do not know that yet. Please teach me."
         }
       ]

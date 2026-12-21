@@ -133,6 +133,29 @@ answers are created and quantity routing is unchanged. Tests are in
 `data/eval-corpus.json` (**41/41**, 5 abstained, 4 refused, 0 wrong) and every
 existing eval number is unchanged.
 
+## Quantifier rules (Phase 28, feature 49 / 52nd phase)
+
+`quantifierreasoning` is the fifth row in the **Reasoning** group of the
+Features panel, default on, with a live readout `on · N rules`. It uses
+`src/quantifiers.js`. Taught statements keep their strength word: `all dogs
+are animals`, `most birds can fly`, `no fish have feathers`, `some students
+like math` and `not all cats are friendly`. `all` answers yes with certainty,
+`no` answers no, and `most`, `some` and `not all` stay undecided (the
+does-not-know kind, learned wording via double-tap). `probably` questions with
+a `most` or `some` rule answer with the owner's own weak wording, never
+stronger. `all` is-a links chain, alone or with owner-named category links,
+and inherit `all` properties; weak links and weak ancestor rules do not
+chain. Cycles refuse with `quantifier-loop` and contradictions (direct or
+implied by an all chain) refuse with `quantifier-conflict`, leaving stored
+facts unchanged for a correction. Untaught subjects, named things with no
+owner naming and parts of a class not covered by a rule abstain. Repetition
+never upgrades `most`, one statement never strengthens another, and `not all`
+stays its own strength. With the flag off, statements parse as before and no
+quantifier facts or answers are created. Tests are in `tests/quantifiers.test.mjs`;
+the separate eval section is `quantifier` in `data/eval-corpus.json` (27/27,
+7 abstained, 5 refused attempts, 0 wrong) and every existing eval number is
+unchanged. Screenshots are `docs/audit-screenshots/52-quantifiers-*.png`.
+
 ## Next
 
 Features 01–40 plus the owner-extra chemistry layer are delivered, documented, committed locally

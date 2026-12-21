@@ -8,6 +8,7 @@ import { parseComparisonStatement } from './comparisons.js';
 import { parseCategoryStatement } from './categories.js';
 import { parseQuantityStatement } from './quantities.js';
 import { parsePercentStatement } from './percent.js';
+import { parseQuantifierStatement } from './quantifiers.js';
 
 const STOP_WORDS = new Set([
   'a', 'an', 'the', 'of', 'on', 'in', 'at', 'to', 'by', 'with', 'from', 'for',
@@ -198,7 +199,7 @@ const HEAD_BREAK = new Set([
 export const FACT_RELATIONS = Object.freeze([
   'capital', 'color', 'material', 'shape', 'location', 'time', 'quantity',
   'duration', 'owner', 'name', 'property', 'topic', 'origin', 'action', 'comparison',
-  'category', 'category-property', 'percent-base', 'percent-link', 'percent-change'
+  'category', 'category-property', 'percent-base', 'percent-link', 'percent-change', 'quantifier'
 ]);
 
 function surface(text) {
@@ -397,6 +398,10 @@ function factFromStatement(text, options = {}) {
   if (!w) return null;
   if (/\?\s*$/.test(String(text || '').trim())) return null;
   if (/^(?:what|which|where|when|who|whom|whose|why|how|is|are|was|were|do|does|did|could|would|should|will|has|have)\b/i.test(w)) return null;
+  if (options.quantifierReasoning !== false) {
+    const quantifier = parseQuantifierStatement(w);
+    if (quantifier) return quantifier;
+  }
   if (options.categoryInference !== false) {
     const category = parseCategoryStatement(w);
     if (category) return category;
@@ -815,6 +820,15 @@ export function collectFacts(recordsOrStore, options = {}) {
         polarity: fact.polarity === 'negative' ? 'negative' : 'positive',
         ...(fact.subjectStyle ? { subjectStyle: fact.subjectStyle } : {}),
         objectKey: categoryKeyFor(fact.property || fact.object)
+      } : {}),
+      ...(fact.relation === 'quantifier' ? {
+        quantifier: fact.quantifier,
+        quantifierWord: fact.quantifierWord || fact.quantifier,
+        quantifierForm: fact.quantifierForm,
+        quantifierVerb: fact.quantifierVerb || null,
+        quantifierObjectKey: fact.quantifierObjectKey || '',
+        quantifierPredicateKey: fact.quantifierPredicateKey,
+        quantifierObject: fact.quantifierObject || ''
       } : {}),
       ...(fact.relation === 'percent-base' || fact.relation === 'percent-link' || fact.relation === 'percent-change' ? {
         ...(fact.percentValue !== undefined ? { percentValue: fact.percentValue } : {}),

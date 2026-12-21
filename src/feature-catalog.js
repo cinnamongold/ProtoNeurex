@@ -96,6 +96,7 @@ export const FEATURE_GROUPS = Object.freeze([
       { key: 'categoryinference', number: '43', name: 'Category inference', description: 'Infers safe category links and category properties and shows the chain it used.' },
       { key: 'quantityreasoning', number: '44', name: 'Quantity reasoning', description: 'Handles taught numbers with units, same-family conversion and safe sums or differences.' },
       { key: 'percentreasoning', number: '48', name: 'Percent reasoning', description: 'Works out safe percentages from taught numbers, percent changes and percent-versus-number comparisons.' }
+      ,{ key: 'quantifierreasoning', number: '49', name: 'Quantifier rules', description: 'Uses taught all, most, some and no rules, keeps weak words weak and refuses cycles or contradictions.' }
     ]
   },
   {
@@ -193,6 +194,11 @@ export function featureReadout(brain, key) {
     const summary = brain.percentSummary ? brain.percentSummary() : { percentFacts: 0 };
     return (brain.settings.features.percentreasoning ? 'on' : 'off') + ' · ' + summary.percentFacts + ' ' +
       (summary.percentFacts === 1 ? 'percent fact' : 'percent facts');
+  }
+  if (key === 'quantifierreasoning') {
+    const summary = brain.quantifierSummary ? brain.quantifierSummary() : { rules: 0 };
+    return (brain.settings.features.quantifierreasoning ? 'on' : 'off') + ' · ' + summary.rules + ' ' +
+      (summary.rules === 1 ? 'rule' : 'rules');
   }
   if (key === 'neurochemistry') {
     const summary = brain.chemistrySummary();

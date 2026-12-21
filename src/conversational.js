@@ -418,7 +418,7 @@ export function canonicalReplyKind(msg) {
   if (msg.replyKindCanonical && REPLY_KINDS.includes(msg.replyKindCanonical)) return msg.replyKindCanonical;
   const rk = String(msg.replyKind || '');
   if (msg.kind === 'status') {
-    if (msg.conflict || /^(?:fact-conflict|category-conflict|fact-conflict)$/.test(rk) || /cycle|loop/.test(rk)) return 'conflicts';
+    if (msg.conflict || /^(?:fact-conflict|category-conflict|quantifier-conflict)$/.test(rk) || /cycle|loop/.test(rk)) return 'conflicts';
     if (msg.refused || /refus/.test(rk)) return 'refused';
     if (msg.tenseOnly || rk === 'present-state-only') return 'tense-only';
     if (msg.pendingClarification || rk === 'clarification-question') return 'clarified';

@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'quantifier-rules-2026-12-20',
+    date: '2026-12-20',
+    title: 'Rules with all, most, some and no',
+    lines: [
+      'The brain can now use rules with all, most, some and no, and it chains all rules safely.',
+      'Most, some and not all stay undecided, and a rule that contradicts another or loops back is refused for you to correct.'
+    ]
+  },
+  {
     id: 'percent-reasoning-2026-12-20',
     date: '2026-12-20',
     title: 'Percent questions and careful changes',

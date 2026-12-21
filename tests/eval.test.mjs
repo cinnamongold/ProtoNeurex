@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import {
-  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, evaluateCategory, evaluateQuantities, evaluatePercent, evaluateConversational, evaluateLayers, evaluateSingleReplyGuard, isJoinedTwoAnswer, hashFactId, DEFAULT_CORPUS
+  loadCorpus, splitFacts, majorityBaseline, normalize, isCorrect, evaluate, evaluateMulti, evaluatePolarity, evaluateReasoning, evaluateCategory, evaluateQuantities, evaluatePercent, evaluateQuantifier, evaluateConversational, evaluateLayers, evaluateSingleReplyGuard, isJoinedTwoAnswer, hashFactId, DEFAULT_CORPUS
 } from '../scripts/eval.mjs';
 
 const toyCorpus = {
@@ -341,6 +341,51 @@ test('repo corpus has a separate percent section with expected abstentions, 0 wr
   }
   for (const q of corpus.percent.traps.questions) assert.equal(src.includes(q.text), false, 'percent trap question stays out of src: ' + q.text);
   for (const row of corpus.percent.traps.teach) assert.equal(src.includes(row.input), false, 'percent trap statement stays out of src: ' + row.input);
+});
+
+test('repo corpus has a separate quantifier section with expected abstentions, refusals, 0 wrong and no source copies', () => {
+  const corpus = loadCorpus(DEFAULT_CORPUS);
+  assert.ok(corpus.quantifier, 'quantifier section exists');
+  const caseQuestions = corpus.quantifier.cases.flatMap(part => part.questions);
+  assert.equal(caseQuestions.length, 11);
+  assert.equal(corpus.quantifier.cases.length, 6);
+  assert.equal(corpus.quantifier.traps.questions.length, 7);
+  const attempts = corpus.quantifier.traps.attempts;
+  assert.ok(attempts.some(a => a.expectedReason === 'quantifier-conflict'), 'conflict attempt listed');
+  assert.ok(attempts.some(a => a.expectedReason === 'quantifier-loop'), 'loop attempt listed');
+  assert.ok(attempts.some(a => /^allowed-/.test(a.expectedReason)), 'allowed attempts listed');
+  const abstentions = [...caseQuestions, ...corpus.quantifier.traps.questions].filter(q => /do not know that yet/i.test(q.expected));
+  assert.equal(abstentions.length, 7, 'expected abstentions are listed');
+  assert.equal(corpus.facts.length, 120, 'original fact split is unchanged');
+  const report = evaluateQuantifier(corpus, { seed: 1337, brainSeed: 7 });
+  assert.equal(report.setupFailures.length, 0);
+  assert.equal(report.total, 27);
+  assert.equal(report.correct, 27);
+  assert.equal(report.wrong, 0);
+  assert.equal(report.abstained, 7);
+  assert.equal(report.traps.attempts, attempts.length);
+  assert.equal(report.traps.correct, attempts.length);
+  assert.equal(report.traps.refused, attempts.filter(a => !/^allowed-/.test(a.expectedReason)).length);
+  assert.equal(report.traps.questions, 7);
+  assert.equal(report.traps.abstained, 5);
+  assert.equal(report.traps.wrong, 0);
+  assert.equal(report.traps.storedUnchanged, true);
+  for (const kind of ['all-are', 'no-rule', 'weak-abstain', 'probably', 'chain', 'quantifier-trap', 'trap-repetition', 'trap-probably', 'trap-subclass', 'trap-not-all', 'trap-not-all-probably', 'trap-no-stronger', 'trap-weak-no-certain']) {
+    assert.ok(report.byKind[kind] && report.byKind[kind].total > 0, 'quantifier kind covered: ' + kind);
+    assert.equal(report.byKind[kind].wrong, 0, 'quantifier kind has no wrong answers: ' + kind);
+  }
+  assert.ok(report.rows.some(r => r.kind === 'probably' && r.certainty === false), 'probably answer keeps weak certainty');
+  assert.ok(report.rows.some(r => r.kind === 'all-are' && r.certainty === true), 'all answer is certain');
+  const src = readdirSync(new URL('../src/', import.meta.url))
+    .filter(f => f.endsWith('.js'))
+    .map(f => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8')).join('\n');
+  for (const q of caseQuestions) assert.equal(src.includes(q.text), false, 'quantifier question stays out of src: ' + q.text);
+  for (const part of corpus.quantifier.cases) {
+    for (const row of part.teach) assert.equal(src.includes(row.input), false, 'quantifier teach statement stays out of src: ' + row.input);
+  }
+  for (const q of corpus.quantifier.traps.questions) assert.equal(src.includes(q.text), false, 'quantifier trap question stays out of src: ' + q.text);
+  for (const row of corpus.quantifier.traps.teach) assert.equal(src.includes(row.input), false, 'quantifier trap statement stays out of src: ' + row.input);
+  for (const row of attempts) assert.equal(src.includes(row.input), false, 'quantifier trap attempt stays out of src: ' + row.input);
 });
 
 test('repo corpus has a separate conversational learning section with 30 cases, 0 wrong and no source copies', () => {

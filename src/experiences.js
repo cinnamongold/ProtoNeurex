@@ -39,7 +39,7 @@ export class ExperienceStore {
 
   // Teach a new example. Guidance lines are parsed out before storage.
   // A guidance-only submission creates no dialogue target.
-  teach({ input, replyText, context = '', source = 'teach', now = new Date().toISOString(), negativePolarity = true, transitiveComparison = true, categoryInference = true, quantityReasoning = true, percentReasoning = true }) {
+  teach({ input, replyText, context = '', source = 'teach', now = new Date().toISOString(), negativePolarity = true, transitiveComparison = true, categoryInference = true, quantityReasoning = true, percentReasoning = true, quantifierReasoning = true }) {
     const parsed = parseGuidance(replyText);
     if (parsed.guidanceOnly) return { ok: false, reason: 'guidance-only', guidance: parsed.guidance };
     const dialogue = parsed.dialogue.trim();
@@ -56,7 +56,7 @@ export class ExperienceStore {
       return { ok: true, record: existing, deduped: true };
     }
     if (this.size >= EXPERIENCE_LIMIT) return { ok: false, reason: 'storage-full' };
-    const fact = extractFactFromPair(input, dialogue, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning });
+    const fact = extractFactFromPair(input, dialogue, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning });
     const rec = {
       id: this._id(),
       kind: source === 'seed' ? 'taught' : 'taught',
@@ -97,7 +97,7 @@ export class ExperienceStore {
   // An already-corrected displayed answer updated again does not add support.
   // Each real text change stores a differential analysis (spans with context)
   // so the language model can learn transferable edits and their scope.
-  correct({ experienceId = null, input, displayedReply, correctionText, context = '', scopeAfter = false, prevText = '', tokenize = null, now = new Date().toISOString(), negativePolarity = true, transitiveComparison = true, categoryInference = true, quantityReasoning = true, percentReasoning = true }) {
+  correct({ experienceId = null, input, displayedReply, correctionText, context = '', scopeAfter = false, prevText = '', tokenize = null, now = new Date().toISOString(), negativePolarity = true, transitiveComparison = true, categoryInference = true, quantityReasoning = true, percentReasoning = true, quantifierReasoning = true }) {
     const parsed = parseGuidance(correctionText);
     if (parsed.guidanceOnly) return { ok: false, reason: 'guidance-only', guidance: parsed.guidance };
     const dialogue = parsed.dialogue.trim();
@@ -115,7 +115,7 @@ export class ExperienceStore {
         input: String(input || ''), context: ctxAfter, prevText, tokenize
       });
       analysis.at = now;
-      const createdFact = extractFactFromPair(String(input || ''), dialogue, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning });
+      const createdFact = extractFactFromPair(String(input || ''), dialogue, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning });
       rec = {
         id: this._id(),
         kind: 'corrected',
@@ -160,7 +160,7 @@ export class ExperienceStore {
     rec.reply = dialogue;
     rec.guidance = parsed.guidance;
     rec.guidanceSource = guidanceText(parsed.guidance);
-    const nextFact = extractFactFromPair(rec.input, dialogue, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning });
+    const nextFact = extractFactFromPair(rec.input, dialogue, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning });
     if (nextFact) rec.fact = nextFact; else delete rec.fact;
     if (scopeAfter) rec.context = { after: String(context || '') };
     rec.provenance.updatedAt = now;
@@ -241,6 +241,14 @@ export class ExperienceStore {
           (f.relation === 'category-property' && (typeof (f.property || f.object) !== 'string' || !(f.property || f.object) ||
             (f.form !== undefined && !['can', 'have'].includes(f.form)) ||
             (f.polarity !== undefined && !['positive', 'negative'].includes(f.polarity)))) ||
+          (f.relation === 'quantifier' &&
+            (!['all', 'most', 'some', 'no', 'not-all'].includes(f.quantifier) ||
+             typeof f.quantifierWord !== 'string' || !f.quantifierWord ||
+             !['are', 'can', 'have', 'verb'].includes(f.quantifierForm) ||
+             typeof f.quantifierPredicateKey !== 'string' || !f.quantifierPredicateKey ||
+             (f.quantifierVerb !== null && f.quantifierVerb !== undefined && typeof f.quantifierVerb !== 'string') ||
+             (f.quantifierObjectKey !== undefined && typeof f.quantifierObjectKey !== 'string') ||
+             (f.quantifierObject !== undefined && typeof f.quantifierObject !== 'string'))) ||
           ((f.relation === 'percent-base' || f.relation === 'percent-link' || f.relation === 'percent-change') &&
             (typeof f.percentValue !== 'string' || !f.percentValue ||
              (f.percentDirection !== undefined && !['more', 'less', 'up', 'down'].includes(f.percentDirection)) ||

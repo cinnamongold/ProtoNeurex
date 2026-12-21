@@ -82,6 +82,19 @@ changes) and 5 listed expected abstentions (an untaught base, an unknown amount
 and three percent-of-percent questions). Every expected abstention is listed in
 the corpus. None of the percent question or teaching text appears in `src/`.
 
+The file also has a separate top-level `quantifier` section for safe quantifier
+rules. It has 6 cases, 11 case questions, 7 trap questions and 9 trap teaching
+attempts. The cases cover all-are, no-rule, weak most and some abstentions,
+probably answers, all-are chains (two and three steps) and an all property
+chain. Expected abstentions are listed in the corpus: 7 questions say
+`I do not know that yet. Please teach me.` (weak rules, not-all, a subclass of
+a most rule and a weak probably rule). Refused trap attempts are listed with
+their reason: conflicts (direct all/no, all/not-all, no/most and implied chain
+conflict) and one loop; allowed repeats and weaker additions are also listed.
+All 27 rows are correct, 0 are wrong, and stored facts stay unchanged after
+every refusal. None of the quantifier question or teaching text appears in
+`src/`.
+
 **Rounding rule:** percentage arithmetic uses exact integer ratios. If the
 exact result has a finite decimal expansion with four or fewer decimal places,
 it is printed exactly (for example `25% of 400 ml is 100 ml`, `15% of 250 ml is
@@ -130,6 +143,12 @@ The eval expectations were changed honestly to match this rule:
   Refusals require the `refused` kind plus notice or learned wording; untrained
   abstentions show the does-not-know notice. Mixed units, zero division,
   percent-of-percent and untaught or unknown bases are never guessed.
+- **Quantifier (27)**: all/no answers use the owner's stored rule wording;
+  chain answers add a conclusion built from the rule subject and predicate;
+  probably answers use the owner's weak rule wording. Weak, not-all, subclass
+  and untaught cases must abstain with the does-not-know notice. Refused conflict
+  and loop attempts must keep the reason, the message and stored facts; allowed
+  repeats and weaker additions are listed in the corpus.
 - **Conversational, layers, single-reply, anti-hardcoding**: unchanged
   expectations, plus `tests/no-fixed-replies.test.mjs` guards the banned fixed
   reply frames and proves that teaching a kind's wording makes the same
@@ -141,7 +160,8 @@ Results: exact taught **252/252**, held-out **0/108** with **108 abstained** and
 20 present-state-only), reasoning **37/37** (5 abstained, 2 cycle traps
 refused), category **36/36** (7 abstained, 3 traps refused), quantities
 **52/52** (8 abstained, 8 refusals), percent **41/41** (5 abstained, 4
-refusals, 9 traps), conversational **30/30**, layers **25/25**, single-reply
+refusals, 9 traps), quantifier **27/27** (7 abstained, 5 refusals, 9 allowed
+trap attempts), conversational **30/30**, layers **25/25**, single-reply
 **4/4**. No reported number went down. The only removed
 checks were literal fixed-frame wordings; that wording-exactness was tied to
 frames that no longer exist, and the meaning-based checks still report full
@@ -372,6 +392,21 @@ have zero wrong answers, and the trap facts stay unchanged. All 120-fact
 numbers, the negation/tense numbers, the comparison reasoning numbers, the
 category numbers and the quantity numbers are unchanged.
 
+### Safe quantifier reasoning (separate section)
+
+These checks use a fresh brain for each case taught only the small setup list
+in the `quantifier` section. They are reported outside the 120-fact split. All
+27 scored rows (11 case questions, 9 trap teaching attempts and 7 trap
+questions) are correct in the primary run: 7 rows are listed expected
+abstentions (weak most and some, not all, a subclass of a most rule and a weak
+probably rule), 5 trap attempts are plain refusals (conflicts and one loop)
+and 4 trap attempts are allowed repeats or weaker additions checked as stored.
+Wrong answers are 0 and setup failures are 0. All question kinds have zero
+wrong answers, and stored facts stay unchanged after every refused attempt. All
+120-fact numbers, the negation/tense numbers, the comparison reasoning numbers,
+the category numbers, the quantity numbers and the percent numbers are
+unchanged.
+
 ### Per-relation coverage (primary split, wording held out)
 
 Relation counts come from the base question's extracted fact relation. All
@@ -492,7 +527,7 @@ cases and negative guards: the `suop` tie must abstain, a 2-letter typo must
 not match, a 3-letter substitution must not match, omitted subjects must stay
 abstained, and normal words such as `oven`, `wall` and `glass` must not be
 changed. `docs/eval.phase20.json` is the current output and includes the separate
-`reasoning`, `category`, `quantities` and `percent` sections. The comparison section adds
+`reasoning`, `category`, `quantities`, `percent` and `quantifier` sections. The comparison section adds
 34 scale-case questions and three cycle trap rows; the category section adds 31
 case questions, three refusal traps and two post-trap questions; the quantities
 section adds 36 case questions and 16 trap questions. `docs/eval.phase21.json`

@@ -10,6 +10,7 @@ import { LanguageModel } from './language.js';
 import { NeuralNetwork } from './neural.js';
 import { buildCandidates, GENERATOR_DEFAULTS, signature } from './generator.js';
 import { guidanceText } from './guidance.js';
+import { parseQuantifierStatement, parseQuantifierQuestion, answerQuantifierQuestion, quantifierLoop, quantifierConflict, quantifierLoopMessage, quantifierConflictMessage, quantifierRuleCount } from './quantifiers.js';
 import { parseGuidance } from './guidance.js';
 import {
   SAVE_FORMAT, SAVE_VERSION, DEFAULT_SETTINGS, migrateSave, validateSave,
@@ -2195,7 +2196,8 @@ export class Brain {
       transitiveComparison: !!this.settings.features.transitivecomparison,
       categoryInference: !!this.settings.features.categoryinference,
       quantityReasoning: !!this.settings.features.quantityreasoning,
-      percentReasoning: !!this.settings.features.percentreasoning
+      percentReasoning: !!this.settings.features.percentreasoning,
+      quantifierReasoning: !!this.settings.features.quantifierreasoning
     });
     if (this.tokenizer && typeof this.tokenizer.setAutoSubwords === 'function') {
       this.tokenizer.setAutoSubwords(!!this.settings.features.subwordInduction);
@@ -2245,6 +2247,21 @@ export class Brain {
       bases: facts.filter(f => f.relation === 'percent-base').length,
       links: facts.filter(f => f.relation === 'percent-link').length,
       changes: facts.filter(f => f.relation === 'percent-change').length
+    };
+  }
+
+  quantifierSummary() {
+    const active = !!this.settings.features.quantifierreasoning;
+    const facts = active ? (this.factEntries || []).filter(f => f && f.relation === 'quantifier' && f.quantifier) : [];
+    return {
+      mode: active ? 'quantifier-rules' : 'off',
+      active,
+      rules: quantifierRuleCount(facts),
+      all: facts.filter(f => f.quantifier === 'all').length,
+      no: facts.filter(f => f.quantifier === 'no').length,
+      most: facts.filter(f => f.quantifier === 'most').length,
+      some: facts.filter(f => f.quantifier === 'some').length,
+      notAll: facts.filter(f => f.quantifier === 'not-all').length
     };
   }
 
@@ -2403,11 +2420,12 @@ export class Brain {
     const categoryInference = !!this.settings.features.categoryinference;
     const quantityReasoning = !!this.settings.features.quantityreasoning;
     const percentReasoning = !!this.settings.features.percentreasoning;
+    const quantifierReasoning = !!this.settings.features.quantifierreasoning;
     if (this.settings.features.conversationallearning && source !== 'conversation-passive' && source !== 'conversation-correction') {
       const initialParsed = parseGuidance(replyText);
       const initialDialogue = initialParsed.dialogue.trim();
       if (input && initialDialogue) {
-        const candidate = extractFactFromPair(input, initialDialogue, { negativePolarity, categoryInference, quantityReasoning, percentReasoning });
+        const candidate = extractFactFromPair(input, initialDialogue, { negativePolarity, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning });
         if (candidate) {
           const incomingKey = contentTokens(candidate.object).join(' ').toLowerCase() || String(candidate.object || '').trim().toLowerCase();
           const existingFact = (this.factEntries || []).find(f => f && f.subjectKey === candidate.subjectKey && f.relation === candidate.relation && (() => {
@@ -2423,6 +2441,29 @@ export class Brain {
               conflict: { existing: { ...existingFact }, incoming: { ...candidate } }
             };
           }
+        }
+      }
+    }
+    if (quantifierReasoning) {
+      const parsed = parseGuidance(replyText);
+      const dialogue = parsed.dialogue.trim();
+      const candidate = dialogue && input ? parseQuantifierStatement(input) : null;
+      if (candidate) {
+        const loop = quantifierLoop(this.factEntries, candidate);
+        if (loop) {
+          return {
+            ok: false, reason: 'quantifier-loop',
+            message: quantifierLoopMessage(candidate, loop),
+            quantifier: { incoming: { ...candidate }, chain: (loop.path || []).map(e => e.text), self: !!loop.self }
+          };
+        }
+        const conflict = quantifierConflict(this.factEntries, candidate);
+        if (conflict) {
+          return {
+            ok: false, reason: 'quantifier-conflict',
+            message: quantifierConflictMessage(candidate, conflict),
+            quantifier: { incoming: { ...candidate }, existing: { ...conflict.existing.fact } }
+          };
         }
       }
     }
@@ -2469,7 +2510,7 @@ export class Brain {
     if (negativePolarity) {
       const parsed = parseGuidance(replyText);
       const dialogue = parsed.dialogue.trim();
-      const candidate = dialogue && input ? extractFactFromPair(input, dialogue, { negativePolarity: true, categoryInference, quantityReasoning, percentReasoning }) : null;
+      const candidate = dialogue && input ? extractFactFromPair(input, dialogue, { negativePolarity: true, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning }) : null;
       const conflict = candidate ? this._findFactConflict(candidate) : null;
       if (conflict) {
         return {
@@ -2479,7 +2520,7 @@ export class Brain {
         };
       }
     }
-    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning });
+    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning });
     if (!res.ok) return res;
     if (this.settings.features.conversationallearning && res.record?.provenance) {
       if (source === 'conversation-passive') { res.record.provenance.priority = 'passive'; res.record.provenance.boost = 1; }
@@ -2497,7 +2538,7 @@ export class Brain {
     // existing record's weight, so that case rebuilds from the store.
     if (!res.deduped) this.language.appendExperience(res.record);
     else this.rebuild();
-    this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning });
+    this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning });
     let chemistryEncoding = null, chemistryOutcome = null;
     if (chemistryOn) {
       chemistryEncoding = this._applyChemistryEncoding({ novelty: chemistryNovelty, source: res.deduped ? 'confirmation' : 'teach', turn: this.seq, at: now });
@@ -2680,7 +2721,8 @@ export class Brain {
       transitiveComparison: !!this.settings.features.transitivecomparison,
       categoryInference: !!this.settings.features.categoryinference,
       quantityReasoning: !!this.settings.features.quantityreasoning,
-      percentReasoning: !!this.settings.features.percentreasoning
+      percentReasoning: !!this.settings.features.percentreasoning,
+      quantifierReasoning: !!this.settings.features.quantifierreasoning
     };
   }
 
@@ -2798,7 +2840,7 @@ export class Brain {
   _conversationLearnPassiveFact(raw, fact, msg, now) {
     const res = this._conversationStoreFact(fact, raw, { now, source: 'passive' });
     if (!res.ok) {
-      if (['fact-conflict', 'category-conflict', 'category-loop', 'comparison-cycle'].includes(res.reason)) {
+      if (['fact-conflict', 'category-conflict', 'category-loop', 'comparison-cycle', 'quantifier-conflict', 'quantifier-loop'].includes(res.reason)) {
         const conflicts = /conflict|cycle|loop/.test(res.reason || '');
         msg.kind = 'status'; msg.text = res.message || ABSTAIN_TEXT; msg.replyKind = res.reason;
         if (conflicts) {
@@ -3143,7 +3185,7 @@ export class Brain {
       const teachParts = splitWhenFromText(teachCmd[1].trim());
       const res = this.teach({ input: teachParts.text, replyText: teachCmd[2], when: teachParts.when, source: 'teach-command', now });
       if (!res.ok) {
-        const message = (res.reason === 'fact-conflict' || res.reason === 'comparison-cycle' || res.reason === 'category-loop' || res.reason === 'category-conflict') ? res.message
+        const message = (res.reason === 'fact-conflict' || res.reason === 'comparison-cycle' || res.reason === 'category-loop' || res.reason === 'category-conflict' || res.reason === 'quantifier-loop' || res.reason === 'quantifier-conflict') ? res.message
           : res.reason === 'guidance-only'
             ? 'Guidance lines were kept separate, but no dialogue target was given.'
             : 'Nothing was learned: the example was empty or storage is full.';
@@ -3337,6 +3379,56 @@ export class Brain {
           abstention: { abstain: true, reason: inferred?.reason || 'comparison-abstain', support: null, queries: [] }
         };
         return worded;
+      }
+    }
+    const quantifierOn = !!this.settings.features.quantifierreasoning;
+    if (quantifierOn) {
+      const quantifierQuestion = parseQuantifierQuestion(raw);
+      if (quantifierQuestion) {
+        const inferred = answerQuantifierQuestion(this.factEntries, quantifierQuestion);
+        if (inferred && inferred.status === 'answer') {
+          const quantifierInference = {
+            type: quantifierQuestion.type, form: quantifierQuestion.form || 'are',
+            subject: quantifierQuestion.subject, predicate: quantifierQuestion.predicateRaw || quantifierQuestion.object,
+            probably: !!quantifierQuestion.probably, inferred: true,
+            certainty: inferred.certainty !== false, strength: inferred.strength || 'all',
+            chain: inferred.chain || [], answer: inferred.answer || inferred.text,
+            ...(inferred.conclusion ? { conclusion: inferred.conclusion } : {}),
+            query: quantifierQuestion.wording
+          };
+          const message = this._reply({
+            kind: 'generated', subtype: 'quantifier-inference', text: inferred.text, at: now,
+            replyKind: 'quantifier-inference', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
+            quantifierInference
+          });
+          this.lastDiagnostics = {
+            turn: this.seq, seed: useSeed, status: 'ok', candidates: [],
+            facts: this.factSummary(), factMatches: [], quantifierInference
+          };
+          return message;
+        }
+        if (inferred && inferred.status === 'abstain') {
+          const message = this._reply({
+            kind: 'status', at: now, replyKind: 'quantifier-undecided',
+            abstained: true, factQuery: null,
+            abstentionReason: inferred.reason || 'weak-quantifier',
+            quantifierInference: {
+              type: quantifierQuestion.type, form: quantifierQuestion.form || 'are',
+              subject: quantifierQuestion.subject, predicate: quantifierQuestion.predicateRaw || quantifierQuestion.object,
+              probably: !!quantifierQuestion.probably, undecided: true,
+              strength: inferred.strength || 'weak', chain: inferred.chain || [],
+              query: quantifierQuestion.wording
+            }
+          });
+          message.replyKindCanonical = 'does-not-know';
+          const worded = this._applyConversationKind(message);
+          this.lastDiagnostics = {
+            turn: this.seq, seed: useSeed, status: 'abstained', statusText: worded.text,
+            candidates: [], facts: this.factSummary(), factMatches: [],
+            abstention: { abstain: true, reason: inferred.reason || 'weak-quantifier', support: null, queries: [] }
+          };
+          return worded;
+        }
       }
     }
     const categoryOn = !!this.settings.features.categoryinference;
@@ -3853,7 +3945,8 @@ export class Brain {
       transitiveComparison: !!this.settings.features.transitivecomparison,
       categoryInference: !!this.settings.features.categoryinference,
       quantityReasoning: !!this.settings.features.quantityreasoning,
-      percentReasoning: !!this.settings.features.percentreasoning
+      percentReasoning: !!this.settings.features.percentreasoning,
+      quantifierReasoning: !!this.settings.features.quantifierreasoning
     });
     if (!res.ok) return res;
     if (!res.changed) return { ok: true, changed: false, record: res.record, layers: this.layersFor(prompt) };
