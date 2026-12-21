@@ -2,7 +2,7 @@
 import { Brain } from './brain.js';
 import { BrainStorage, MemoryBackend, importBackup, SAVE_VERSION } from './persistence.js';
 import { parseGuidance, guidanceLineMask, formatGuidanceForDisplay } from './guidance.js';
-import { parseSeeds, messageLabel, isCorrectable, buildDiagnosticsReport, setLearningMenuOpen, composerSubmission, loadNotice, capDiagnosticText, serializeDiagnosticsReport, lastAnswerRoute } from './ui-helpers.js';
+import { parseSeeds, messageLabel, isCorrectable, buildDiagnosticsReport, setLearningMenuOpen, composerSubmission, loadNotice, capDiagnosticText, serializeDiagnosticsReport, lastAnswerRoute, lastAnswerLineage } from './ui-helpers.js';
 import { createSyncClient } from './sync.js';
 import { createFeaturePanel } from './feature-panel.js';
 import { CHANGELOG, formatChangelogDate, isChangelogUnread, readSeenChangelogId, markChangelogSeen } from './changelog.js';
@@ -788,7 +788,11 @@ function renderLab() {
   add(countWord(s.neural.readoutTokens, 'readout token'), s.neural.readoutTokens);
   const lastReply = [...brain.chat].reverse().find(m => m.role === 'brain') || null;
   const routeEl = $('lastRoute');
-  if (routeEl) routeEl.textContent = 'Last route: ' + lastAnswerRoute(lastReply, brain.lastDiagnostics);
+  if (routeEl) {
+    const routeLine = 'Last route: ' + lastAnswerRoute(lastReply, brain.lastDiagnostics);
+    const lineage = lastAnswerLineage(lastReply, brain.lastDiagnostics);
+    routeEl.textContent = capDiagnosticText(lineage ? routeLine + ' · ' + lineage : routeLine);
+  }
   const diag = $('labDiagnostics');
   diag.replaceChildren();
   if (!brain.lastDiagnostics) {

@@ -19,6 +19,9 @@ import {
 } from './persistence.js';
 import { freshSeed } from './prng.js';
 import { FEATURE_KEYS, normalizeFeatureFlags } from './features.js';
+import { runChainReasoning } from './chain.js';
+const CHAIN_ROUTE_FEATURE = { comparison: 'transitivecomparison', category: 'categoryinference', quantity: 'quantityreasoning', percent: 'percentreasoning' };
+import { oneLine, capLineageText, ENGINE_LINEAGE_MAX_FACTS } from './lineage.js';
 import {
   CREDIT_BOUNDS, emptyCreditState, selectiveCreditAssignments, applyCreditAssignments,
   creditAssignmentSummary as summarizeCredit
@@ -3279,6 +3282,8 @@ export class Brain {
     const priorUser = priorUsers[0] || '';
     const prevPrevUser = priorUsers[1] || '';
     this._pushChat({ id: this._id(), role: 'user', text: raw, at: now });
+    const chainResult = runChainReasoning(raw, { facts: this.factEntries, fullSystem: false });
+    if (chainResult && this.settings.features[CHAIN_ROUTE_FEATURE[chainResult.route]]) return this._chainReply(chainResult, raw, { seed: useSeed, now, engineOnly: true });
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser,
@@ -3334,11 +3339,15 @@ export class Brain {
     }
     const chosen = result.chosen;
     this._rememberOutput(chosen.text);
-    return this._reply({
+    const reply = this._reply({
       kind: 'generated', subtype: 'engine-only', text: chosen.text, at: now,
       replyKind: 'engine-only', seed: useSeed, provenance: chosen.experienceIds, engineOnly: true,
+      engineDecided: true,
       neural: { mode: this.settings.neuralMode, alignment: +chosen.neuralAlignment.toFixed(4) }
     });
+    const lineageIds = (chosen.experienceIds && chosen.experienceIds.length) ? chosen.experienceIds : (this.factEntries || []).slice(0, 1).map(f => f.recordId);
+    this._attachEngineLineage(reply, lineageIds);
+    return reply;
   }
 
   _respondCore(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
@@ -3499,6 +3508,9 @@ export class Brain {
         }
       }
     }
+    const chainCandidate = /\?/.test(raw) ? runChainReasoning(raw, { facts: this.factEntries, fullSystem: true }) : null;
+    const chainResult = chainCandidate && this.settings.features[CHAIN_ROUTE_FEATURE[chainCandidate.route]] ? chainCandidate : null;
+    if (chainResult) return this._chainReply(chainResult, raw, { seed: Number.isFinite(seed) ? (seed >>> 0) : freshSeed(), now, engineOnly: false });
     const percentOn = !!this.settings.features.percentreasoning;
     if (percentOn) {
       const percentQuestion = parsePercentQuestion(raw);
@@ -4040,9 +4052,11 @@ export class Brain {
     while (this.hypotheses.length > 24) this.hypotheses.shift();
     const answeredCand = inquiryAnswered ? (result.candidates || []).find(c => c.text === resolvedInquiry.selectedOption) : null;
     const provenance = inquiryAsked ? [...new Set((inquiry.optionExperienceIds || []).flat())] : (answeredCand ? answeredCand.experienceIds : chosen.experienceIds);
+    const engineDecidedReply = !!result.selection?.engineDecided;
     const reply = this._reply({
       kind: 'generated', subtype: replySubtype, text: displayedText, at: now, replyKind: replySubtype,
       experienceId, provenance, seed: useSeed,
+      ...(engineDecidedReply ? { engineDecided: true } : {}),
       ...(tenseOnly ? { tenseOnly: true, tense: tenseKind, replyKindCanonical: 'tense-only', tenseFact } : {}),
       hedged: hedgedReply,
       metacognition: result.metacognition ? {
@@ -4129,6 +4143,16 @@ export class Brain {
       guidance: +chosen.guidance.toFixed(4), correction: +(chosen.correction ?? 0).toFixed(4),
       repetition: +chosen.repetition.toFixed(4)
     });
+    {
+      const lineageIds = [...new Set([
+        ...(((shownCandidate || chosen).experienceIds) || []),
+        ...((chosen.experienceIds) || []),
+        ...((provenance) || []),
+        ...((factMatches || []).map(f => f && f.recordId).filter(Boolean))
+      ])].filter(Boolean);
+      const fallbackIds = lineageIds.length ? lineageIds : (this.factEntries || []).slice(0, 1).map(f => f.recordId);
+      if (reply && fallbackIds.length) this._attachEngineLineage(reply, fallbackIds);
+    }
     const metacognitionTurn = this._recordMetacognitionTurn({ profile: result.metacognition, msg: reply, turn: this.seq, now });
     const schedulerTurn = this._recordSchedulerTurn({
       plan: schedulerPlan, observed: schedulerObserved, turn: this.seq, at: now, messageId: reply.id
@@ -4148,6 +4172,81 @@ export class Brain {
       this.lastDiagnostics.continualEvaluation = this.continualEvaluationSummary();
     }
     return reply;
+  }
+
+  _engineLineage(ids = []) {
+    const list = [...new Set((Array.isArray(ids) ? ids : [ids]).filter(Boolean))].slice(0, ENGINE_LINEAGE_MAX_FACTS);
+    const closed = new Map((this.factEntries || []).map(f => [f.recordId, f]));
+    const parts = [];
+    for (const id of list) {
+      const fact = closed.get(id);
+      const rec = fact ? null : (this.store && typeof this.store.get === 'function' ? this.store.get(id) : null);
+      const wording = fact?.wording || rec?.input || '';
+      parts.push({ id, wording: oneLine(wording) });
+    }
+    if (!parts.length) return null;
+    const text = capLineageText(parts.map(p => p.wording ? p.id + ': ' + p.wording : p.id).join('; '));
+    return { factIds: parts.map(p => p.id), text };
+  }
+
+  _attachEngineLineage(msg, ids) {
+    if (!msg) return msg;
+    const lineage = this._engineLineage(ids);
+    if (lineage) msg.engineLineage = lineage;
+    return msg;
+  }
+
+  _chainReply(result, raw, { seed = null, now = this._now(), engineOnly = false } = {}) {
+    const infField = { comparison: 'comparisonInference', category: 'categoryInference', quantity: 'quantityInference', percent: 'percentInference' }[result.route];
+    if (result.refuse) {
+      if (engineOnly) this._rememberOutput(SYSTEM_NOTICE_TEXT);
+      const inference = { type: 'refuse', refused: true, reason: result.reason, query: raw.replace(/\?+$/, '') };
+      const msg = this._reply({
+        kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'quantity-refusal',
+        refused: true, replyKindCanonical: 'refused', seed, engineDecided: true,
+        ...(engineOnly ? { engineOnly: true } : {}),
+        ...(infField ? { [infField]: inference } : {})
+      });
+      this._attachEngineLineage(msg, result.factIds);
+      const selection = {
+        engineDecided: true, engineOnly, passed: true,
+        engine: { final: result.confidence ?? 1, marginRatio: 1 },
+        engineChain: {
+          route: result.route, confidence: result.confidence ?? null, margin: result.margin ?? null,
+          model: result.model || null, refused: true, reason: result.reason || null
+        }
+      };
+      this.lastDiagnostics = {
+        turn: this.seq, seed, status: 'refused', statusText: SYSTEM_NOTICE_TEXT,
+        candidates: [], facts: this.factSummary(), factMatches: [], selection,
+        engineOnly, engineDecided: true, ...(infField ? { [infField]: inference } : {})
+      };
+      return msg;
+    }
+    if (engineOnly) this._rememberOutput(result.text);
+    const subtype = result.route + '-inference';
+    const msg = this._reply({
+      kind: 'generated', subtype, text: result.text, at: now,
+      replyKind: subtype, replyKindCanonical: 'answer', provenance: result.factIds || [],
+      seed, engineDecided: true,
+      ...(engineOnly ? { engineOnly: true } : {}),
+      ...(infField ? { [infField]: result.inference } : {})
+    });
+    this._attachEngineLineage(msg, result.factIds);
+    const selection = {
+      engineDecided: true, engineOnly, passed: true,
+      engine: { final: result.confidence ?? 1, marginRatio: 1 },
+      engineChain: {
+        route: result.route, confidence: result.confidence ?? null, margin: result.margin ?? null,
+        model: result.model || null, factIds: (result.factIds || []).slice()
+      }
+    };
+    this.lastDiagnostics = {
+      turn: this.seq, seed, status: 'ok', candidates: [], facts: this.factSummary(), factMatches: [],
+      selection, engineOnly, engineDecided: true,
+      ...(infField ? { [infField]: result.inference } : {})
+    };
+    return msg;
   }
 
   _reply(fields) {

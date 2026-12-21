@@ -7,6 +7,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Brain } from '../src/brain.js';
 import { RECALL_ENGINE_GATE, FACT_ENGINE_GATE, ENGINE_ABSTENTION_GATE } from '../src/generator.js';
+import { CHAIN_REASONING_GATES } from '../src/chain.js';
 import { runEngineOnlyBaseline, renderEngineBaseline } from './engine-eval.mjs';
 import {
   loadCorpus, splitFacts, evaluatePolarity, evaluateReasoning, evaluateCategory,
@@ -61,12 +62,23 @@ function describeResponse(brain, text, msg) {
   if (replyKind === 'layer-tie' || replyKind === 'clarification-question' || replyKind === 'conversation-pickup' || replyKind === 'conversation-correction') {
     return { ...base, answered: true, route: 'other', otherKind: replyKind, engineNeural: false, neural: null };
   }
+  if (msg.layerUsed) return { ...base, answered: true, route: 'layer', engineNeural: false, neural: diag.neural?.chosenAlignment ?? null };
+  const engineDecidedEarly = !!msg.engineDecided;
+  if (engineDecidedEarly) {
+    const chosenTextEarly = diag.selection?.chosenText || msg.text;
+    const candidatesEarly = Array.isArray(diag.candidates) ? diag.candidates : [];
+    const chosenEarly = candidatesEarly.find(c => c.text === chosenTextEarly) || candidatesEarly.find(c => c.text === msg.text) || null;
+    const chosenNeuralEarly = chosenEarly && finite(chosenEarly.neural) ? chosenEarly.neural : null;
+    const neuralModeEarly = diag.neural?.mode || null;
+    const engineNeuralEarly = neuralModeEarly !== 'off' && finite(chosenNeuralEarly) && chosenNeuralEarly > 0;
+    const scoresEarly = scoreSummary(diag, chosenEarly);
+    return { ...base, answered: true, route: 'engine', engineDecided: true, engineChain: !!diag?.selection?.engineChain, engineNeural: engineNeuralEarly, neural: chosenNeuralEarly, neuralMode: neuralModeEarly, ...scoresEarly };
+  }
   const module = INFERENCE_ROUTES.find(([, field]) => msg[field] && msg[field].inferred === true);
   if (module) return { ...base, answered: true, route: module[0], engineNeural: false, neural: null };
   if (msg.tenseOnly) {
     return { ...base, answered: true, route: 'fact', engineNeural: false, neural: diag.neural?.chosenAlignment ?? null };
   }
-  if (msg.layerUsed) return { ...base, answered: true, route: 'layer', engineNeural: false, neural: diag.neural?.chosenAlignment ?? null };
   const chosenText = diag.selection?.chosenText || msg.text;
   const candidates = Array.isArray(diag.candidates) ? diag.candidates : [];
   const chosen = candidates.find(c => c.text === chosenText) || candidates.find(c => c.text === msg.text) || null;
@@ -105,7 +117,7 @@ Brain.prototype.respond = function patchedRespond(text, opts = {}) {
 };
 
 function newBucket() {
-  return { calls: 0, answered: 0, nonAnswered: 0, byRoute: Object.fromEntries(ROUTES.map(r => [r, 0])), engineNeural: 0, engineSingleCandidate: 0, scoreRows: [], items: [] };
+  return { calls: 0, answered: 0, nonAnswered: 0, byRoute: Object.fromEntries(ROUTES.map(r => [r, 0])), engineNeural: 0, engineSingleCandidate: 0, chainAnswers: 0, scoreRows: [], items: [] };
 }
 
 function addToBucket(bucket, info) {
@@ -119,6 +131,7 @@ function addToBucket(bucket, info) {
   bucket.answered++;
   bucket.byRoute[info.route] = (bucket.byRoute[info.route] || 0) + 1;
   if (info.route === 'engine') {
+    if (info.engineChain) bucket.chainAnswers++;
     if (info.engineNeural) bucket.engineNeural++;
     if (finite(info.margin)) bucket.scoreRows.push(info);
     else bucket.engineSingleCandidate++;
@@ -291,6 +304,7 @@ async function main() {
       total.nonAnswered += bucket.nonAnswered;
       total.engineNeural += bucket.engineNeural;
       total.engineSingleCandidate += bucket.engineSingleCandidate;
+      total.chainAnswers += bucket.chainAnswers || 0;
       for (const route of ROUTES) total.byRoute[route] += bucket.byRoute[route] || 0;
       total.scoreRows.push(...bucket.scoreRows);
       total.items.push(...bucket.items);
@@ -305,6 +319,7 @@ async function main() {
   allOverall.nonAnswered = evalOverall.nonAnswered + probeOverall.nonAnswered;
   allOverall.engineNeural = evalOverall.engineNeural + probeOverall.engineNeural;
   allOverall.engineSingleCandidate = evalOverall.engineSingleCandidate + probeOverall.engineSingleCandidate;
+  allOverall.chainAnswers = (evalOverall.chainAnswers || 0) + (probeOverall.chainAnswers || 0);
   allOverall.byRoute = Object.fromEntries(ROUTES.map(r => [r, (evalOverall.byRoute[r] || 0) + (probeOverall.byRoute[r] || 0)]));
   allOverall.scoreRows = evalOverall.scoreRows.concat(probeOverall.scoreRows);
   allOverall.items = evalOverall.items.concat(probeOverall.items);
@@ -324,7 +339,7 @@ async function main() {
   lines.push('Each answered reply is assigned to the part that produced it. Counts are answered responses captured while running the eval sections, not the eval case totals: multi-turn sections (conversational and layers) contain several responses per case, and held-out facts has no answered items because the system abstains on all 108 held-out questions. Abstentions, refusals, conflict messages, teaching acknowledgements and pure status notices are excluded. Conversational pickups, corrections, clarification questions and layer-tie questions are counted as answered responses and appear under other; they are deterministic and use no neural scoring.')
   lines.push('');
   lines.push('Routes:');
-  lines.push('- **engine**: the learned/neural candidate engine (candidate construction and scoring, not a direct fact lookup, a direct taught-pair recall, a reasoning module or a stored layer).');
+  lines.push('- **engine**: the learned/neural candidate engine, including the Phase 35 learned chain walk over taught fact entries (not a direct fact lookup, a direct taught-pair recall, a deterministic reasoning module or a stored layer).');
   lines.push('- **fact**: typed fact lookup or a fact candidate selected directly.');
   lines.push('- **recall**: plain recall of a taught question/answer pair (exact, near or reworded direct match).');
   lines.push('- **comparison, category, quantity, percent, quantifier, estimate**: the matching deterministic reasoning module.');
@@ -334,6 +349,10 @@ async function main() {
   lines.push('`Engine neural>0` counts engine answers where the chosen candidate had a positive neural alignment score. `No neural work` is `Answered - Engine neural>0`: those answers came from recall, fact lookup, a reasoning module, a stored layer, or an engine answer with zero neural alignment.');
   lines.push('');
   lines.push(`Engine gates (Phase 34): (1) Recall gate — for direct recall questions only, the neural candidate engine answers first when its top candidate is a direct recall candidate, its score is at least ${RECALL_ENGINE_GATE.scoreFloor}, and its margin ratio over the runner-up is at least ${RECALL_ENGINE_GATE.marginRatioFloor}. Otherwise plain recall keeps the reply. Calibration: ${RECALL_ENGINE_GATE.calibration}. (2) Fact gate — when a question has one distinct fact answer, the engine may answer only when its top candidate is that same unique fact answer, its score is at least ${FACT_ENGINE_GATE.scoreFloor}, and its margin ratio is at least ${FACT_ENGINE_GATE.marginRatioFloor}; otherwise fact lookup keeps control. Calibration: ${FACT_ENGINE_GATE.calibration}. (3) Engine-alone abstention gate — used only by the engine-only baseline, not by the full system: top score >= ${ENGINE_ABSTENTION_GATE.scoreFloor} and margin ratio >= ${ENGINE_ABSTENTION_GATE.marginRatioFloor}; calibration: ${ENGINE_ABSTENTION_GATE.calibration}. Reasoning modules, stored layers and conflict paths are unchanged.`);
+  lines.push('Phase 35 learned chain gates (full system, per reasoning route reaching its target with zero wrong): ' + Object.entries(CHAIN_REASONING_GATES).map(([route, g]) => `${route} score >= ${g.scoreFloor}, margin >= ${g.marginFloor}`).join('; ') + `. The step scorer and stop-versus-continue scorer train only on walks constructed from the owner-taught fact entries in each closed-book case (the taught facts are the training split); eval questions, answers and probes never train them. Each route gate is enabled only after its engine-alone section clears its target with zero wrong; otherwise that route stays on its deterministic module and the attempt is logged in docs/ENGINE.md.`);
+  lines.push('');
+  lines.push(`Chain-decided answers in this report: ${allOverall.chainAnswers || 0} of ${allOverall.answered} answered items (${pct(allOverall.chainAnswers || 0, allOverall.answered)}). Full-system eval rows and answer meanings stay identical to Phase 34; only the internal decision route changes for rows where the chain gate passes.`);
+  lines.push('');
   lines.push('');
   if (engineBaselineMarkdown) {
     lines.push(engineBaselineMarkdown.trimEnd());
@@ -368,16 +387,18 @@ async function main() {
   const engineCount = allOverall.byRoute.engine || 0;
   lines.push('## Engine share before and after');
   lines.push('');
-  const phase32Engine = 396, phase32Total = 1022, phase32Eval = 396, phase32EvalTotal = 952, phase32Probes = 0, phase32ProbesTotal = 70;
-  lines.push('Before means the Phase 33 route report (recall-only engine-first gate, spaced neural reviews, no fact-level training, no fact gate). After means this Phase 34 report with fact-level contrast, recalibrated recall floors and the new fact-route gate.');
+  const phase33Engine = 396, phase33Total = 1022, phase33Eval = 396, phase33EvalTotal = 952, phase33Probes = 0, phase33ProbesTotal = 70;
+  const phase34Engine = 524, phase34Total = 1022, phase34Eval = 523, phase34EvalTotal = 952, phase34Probes = 1, phase34ProbesTotal = 70;
+  lines.push('Before means the Phase 33 route report (recall-only engine-first gate, no fact-level training, no fact gate). Phase 34 added fact-level contrast, recalibrated recall floors and the fact-route gate. After (Phase 35) adds the learned chain route gates for reasoning sections, with full-system eval answers and meanings unchanged.');
   lines.push('');
-  lines.push('| Measurement | Before (Phase 33) | After (Phase 34) |');
-  lines.push('|---|---:|---:|');
-  lines.push(`| Engine answers, eval + probes | ${phase32Engine} | ${engineCount} |`);
-  lines.push(`| Engine share, all answered | ${pct(phase32Engine, phase32Total)} (${phase32Engine}/${phase32Total}) | ${pct(engineCount, total)} (${engineCount}/${total}) |`);
-  lines.push(`| Engine answers, eval | ${phase32Eval}/${phase32EvalTotal} (${pct(phase32Eval, phase32EvalTotal)}) | ${evalOverall.byRoute.engine || 0}/${evalOverall.answered} (${pct(evalOverall.byRoute.engine || 0, evalOverall.answered)}) |`);
-  lines.push(`| Engine answers, probes | ${phase32Probes}/${phase32ProbesTotal} (${pct(phase32Probes, phase32ProbesTotal)}) | ${probeOverall.byRoute.engine || 0}/${probeOverall.answered} (${pct(probeOverall.byRoute.engine || 0, probeOverall.answered)}) |`);
+  lines.push('| Measurement | Phase 33 | Phase 34 | Phase 35 (after) |');
+  lines.push('|---|---:|---:|---:|');
+  lines.push(`| Engine answers, eval + probes | ${phase33Engine} | ${phase34Engine} | ${engineCount} |`);
+  lines.push(`| Engine share, all answered | ${pct(phase33Engine, phase33Total)} (${phase33Engine}/${phase33Total}) | ${pct(phase34Engine, phase34Total)} (${phase34Engine}/${phase34Total}) | ${pct(engineCount, total)} (${engineCount}/${total}) |`);
+  lines.push(`| Engine answers, eval | ${phase33Eval}/${phase33EvalTotal} (${pct(phase33Eval, phase33EvalTotal)}) | ${phase34Eval}/${phase34EvalTotal} (${pct(phase34Eval, phase34EvalTotal)}) | ${evalOverall.byRoute.engine || 0}/${evalOverall.answered} (${pct(evalOverall.byRoute.engine || 0, evalOverall.answered)}) |`);
+  lines.push(`| Engine answers, probes | ${phase33Probes}/${phase33ProbesTotal} (${pct(phase33Probes, phase33ProbesTotal)}) | ${phase34Probes}/${phase34ProbesTotal} (${pct(phase34Probes, phase34ProbesTotal)}) | ${probeOverall.byRoute.engine || 0}/${probeOverall.answered} (${pct(probeOverall.byRoute.engine || 0, probeOverall.answered)}) |`);
   lines.push('');
+  lines.push(`Of the Phase 35 engine answers, ${allOverall.chainAnswers || 0} came from the learned chain walk over taught facts.`);
   lines.push('## Neural learning check');
   lines.push('');
   lines.push('Held-out wording in Phase 33 meant the 240 paraphrase, reordered and misspelling questions answered after teaching only base wordings. Phase 34 engine-alone training uses the allowed union: fact training split (84 facts / 252 questions) plus wording-split training portion (120 base wordings). Engine-only wording therefore combines training-split wordings with unseen wordings; the engine-only table above reports the calibrated gated result (155/240, 8 wrong, 77 abstained; raw top choice 197/240). The experiment log in `docs/ENGINE.md` records each attempt.');
@@ -390,7 +411,7 @@ async function main() {
   lines.push('');
   lines.push('Kept: fact-level contrastive readout training (suppress other taught facts\' answer tokens on each question) plus calibrated engine-alone abstention. On the allowed training union, raw top choice rose from 62/108 to 65/108 held-out facts and from 187/240 to 197/240 held-out wording before the abstention gate; after the gate, held-out facts are 41/108 correct with 9 wrong and held-out wording is 155/240 correct with 8 wrong. Spaced neural reviews from Phase 33 stay.');
   lines.push('');
-  lines.push('Reverted or not kept: a base-wording-only contrast run scored 125/240 held-out wording (down from 126/240, though held-out facts rose 68→74), so the union training set is required; no reasoning section reaches half correct engine-alone because engine-only mode has no arithmetic or chain rule module. See `docs/ENGINE.md` for the full attempt list.');
+  lines.push('Reverted or not kept: a base-wording-only contrast run scored 125/240 held-out wording (down from 126/240, though held-out facts rose 68→74), so the union training set is required; a literal-base percent chain attempt (17/41, 0 wrong) was reverted because those answers had no taught-fact lineage, leaving 15/41 from fact-backed percent-of. Engine-alone reasoning now clears the Phase 35 targets with zero wrong, but abstains on many rows (comparison 17/37 abstained, category 18/36, quantities 38/52, percent 31/41), so most reasoning rows still use deterministic modules or abstain. See `docs/ENGINE.md` for the full attempt list.');
   lines.push('');
   lines.push('## Engine ranked-candidate scores');
   lines.push('');
@@ -425,13 +446,13 @@ async function main() {
   if (otherBreakdown) lines.push(`The other route is made of: ${otherBreakdown}.`);
   lines.push('');
   lines.push(`Across ${total} answered items (${evalOverall.answered} in the eval corpus and ${probeOverall.answered} in the probe harness), the largest route is **${topRoute.route}** with ${topRoute.count} answers (${pct(topRoute.count, total)}).`);
-  lines.push(`The learned/neural candidate engine route produced ${engineCount} answers (${pct(engineCount, total)} of all answered items; ${pct(engineCount, evalOverall.answered)} of eval answers, ${pct(probeOverall.byRoute.engine || 0, probeOverall.answered)} of probe answers).`);
+  lines.push(`The learned/neural candidate engine route produced ${engineCount} answers (${pct(engineCount, total)} of all answered items; ${pct(evalOverall.byRoute.engine || 0, evalOverall.answered)} of eval answers, ${pct(probeOverall.byRoute.engine || 0, probeOverall.answered)} of probe answers); ${allOverall.chainAnswers || 0} of those used the learned chain walk.`);
   lines.push(`Of those, ${engineNeural} answers had a positive chosen neural alignment score (${pct(engineNeural, total)} of all answered items). In total, ${noNeural} answers (${pct(noNeural, total)}) were answered without a positive neural contribution.`);
   if (engineScore.rankedWithRunnerUp > 0) {
     lines.push(`On engine answers with a ranked runner-up (${engineScore.rankedWithRunnerUp} items), the median top score was ${engineScore.medianTopScore} and the median margin over the runner-up was ${engineScore.medianMargin} (median ratio ${engineScore.medianMarginRatio}).`);
   }
   lines.push('');
-  lines.push('In plain words: the engine share now includes confident direct recall, unique fact-answer questions and the recalibrated recall floors. Every full-system eval section stays at the Phase 33 answer counts; the engine only takes a decision when its top candidate is already the direct recall candidate or the single fact answer and passes training-split floors. The engine-alone baseline shows the remaining limit honestly: fact-level training and calibrated abstention clear the held-out fact and wording targets, but reasoning sections still need their deterministic modules.');
+  lines.push('In plain words: the engine share now includes confident direct recall, unique fact-answer questions, the recalibrated recall floors and the learned chain walk on reasoning sections whose engine-alone run cleared its target with zero wrong. Every full-system eval section stays at the Phase 34 answer counts and meanings; the chain only takes a decision when its learned next-fact and stop scores pass the route floors. How the walk works: from the owner-taught facts the engine builds small directed graphs using the wording order of each taught fact, trains a next-fact scorer and a stop-versus-continue scorer on walks over those facts, starts at the entity named in the question, scores each possible next taught fact, stops when the stop scorer says the chain has reached the asked item, and abstains when no learned relation wording matches or the walk is uncertain. Limits: it only uses facts already extracted from taught statements, it cannot yet follow reverse comparative wordings that were never taught (for example smaller when only bigger was taught), property/override chains stay on the deterministic module, quantity support answers single-fact values and refuses mixed families but does not do arithmetic chains, percentage support does percent-of a taught base only, and conversational and stored-layer sections still fail engine-alone.');
   lines.push('');
   if ((engineNeural / Math.max(1, total)) < 0.25 || topRoute.route !== 'engine') {
     lines.push('The neural part still contributes little. Most answers come from direct fact lookups, plain recall, or deterministic rule modules, and most answers never go through the neural candidate engine at all.');
@@ -447,10 +468,10 @@ async function main() {
 
   if (outPath) writeFileSync(outPath, markdown);
   if (jsonPath) {
-    const serial = bucket => ({ calls: bucket.calls, answered: bucket.answered, nonAnswered: bucket.nonAnswered, byRoute: bucket.byRoute, engineNeural: bucket.engineNeural, scores: summarizeScores(bucket), items: bucket.items });
+    const serial = bucket => ({ calls: bucket.calls, answered: bucket.answered, nonAnswered: bucket.nonAnswered, byRoute: bucket.byRoute, engineNeural: bucket.engineNeural, chainAnswers: bucket.chainAnswers || 0, scores: summarizeScores(bucket), items: bucket.items });
     writeFileSync(jsonPath, JSON.stringify({
       generatedAt: new Date().toISOString(), seed, brainSeed, splitSeed, testFraction, probeSeed,
-      definitions: { routes: ROUTES, evalOverall: serial(evalOverall), probeOverall: serial(probeOverall), allOverall: serial(allOverall) },
+      definitions: { routes: ROUTES, chainReasoningGates: CHAIN_REASONING_GATES, evalOverall: serial(evalOverall), probeOverall: serial(probeOverall), allOverall: serial(allOverall) },
       eval: Object.fromEntries(Object.entries(evalStats).map(([k, v]) => [k, serial(v)])),
       probes: Object.fromEntries(Object.entries(probeStats).map(([k, v]) => [k, serial(v)]))
     }, null, 2));

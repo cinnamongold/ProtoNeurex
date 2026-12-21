@@ -12,6 +12,7 @@ import { Brain } from '../src/brain.js';
 import { loadCorpus, splitFacts, evaluate, normalize } from './eval.mjs';
 import { buildCandidates, ENGINE_ABSTENTION_GATE } from '../src/generator.js';
 import { runProbes } from './probe-lib.mjs';
+import { CHAIN_REASONING_GATES } from '../src/chain.js';
 
 const EVAL_SECTIONS = [
   'exact taught', 'held-out facts', 'wording base', 'wording split',
@@ -40,10 +41,29 @@ export const PHASE33_ENGINE_ALONE = Object.freeze({
   'single reply': { correct: 4, total: 4, abstained: 0, wrong: 0 }
 });
 
+export const PHASE34_ENGINE_ALONE = Object.freeze({
+  'exact taught': { correct: 222, total: 252, abstained: 30, wrong: 0 },
+  'held-out facts': { correct: 41, total: 108, abstained: 58, wrong: 9 },
+  'wording base': { correct: 108, total: 120, abstained: 11, wrong: 1 },
+  'wording split': { correct: 155, total: 240, abstained: 77, wrong: 8 },
+  negation: { correct: 8, total: 20, abstained: 20, wrong: 0 },
+  tense: { correct: 0, total: 20, abstained: 20, wrong: 0 },
+  comparison: { correct: 7, total: 37, abstained: 35, wrong: 0 },
+  category: { correct: 10, total: 36, abstained: 33, wrong: 0 },
+  quantities: { correct: 8, total: 52, abstained: 52, wrong: 0 },
+  percent: { correct: 5, total: 41, abstained: 41, wrong: 0 },
+  quantifier: { correct: 16, total: 27, abstained: 18, wrong: 0 },
+  estimates: { correct: 9, total: 25, abstained: 18, wrong: 1 },
+  conversational: { correct: 0, total: 30, abstained: 0, wrong: 30 },
+  layers: { correct: 0, total: 25, abstained: 0, wrong: 25 },
+  'single reply': { correct: 4, total: 4, abstained: 0, wrong: 0 }
+});
+
 export const ENGINE_TARGETS = Object.freeze({
   heldOutFacts: { correct: 40, maxWrong: 10, total: 108 },
   heldOutWording: { correct: 150, total: 240 },
   reasoningSections: ['comparison', 'category', 'quantities', 'percent'],
+  reasoningPerSection: { comparison: { correct: 20, total: 37, maxWrong: 0 }, category: { correct: 20, total: 36, maxWrong: 0 }, quantities: { correct: 18, total: 52, maxWrong: 0 }, percent: { correct: 15, total: 41, maxWrong: 0 } },
   reasoningCorrectShare: 0.5,
   reasoningWrongShare: 0.25
 });
@@ -134,7 +154,7 @@ export function runEngineOnlyBaseline({ seed = 1337, brainSeed = 7, splitSeed = 
   for (const bucket of Object.values(probePaths)) for (const key of Object.keys(probeTotal)) probeTotal[key] += bucket[key];
 
   return {
-    settings: { seed, brainSeed, splitSeed, testFraction, probeSeed, engineTraining: 'fact-train-252 + wording-train-base-120', abstention: { ...ENGINE_ABSTENTION_GATE } },
+    settings: { seed, brainSeed, splitSeed, testFraction, probeSeed, engineTraining: 'fact-train-252 + wording-train-base-120', abstention: { ...ENGINE_ABSTENTION_GATE }, chainTraining: 'closed-book owner-taught facts: next-edge and stop-versus-continue chains built only from taught fact entries; eval questions/probes never train the step scorer', chainReasoningGates: { ...CHAIN_REASONING_GATES } },
     eval: sections,
     probes: { total: probes.total, passed: probes.passed, failed: probes.failed, engineDecided: probeTotal, byPath: probePaths }
   };
@@ -149,10 +169,11 @@ function targetSummary(result) {
   for (const name of ENGINE_TARGETS.reasoningSections) {
     const s = result.eval[name];
     if (!s) continue;
-    const ok = s.correct >= s.total * ENGINE_TARGETS.reasoningCorrectShare && s.wrong < s.total * ENGINE_TARGETS.reasoningWrongShare;
-    reasoning.push({ name, ...s, pass: ok });
+    const t = ENGINE_TARGETS.reasoningPerSection[name];
+    const ok = s.correct >= t.correct && s.wrong <= t.maxWrong;
+    reasoning.push({ name, ...s, target: t.correct, maxWrong: t.maxWrong, pass: ok });
   }
-  const reasoningPass = reasoning.some(r => r.pass);
+  const reasoningPass = reasoning.every(r => r.pass);
   return { factsPass, wordingPass, reasoningPass, reasoning };
 }
 
@@ -171,13 +192,17 @@ export function renderEngineBaseline(result) {
   const pct = (n, total) => total ? (100 * n / total).toFixed(1) + '%' : '0.0%';
   lines.push('## Engine-alone before and after (what the network does alone)');
   lines.push('');
-  lines.push(`Mode: the candidate engine is the only decider. It skips deterministic reasoning modules, fact lookup, stored layers and direct recall forcing. Phase 34 trains fact-level contrast on the allowed union (fact training split 84 facts / 252 questions plus the wording training portion, 120 base wordings) and abstains when the top engine choice fails the calibrated gate: score >= ${ENGINE_ABSTENTION_GATE.scoreFloor} and margin ratio >= ${ENGINE_ABSTENTION_GATE.marginRatioFloor}. The gate was calibrated only on training-split facts (84 base questions -> 168 other training-fact wordings). Reproduce with \`node scripts/engine-eval.mjs\` (\`--heldout\` for the 240-question wording check, \`--calibrate\` for the recall gate, \`--calibrate-abstention\` for the abstention gate).`);
+  lines.push(`Mode: the candidate engine is the only decider. It skips deterministic reasoning modules, fact lookup, stored layers and direct recall forcing. Phase 34 trains fact-level contrast on the allowed union (fact training split 84 facts / 252 questions plus the wording training portion, 120 base wordings) and abstains when the top engine choice fails the calibrated gate: score >= ${ENGINE_ABSTENTION_GATE.scoreFloor} and margin ratio >= ${ENGINE_ABSTENTION_GATE.marginRatioFloor}. Phase 35 adds a learned chain walk: next-edge and stop-versus-continue scorers train only on walks constructed from the owner-taught fact entries in each closed-book case (the training split is the taught facts; eval questions and probes are held out). Chain gates use per-route score floors ${Object.entries(CHAIN_REASONING_GATES).map(([k, v]) => k + ' ' + v.scoreFloor + '/' + v.marginFloor).join(', ')}. Reproduce with \`node scripts/engine-eval.mjs\` (\`--heldout\` for the 240-question wording check, \`--calibrate\` for the recall gate, \`--calibrate-abstention\` for the abstention gate).`);
   lines.push('');
   lines.push('### Before: Phase 33 baseline');
   lines.push('');
   tableLines(lines, PHASE33_ENGINE_ALONE, EVAL_SECTIONS);
   lines.push('');
   lines.push('### After: Phase 34 fact-level engine');
+  lines.push('');
+  tableLines(lines, PHASE34_ENGINE_ALONE, EVAL_SECTIONS);
+  lines.push('');
+  lines.push('### After: Phase 35 learned chain');
   lines.push('');
   tableLines(lines, result.eval, EVAL_SECTIONS);
   lines.push('');
@@ -188,8 +213,8 @@ export function renderEngineBaseline(result) {
   const ts = targetSummary(result);
   lines.push(`- Held-out facts engine alone: ${ts.factsPass ? 'PASS' : 'FAIL'} — ${facts.correct}/${facts.total} correct (target >= ${ENGINE_TARGETS.heldOutFacts.correct}), ${facts.wrong} wrong (limit <= ${ENGINE_TARGETS.heldOutFacts.maxWrong}), ${facts.abstained} abstained.`);
   lines.push(`- Held-out wording engine alone: ${ts.wordingPass ? 'PASS' : 'FAIL'} — ${wording.correct}/${wording.total} correct (target >= ${ENGINE_TARGETS.heldOutWording.correct}), ${wording.wrong} wrong, ${wording.abstained} abstained.`);
-  const reasoningDetail = ts.reasoning.map(r => `${r.name} ${r.correct}/${r.total} (${r.wrong} wrong)`).join(', ');
-  lines.push(`- One reasoning section engine alone: ${ts.reasoningPass ? 'PASS' : 'FAIL'} — ${reasoningDetail}; target >= half correct and under a quarter wrong.`);
+  const reasoningDetail = ts.reasoning.map(r => `${r.name} ${r.correct}/${r.total} (target >= ${r.target}, ${r.wrong} wrong; limit ${r.maxWrong})`).join(', ');
+  lines.push(`- Reasoning sections engine alone with zero wrong: ${ts.reasoningPass ? 'PASS' : 'FAIL'} — ${reasoningDetail}.`);
   lines.push('');
   lines.push('Probe rows with an engine-decided final reply:');
   lines.push('');
@@ -203,7 +228,7 @@ export function renderEngineBaseline(result) {
   lines.push(`| **All engine-decided probes** | **${p.engineDecided}** | **${p.correct}** | **${p.abstained}** | **${p.wrong}** | **${p.passed}/${p.engineDecided} (${pct(p.passed, p.engineDecided)})** |`);
   lines.push('');
   const ex = result.eval['exact taught'];
-  lines.push(`Plain reading: alone, the engine answers ${ex.correct}/${ex.total} exact-taught questions and ${wording.correct}/${wording.total} held-out wording questions, with ${ex.wrong + wording.wrong} wrong answers across those two splits. Held-out facts score ${facts.correct}/${facts.total} with ${facts.wrong} wrong and ${facts.abstained} abstained. The fact-level readout is trained from taught facts only; reasoning sections still fail because engine-only mode has no arithmetic or chain rule module.`);
+  lines.push(`Plain reading: alone, the engine answers ${ex.correct}/${ex.total} exact-taught questions and ${wording.correct}/${wording.total} held-out wording questions, with ${ex.wrong + wording.wrong} wrong answers across those two splits. Held-out facts score ${facts.correct}/${facts.total} with ${facts.wrong} wrong and ${facts.abstained} abstained. The chain walker answers a conservative subset of reasoning questions by walking taught fact entries with learned next/stop scores and abstains on the rest; conversational and stored-layer sections still fail engine alone because those need the dialogue store or direct recall.`);
   lines.push('');
   return lines.join('\n');
 }

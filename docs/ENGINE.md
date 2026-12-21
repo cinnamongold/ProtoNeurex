@@ -1,12 +1,158 @@
 # Engine experiment log
 
-This file records Phase 34: making the neural candidate engine generalize past
-exact wording with fact-level training. Newest attempts are first. Every
-measurement is engine-alone (the candidate engine is the only decider; no
-fact lookup, reasoning modules, stored layers or direct recall forcing) unless
-it says full system. Reproduce with `node scripts/engine-eval.mjs`; the
-held-out wording check is `--heldout`, the recall calibration is
-`--calibrate`, and the abstention calibration is `--calibrate-abstention`.
+This file records Phase 35 and earlier engine phases. Newest attempts are
+first. Every measurement is engine-alone (the candidate engine is the only
+decider; no fact lookup, reasoning modules, stored layers or direct recall
+forcing) unless it says full system. Reproduce with
+`node scripts/engine-eval.mjs`; the held-out wording check is `--heldout`, the
+recall calibration is `--calibrate`, the abstention calibration is
+`--calibrate-abstention`, route counts are `node scripts/route-report.mjs`,
+and route flips are `node scripts/route-flip-audit.mjs`.
+
+## Phase 35 result (kept): learned chain walker, reasoning route gates, lineage and flip audit
+
+Date: 2026-12-21.
+
+What changed:
+
+- New `src/chain.js` walks taught fact entries without calling a reasoning
+  module. It builds small directed graphs from the owner's taught facts using
+  the wording order of each taught statement, then trains two logistic
+  scorers from simple walks constructed only from those taught entries: a
+  next-fact scorer and a stop-versus-continue scorer. The query supplies the
+  start entity and relation wording; the walker follows taught edges whose
+  wording matches, stops when the stop scorer says the asked entity is
+  reached, and otherwise abstains. There is no comparative list, unit table,
+  category table or percent-rule table in `src/chain.js`; it does not import or
+  call any deterministic reasoning module.
+- The training split for each closed-book case is the owner-taught fact
+  entries taught before the questions; questions, expected answers and probes
+  are held out and never train the step scorer. Training chains are all simple
+  directed walks up to four facts over the taught graph. On every reasoning
+  case the next-edge and stop-versus-continue accuracy on those constructed
+  walks is 100% (for example size: 6 walks; category cases: 1 or more walks).
+  The gate floors are score >= 0.55 and margin >= 0.02 per route; the learned
+  step threshold is 0.5, the lowest accepted positive chain score on the
+  training-side closed-book cases is 0.693 (quantity value) and 0.700
+  (percent), 0.748 (category), 0.791 (comparison), and accepted-chain margins
+  are at least 1.0. The floors sit between the 0.5 continue/stop boundary and
+  the lowest positive score, calibrated on those training walks only. Numeric
+  percent-of uses exact decimal multiplication; the engine selects the taught
+  base fact and the literal percent from the query.
+- Category answers use only category links whose query mentions a known taught
+  entity and, for what-is requests, that nothing follows the subject. Property,
+  negative, override and unmodelled category requests are deliberately left
+  to abstain in engine-only mode. Quantity support answers single taught
+  quantity facts whose query overlap clears 0.40, and refuses when two resolved
+  quantity families conflict (gap notice, `refused: true`); conversion,
+  compare, difference and total chains still abstain engine-alone. Percent
+  support answers percent-of a taught numeric base only; literal-only percent
+  requests abstain so every accepted answer has taught-fact lineage.
+- `respondEngineOnly` tries the chain walker first. Full-system `_respondCore`
+  tries the same walker before deterministic reasoning branches and only
+  returns its reply when the route gate passes. Full eval rows, answer texts,
+  inference fields and all section numbers stay identical to Phase 34; only
+  the internal decision route changes for rows the chain can answer.
+
+### Engine-alone after Phase 35 (same table as Phase 34)
+
+| Eval section | Phase 34 correct / total (abstained, wrong) | Phase 35 correct / total (abstained, wrong) | Target | Result |
+|---|---:|---:|---:|---|
+| exact taught | 222/252 (30, 0) | 222/252 (30, 0) | unchanged | unused |
+| held-out facts | 41/108 (58, 9) | 41/108 (58, 9) | >= 40 | unchanged |
+| wording base | 108/120 (11, 1) | 108/120 (11, 1) | unchanged | unchanged |
+| wording split | 155/240 (77, 8) | 155/240 (77, 8) | >= 150 | unchanged |
+| negation | 8/20 (20, 0) | 8/20 (20, 0) | unchanged | unchanged |
+| tense | 0/20 (20, 0) | 0/20 (20, 0) | unchanged | unchanged |
+| comparison | 7/37 (35, 0) | **25/37 (17, 0)** | >= 20/37, 0 wrong | PASS, route kept |
+| category | 10/36 (33, 0) | **25/36 (18, 0)** | >= 20/36, 0 wrong | PASS, route kept |
+| quantities | 8/52 (52, 0) | **22/52 (38, 0)** | >= 18/52, 0 wrong | PASS, route kept |
+| percent | 5/41 (41, 0) | **15/41 (31, 0)** | >= 15/41, 0 wrong | PASS, route kept |
+| quantifier | 16/27 (18, 0) | 16/27 (18, 0) | unchanged | unchanged |
+| estimates | 9/25 (18, 1) | 9/25 (18, 1) | unchanged | unchanged |
+| conversational | 0/30 (0, 30) | 0/30 (0, 30) | not a target | still weak |
+| layers | 0/25 (0, 25) | 0/25 (0, 25) | not a target | still weak |
+| single reply | 4/4 (0, 0) | 4/4 (0, 0) | unchanged | unchanged |
+
+Engine-only answered rows: comparison 20 (18 chain + 2 trap attempts),
+category 18 (15 chain + 3 trap attempts), quantities 14 (6 values + 8 mixed
+family refusals), percent 10 (8 percent-of + 2 mixed-unit refusals); the
+remaining rows abstain with the gap notice. Full probes stay 91/91.
+
+### Attempts in this phase
+
+- Comparison chain walk (kept): 25/37 correct, 0 wrong, 17 abstained. It
+  answers one/two/three-hop forward walks, a reversed-order negative walk and
+  forward superlatives; unknown relation words (for example smaller/lightest
+  when only bigger/heavier were taught), unknown listed items and ties abstain.
+  Gate enabled in full system: comparison score floor 0.55, margin floor 0.02.
+- Category chain walk (kept): 25/36 correct, 0 wrong, 18 abstained. It answers
+  is-a/kind-of walks and what-is chains; property, negative-property, override
+  and unmodelled requests abstain. Gate enabled: score floor 0.55, margin floor
+  0.02.
+- Quantity chain attempt 1 (kept after two fixes): initial value handling also
+  claimed `how many cm long is the plank?` as a value reply; fixed by abstaining
+  whenever the query names a unit that differs from the fact's own unit. A
+  second fix made a value lookup abstain when the query has any content word
+  absent from the taught fact wording, so conversion-subject and other-unit
+  questions such as `how many g does the box weigh?` and `how long is the rope
+  in m?` stay with the deterministic module. Final engine-alone 22/52 correct
+  (target 18), 0 wrong, 38 abstained. Gate enabled: score floor 0.55, margin
+  floor 0.02.
+- Percent chain attempt 1 (reverted literal bases): initial percent-of support
+  answered literal-only bases (`25% of 3 litres`, `30% of 200`) and reached
+  17/41, 0 wrong, but those two answers had no taught-fact lineage. Reverted
+  literal-only answers to abstain. A second fix required the percent-of base
+  phrase to fill the rest of the query, so percent-versus-number comparison
+  questions such as `is 20% of the box more than 500 g?` stay with the
+  deterministic module. Final fact-backed percent-of plus mixed-unit refusals
+  gives 15/41 (target 15), 0 wrong, 31 abstained. Gate enabled: score floor
+  0.55, margin floor 0.02.
+- Feature-flag and layer-route checks (kept): full-system chain decisions are
+  gated by the matching feature flag (comparison, category, quantity, percent),
+  so turning a reasoning feature off restores the older routing; layered
+  replies keep the layer route in the report instead of being miscounted as
+  engine. These restored the full test suite to 595/595 passing.
+- Full-system route-gate widening for comparison, category, quantity and
+  percent (all kept): full eval JSON equals Phase 34 byte-for-byte ignoring
+  `generatedAt`; every eval section number and row is unchanged, zero new wrong
+  answers, probes 91/91. The chain only replaces the route on rows whose reply
+  text and inference meaning match the deterministic module; rows it cannot
+  answer fall through unchanged. No route was reverted.
+- Lineage and audit attempt (kept): `src/lineage.js` attaches
+  `engineLineage` to engine answers with taught fact ids and plain fact wording
+  in one line, byte capped at 240 bytes; the Lab last-route line appends it with
+  no new label or fixed sentence. A guard test scans probes plus all four
+  reasoning sections and fails if any engine-decided answer lacks lineage; the
+  full eval/probe audit found 0 missing.
+
+### Flip audit and remaining weaknesses
+
+The flip audit (`scripts/route-flip-audit.mjs`) compares the Phase 33 route
+report (396/1022 engine) with the Phase 35 report over all 1237 recorded eval
+and probe calls (1237 compared, 0 missing eval/probe rows, 0 unknown meanings),
+and validates every flipped item with the eval meaning check or probe check.
+
+- Flip count: **189**. Flips kept: **189**. Flips reverted: **0**. Wrong flipped
+  items: **0** (`wrongIds: []`). Replies changed on flips: **0** (every flipped
+  item kept the same answer text and meaning).
+- Transitions: `category->engine` 18, `comparison->engine` 21, `percent->engine` 9,
+  `quantity->engine` 7 (55 Phase 35 chain flips: 47 eval + 8 probe), plus the
+  Phase 34 flips `engine->recall` 3, `recall->engine` 63, `fact->engine` 68.
+- Section breakdown of flips: eval comparison 18, category 15, quantities 6,
+  percent 8, exact taught 3, wording base 2, wording split 128; probes facts 2,
+  comparison 3, category 2, percent 1, reload 1.
+- Every flip was checked against the eval row or probe expectation; all 189 are
+  correct and none needed reverting. Layered replies were kept on the layer
+  route (39 engine and 41 layer answers in the layers section, as Phase 34).
+
+Known remaining weaknesses: engine-alone conversational is still 0/30 with 30
+wrong and layers 0/25 with 25 wrong (both require the dialogue store or direct
+recall), held-out facts still has 9 wrong and wording split 8 wrong, reverse
+comparative wordings never taught abstain, category property/override chains
+and quantity arithmetic chains are still deterministic-module-only, and percent
+handles only percent-of a taught base. Chain answers carry 55 of 1022 answered
+items (5.4% of all answers, 9.5% of the 579 engine answers).
 
 ## Phase 34 result (kept): fact-level contrast, opt-in engine training, calibrated abstention and fact gate
 

@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'engine-chain-reasoning-2026-12-21',
+    date: '2026-12-21',
+    title: 'The engine walks taught facts',
+    lines: [
+      'The engine now walks taught facts with a learned next-fact and stop step, so reasoning sections answer alone with zero wrong.',
+      'Safe reasoning routes move to the engine; every engine answer names its taught-fact lineage in the Lab and full eval stays identical.'
+    ]
+  },
+  {
     id: 'engine-fact-level-generalization-2026-12-21',
     date: '2026-12-21',
     title: 'Neural engine learns facts, not just wording',
