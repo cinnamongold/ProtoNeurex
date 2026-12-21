@@ -878,12 +878,21 @@ export function renderWeaknessReport(result, { seed = 20261221 } = {}) {
   lines.push('');
   lines.push('- **facts:explicit-change-keeps-old-value-and-stale-reply** (wrong-answer, 3 probes before the fix: `change-color-explicit`, `change-material-explicit`, `reload-change`). An explicit teaching of a new value for a single-valued fact kept the old value as a second active fact, and the reply was stale or hedged. Now the old store record is withdrawn as audit evidence and only the new value contributes facts and replies. Those three probes and the reload probe stay in the harness and pass.');
   lines.push('- **comparisons:natural-or-question** (missed-answer, 1 probe before the fix: `comparison-natural-or`). A two-way question like "which is heavier, X or Y?" abstained although the comparison chain was known. The comparison parser now reads this form as a binary comparison. The probe stays in the harness and passes.');
+  lines.push('- **language:reworded-recall-unmatched** (missed-answer, 2 probes before the fix: `recall-reword-tell`, `recall-reword-give`). Reworded recall now matches learned question/answer pairs by the same content words in any order, with light spelling tolerance and a polite request word ignored. No token match or a near tie still abstains. Both probes stay and pass.');
+  lines.push('- **facts:yes-no-color-question** (missed-answer, 1 probe before the fix: `fact-color-yes-no`). Yes/no questions about a known single-valued fact now answer with the stored fact statement. When the asked value differs, the reply gives the known different value. Unknown subjects still abstain. The probe stays and passes.');
+  lines.push('- **facts:action-question-missing** (missed-answer, 1 probe before the fix: `fact-action`). Action statements such as "the cat carries a lantern" now become action facts with their verb. "What does the cat carry?" reaches the object, and a different verb still abstains. The probe stays and passes.');
+  lines.push('- **facts:location-is-in-not-location** (missed-answer, 1 probe before the fix: `fact-location-is-in`). "The book is in the drawer" now becomes a location fact, so "where is the book?" answers. Color and material statements with "is" keep their own relations. The probe stays and passes.');
+  lines.push('- **long-input:filler-hides-question** (missed-answer, 1 probe before the fix: `long-filler-before-question`). A question opener inside a long friendly message is found and answered, and the filler does not become a fact. The probe stays and passes.');
+  lines.push('- **quantities:total-answer** (missed-answer, 1 probe before the fix: `quantity-total-count`). "How many apples are in X and Y?" now reaches the existing count-total reasoning instead of the single-subject value path. The probe stays and passes.');
   lines.push('');
   lines.push('## Top remaining weakness');
   lines.push('');
   if (result.ranked.length) {
     const top = result.ranked[0];
-    lines.push(`**${top.cause}** (${top.kind}, ${top.count} probe${top.count === 1 ? '' : 's'}: ${top.probes.join(', ')}). Recall is matched by wording overlap, so a paraphrase with no shared content words does not reach the taught reply. Fixing it needs a broader matching change, not a local patch; it is deliberately left for the next piece.`);
+    const whyLeft = {
+      'quantifiers:all-property-chain': 'An all rule chains through other all rules, but a plain category property ("miri can fly") is stored separately from quantifier rules. Joining those rule stores needs a bigger change, so it is deliberately left.'
+    };
+    lines.push(`**${top.cause}** (${top.kind}, ${top.count} probe${top.count === 1 ? '' : 's'}: ${top.probes.join(', ')}). ${whyLeft[top.cause] || 'This cause is deliberately left for a later piece.'}`);
     lines.push('');
     const origins = Object.entries(result.originCounts).sort((a, b) => b[1] - a[1]);
     const topOrigins = origins.slice(0, 3).map(([mod, count]) => `${mod} ${count}`).join(', ');
@@ -895,15 +904,15 @@ export function renderWeaknessReport(result, { seed = 20261221 } = {}) {
   lines.push('| Rank | Kind | Cause | Probes broken | Severity | Fixable now? |');
   lines.push('|---:|---|---|---:|---|---|');
   const fixable = {
-    'facts:explicit-change-keeps-old-value-and-stale-reply': 'Fixed in this piece; probe keeps watching',
-    'comparisons:natural-or-question': 'Fixed in this piece; probe keeps watching',
-    'language:reworded-recall-unmatched': 'Needs a bigger change: recall matching is by shared wording',
-    'facts:location-is-in-not-location': 'No: changes fact regex order across many relations',
-    'facts:action-question-missing': 'No: adds a new question parser',
-    'facts:yes-no-color-question': 'No: adds a yes/no fact query path',
-    'long-input:filler-hides-question': 'No: question extraction from long input',
-    'quantifiers:all-property-chain': 'No: quantifier and category facts are stored separately',
-    'quantities:total-answer': 'Small parser addition possible; left for a later piece'
+    'facts:explicit-change-keeps-old-value-and-stale-reply': 'Fixed in phase 30; probe keeps watching',
+    'comparisons:natural-or-question': 'Fixed in phase 30; probe keeps watching',
+    'language:reworded-recall-unmatched': 'Fixed in phase 31; probe keeps watching',
+    'facts:location-is-in-not-location': 'Fixed in phase 31; probe keeps watching',
+    'facts:action-question-missing': 'Fixed in phase 31; probe keeps watching',
+    'facts:yes-no-color-question': 'Fixed in phase 31; probe keeps watching',
+    'long-input:filler-hides-question': 'Fixed in phase 31; probe keeps watching',
+    'quantifiers:all-property-chain': 'Needs a bigger change: join quantifier rules with plain category properties',
+    'quantities:total-answer': 'Fixed in phase 31; probe keeps watching'
   };
   for (const r of result.ranked) {
     lines.push(`| ${r.rank} | ${r.kind} | \`${r.cause}\` | ${r.count} | ${r.kind} | ${fixable[r.cause] || 'Needs review: see probe rows'} |`);

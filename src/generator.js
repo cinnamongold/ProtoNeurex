@@ -5,6 +5,7 @@
 import { BOS_ID, EOS_ID, UNK_ID } from './tokenizer.js';
 import { makeRng } from './prng.js';
 import { parseTemporalQuery } from './features.js';
+import { contentTokens, spellingDistance, isQuestionLike } from './facts.js';
 import { STRATEGY_BOUNDS, strategyBucketFor, strategyCandidateFactor } from './strategies.js';
 import { adaptiveExploration } from './exploration.js';
 import { chemistryCandidateFactor, chemistryTemperatureMultiplier } from './chemistry.js';
@@ -100,6 +101,76 @@ function wordSimilarity(a, b) {
     }
   }
   return 1 - prev[lb] / maxLen;
+}
+
+// General recall matching for learned question/answer pairs. A reworded
+// question can change word order or add a polite request word. It must still
+// carry the same content words as the taught question; light spelling slips
+// count as the same word. A missing word or a competing near tie gives no
+// match, so the caller abstains.
+const RECALL_FRAMING = new Set(['give', 'tell', 'ask', 'show', 'say']);
+function recallTokens(text) {
+  return [...new Set(contentTokens(text).filter(t => !RECALL_FRAMING.has(t)))];
+}
+function recallWordSame(a, b) {
+  if (a === b) return true;
+  if (a.length < 4 || b.length < 4) return false;
+  return spellingDistance(a, b) <= 1;
+}
+function recallQuestionLike(text) {
+  return isQuestionLike(text) || /^(?:give|tell|ask|show|say)\b/i.test(String(text || '').trim());
+}
+function recallFramingText(text) {
+  return (String(text || '').toLowerCase().match(/\b(?:give|tell|ask|show|say)\b/g) || []).sort().join(' ');
+}
+function rewordedRecallMatch(inputText, language) {
+  if (!recallQuestionLike(inputText)) return null;
+  const query = recallTokens(inputText);
+  if (query.length < 2) return null;
+  const queryFraming = recallFramingText(inputText);
+  const scored = [];
+  for (const doc of (language.docs || [])) {
+    const taught = doc.rec?.input;
+    if (!taught || !recallQuestionLike(taught)) continue;
+    const learned = recallTokens(taught);
+    if (learned.length !== query.length) continue;
+    const used = new Set();
+    let fuzzy = 0;
+    let complete = true;
+    let orderChanged = false;
+    let lastIndex = -1;
+    for (const q of query) {
+      let exact = -1;
+      let close = -1;
+      for (let i = 0; i < learned.length; i++) {
+        if (used.has(i)) continue;
+        if (learned[i] === q) { exact = i; break; }
+        if (close < 0 && recallWordSame(q, learned[i])) close = i;
+      }
+      const pick = exact >= 0 ? exact : close;
+      if (pick < 0) { complete = false; break; }
+      used.add(pick);
+      if (pick !== exact) fuzzy++;
+      if (pick < lastIndex) orderChanged = true;
+      lastIndex = pick;
+    }
+    if (!complete || used.size !== learned.length) continue;
+    // A spelling slip alone, with the same ask and the same word order, is
+    // left to the normal paths so a bare typo does not become a new recall
+    // route. A slip inside a reworded or reordered ask can match.
+    if (fuzzy > 0 && !orderChanged && queryFraming === recallFramingText(taught)) continue;
+    scored.push({ doc, score: 1 - 0.05 * fuzzy });
+  }
+  if (!scored.length) return null;
+  scored.sort((a, b) => b.score - a.score || (b.doc.rec.support || 1) - (a.doc.rec.support || 1) || (a.doc.id < b.doc.id ? -1 : 1));
+  const best = scored[0];
+  const bestSig = signature(best.doc.rec.reply);
+  const rival = scored.find(s => signature(s.doc.rec.reply) !== bestSig);
+  if (rival && best.score - rival.score < 0.12) return null;
+  return {
+    score: best.score,
+    docs: scored.filter(s => signature(s.doc.rec.reply) === bestSig && best.score - s.score < 0.12).map(s => s.doc)
+  };
 }
 
 // Exact or one-word near-exact student input match. Punctuation, spacing and
@@ -617,6 +688,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   }
   scoredDocs.sort((a, b) => b.score - a.score || (b.doc.rec.support || 1) - (a.doc.rec.support || 1) || (a.doc.id < b.doc.id ? -1 : 1));
   const focus = scoredDocs.slice(0, 5);
+  const rewordedRecall = rewordedRecallMatch(inputText, language);
   const profile = typeof language.guidanceProfile === 'function'
     ? language.guidanceProfile(scoredDocs, inputKeys)
     : null;
@@ -679,7 +751,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const factMatches = Array.isArray(options.factMatches) ? options.factMatches : [];
   for (const fm of factMatches) {
     const factBase = 3.1 + 0.7 * (Number(fm.score) || 0) + 0.05 * Math.log1p(Math.max(1, Number(fm.support) || 1));
-    push(fm.object, 'fact', factBase, [fm.recordId], {
+    push(fm.text || fm.object, 'fact', factBase, [fm.recordId], {
       origin: 'fact', factMatch: true, baseRelevance: fm.score ?? 0,
       fact: {
         subject: fm.subject, relation: fm.relation, object: fm.object, wording: fm.wording,
@@ -842,6 +914,15 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     push(f.doc.rec.reply, 'reuse', 0.4 + 0.8 * f.score + 0.05 * Math.log1p(f.doc.rec.support || 1), [f.doc.id], {
       origin: 'reuse', baseRelevance: f.score, paths: f.paths || [], approximations: f.fuzzy ? f.approximations : []
     });
+  }
+  // 3b. Reworded question recall: same content words in another order or with
+  // light spelling changes reach the learned answer for that question.
+  if (rewordedRecall) {
+    for (const doc of rewordedRecall.docs) {
+      push(doc.rec.reply, 'reuse', 2.4 + 0.1 * Math.log1p(doc.rec.support || 1), [doc.id], {
+        origin: 'recall', baseRelevance: rewordedRecall.score
+      });
+    }
   }
 
   // 4. Composition: splice two relevant replies at an observed shared token.
@@ -1055,8 +1136,17 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     directTiers.set(replySig, entry);
   }
   const factSigs = new Set(candidates.filter(c => c.factMatch).map(c => signature(c.text)));
+  const recallTiers = new Map();
+  if (rewordedRecall) {
+    for (const doc of rewordedRecall.docs) {
+      const replySig = signature(doc.rec.reply);
+      const entry = recallTiers.get(replySig) || { tier: 'reworded', docIds: [] };
+      if (!entry.docIds.includes(doc.id)) entry.docIds.push(doc.id);
+      recallTiers.set(replySig, entry);
+    }
+  }
   for (const c of candidates) {
-    c.directMatch = directTiers.get(signature(c.text)) || null;
+    c.directMatch = directTiers.get(signature(c.text)) || recallTiers.get(signature(c.text)) || null;
     // A single distinct fact answer is direct evidence. Conflicting fact
     // answers keep directMatch empty so the normal confidence path decides.
     if (!c.directMatch && c.factMatch && factSigs.size === 1) {
@@ -1496,8 +1586,9 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const primaryCandidates = selectionBase.filter(c => !c.fragmentary);
   const exactDirect = primaryCandidates.filter(c => c.directMatch?.tier === 'exact');
   const factDirect = primaryCandidates.filter(c => c.factMatch);
-  const nearDirect = exactDirect.length || factDirect.length ? [] : primaryCandidates.filter(c => c.directMatch?.tier === 'near');
-  const directPool = exactDirect.length ? exactDirect : (factDirect.length ? factDirect : (nearDirect.length ? nearDirect : null));
+  const rewordedDirect = exactDirect.length || factDirect.length ? [] : primaryCandidates.filter(c => c.directMatch?.tier === 'reworded');
+  const nearDirect = exactDirect.length || factDirect.length || rewordedDirect.length ? [] : primaryCandidates.filter(c => c.directMatch?.tier === 'near');
+  const directPool = exactDirect.length ? exactDirect : (factDirect.length ? factDirect : (rewordedDirect.length ? rewordedDirect : (nearDirect.length ? nearDirect : null)));
   // When every input key is unknown there is no learned frame to protect, so
   // fragmentary chains remain selectable alternatives for exploration. If any
   // input key is known, only coherent BOS-started candidates are primary.

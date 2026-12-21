@@ -470,7 +470,7 @@ export function parseQuantityQuestion(text) {
     return { type: 'value', family: 'volume', subject: m[1], wording };
   }
   if ((m = /^how many (.+?) (?:are|is) (?:there\s+)?(?:in|on)\s+(.+)$/i.exec(wording))) {
-    if (!/^more\b/i.test(m[1]) && !/\bthan\b/i.test(m[2]) && !/\band\b.*\baltogether\b/i.test(m[2])) {
+    if (!/^more\b/i.test(m[1]) && !/\bthan\b/i.test(m[2]) && !/\band\b.*\baltogether\b/i.test(m[2]) && !/\band\b/i.test(m[2])) {
       const item = lower(m[1]);
       return { type: 'value', family: 'count', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subject: m[2], wording };
     }

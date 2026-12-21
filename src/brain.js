@@ -48,7 +48,7 @@ import {
 import {
   collectFacts, lookupFacts, extractQuestionQueries, isQuestionLike, contentTokens,
   extractFactFromPair, extractFactFromStatement, factPolarity, factConflictMessage, lookupNegativeFacts,
-  hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey
+  hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey, parseYesNoFactQuestion, embeddedQuestionText
 } from './facts.js';
 import {
   parseComparisonStatement, parseComparisonQuestion, comparisonCycle, comparisonCycleMessage,
@@ -2347,15 +2347,19 @@ export class Brain {
     }
     const candidates = result && result.status === 'ok' ? (result.candidates || []) : [];
     const exactDirect = candidates.some(c => c.directMatch?.tier === 'exact');
+    const rewordedDirect = candidates.some(c => c.directMatch?.tier === 'reworded');
     if (!queries.length) {
       if (exactDirect) return { abstain: false, reason: 'direct-taught-pair', support: 'direct', queries };
+      if (rewordedDirect) return { abstain: false, reason: 'reworded-taught-pair', support: 'direct', queries };
       return { abstain: true, reason: 'unparsed-question', support: null, queries };
     }
+    if (rewordedDirect && exactDirect) return { abstain: false, reason: 'direct-taught-pair', support: 'direct', queries };
     const knownRelations = new Set((this.factEntries || []).map(f => f.relation));
     if (!queries.some(q => knownRelations.has(q.relation))) {
+      if (rewordedDirect) return { abstain: false, reason: 'reworded-taught-pair', support: 'direct', queries };
       return { abstain: true, reason: 'parsed-relation-has-no-stored-support', support: null, queries };
     }
-    if (exactDirect) return { abstain: false, reason: 'direct-taught-pair', support: 'direct', queries };
+    if (exactDirect || rewordedDirect) return { abstain: false, reason: 'direct-taught-pair', support: 'direct', queries };
     return { abstain: true, reason: 'no-fact-match-for-parsed-question', support: null, queries };
   }
 
@@ -3584,8 +3588,9 @@ export class Brain {
       }
     }
     const polarityOn = !!this.settings.features.negativepolarity;
-    const tenseKind = polarityOn ? detectQuestionTense(raw) : null;
-    let queryText = tenseKind ? toPresentQuestion(raw) : raw;
+    const questionText = embeddedQuestionText(raw);
+    const tenseKind = polarityOn ? detectQuestionTense(questionText) : null;
+    let queryText = tenseKind ? toPresentQuestion(questionText) : questionText;
     if (this.settings.features.conversationallearning && this.conversationState) {
       queryText = normalizeWithLearnedForms(queryText, this.conversationState);
     }
@@ -3611,7 +3616,21 @@ export class Brain {
       const factPool = polarityOn
         ? (this.factEntries || []).filter(f => factPolarity(f) === 'positive')
         : (this.factEntries || []);
-      factMatches = this._filterFactMatches(queryText, lookupFacts(factPool, queryText));
+      const yesNo = polarityOn ? parseYesNoFactQuestion(queryText) : null;
+      if (yesNo) {
+        const matched = this._filterFactMatches(yesNo.lookupText, lookupFacts(factPool, yesNo.lookupText));
+        const values = new Set(matched.map(m => contentTokens(m.object).join(' ') || String(m.object || '').trim().toLowerCase()));
+        if (values.size === 1) {
+          const asked = new Set(contentTokens(yesNo.value));
+          const actual = contentTokens(matched[0].object);
+          const yes = actual.length > 0 && actual.every(t => asked.has(t));
+          factMatches = matched.map(m => ({
+            ...m, text: presentStateReply(m), yesNo: { asked: yesNo.value, actual: m.object, yes, pattern: yesNo.pattern }
+          }));
+        }
+      } else {
+        factMatches = this._filterFactMatches(queryText, lookupFacts(factPool, queryText));
+      }
     }
     if (tenseKind && !factMatches.length && !negativeQuestion) {
       const message = this._reply({
@@ -3638,7 +3657,7 @@ export class Brain {
       }
     });
     const buildMs = Math.max(0, ((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now()) - buildStart);
-    const questionSupport = this._questionSupport(raw, result, factMatches, { negativeQuestion });
+    const questionSupport = this._questionSupport(questionText, result, factMatches, { negativeQuestion });
     if (questionSupport.abstain) {
       const message = this._reply({
         kind: 'status', at: now, replyKind: 'unsupported-question',

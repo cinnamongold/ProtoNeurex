@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'question-coverage-2026-12-21',
+    date: '2026-12-21',
+    title: 'More question forms reach known facts',
+    lines: [
+      'Reworded recall, yes/no facts, action and location questions, long messages and count totals now reach what the brain knows.',
+      'Unknown subjects and near ties still get no guess, and no fixed reply sentences were added.'
+    ]
+  },
+  {
     id: 'weakness-hunt-probes-2026-12-21',
     date: '2026-12-21',
     title: 'Probe hunt and fact changes',

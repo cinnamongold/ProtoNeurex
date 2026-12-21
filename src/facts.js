@@ -42,6 +42,27 @@ const SHAPE_WORDS = new Set([
 ]);
 
 const DIRECTION_RE = /^(north|south|east|west|northeast|northwest|southeast|southwest)\b/i;
+const ACTION_VERB_FORMS = {
+  eat: ['eat', 'eats', 'ate', 'eaten', 'eating'],
+  carry: ['carry', 'carries', 'carried', 'carrying'],
+  make: ['make', 'makes', 'made', 'making'],
+  see: ['see', 'sees', 'saw', 'seen', 'seeing'],
+  bring: ['bring', 'brings', 'brought', 'bringing'],
+  buy: ['buy', 'buys', 'bought', 'buying'],
+  sell: ['sell', 'sells', 'sold', 'selling'],
+  use: ['use', 'uses', 'used', 'using'],
+  wear: ['wear', 'wears', 'wore', 'worn', 'wearing'],
+  play: ['play', 'plays', 'played', 'playing'],
+  hold: ['hold', 'holds', 'held', 'holding'],
+  build: ['build', 'builds', 'built', 'building'],
+  grow: ['grow', 'grows', 'grew', 'grown', 'growing'],
+  produce: ['produce', 'produces', 'produced', 'producing'],
+  offer: ['offer', 'offers', 'offered', 'offering'],
+  serve: ['serve', 'serves', 'served', 'serving'],
+  cut: ['cut', 'cuts', 'cutting']
+};
+const ACTION_VERB_BASE = new Map();
+for (const [base, forms] of Object.entries(ACTION_VERB_FORMS)) for (const form of forms) ACTION_VERB_BASE.set(form, base);
 const GENERIC_OBJECT_NOUNS = new Set(['object', 'objects', 'thing', 'things', 'item', 'items', 'one', 'ones', 'entity', 'entities']);
 
 // Normalize common negative contractions so one cue check covers "isn't",
@@ -124,6 +145,7 @@ function factClause(fact) {
       return s + ' is ' + (direction ? o : 'in ' + o);
     }
     case 'quantity': return neg ? s + ' does not have ' + o : s + ' has ' + o;
+    case 'action': return neg ? s + ' does not ' + (fact.verb || 'do') + ' ' + o : s + ' ' + (fact.verb || '') + (fact.verb ? ' ' : 'is ') + o;
     case 'origin': return neg ? s + ' does not come from ' + o : s + ' comes from ' + o;
     case 'topic': return neg ? s + ' is not about ' + o : s + ' is about ' + o;
     default: return neg ? s + ' is not ' + o : s + ' is ' + o;
@@ -393,6 +415,25 @@ function makeFact(subject, relation, object, wording, kind, polarity = 'positive
   };
 }
 
+function actionFactFromStatement(w) {
+  const tokens = surface(w).split(/\s+/).filter(Boolean);
+  for (let i = 1; i < tokens.length - 1; i++) {
+    const verb = ACTION_VERB_BASE.get(lower(tokens[i]));
+    if (!verb) continue;
+    const subjectTokens = tokens.slice(0, i);
+    if (!/^(?:the|a|an|my|your|his|her|our|their)$/i.test(subjectTokens[0] || '')) return null;
+    if (subjectTokens.some(t => /^(?:is|are|was|were|be|been|being|has|have|had|do|does|did)$/i.test(t))) return null;
+    const subject = surface(subjectTokens.join(' '));
+    let objTokens = tokens.slice(i + 1);
+    if (['a', 'an', 'the', 'some'].includes(lower(objTokens[0] || ''))) objTokens = objTokens.slice(1);
+    const object = surface(objTokens.join(' '));
+    if (!subject || !object || NUMBER_WORD_RE.test(object) || /^\d/.test(object)) return null;
+    const fact = makeFact(subject, 'action', object, w, 'statement');
+    if (fact) { fact.verb = verb; return fact; }
+  }
+  return null;
+}
+
 function factFromStatement(text, options = {}) {
   const { negativePolarity = true } = options;
   const w = surface(text);
@@ -426,6 +467,10 @@ function factFromStatement(text, options = {}) {
     const comparison = parseComparisonStatement(w);
     if (comparison) return comparison;
   }
+  if (!negated) {
+    const action = actionFactFromStatement(w);
+    if (action) return action;
+  }
   const rules = [
     [/^(?:the )?capital(?: city)? of (.+?) is (.+)$/i, m => makeFact(m[1], 'capital', m[2], w, 'statement')],
     [/^(.+?)'s capital(?: city)? is (.+)$/i, m => makeFact(m[1], 'capital', m[2], w, 'statement')],
@@ -447,6 +492,7 @@ function factFromStatement(text, options = {}) {
     [/^(.+?) is owned by (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
     [/^(?:the )?owner of (.+?) is (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
     [/^(.+?)'s owner is (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
+    [/^(.+?) is (?:in|inside|at|on|near|by|beside|under|outside|next to) (.+)$/i, m => makeFact(m[1], 'location', m[2], w, 'statement')],
     [/^(.+?) (?:is located|is kept|is found|is situated|stands|sits|lives|lies|hides|swims) (?:in|at|on|near|by|beside|under|inside|outside|next to) (.+)$/i, m => makeFact(m[1], 'location', m[2], w, 'statement')],
     [/^(.+?) (?:is|stands|sits|lives|lies|hides|swims) ((?:north|south|east|west|northeast|northwest|southeast|southwest)\b.*)$/i, m => makeFact(m[1], 'location', (DIRECTION_RE.exec(m[2]) || [m[2]])[1], w, 'statement')],
     [/^(?:the )?time of (.+?) is (.+)$/i, m => makeFact(m[1], 'time', m[2], w, 'statement')],
@@ -466,7 +512,8 @@ function factFromStatement(text, options = {}) {
     const m = re.exec(core);
     if (m) {
       const fact = build(m);
-      if (fact && negated) fact.polarity = 'negative';
+      if (!fact) continue;
+      if (negated) fact.polarity = 'negative';
       return fact;
     }
   }
@@ -646,8 +693,14 @@ export function extractQuestionQueries(text) {
 
   // action questions: "what/which X does Y <verb>" and buying/selling forms
   if ((m = /^which (.+?) (?:can|could|do|does) (?:you|one|we|they) (?:buy|get|find|sell|eat|order|purchase) (?:at|in|from|on) (.+)$/i.exec(core))) addQuery(out, m[2], 'action', 'action-buy-at');
-  if ((m = /^what (?:does|do|did) (.+?)\s+(sell|cut|make|grow|produce|offer|serve|use|buy|carry|wear|play|eat)\b.*$/i.exec(core))) addQuery(out, m[1], 'action', 'action-does');
-  if ((m = /^which [a-z]+ (?:does|do|did) (.+?)\s+(sell|cut|make|grow|produce|offer|serve|use|buy|carry|wear|play|eat)\b.*$/i.exec(core))) addQuery(out, m[1], 'action', 'action-which-does');
+  if ((m = /^what (?:does|do|did) (.+?)\s+(sell|cut|make|grow|produce|offer|serve|use|buy|carry|wear|play|eat)\b.*$/i.exec(core))) {
+    addQuery(out, m[1], 'action', 'action-does');
+    if (out.length) out[out.length - 1].verb = lower(m[2]);
+  }
+  if ((m = /^which [a-z]+ (?:does|do|did) (.+?)\s+(sell|cut|make|grow|produce|offer|serve|use|buy|carry|wear|play|eat)\b.*$/i.exec(core))) {
+    addQuery(out, m[1], 'action', 'action-which-does');
+    if (out.length) out[out.length - 1].verb = lower(m[2]);
+  }
 
   // property and description
   if ((m = /^what (?:is|are) (.+?) like$/i.exec(core))) addQuery(out, m[1], 'property', 'property-like');
@@ -695,6 +748,67 @@ export function extractQuestionQueries(text) {
   }
   for (const q of out) q.context = context;
   return out;
+}
+
+// A question buried in a long friendly message. Short input is returned as
+// is. Long input is searched from the right for a question opener whose clause
+// parses; only that question clause is used for lookup. The rest of the
+// message stays chat filler and does not become a fact.
+export function embeddedQuestionText(text, { minWords = 16, maxQuestionWords = 28 } = {}) {
+  const raw = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (!raw) return raw;
+  const words = raw.split(/\s+/).filter(Boolean);
+  if (words.length < minWords) return raw;
+  const cue = /\b(?:what|which|where|when|who|whom|whose|why|how|is|are|do|does|did|can|could|would|should|will|has|have)\b/gi;
+  const positions = [];
+  let m;
+  while ((m = cue.exec(raw))) positions.push(m.index);
+  for (let i = positions.length - 1; i >= 0; i--) {
+    const candidate = raw.slice(positions[i]).trim();
+    if (!candidate) continue;
+    const candidateWords = candidate.split(/\s+/).filter(Boolean);
+    if (candidateWords.length > maxQuestionWords) continue;
+    if (!/\?\s*$/.test(candidate) && !/^(?:what|which|where|when|who|whom|whose|why|how)\b/i.test(candidate)) continue;
+    if (extractQuestionQueries(candidate).length || parseYesNoFactQuestion(candidate)) return candidate;
+  }
+  return raw;
+}
+
+// Yes/no question about a single-valued known fact: "is the car red?".
+// It supplies the same subject and relation as an ordinary lookup, plus the
+// value the asker proposed so a known different value answers against it.
+export function parseYesNoFactQuestion(text) {
+  const raw = surface(text);
+  if (!raw || !isQuestionLike(raw) || hasNegationCue(raw)) return null;
+  const core = raw.replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:tell\s+me|say)|do\s+you\s+know|tell\s+me)\s+/i, '').trim();
+  let m;
+  if ((m = /^(?:is|are)\s+(.+?)\s+made\s+(?:of|from|out of)\s+(.+)$/i.exec(core))) {
+    const subject = surface(m[1]);
+    if (subject) return { subject, relation: 'material', value: surface(m[2]), lookupText: `what is ${subject} made of?`, pattern: 'yesno-material' };
+  }
+  if ((m = /^(?:is|are)\s+(.+?)\s+(.+?)\s+in\s+colou?r$/i.exec(core))) {
+    const subject = surface(m[1]);
+    if (subject) return { subject, relation: 'color', value: surface(m[2]), lookupText: `what color is ${subject}?`, pattern: 'yesno-color' };
+  }
+  if ((m = /^(?:is|are)\s+(.+)$/i.exec(core))) {
+    const words = surface(m[1]).split(/\s+/).filter(Boolean);
+    if (words.length < 2) return null;
+    let relation = null;
+    let valueCount = 1;
+    const last = lower(words[words.length - 1]);
+    if (COLOR_WORDS.has(last)) {
+      relation = 'color';
+      if (words.length >= 3 && /^(?:dark|light)$/i.test(words[words.length - 2])) valueCount = 2;
+    } else if (MATERIAL_WORDS.has(last)) relation = 'material';
+    else if (SHAPE_WORDS.has(last)) relation = 'shape';
+    if (!relation) return null;
+    const subject = surface(words.slice(0, words.length - valueCount).join(' '));
+    const value = surface(words.slice(words.length - valueCount).join(' '));
+    if (!subject || !value) return null;
+    const lookupText = relation === 'color' ? `what color is ${subject}?` : (relation === 'shape' ? `what shape is ${subject}?` : `what is ${subject} made of?`);
+    return { subject, relation, value, lookupText, pattern: 'yesno-' + relation };
+  }
+  return null;
 }
 
 // Parse a question that asks about a negative fact, such as "what is not
@@ -765,7 +879,9 @@ export function extractFactFromQuestion(text, answer, options = {}) {
   const queries = extractQuestionQueries(text);
   if (!queries.length) return null;
   const q = queries[0];
-  return makeFact(q.subject, q.relation, ans, text, 'question', answerPolarity);
+  const fact = makeFact(q.subject, q.relation, ans, text, 'question', answerPolarity);
+  if (fact && q.verb) fact.verb = q.verb;
+  return fact;
 }
 
 // Extract a typed fact from any taught pair. Statements are parsed directly
@@ -810,6 +926,7 @@ export function collectFacts(recordsOrStore, options = {}) {
       wording: fact.wording || rec.input,
       kind: fact.kind || 'statement',
       ...(factPolarity(fact) === 'negative' ? { polarity: 'negative' } : {}),
+      ...(fact.verb ? { verb: fact.verb } : {}),
       ...(fact.relation === 'comparison' ? {
         scale: fact.scale,
         direction: fact.direction,
@@ -963,7 +1080,9 @@ export function lookupFacts(facts, text, { polarity = null } = {}) {
   const matches = [];
   const seen = new Set();
   for (const query of queries) {
-    const sameRel = (facts || []).filter(f => f && f.relation === query.relation && (polarity === null || factPolarity(f) === polarity));
+    const sameRel = (facts || []).filter(f => f && f.relation === query.relation
+      && (polarity === null || factPolarity(f) === polarity)
+      && (!query.verb || !f.verb || f.verb === query.verb));
     if (!sameRel.length) continue;
     const vocab = new Set();
     for (const fact of sameRel) for (const t of contentTokens(fact.subject)) vocab.add(t);

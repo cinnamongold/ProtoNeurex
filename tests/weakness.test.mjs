@@ -103,7 +103,9 @@ test('the probe harness covers every required path, records every failure field 
     assert.equal(r.count, r.probes.length);
   }
   const ids = new Set(first.rows.map(r => r.id));
-  for (const id of ['change-color-explicit', 'change-material-explicit', 'reload-change', 'comparison-natural-or']) {
+  for (const id of ['change-color-explicit', 'change-material-explicit', 'reload-change', 'comparison-natural-or',
+    'recall-reword-tell', 'recall-reword-give', 'fact-color-yes-no', 'fact-action', 'fact-location-is-in',
+    'long-filler-before-question', 'quantity-total-count']) {
     assert.ok(ids.has(id), 'watching probe present: ' + id);
     assert.equal(first.rows.find(r => r.id === id).ok, true, 'watching probe passes: ' + id);
   }
