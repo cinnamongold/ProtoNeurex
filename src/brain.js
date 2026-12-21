@@ -34,7 +34,7 @@ import { parseWhyQuestion, buildWhyEvidence } from './why.js';
 import { runSelfCheck, collectWordingFacts } from './selfcheck.js';
 import {
   CREDIT_BOUNDS, emptyCreditState, selectiveCreditAssignments, applyCreditAssignments,
-  creditAssignmentSummary as summarizeCredit
+  sanitizeCreditState, creditAssignmentSummary as summarizeCredit
 } from './credit.js';
 import {
   STRATEGY_BOUNDS, emptyStrategyState, recordStrategyOutcome, strategySummary as summarizeStrategy
@@ -775,8 +775,7 @@ export class Brain {
     if (!this.settings.features.crossTurnCredit) return off;
     const eventId = 'cr_' + this.seq + '_' + ((this.creditState?.totals?.corrections || 0) + 1);
     const noReliable = reason => {
-      const next = JSON.parse(JSON.stringify(this.creditState || emptyCreditState()));
-      next.totals = next.totals || emptyCreditState().totals;
+      const next = sanitizeCreditState(this.creditState || emptyCreditState());
       next.totals.corrections = (next.totals.corrections || 0) + 1;
       next.totals.noReliable = (next.totals.noReliable || 0) + 1;
       const last = {
@@ -808,70 +807,12 @@ export class Brain {
   }
 
   _creditSnapshot() {
-    const s = this.creditState;
-    return {
-      keys: Object.fromEntries(Object.entries(s.keys || {}).map(([k, v]) => [k, { ...v }])),
-      events: JSON.parse(JSON.stringify(s.events || [])),
-      totals: { ...s.totals },
-      last: s.last ? JSON.parse(JSON.stringify(s.last)) : null
-    };
+    const clean = sanitizeCreditState(this.creditState);
+    return { keys: clean.keys, events: clean.events, totals: clean.totals, last: clean.last };
   }
 
   _restoreCredit(raw) {
-    const clean = emptyCreditState();
-    if (!raw || typeof raw !== 'object') { this.creditState = clean; return; }
-    const nonNeg = v => Number.isInteger(v) && v >= 0 ? v : 0;
-    for (const k of Object.keys(clean.totals)) clean.totals[k] = nonNeg(raw.totals?.[k]);
-    const str = (v, max = 80) => typeof v === 'string' ? v.slice(0, max) : null;
-    const strList = (v, max = 16) => Array.isArray(v) ? v.filter(x => typeof x === 'string' && x).slice(0, max).map(x => x.slice(0, 80)) : [];
-    const cleanEvent = a => {
-      const e = a && typeof a === 'object' ? a : {};
-      const num = v => Number.isFinite(v) ? v : null;
-      const int = v => Number.isInteger(v) ? v : 0;
-      const assignments = Array.isArray(e.assignments) ? e.assignments.filter(x => x && typeof x === 'object').slice(0, 8).map(x => ({
-        decisionIndex: Number.isInteger(x.decisionIndex) ? x.decisionIndex : null,
-        decisionMessageId: str(x.decisionMessageId, 60), decisionTurn: num(x.decisionTurn),
-        status: str(x.status, 30), credited: !!x.credited,
-        weight: Number.isFinite(x.weight) ? +Math.max(0, Math.min(1, x.weight)).toFixed(4) : 0,
-        confidence: Number.isFinite(x.confidence) ? +Math.max(0, Math.min(1, x.confidence)).toFixed(4) : 0,
-        uncertainty: ['low', 'moderate', 'high'].includes(x.uncertainty) ? x.uncertainty : 'high',
-        components: {
-          overlap: Number.isFinite(x.components?.overlap) ? x.components.overlap : 0,
-          continuity: Number.isFinite(x.components?.continuity) ? x.components.continuity : 0,
-          recency: Number.isFinite(x.components?.recency) ? x.components.recency : 0,
-          sharedKeyCount: Number.isInteger(x.components?.sharedKeyCount) ? x.components.sharedKeyCount : 0,
-          sharedDocCount: Number.isInteger(x.components?.sharedDocCount) ? x.components.sharedDocCount : 0
-        },
-        reason: str(x.reason, 80), appliedKeyCount: int(x.appliedKeyCount),
-        appliedAmount: Number.isFinite(x.appliedAmount) ? x.appliedAmount : 0
-      })) : [];
-      return {
-        mode: e.mode === 'off' ? 'off' : 'learned', active: !!e.active, applied: !!e.applied,
-        reason: str(e.reason, 80), eventId: str(e.eventId, 60), at: str(e.at, 40),
-        turn: num(e.turn), targetTurn: num(e.targetTurn),
-        assignmentCount: int(e.assignmentCount), creditedCount: int(e.creditedCount),
-        uncreditedCount: int(e.uncreditedCount), keysAppliedCount: int(e.keysAppliedCount),
-        keysApplied: strList(e.keysApplied, 16), assignments, bounds: { ...CREDIT_BOUNDS }
-      };
-    };
-    const keys = {};
-    if (raw.keys && typeof raw.keys === 'object' && !Array.isArray(raw.keys)) {
-      for (const [k, v] of Object.entries(raw.keys)) {
-        if (typeof k !== 'string' || !k || k.length > 80 || !v || typeof v !== 'object') continue;
-        if (!Number.isFinite(v.negative) || v.negative <= 0) continue;
-        keys[k] = {
-          negative: +Math.min(4, v.negative).toFixed(4), count: Number.isInteger(v.count) && v.count > 0 ? v.count : 1,
-          lastTurn: Number.isFinite(v.lastTurn) ? v.lastTurn : null,
-          lastEvent: Number.isFinite(v.lastEvent) ? v.lastEvent : null
-        };
-      }
-    }
-    clean.keys = Object.fromEntries(Object.entries(keys).sort((a, b) =>
-      b[1].negative - a[1].negative || (b[1].lastEvent ?? -1) - (a[1].lastEvent ?? -1) ||
-      (b[1].lastTurn ?? -1) - (a[1].lastTurn ?? -1) || a[0].localeCompare(b[0])).slice(0, clean.bounds.maxKeys));
-    if (Array.isArray(raw.events)) clean.events = raw.events.filter(e => e && typeof e === 'object').slice(-clean.bounds.maxEvents).map(cleanEvent);
-    clean.last = raw.last && typeof raw.last === 'object' ? cleanEvent(raw.last) : null;
-    this.creditState = clean;
+    this.creditState = sanitizeCreditState(raw);
   }
 
   creditAssignmentSummary() {
@@ -1438,7 +1379,7 @@ export class Brain {
       return { ok: false, reason: 'feature-off', mode: 'off', active: false };
     }
     const state = JSON.parse(JSON.stringify(this.continualState || emptyContinualState()));
-    const bounds = { ...CONTINUAL_BOUNDS, ...(state.bounds || {}) };
+    const bounds = { ...CONTINUAL_BOUNDS };
     const explicit = Array.isArray(tasks) && tasks.length ? cleanEvaluationTasks(tasks, bounds) : [];
     const probes = explicit.length ? explicit : selectEvaluationTasks(this.store.all(), bounds);
     for (const t of probes) {
@@ -1512,7 +1453,7 @@ export class Brain {
     const off = { ok: false, mode: 'off', active: false, reason: 'feature-off', regression: false, delta: 0, current: null, baseline: null, taskCount: 0, taskResults: [] };
     if (!this.settings.features.continualEvaluation) return off;
     const state = JSON.parse(JSON.stringify(this.continualState || emptyContinualState()));
-    const bounds = { ...CONTINUAL_BOUNDS, ...(state.bounds || {}) };
+    const bounds = { ...CONTINUAL_BOUNDS };
     const checkpoints = Array.isArray(state.checkpoints) ? state.checkpoints : [];
     const cp = checkpointId ? checkpoints.find(c => c.checkpointId === checkpointId) : checkpoints[checkpoints.length - 1];
     if (!cp || !cp.payload) {
@@ -1559,7 +1500,7 @@ export class Brain {
   rollbackToCheckpoint(checkpointId, { now = this._now() } = {}) {
     if (!this.settings.features.continualEvaluation) return { ok: false, restored: false, reason: 'feature-off' };
     const state = JSON.parse(JSON.stringify(this.continualState || emptyContinualState()));
-    const bounds = { ...CONTINUAL_BOUNDS, ...(state.bounds || {}) };
+    const bounds = { ...CONTINUAL_BOUNDS };
     const cp = (state.checkpoints || []).find(c => c.checkpointId === checkpointId);
     if (!cp || !cp.payload) return { ok: false, restored: false, reason: 'checkpoint-not-found', checkpointId };
     const beforeFingerprint = this._continualFingerprint(this._continualLearningPayload());
@@ -1594,7 +1535,7 @@ export class Brain {
 
   _maybeContinualUpdate({ now = this._now(), reason = 'update' } = {}) {
     if (!this.settings.features.continualEvaluation || this._continualBusy) return null;
-    const bounds = { ...CONTINUAL_BOUNDS, ...(this.continualState?.bounds || {}) };
+    const bounds = { ...CONTINUAL_BOUNDS };
     const state = JSON.parse(JSON.stringify(this.continualState || emptyContinualState()));
     state.updates = (Number.isInteger(state.updates) ? state.updates : 0) + 1;
     this.continualState = state;
@@ -1647,14 +1588,14 @@ export class Brain {
     clean.lastEvaluation = raw.lastEvaluation ? this._continualCleanEvaluation(raw.lastEvaluation) : null;
     clean.lastRollback = raw.lastRollback && typeof raw.lastRollback === 'object' ? JSON.parse(JSON.stringify(raw.lastRollback)) : null;
     clean.lastCheckpoint = raw.lastCheckpoint && typeof raw.lastCheckpoint === 'object' ? JSON.parse(JSON.stringify(raw.lastCheckpoint)) : null;
-    clean.bounds = { ...CONTINUAL_BOUNDS, ...(raw.bounds || {}) };
+    clean.bounds = { ...CONTINUAL_BOUNDS };
     this.continualState = clean;
   }
 
   continualEvaluationSummary() {
     const on = !!this.settings.features.continualEvaluation;
     const s = this.continualState || emptyContinualState();
-    const bounds = { ...CONTINUAL_BOUNDS, ...(s.bounds || {}) };
+    const bounds = { ...CONTINUAL_BOUNDS };
     const checkpoints = (s.checkpoints || []).map(cp => continualCheckpointSummary(cp));
     const lastEvaluation = s.lastEvaluation ? this._continualCleanEvaluation(s.lastEvaluation) : null;
     const lastRollback = s.lastRollback ? JSON.parse(JSON.stringify(s.lastRollback)) : null;

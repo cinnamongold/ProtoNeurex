@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'engine-save-credit-2026-12-21',
+    date: '2026-12-21',
+    title: 'Saving stays reliable after many corrections',
+    lines: [
+      'Credit events list at most 16 keys while keeping the true applied-key count, and old in-memory credit state is cleaned before saving.',
+      'Restored continual-evaluation settings stay inside their documented bounds, so loaded saves no longer fail after new checkpoints.'
+    ]
+  },
+  {
     id: 'engine-why-selfcheck-2026-12-21',
     date: '2026-12-21',
     title: 'Answers explain themselves and check their own work',

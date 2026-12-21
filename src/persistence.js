@@ -11,6 +11,7 @@ import { NeuralNetwork, SNN } from './neural.js';
 import { parseGuidance } from './guidance.js';
 import { analyzeCorrection } from './differential.js';
 import { FEATURE_DEFAULTS, normalizeFeatureFlags } from './features.js';
+import { CREDIT_BOUNDS } from './credit.js';
 
 export const SAVE_FORMAT = 'PNZNextBrain';
 export const SAVE_VERSION = 4;
@@ -314,16 +315,19 @@ export function validateSave(save) {
     const cr = save.creditAssignment;
     const nonNegInt = v => Number.isInteger(v) && v >= 0;
     const totals = cr && cr.totals;
+    const eventOk = e => e && typeof e === 'object' && !Array.isArray(e) && typeof e.reason === 'string' &&
+      Array.isArray(e.keysApplied) && e.keysApplied.length <= CREDIT_BOUNDS.maxKeysPerEvent &&
+      e.keysApplied.every(k => typeof k === 'string' && k) &&
+      Array.isArray(e.assignments) && e.assignments.length <= CREDIT_BOUNDS.maxDecisions &&
+      e.assignments.every(a => a && typeof a === 'object' && !Array.isArray(a));
     if (!cr || typeof cr !== 'object' || Array.isArray(cr) ||
-      !totals || typeof totals !== 'object' ||
+      !totals || typeof totals !== 'object' || Array.isArray(totals) ||
       ['corrections', 'assignments', 'credited', 'uncredited', 'keysApplied', 'noReliable'].some(k => !nonNegInt(totals[k])) ||
-      !cr.keys || typeof cr.keys !== 'object' || Array.isArray(cr.keys) || Object.keys(cr.keys).length > 64 ||
-      Object.values(cr.keys).some(v => !v || typeof v !== 'object' || !Number.isFinite(v.negative) || v.negative <= 0 ||
+      !cr.keys || typeof cr.keys !== 'object' || Array.isArray(cr.keys) || Object.keys(cr.keys).length > CREDIT_BOUNDS.maxKeys ||
+      Object.values(cr.keys).some(v => !v || typeof v !== 'object' || Array.isArray(v) || !Number.isFinite(v.negative) || v.negative <= 0 ||
         !Number.isInteger(v.count) || v.count <= 0) ||
-      !Array.isArray(cr.events) || cr.events.length > 16 ||
-      cr.events.some(e => !e || typeof e !== 'object' || typeof e.reason !== 'string' ||
-        !Array.isArray(e.keysApplied) || e.keysApplied.length > 16 || !Array.isArray(e.assignments) || e.assignments.length > 8) ||
-      (cr.last !== null && cr.last !== undefined && (typeof cr.last !== 'object' || !Array.isArray(cr.last.assignments)))) {
+      !Array.isArray(cr.events) || cr.events.length > CREDIT_BOUNDS.maxEvents || !cr.events.every(eventOk) ||
+      (cr.last !== null && cr.last !== undefined && !eventOk(cr.last))) {
       return { ok: false, error: 'Credit assignment state is invalid' };
     }
   }

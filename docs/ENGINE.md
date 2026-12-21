@@ -1,6 +1,6 @@
 # Engine experiment log
 
-This file records Phase 39 and earlier engine phases. Newest attempts are
+This file records Phase 40 and earlier engine phases. Newest attempts are
 first. Every measurement is engine-alone (the candidate engine is the only
 decider; no fact lookup, reasoning modules, stored layers or direct recall
 forcing) unless it says full system. Reproduce with
@@ -8,6 +8,73 @@ forcing) unless it says full system. Reproduce with
 recall calibration is `--calibrate`, the abstention calibration is
 `--calibrate-abstention`, route counts are `node scripts/route-report.mjs`,
 and route flips are `node scripts/route-flip-audit.mjs`.
+
+## Phase 40 result (kept): save credit bound and save audit
+
+Date: 2026-12-21.
+
+What changed:
+
+- Credit assignment bound (`src/credit.js`, `src/persistence.js`,
+  `src/brain.js`): `CREDIT_BOUNDS` now documents the structural limits:
+  `maxDecisions: 8` (decision window and assignments recorded per event),
+  `maxKeysPerAssignment: 8`, `maxKeysPerEvent: 16` (distinct keys listed on
+  an event's `keysApplied` and on `last`), `maxKeys: 64` and `maxEvents: 16`.
+  A delayed correction can apply up to 8 credited decisions x 8 keys = 64
+  keys, so the event's `keysApplied` list is capped to 16 in deterministic
+  application order. `keysAppliedCount` and `totals.keysApplied` keep the
+  honest count of every key actually applied (for example 17, 3 credited
+  decisions and 17 applications, with 16 listed keys). Assignment lists are
+  capped at 8, and the no-wrong-key-credit event goes through the same
+  builder. The validator and restorer import the same `CREDIT_BOUNDS`
+  constants instead of hardcoded 16/8 values.
+- Snapshot sanitizing (`sanitizeCreditState` in `src/credit.js`): snapshot,
+  restore and `applyCreditAssignments` share one normalizer. An already-broken
+  in-memory brain whose event/last `keysApplied` holds 64 keys saves cleanly:
+  keys, events and totals are kept, listed keys clamp to 16, assignments clamp
+  to 8 and events clamp to the last 16. `snapshot -> validate -> restore ->
+  snapshot` is stable and key order is deterministic. `last` is validated
+  against the same event bounds as stored events.
+- Save audit (`validateSave` fields): the only other producer/restorer vs
+  validator mismatch found was `continualEvaluation.bounds`: restore merged
+  raw saved bounds and later checkpoint/evaluation writers trusted inflated
+  `maxCheckpoints`, `maxEvaluations`, `maxTasks` or `maxTaskTextLength` values,
+  which the validator then rejected. Restore and all continual writers now use
+  the documented `CONTINUAL_BOUNDS` only. Other validated fields (recent
+  outputs, unfamiliar log, entity continuity, working memory, replay,
+  calibration, inquiry, attribution, strategy selection, adaptive exploration,
+  metacognition, self-supervised learning, scheduler, neurochemistry, core
+  store/neural/tokenizer) were checked and already matched their producers and
+  restorers.
+- No answers or deliberation routes changed: all changes are bookkeeping and
+  persistence only.
+
+Tests added in `tests/features-40-save-credit.test.mjs` (all fail on the
+pre-fix engine):
+
+- `phase 40 repro: real delayed correction applying more than 16 keys saves and validates`
+- `phase 40 apply bounds every path, including no-wrong-key credit`
+- `phase 40 in-memory 64-key event sanitizes at snapshot and round-trips stable`
+- `phase 40 fuzz: random teach/respond/fix/toggle/reload sequences validate after every op`
+- `phase 40 audit: restored continual evaluation ignores inflated raw bounds`
+
+Verification after the fix: full suite **627/627**; full offline eval JSON is
+identical to the Phase 39 baseline except for its timestamp (every section
+keeps its correct/total/abstained/wrong counts, zero new wrong answers, and
+only `generatedAt` differs); engine-alone eval JSON is identical to the
+Phase 39 baseline ignoring its timestamp; probes **91/91**; stress learning
+curve **0.6417 to 1.0** with **13/13** break scenarios; phone round trip
+(`scripts/phone-speed.mjs`, 390x844 profile, 4x CPU throttle estimate,
+offline loaded state 1,976,251 bytes with 98 experiences and 60 mixed
+questions, four alternating runs of the pre-fix archive and the work tree):
+before median **205.49 ms** (run range 199.78-209.24), p95 median 285.19 ms,
+worst median 744.68 ms (facts 210.10, reasoning 154.45, layers 221.90); after
+median **204.96 ms** (run range 200.70-207.54), p95 median 299.00 ms, worst
+median 654.15 ms (facts 208.79, reasoning 156.54, layers 214.35). Snapshot
+bytes stayed 1,966,500; the median moved -0.3%, within run noise. Preview
+screenshots `64-save-credit-*` show 8 experiences and 7 fixes with
+successful local saves (including a 64-key in-memory event clamped at
+snapshot time). Kept.
 
 ## Phase 39 result (kept): why explanations and second-path self-check
 
