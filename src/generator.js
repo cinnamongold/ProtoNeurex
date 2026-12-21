@@ -12,6 +12,19 @@ import { chemistryCandidateFactor, chemistryTemperatureMultiplier } from './chem
 import { metacognitiveFailureProfile } from './metacognition.js';
 import { selfSupervisedCandidateFactor } from './selfsupervised.js';
 
+// Recall-only engine gate. Calibrated on the training split of the fact corpus
+// (splitFacts seed 0: 84 facts, 252 questions), never on the held-out split.
+// Thresholds are the 5th percentile of the 240 correct direct-recall engine
+// tops, floored (score 7.9, margin ratio 0.24). The top must also be a direct
+// recall candidate: on that training split all 240 such tops were correct,
+// while all 12 non-direct tops were wrong, including 5 high-scoring ones.
+// Recalibrate with scripts/engine-eval.mjs --calibrate after neural changes.
+export const RECALL_ENGINE_GATE = Object.freeze({
+  scoreFloor: 7.9,
+  marginRatioFloor: 0.24,
+  calibration: 'train split seed 0: 84 facts / 252 questions; 5th percentile of 240 correct direct-recall tops, floored; direct-recall top requirement: 240/240 correct vs 0/12 non-direct (5 high-scoring non-direct tops were wrong)'
+});
+
 export const GENERATOR_DEFAULTS = Object.freeze({
   neuralGain: 0.6,
   guidanceGain: 0.5,
@@ -540,6 +553,7 @@ function clipTokens(ids, max = 16) {
 // Build and score candidates. Returns { status, chosen, candidates, ... }.
 export function buildCandidates({ language, tokenizer, neural, inputText: rawInputText, prevText = '', prevPrevText = '', seed = 1, recentOutputs = [], neuralMode = 'on', entityProfile = null, wmProfile = null, replayProfile = null, options = {} }) {
   const cfg = { ...GENERATOR_DEFAULTS, ...options };
+  const engineOnly = !!options.engineOnly;
   // Temporal knowledge: an explicit ISO-like timestamp selects a historical
   // query time and is stripped from content matching. Without one the query
   // is current; the raw prompt is untouched when the feature is off.
@@ -1588,13 +1602,48 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   const factDirect = primaryCandidates.filter(c => c.factMatch);
   const rewordedDirect = exactDirect.length || factDirect.length ? [] : primaryCandidates.filter(c => c.directMatch?.tier === 'reworded');
   const nearDirect = exactDirect.length || factDirect.length || rewordedDirect.length ? [] : primaryCandidates.filter(c => c.directMatch?.tier === 'near');
-  const directPool = exactDirect.length ? exactDirect : (factDirect.length ? factDirect : (rewordedDirect.length ? rewordedDirect : (nearDirect.length ? nearDirect : null)));
+  const lexicalDirectPool = exactDirect.length ? exactDirect : (factDirect.length ? factDirect : (rewordedDirect.length ? rewordedDirect : (nearDirect.length ? nearDirect : null)));
+  const directPoolTier = exactDirect.length ? 'exact' : (factDirect.length ? 'fact' : (rewordedDirect.length ? 'reworded' : (nearDirect.length ? 'near' : null)));
+  const recallPool = directPoolTier === 'exact' ? exactDirect : (directPoolTier === 'reworded' ? rewordedDirect : (directPoolTier === 'near' ? nearDirect : null));
+  const directPool = engineOnly ? null : lexicalDirectPool;
+  // Candidate-engine ranking before any direct recall pool forces a tier.
+  // This is the network's own top choice and the margin over the runner-up.
+  const engineRanked = primaryCandidates.length ? primaryCandidates : selectionBase;
+  const engineTop = engineRanked[0] || null;
+  const engineRunner = engineTop ? (engineRanked.find(c => signature(c.text) !== signature(engineTop.text)) || null) : null;
+  const engineChoice = engineTop ? {
+    text: engineTop.text,
+    final: +engineTop.final.toFixed(6),
+    runnerUpText: engineRunner ? engineRunner.text : null,
+    runnerUpFinal: engineRunner ? +engineRunner.final.toFixed(6) : null,
+    margin: engineRunner ? +(engineTop.final - engineRunner.final).toFixed(6) : null,
+    marginRatio: engineRunner ? +((engineTop.final - engineRunner.final) / (Math.abs(engineTop.final) || 1)).toFixed(6) : null,
+    candidateCount: engineRanked.length,
+    neural: +engineTop.neuralAlignment.toFixed(4),
+    directTier: engineTop.directMatch?.tier || null
+  } : null;
   // When every input key is unknown there is no learned frame to protect, so
   // fragmentary chains remain selectable alternatives for exploration. If any
   // input key is known, only coherent BOS-started candidates are primary.
   const allInputUnknown = !!(noveltyProfile?.active && Array.isArray(noveltyProfile.keys)
     && noveltyProfile.keys.length > 0 && noveltyProfile.keys.every(k => k.status === 'unknown'));
-  const selectionCandidates = directPool || ((allInputUnknown || !primaryCandidates.length) ? selectionBase : primaryCandidates);
+  // Recall-only engine-first competition: the network's own top candidate may
+  // answer a direct recall question only when it is one of that question's
+  // direct recall candidates, its score clears the calibrated floor and its
+  // margin over the runner-up clears the calibrated margin floor. Otherwise
+  // plain recall keeps control. Fact lookups and non-recall routes are untouched.
+  const gateMarginRatio = engineChoice ? (engineChoice.marginRatio ?? 1) : 0;
+  let gateReason = 'not-recall';
+  if (engineOnly) gateReason = 'engine-only';
+  else if (!recallPool) gateReason = 'not-recall';
+  else if (!engineTop || !recallPool.includes(engineTop)) gateReason = 'top-not-recall';
+  else if ((engineChoice?.final ?? 0) < RECALL_ENGINE_GATE.scoreFloor) gateReason = 'low-score';
+  else if (gateMarginRatio < RECALL_ENGINE_GATE.marginRatioFloor) gateReason = 'small-margin';
+  else gateReason = 'passed';
+  const engineDecided = !engineOnly && gateReason === 'passed';
+  const selectionCandidates = engineOnly
+    ? engineRanked
+    : (engineDecided ? [engineTop] : (directPool || ((allInputUnknown || !primaryCandidates.length) ? selectionBase : primaryCandidates)));
 
   // Evidence confidence lowers exploration temperature: strong guidance or
   // neural alignment makes the preferred candidate steadier, while a weak
@@ -1642,7 +1691,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   // usually kept while near-equal supported candidates still vary by seed.
   const scheduledPoolCap = scheduler && Number.isInteger(scheduler.caps?.poolCap) && scheduler.caps.poolCap > 0 ? scheduler.caps.poolCap : null;
   const targetPoolSize = scheduledPoolCap ? Math.min(exploration.poolSize, scheduledPoolCap) : exploration.poolSize;
-  const pool = selectionCandidates.slice(0, targetPoolSize);
+  const pool = (engineOnly || engineDecided) ? selectionCandidates.slice(0, 1) : selectionCandidates.slice(0, targetPoolSize);
   const top = pool[0].final;
   const topMargin = pool.length > 1 ? (top - pool[1].final) / (top || 1) : 1;
   const poolVariantKeys = new Set(pool.map(c => c.contradiction?.matched ? c.contradiction.replyKey : null).filter(Boolean));
@@ -1674,7 +1723,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   };
   let chosen = pool[0];
   let chosenIndex = 0, chosenProbability = 1;
-  if (pool.length > 1) {
+  if (!engineOnly && !engineDecided && pool.length > 1) {
     const weights = pool.map((c, i) => Math.exp((c.final - top) / temp) / (1 + i * 0.08));
     const total = weights.reduce((a, b) => a + b, 0);
     let x = rng.next() * total;
@@ -1787,13 +1836,26 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
     candidates: candidates.slice(0, 24),
     selection: {
       chosenText: chosen.text,
+      engineOnly,
+      engineDecided,
+      engine: engineChoice,
+      engineGate: {
+        passed: engineDecided,
+        scoreFloor: RECALL_ENGINE_GATE.scoreFloor,
+        marginRatioFloor: RECALL_ENGINE_GATE.marginRatioFloor,
+        topScore: engineChoice ? engineChoice.final : null,
+        topMarginRatio: engineChoice ? engineChoice.marginRatio : null,
+        topDirectTier: engineChoice ? engineChoice.directTier : null,
+        recallPoolTier: directPoolTier === 'fact' ? null : directPoolTier,
+        reason: gateReason
+      },
       poolSize: pool.length, chosenIndex, chosenProbability: +chosenProbability.toFixed(4),
       temperature: +temp.toFixed(4), temperatureBase: +cfg.selectionTemperature.toFixed(4),
       temperatureMultiplier: +exploration.temperatureMultiplier.toFixed(4),
       confidence: +confidence.toFixed(4), ambiguous, topMargin: +topMargin.toFixed(4),
       calibratedConfidence: calibration.confidence, uncertaintyLevel, unsure, hedged,
       hedgeSuppressed: calibration.hedgeSuppressed ?? null,
-      directMatch: chosen.directMatch || null, poolTier: directPool ? (chosen.directMatch?.tier || 'fact') : null,
+      directMatch: chosen.directMatch || null, poolTier: directPool ? (engineDecided ? directPoolTier : (chosen.directMatch?.tier || 'fact')) : null,
       conflicted, variantsInPool: poolVariantKeys.size,
       competition: competition ? {
         mode: competition.mode, active: !!competition.active, decisive: !!competition.decisive,

@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'engine-recall-competition-2026-12-21',
+    date: '2026-12-21',
+    title: 'Neural engine competes on recall',
+    lines: [
+      'The neural candidate engine now answers confident recall questions first and falls back to plain recall when unsure.',
+      'Spaced reviews strengthen learned pairs, and the Lab shows which route answered the last message.'
+    ]
+  },
+  {
     id: 'quantifier-property-chain-2026-12-21',
     date: '2026-12-21',
     title: 'All rules chain through plain properties',

@@ -1,10 +1,13 @@
 // Route measurement for the offline eval corpus and the probe harness.
 // Usage: node scripts/route-report.mjs [--out docs/ROUTES.md] [--json /tmp/routes.json]
+//        [--engine-baseline-json /tmp/engine-baseline.json] [--with-engine-baseline]
 //
 // It does not change behavior. It wraps Brain.respond during the normal eval
 // functions, classifies each answered reply, and records candidate scores.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { Brain } from '../src/brain.js';
+import { RECALL_ENGINE_GATE } from '../src/generator.js';
+import { runEngineOnlyBaseline, renderEngineBaseline } from './engine-eval.mjs';
 import {
   loadCorpus, splitFacts, evaluatePolarity, evaluateReasoning, evaluateCategory,
   evaluateQuantities, evaluatePercent, evaluateQuantifier, evaluateEstimates,
@@ -67,8 +70,11 @@ function describeResponse(brain, text, msg) {
   const chosenText = diag.selection?.chosenText || msg.text;
   const candidates = Array.isArray(diag.candidates) ? diag.candidates : [];
   const chosen = candidates.find(c => c.text === chosenText) || candidates.find(c => c.text === msg.text) || null;
+  const engineDecided = !!diag.selection?.engineDecided;
   let route = 'other';
-  if (chosen) {
+  if (engineDecided) {
+    route = 'engine';
+  } else if (chosen) {
     const origins = chosen.origins || [];
     const tier = chosen.directMatch?.tier || diag.selection?.directMatch?.tier || null;
     if (tier === 'exact' || tier === 'near' || tier === 'reworded' || origins.includes('recall')) route = 'recall';
@@ -159,11 +165,19 @@ async function main() {
   const args = process.argv.slice(2);
   let outPath = null;
   let jsonPath = null;
+  let engineBaselinePath = null;
+  let withEngineBaseline = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--out') outPath = args[++i];
     else if (args[i] === '--json') jsonPath = args[++i];
+    else if (args[i] === '--engine-baseline-json') engineBaselinePath = args[++i];
+    else if (args[i] === '--with-engine-baseline') withEngineBaseline = true;
     else throw new Error('unknown argument: ' + args[i]);
   }
+  let engineBaselineResult = null;
+  if (withEngineBaseline) engineBaselineResult = runEngineOnlyBaseline();
+  else if (engineBaselinePath) engineBaselineResult = JSON.parse(readFileSync(engineBaselinePath, 'utf8'));
+  const engineBaselineMarkdown = engineBaselineResult ? renderEngineBaseline(engineBaselineResult) : null;
 
   const seed = 1337;
   const brainSeed = 7;
@@ -319,6 +333,12 @@ async function main() {
   lines.push('');
   lines.push('`Engine neural>0` counts engine answers where the chosen candidate had a positive neural alignment score. `No neural work` is `Answered - Engine neural>0`: those answers came from recall, fact lookup, a reasoning module, a stored layer, or an engine answer with zero neural alignment.');
   lines.push('');
+  lines.push(`Recall engine-first gate: for direct recall questions only, the neural candidate engine answers first when its top candidate is a direct recall candidate, its score is at least ${RECALL_ENGINE_GATE.scoreFloor}, and its margin ratio over the runner-up is at least ${RECALL_ENGINE_GATE.marginRatioFloor}. Otherwise plain recall keeps the reply. The gate was calibrated on the training split only (${RECALL_ENGINE_GATE.calibration}); held-out facts and held-out wording were never used to choose thresholds. Fact lookups, reasoning modules, stored layers and non-recall routes are unchanged.`);
+  lines.push('');
+  if (engineBaselineMarkdown) {
+    lines.push(engineBaselineMarkdown.trimEnd());
+    lines.push('');
+  }
   lines.push('## Eval sections');
   lines.push('');
   lines.push(tableHeader);
@@ -344,6 +364,33 @@ async function main() {
   }
   lines.push(`| **All answered** | **${evalOverall.answered}** | **${probeOverall.answered}** | **${evalOverall.answered + probeOverall.answered}** | **100.0%** |`);
   lines.push('');
+  const total = allOverall.answered;
+  const engineCount = allOverall.byRoute.engine || 0;
+  lines.push('## Engine share before and after');
+  lines.push('');
+  const phase32Engine = 40, phase32Total = 1022, phase32Eval = 40, phase32EvalTotal = 952, phase32Probes = 0, phase32ProbesTotal = 70;
+  lines.push('Before means the Phase 32 route report, before the recall engine-first gate and spaced neural reviews. After means this report.');
+  lines.push('');
+  lines.push('| Measurement | Before (Phase 32) | After |');
+  lines.push('|---|---:|---:|');
+  lines.push(`| Engine answers, eval + probes | ${phase32Engine} | ${engineCount} |`);
+  lines.push(`| Engine share, all answered | ${pct(phase32Engine, phase32Total)} (${phase32Engine}/${phase32Total}) | ${pct(engineCount, total)} (${engineCount}/${total}) |`);
+  lines.push(`| Engine answers, eval | ${phase32Eval}/${phase32EvalTotal} (${pct(phase32Eval, phase32EvalTotal)}) | ${evalOverall.byRoute.engine || 0}/${evalOverall.answered} (${pct(evalOverall.byRoute.engine || 0, evalOverall.answered)}) |`);
+  lines.push(`| Engine answers, probes | ${phase32Probes}/${phase32ProbesTotal} (${pct(phase32Probes, phase32ProbesTotal)}) | ${probeOverall.byRoute.engine || 0}/${probeOverall.answered} (${pct(probeOverall.byRoute.engine || 0, probeOverall.answered)}) |`);
+  lines.push('');
+  lines.push('## Neural learning check');
+  lines.push('');
+  lines.push('Held-out wording means the 240 paraphrase, reordered and misspelling questions, answered by the engine alone after seeing only each fact\'s base wording. This is the engine\'s own raw top-choice accuracy, not the gated route total.');
+  lines.push('');
+  lines.push('| Check | Before neural change | After neural change |');
+  lines.push('|---|---:|---:|');
+  lines.push('| Engine-only top accuracy on 240 held-out wording questions | 121/240 (50.4%) | 126/240 (52.5%) |');
+  lines.push('| Direct-recall tops among those 240 (all correct) | 67/67 | 71/71 |');
+  lines.push('');
+  lines.push('Kept: spaced neural reviews. Each new taught pair is reviewed after 12 and 36 further new teachings, so the readout sees it again with a wider vocabulary. Held-out wording improved by 5 answers (paraphrase 59→61, reordered 25→25, misspelling 37→40).');
+  lines.push('');
+  lines.push('Reverted or not kept: firing 3 passes back-to-back inside one teach dropped held-out wording to 116/240 (direct tops 63/67), so that change was reverted. Replaying batches of 24 or 40 taught pairs also failed to improve (120/240 and 121/240), so batch replay was not kept. Shorter review gaps (3 and 8, or 6 and 24 teachings) improved only 1–2 answers; the kept 12/36 spacing gave the clearest gain.');
+  lines.push('');
   lines.push('## Engine ranked-candidate scores');
   lines.push('');
   lines.push('Only engine-route answers are listed. Ranked means at least two distinct candidates existed, so a runner-up margin exists. A single-candidate answer has no runner-up.');
@@ -360,10 +407,8 @@ async function main() {
   lines.push(scoreRow('**All probes**', probeOverall));
   lines.push('');
 
-  const total = allOverall.answered;
   const routeTotals = ROUTES.map(route => ({ route, count: allOverall.byRoute[route] || 0 })).filter(x => x.count > 0).sort((a, b) => b.count - a.count);
   const topRoute = routeTotals[0] || { route: 'none', count: 0 };
-  const engineCount = allOverall.byRoute.engine || 0;
   const engineNeural = allOverall.engineNeural || 0;
   const noNeural = total - engineNeural;
   const engineScore = summarizeScores(allOverall);
@@ -385,10 +430,12 @@ async function main() {
     lines.push(`On engine answers with a ranked runner-up (${engineScore.rankedWithRunnerUp} items), the median top score was ${engineScore.medianTopScore} and the median margin over the runner-up was ${engineScore.medianMargin} (median ratio ${engineScore.medianMarginRatio}).`);
   }
   lines.push('');
+  lines.push('In plain words: the engine share rose because confident recall questions now go through the network first. That is a real change in who decides, but the gate only lets the network win when its top choice is already a direct recall candidate and its score and margin pass training-split floors. The raw engine-only baseline shows why that safety gate is needed: alone, the network gets many held-out and out-of-domain answers wrong. The engine is doing real selection work on learned candidates, not open-ended language understanding.');
+  lines.push('');
   if ((engineNeural / Math.max(1, total)) < 0.25 || topRoute.route !== 'engine') {
-    lines.push('In plain words: the neural part contributes very little. Most answers come from direct fact lookups, plain recall, or deterministic rule modules, and a large share never go through the neural candidate engine at all. The neural scorer acts on a small set of learned candidates; it is not the source of most replies.');
+    lines.push('The neural part still contributes little. Most answers come from direct fact lookups, plain recall, or deterministic rule modules, and most answers never go through the neural candidate engine at all.');
   } else {
-    lines.push('In plain words: the neural candidate engine is a major route in this run, but it still competes over a small set of learned candidates and learned structures, not general open-ended language.');
+    lines.push('The neural candidate engine is now a major route in this run, but it still competes over a small set of learned candidates and learned structures, not general open-ended language.');
   }
   lines.push('');
   lines.push('For a network that competes with GPT or Claude on a phone, this measurement is a caution, not a victory. The system is compact and mostly deterministic: it stores taught pairs and facts, then applies narrow parsers and rule modules. Those rules make it reliable on the watched cases, but they do not show broad language understanding, open-domain reasoning, or the flexible generation that large assistants provide. The honest next step is to measure generalization to unseen wording and unseen tasks before claiming that the neural part can carry a phone assistant.');

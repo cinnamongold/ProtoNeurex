@@ -901,6 +901,11 @@ export function renderWeaknessReport(result, { seed = 20261221 } = {}) {
     lines.push('No probe failure remains in this harness. That means all watched cases pass; it does not prove the system handles every question. See `docs/ROUTES.md` for where answers come from.');
     lines.push('');
   }
+  lines.push('## Neural engine alone (phase 33 baseline)');
+  lines.push('');
+  lines.push('With the candidate engine as the only decider, it answered 242/252 exact-taught questions (10 wrong) and 121/240 held-out wording questions (119 wrong), and only 6/108 held-out facts. Across 83 engine-decided probe rows, it got 11 right, abstained 9 times and was wrong 63 times.');
+  lines.push('Raw engine top-choice guessing is therefore not safe enough to replace direct recall or fact lookup. The recall-only gate lets the engine answer first only when its top candidate is a direct recall candidate, score >= 7.9 and margin ratio >= 0.24 (calibrated on the training split only, never held-out). Spaced neural reviews (after 12 and 36 further teachings) improved engine-only held-out wording from 121/240 to 126/240.');
+  lines.push('');
   lines.push('## Ranked failures');
   lines.push('');
   lines.push('| Rank | Kind | Cause | Probes broken | Severity | Fixable now? |');

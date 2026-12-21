@@ -814,6 +814,10 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
     if (Array.isArray(copy.guidanceKeys)) copy.guidanceKeys = [];
     if (copy.selection) {
       copy.selection = { ...copy.selection, chosenText: copy.selection.chosenText ? { redacted: true } : null, pool: (copy.selection.pool || []).map(p => ({ final: p.final })) };
+      if (copy.selection.engine) {
+        const { text, runnerUpText, ...engineSafe } = copy.selection.engine;
+        copy.selection.engine = engineSafe;
+      }
       if (copy.selection.competition) {
         const comp = copy.selection.competition;
         copy.selection.competition = {
@@ -987,6 +991,35 @@ export function buildDiagnosticsReport({ stats, lastDiagnostics, settings, chat 
   };
   if (includeChat) report.chat = chat.map(m => ({ role: m.role, kind: m.kind, text: m.text, at: m.at }));
   return report;
+}
+
+// Plain name of the part that produced a reply, for the one-line Lab readout.
+export function lastAnswerRoute(msg, diag) {
+  if (!msg) return '—';
+  if (msg.kind === 'teaching' || msg.kind === 'tool') return 'teaching';
+  const replyKind = String(msg.replyKind || '');
+  const refused = !!msg.refused || msg.replyKindCanonical === 'conflicts' || msg.replyKindCanonical === 'refused' || /conflict|refus/i.test(replyKind);
+  if (refused) return 'refusal';
+  const abstained = !!msg.abstained || msg.replyKindCanonical === 'does-not-know' || replyKind === 'unsupported-question' || (msg.kind === 'status' && !msg.tenseOnly && !msg.layerUsed);
+  if (abstained) return 'abstain';
+  for (const [name, field] of [['comparison', 'comparisonInference'], ['category', 'categoryInference'], ['quantity', 'quantityInference'], ['percent', 'percentInference'], ['quantifier', 'quantifierInference'], ['estimate', 'estimateInference']]) {
+    if (msg[field] && msg[field].inferred === true) return name;
+  }
+  if (msg.tenseOnly) return 'fact';
+  if (msg.layerUsed) return 'layer';
+  if (diag?.selection?.engineDecided || diag?.selection?.engineOnly || diag?.engineOnly) return 'engine';
+  const chosenText = diag?.selection?.chosenText || msg.text;
+  const candidates = Array.isArray(diag?.candidates) ? diag.candidates : [];
+  const chosen = candidates.find(c => c.text === chosenText) || candidates.find(c => c.text === msg.text) || null;
+  if (chosen) {
+    const origins = chosen.origins || [];
+    const tier = chosen.directMatch?.tier || diag.selection?.directMatch?.tier || null;
+    if (tier === 'exact' || tier === 'near' || tier === 'reworded' || origins.includes('recall')) return 'recall';
+    if (origins.includes('fact') || chosen.factMatch || tier === 'fact') return 'fact';
+    return 'engine';
+  }
+  if (diag?.factMatches?.length) return 'fact';
+  return 'other';
 }
 
 export { parseGuidance };

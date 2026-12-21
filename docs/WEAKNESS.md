@@ -19,6 +19,11 @@ Each probe teaches generated facts to a fresh or reloaded brain, computes what a
 
 No probe failure remains in this harness. That means all watched cases pass; it does not prove the system handles every question. See `docs/ROUTES.md` for where answers come from.
 
+## Neural engine alone (phase 33 baseline)
+
+With the candidate engine as the only decider, it answered 242/252 exact-taught questions (10 wrong) and 121/240 held-out wording questions (119 wrong), and only 6/108 held-out facts. Across 83 engine-decided probe rows, it got 11 right, abstained 9 times and was wrong 63 times.
+Raw engine top-choice guessing is therefore not safe enough to replace direct recall or fact lookup. The recall-only gate lets the engine answer first only when its top candidate is a direct recall candidate, score >= 7.9 and margin ratio >= 0.24 (calibrated on the training split only, never held-out). Spaced neural reviews (after 12 and 36 further teachings) improved engine-only held-out wording from 121/240 to 126/240.
+
 ## Ranked failures
 
 | Rank | Kind | Cause | Probes broken | Severity | Fixable now? |

@@ -157,6 +157,8 @@ export function evaluateArithmetic(raw) {
 
 const EQUIV_RE = /^([\p{L}][\p{L}'-]{0,36})\s*=\s*([\p{L}][\p{L}'-]{0,36})$/u;
 
+const NEURAL_REVIEW_DELAYS = [12, 36];
+
 export class Brain {
   constructor({ seed = 1337, cap = 512 } = {}) {
     this.seed = seed >>> 0;
@@ -171,6 +173,8 @@ export class Brain {
     this.seq = 1;
     this.lastDiagnostics = null;
     this.lastNeuralFeedback = null;
+    this._neuralTeachCount = 0;
+    this._neuralReviewQueue = [];
     this.factEntries = [];
     // Unfamiliar terms seen in conversation: contextual observations only,
     // never definitions. Bounded; oldest least-seen entries are evicted.
@@ -2398,7 +2402,10 @@ export class Brain {
   }
 
   // Send confirmed learning back into the spiking network and readout.
-  _feedback(input, reply, { reward = 0.8 } = {}) {
+  // Repeated exposure (passes > 1) repeats the same prompt/reply association
+  // with fresh negative samples so the readout keeps strengthening it instead
+  // of stopping after one pass.
+  _feedback(input, reply, { reward = 0.8, passes = 1 } = {}) {
     const mode = this.settings.neuralMode;
     if (mode === 'off') return { mode, skipped: true };
     const promptIds = this._tokenIds(input);
@@ -2413,7 +2420,48 @@ export class Brain {
     const negativeIds = this.tokenizer.tokens
       .filter(t => t.kind !== 'special' && t.text.trim() && Number.isInteger(t.id))
       .map(t => t.id).slice(0, 2048);
-    return { mode, trained: true, ...this.neural.learnSequence(promptIds, replyIds, { rewardValue: reward, negativeIds }) };
+    const totalPasses = Number.isFinite(passes) ? Math.max(1, Math.min(8, Math.floor(passes))) : 1;
+    const merged = {
+      stimulated: 0, neurons: this.neural.n, spikes: 0, dopamine: 0,
+      synapseDelta: 0, readoutDelta: 0, readoutTokens: [], readoutError: 0,
+      association: { positives: 0, negatives: 0, tokens: 0 }
+    };
+    const trained = new Set();
+    for (let pass = 0; pass < totalPasses; pass++) {
+      const report = this.neural.learnSequence(promptIds, replyIds, { rewardValue: reward, negativeIds });
+      merged.stimulated += report.stimulated;
+      merged.spikes = report.spikes;
+      merged.dopamine = report.dopamine;
+      merged.synapseDelta += report.synapseDelta;
+      merged.readoutDelta += report.readoutDelta;
+      merged.readoutError += report.readoutError;
+      for (const id of report.readoutTokens || []) trained.add(id);
+      merged.association.positives = Math.max(merged.association.positives, report.association?.positives ?? 0);
+      merged.association.negatives += report.association?.negatives ?? 0;
+    }
+    merged.readoutTokens = [...trained];
+    merged.association.tokens = trained.size;
+    return { mode, trained: true, passes: totalPasses, ...merged };
+  }
+
+  // Spaced repeated exposure: each newly taught pair is reviewed after 12 and
+  // 36 further new teachings. This revisits associations later (when more
+  // vocabulary is known) instead of repeating them back-to-back.
+  _queueSpacedNeuralReviews(input, reply, reward) {
+    this._neuralTeachCount = (this._neuralTeachCount || 0) + 1;
+    const count = this._neuralTeachCount;
+    const queue = this._neuralReviewQueue || (this._neuralReviewQueue = []);
+    for (const delay of NEURAL_REVIEW_DELAYS) queue.push({ input, reply, reward, due: count + delay });
+    const due = [];
+    const pending = [];
+    for (const item of queue) (item.due <= count ? due : pending).push(item);
+    this._neuralReviewQueue = pending;
+    const reports = [];
+    for (const item of due) {
+      const report = this._feedback(item.input, item.reply, { reward: item.reward });
+      reports.push({ due: item.due, trained: !!report.trained });
+    }
+    return reports;
   }
 
   // Find a stored fact about the same subject, relation and value with the
@@ -2620,6 +2668,10 @@ export class Brain {
     if (!res.deduped) {
       const neuralReward = chemistryOn ? chemistryNeuralReward(this.chemistryState, 0.8) : 0.8;
       this.lastNeuralFeedback = this._feedback(input, res.record.reply, { reward: neuralReward });
+      if (this.lastNeuralFeedback?.trained) {
+        const reviews = this._queueSpacedNeuralReviews(input, res.record.reply, neuralReward);
+        if (reviews.length) this.lastNeuralFeedback.spacedReviews = reviews.length;
+      }
     }
     this._resolveCalibrationTeach({ inputKey: this._calibrationKey(input), replySig: signature(res.record.reply), now });
     const strategy = this._confirmStrategyFromTeach({ input, replyText: res.record.reply, now });
@@ -3189,6 +3241,58 @@ export class Brain {
     const msg = this._respondDispatch(text, { seed, now, cancelInference });
     if (layered && msg) this._applyLayerReply(raw, msg, { now, moment });
     return msg;
+  }
+
+  // Diagnostic baseline: answer from the candidate engine alone. It skips
+  // reasoning modules, fact lookup, stored layers and direct recall forcing.
+  // The top-scored candidate is the only decider; no other shortcut answers.
+  respondEngineOnly(text, { seed = null, now = this._now() } = {}) {
+    const raw = String(text ?? '').trim();
+    if (!raw) return null;
+    const useSeed = Number.isFinite(seed) ? (seed >>> 0) : freshSeed();
+    const priorUsers = [];
+    for (let i = this.chat.length - 1; i >= 0 && priorUsers.length < 2; i--) {
+      if (this.chat[i]?.role === 'user') priorUsers.push(this.chat[i].text);
+    }
+    const priorUser = priorUsers[0] || '';
+    const prevPrevUser = priorUsers[1] || '';
+    this._pushChat({ id: this._id(), role: 'user', text: raw, at: now });
+    const result = buildCandidates({
+      language: this.language, tokenizer: this.tokenizer, neural: this.neural,
+      inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser,
+      seed: useSeed, recentOutputs: this.recentOutputs,
+      neuralMode: this.settings.neuralMode,
+      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, factMatches: [], engineOnly: true }
+    });
+    const mapCandidate = c => ({
+      text: c.text, kind: c.kind, origins: c.origins, base: +c.base.toFixed(4),
+      directMatch: c.directMatch || null, factMatch: false,
+      neural: +c.neuralAlignment.toFixed(4), final: +c.final.toFixed(6),
+      verbatim: !!c.verbatim, experiences: c.experienceIds
+    });
+    this.lastDiagnostics = {
+      turn: this.seq, seed: useSeed, status: result.status,
+      candidates: (result.candidates || []).map(mapCandidate),
+      facts: this.factSummary(), factMatches: [],
+      retrieval: result.retrieval || null,
+      selection: result.selection || null,
+      neural: result.neural || { mode: this.settings.neuralMode },
+      engineOnly: true
+    };
+    if (result.status !== 'ok' || !result.chosen) {
+      return this._reply({
+        kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now,
+        replyKind: 'unsupported-question', abstained: true, engineOnly: true,
+        systemNotice: { kind: 'unparsed', text: SYSTEM_NOTICE_TEXT }
+      });
+    }
+    const chosen = result.chosen;
+    this._rememberOutput(chosen.text);
+    return this._reply({
+      kind: 'generated', subtype: 'engine-only', text: chosen.text, at: now,
+      replyKind: 'engine-only', seed: useSeed, provenance: chosen.experienceIds, engineOnly: true,
+      neural: { mode: this.settings.neuralMode, alignment: +chosen.neuralAlignment.toFixed(4) }
+    });
   }
 
   _respondCore(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
