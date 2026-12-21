@@ -93,7 +93,12 @@ overflow at 390x844 (`scrollWidth` 390, dialog width 374, action buttons
 40 px). Desktop preview checks at 1280x800 with cache disabled show no
 overflow, correct summary, clash listing, second confirmation and flag-off old
 blob export (3,912,216 bytes including two feature-toggle history rows).
-Screenshots are `docs/audit-screenshots/67-brain-file-*.png`.
+Live check on the deployed GitHub Pages app (gh-pages `5e8b23d`) with cache
+disabled at 1280x800 and 390x844: no page errors; Export brain wrote a readable
+43,895-byte empty-brain file; the 751.9 KB import showed the summary, Replace
+revealed only the second confirmation, and Merge added 12 items. No horizontal
+overflow (`scrollWidth` 1280 and 390). Screenshots are
+`docs/audit-screenshots/67-brain-file-*.png`.
 
 Known weaknesses: `exactState` is valid JSON but is still an app state block
 and makes up most of the bytes; rolling back continual-evaluation checkpoints

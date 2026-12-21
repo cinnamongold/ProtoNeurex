@@ -252,7 +252,11 @@ brain exports to 825,906 bytes (about 807 KB). Tests are in
 `tests/features-43-brain-file.test.mjs` (8, full suite 647/647). Full offline
 eval and engine-alone eval JSON are identical to Phase 42 ignoring
 `generatedAt`; probes are 91/91 and stress is 13/13 on the same 0.6417 to 1.0
-curve. Plain English guide: `docs/BRAIN_FILE.md`. Screenshots are
+curve. Preview checks at 1280x800 and 390x844 with cache disabled passed for
+settings, export, import summary, merge clash listing, second-confirmed replace
+and flag-off old blob, with no horizontal overflow. Live checks on the rebuilt
+GitHub Pages app at the same sizes and cache setting also passed with no page
+errors. Plain English guide: `docs/BRAIN_FILE.md`. Screenshots are
 `docs/audit-screenshots/67-brain-file-*.png`.
 
 ## Next
