@@ -228,6 +228,33 @@ search work and the first search took 201.1 ms including the 140 ms debounce
 (213.7 ms combined); a broad query took 202.5 ms. Screenshots are
 `docs/audit-screenshots/66-knowledge-*.png`.
 
+## Phase 43: readable brain file
+
+Phase 43 adds the 57th flag `readableBrainFile` (row 57 in Self-learning and
+control, default on, readout `on · readable file` or `off · old blob`).
+Settings has Export brain and Import brain buttons with readable icons next to
+the existing backup buttons. Export writes a plain indented `.pnz.json` file
+with a fixed key order (format, schema, app, appVersion, exportedAt, counts,
+then taught, fixed, facts, categories, quantities, comparisons, chains, layers,
+words, pins, conversation, and exactState last). Only `exportedAt` changes
+between exports of an unchanged brain, so exports are byte-identical. Owner
+text is stored as typed. Import validates the file, shows a summary with when
+it was made, app version, schema version, item counts and the current brain
+counts and file size, then offers Merge or Replace. Merge keeps existing
+wording on direct clashes and lists them; Replace shows one more confirmation
+before calling `replaceBrainFile` with `confirmed: true`. Every refusal leaves
+the current brain byte-identical, and a fuzz test proves mutated files never
+half-apply. `exactState` carries answer-relevant state for lossless import and
+leaves out `continualEvaluation` checkpoints and `migration` bookkeeping. A
+2 MB cap and item/text bounds apply to export, validation and restore. With the
+flag off, Export brain returns the exact old backup blob. A real 98-taught-pair
+brain exports to 825,906 bytes (about 807 KB). Tests are in
+`tests/features-43-brain-file.test.mjs` (8, full suite 647/647). Full offline
+eval and engine-alone eval JSON are identical to Phase 42 ignoring
+`generatedAt`; probes are 91/91 and stress is 13/13 on the same 0.6417 to 1.0
+curve. Plain English guide: `docs/BRAIN_FILE.md`. Screenshots are
+`docs/audit-screenshots/67-brain-file-*.png`.
+
 ## Next
 
 Features 01–40 plus the owner-extra chemistry layer are delivered, documented, committed locally

@@ -249,3 +249,20 @@ dialog.changelog-sheet{width:min(calc(100vw - 16px),560px)}
   .close-btn{padding:0 8px}
   .changelog-entry{padding:11px 12px}
 }
+
+/* Readable brain file: export and import summary, merge or replace. */
+dialog.brain-file-dialog{width:min(calc(100vw - 16px),560px);max-width:calc(100vw - 16px);overflow-x:hidden}
+.brain-file-dialog .sheet-inner{min-width:0;overflow-wrap:anywhere}
+.brain-file-counts,.brain-file-before,.brain-file-result{font-size:13px;line-height:1.5;color:#d5d4e0;margin:6px 0;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.brain-file-before,.brain-file-result{color:var(--muted)}
+.brain-file-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px;min-width:0}
+.brain-file-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:0;max-width:100%;min-height:40px;padding:8px 12px;white-space:normal;text-align:left;overflow-wrap:anywhere;flex:0 1 auto}
+.brain-file-actions button .icon{flex:none;width:16px;height:16px}
+.brain-file-actions button.danger{background:#4a2f33;border-color:#e58f8f88;color:#ffe2e2}
+.brain-file-actions button:disabled{opacity:.55}
+.brain-file-confirm{border:1px solid #e5b77f55;border-radius:14px;padding:10px 12px;margin:10px 0;min-width:0;overflow-wrap:anywhere;background:#2c2622}
+.brain-file-confirm p{margin:0 0 6px;font-size:13px;line-height:1.45;color:#ffe2bd;overflow-wrap:anywhere}
+@media(max-width:420px){
+  .brain-file-actions{gap:6px}
+  .brain-file-actions button{padding:8px 10px;font-size:12px}
+}

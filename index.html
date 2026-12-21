@@ -38,6 +38,8 @@
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 15v6"/></symbol>
     <symbol id="i-unpin" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 15v6"/><path d="M4 4l16 16"/></symbol>
     <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.2v.3"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M5 19h14"/></symbol>
   </defs>
 </svg>
 <main id="app">
@@ -183,6 +185,27 @@
   </div>
 </dialog>
 
+<dialog id="brainImportDialog" class="sheet brain-file-dialog" aria-label="Import brain file">
+  <div class="sheet-inner">
+    <div class="sheet-title"><h2>Import brain</h2><button type="button" class="close-btn" data-close="brainImportDialog" aria-label="Close import brain" title="Close import brain"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
+    <p class="muted" id="brainImportSummary" role="status">Pick a readable brain file to see its summary.</p>
+    <div id="brainImportCounts" class="brain-file-counts"></div>
+    <div id="brainImportBefore" class="brain-file-before"></div>
+    <div class="brain-file-actions">
+      <button id="brainImportMerge" type="button" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg><span class="btn-label">Merge into current brain</span></button>
+      <button id="brainImportReplace" type="button" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-reset"></use></svg><span class="btn-label">Replace current brain</span></button>
+    </div>
+    <div id="brainReplaceConfirm" class="brain-file-confirm" hidden>
+      <p>Replace throws away the current brain and keeps only the imported brain.</p>
+      <div class="brain-file-actions">
+        <button id="brainConfirmReplace" type="button" class="danger"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg><span class="btn-label">Yes, replace the brain</span></button>
+        <button id="brainReplaceCancel" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg><span class="btn-label">Cancel</span></button>
+      </div>
+    </div>
+    <div id="brainImportResult" class="brain-file-result" role="status"></div>
+  </div>
+</dialog>
+
 <dialog id="settingsDialog" class="sheet" aria-label="Settings">
   <div class="sheet-inner">
     <div class="sheet-title"><h2>Settings</h2><button type="button" class="close-btn" data-close="settingsDialog" aria-label="Close settings" title="Close settings"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
@@ -207,6 +230,9 @@
     <p class="muted" id="backupStatus" role="status"></p>
     <div class="group">
       <button id="saveNow" type="button">Save now</button>
+      <button id="exportBrainFile" type="button" aria-label="Export brain as readable file" title="Export a readable .pnz.json brain file"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-download"></use></svg><span class="btn-label">Export brain (.pnz.json)</span></button>
+      <button id="importBrainFile" type="button" aria-label="Import readable brain file" title="Pick a .pnz.json brain file, review it, then merge or replace"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-upload"></use></svg><span class="btn-label">Import brain (.pnz.json)</span></button>
+      <input id="brainFileInput" type="file" accept=".pnz.json,.json,application/json" hidden>
       <button id="exportBackup" type="button">Export backup (.pnb)</button>
       <button id="importBackup" type="button">Import backup (.pnb)</button>
       <input id="backupFile" type="file" accept=".pnb,.json,application/json" hidden>

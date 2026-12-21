@@ -5695,7 +5695,7 @@ export class Brain {
     };
   }
 
-  toBackupJSON() { return exportBackup(this.snapshot()); }
+  toBackupJSON(options) { return exportBackup(this.snapshot(), options); }
 
   // Clean export/import entry points for optional sync and other callers.
   // They reuse the existing snapshot and fromSave validation/migration path.

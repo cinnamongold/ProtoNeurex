@@ -551,10 +551,12 @@ export function shouldReplace(existing, incoming) {
   return { allow: true, reason: i > e ? 'richer' : 'equal', existingScore: e, incomingScore: i };
 }
 
-export function exportBackup(save) {
+export function exportBackup(save, options = {}) {
   const check = validateSave(save);
   if (!check.ok) throw new Error('Cannot export invalid save: ' + check.error);
-  return JSON.stringify({ ...save, savedAt: new Date().toISOString() }, null, 1);
+  const rawNow = options && options.now !== undefined ? options.now : new Date().toISOString();
+  const savedAt = rawNow instanceof Date ? rawNow.toISOString() : String(rawNow);
+  return JSON.stringify({ ...save, savedAt }, null, 1);
 }
 
 // Parse + migrate + validate. Throws on corrupt data; callers keep old state.

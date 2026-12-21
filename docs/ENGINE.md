@@ -1,6 +1,6 @@
 # Engine experiment log
 
-This file records Phase 42 and earlier engine phases. Newest attempts are
+This file records Phase 43 and earlier engine phases. Newest attempts are
 first. Every measurement is engine-alone (the candidate engine is the only
 decider; no fact lookup, reasoning modules, stored layers or direct recall
 forcing) unless it says full system. Reproduce with
@@ -8,6 +8,99 @@ forcing) unless it says full system. Reproduce with
 recall calibration is `--calibrate`, the abstention calibration is
 `--calibrate-abstention`, route counts are `node scripts/route-report.mjs`,
 and route flips are `node scripts/route-flip-audit.mjs`.
+
+## Phase 43 result (kept): readable brain file, merge and replace
+
+Date: 2026-12-21.
+
+What changed:
+
+- Readable export (`src/brainfile.js`): `exportBrainFile` writes a plain
+  indented `.pnz.json` file with fixed top-level key order: `format`,
+  `schema`, `app`, `appVersion`, `exportedAt`, `counts`, then `taught`,
+  `fixed`, `facts`, `categories`, `quantities`, `comparisons`, `chains`,
+  `layers`, `words`, `pins`, `conversation` and `exactState` last. Keys inside
+  `exactState` are sorted. Owner text is stored as typed. Two exports of an
+  unchanged brain with the same `now` are byte-identical; changing only the
+  export time changes only the `exportedAt` line. The old `.pnb` path stays
+  available and the `readableBrainFile` flag (row 57, default on) off returns
+  the exact `exportBackup` blob.
+- Lossless state: `exactState` holds the answer-relevant canonical snapshot
+  with `continualEvaluation` checkpoints and `migration` bookkeeping removed.
+  Language caches, fact tables, chains, knowledge search items and readouts
+  rebuild on import through `Brain.fromSave`. Importing a readable file
+  restores identical answers, eval output, pins and history. The export cap is
+  2 MB (`BRAIN_FILE_BOUNDS.maxFileBytes`) with shared list and text bounds.
+- Import, merge and replace: `parseBrainFile` validates byte size before
+  `JSON.parse`, then checks format, schema, top-level keys, counts, every list
+  item, pins, the core state shape, `validateSave` and that the readable lists
+  match the state rebuilt from `exactState`. Refusals leave the current brain
+  byte-identical. `mergeBrainFile` adds non-clashing taught pairs and fixed
+  replies with new ids, layers, chat turns and remapped pins, keeps existing
+  wording on a direct clash and lists each clash, and skips duplicates.
+  `replaceBrainFile` refuses without `confirmed: true` and returns a new brain.
+- UI and docs: Settings has Export brain and Import brain buttons with download
+  and upload icons next to the existing backup buttons. The import dialog
+  shows file size, exported time, app version, schema version, counts by kind
+  and the current brain counts and size before any change; Merge and Replace
+  show before and after counts and size. Replace reveals a second confirmation.
+  The dialog wraps at 390 px, all buttons are at least 40 px, and the footer
+  target stays inside the viewport. Changelog and `docs/BRAIN_FILE.md` explain
+  the format with a short example.
+
+Measured size on a real brain: the phone speed state (98 taught pairs, 78
+facts, 6 categories, 8 quantities, 20 comparisons, 25 chains, 98 layers and
+202 words, state 1,976,251 bytes) exports to **825,906 bytes** (806.5 KB),
+under the 2 MB cap. The old pretty backup blob for that state is 3,911,600
+bytes. `exactState` is 535,941 bytes of the readable file and the readable
+sections are the rest.
+
+Tests added in `tests/features-43-brain-file.test.mjs` (8, all fail before the
+change):
+
+- `phase 43 export then import gives the same answers, eval output, pins and history`
+- `phase 43 two exports of an unchanged brain are byte-identical and only export time can differ`
+- `phase 43 readable file parses as JSON and shows owner text and every learned kind`
+- `phase 43 merge adds new items, keeps existing wording on a clash and lists the clash`
+- `phase 43 replace needs the second confirmation and does not run without it`
+- `phase 43 refused imports leave the brain byte-identical and explain what is wrong`
+- `phase 43 fuzz: mutated files never leave a half-applied brain`
+- `phase 43 feature flag, icons, import dialog and old blob fallback are wired`
+
+The fuzz test runs 140 mutated files, refuses most of them with plain messages,
+merges and replaces the few valid mutations, and checks after every step that
+the current brain snapshot is byte-identical.
+
+Verification: full suite **647/647** (639 existing plus 8 new). Full offline
+eval JSON is identical to the Phase 42 baseline ignoring `generatedAt`; every
+count and every correct/wrong answer is unchanged. Engine-alone eval JSON is
+identical to the Phase 42 baseline ignoring `generatedAt`. Probes are **91/91**
+with JSON identical to Phase 42. Stress curve is **0.6417 to 1.0** with
+**13/13** break scenarios, identical to Phase 42. Phone answer profile
+(`scripts/phone-speed.mjs`, loaded phone state, 8 runs alternating Phase 42
+archive and work tree): median **242.18 ms** before and **232.03 ms** after
+(within noise; answers unchanged).
+
+Browser phone dialog profile at 390x844 with real 4x CPU throttle and cache
+disabled on the phone state (four runs each for export and import): Export
+brain click median **323.9 ms** (range 314.2-377.6 ms, file 825,906 bytes);
+Import brain summary median **1498 ms** (range 1492-1622 ms, 751.9 KB import
+file parsed and validated); refused malformed file **1080 ms**; Merge click to
+result **2320.7 ms**; Replace first click to confirmation **1070.5 ms**; final
+confirmed Replace **1622.7 ms**. These timings include Playwright click round
+trips and wait polling, so they overstate pure handler time. No horizontal
+overflow at 390x844 (`scrollWidth` 390, dialog width 374, action buttons
+40 px). Desktop preview checks at 1280x800 with cache disabled show no
+overflow, correct summary, clash listing, second confirmation and flag-off old
+blob export (3,912,216 bytes including two feature-toggle history rows).
+Screenshots are `docs/audit-screenshots/67-brain-file-*.png`.
+
+Known weaknesses: `exactState` is valid JSON but is still an app state block
+and makes up most of the bytes; rolling back continual-evaluation checkpoints
+is not carried across a readable file import; merge keeps the current brain's
+neural weights, settings and derived caches while adding incoming records and
+layers, so weights are not averaged; clash detection normalizes case and
+whitespace only; files over 2 MB are refused; owner text is not encrypted.
 
 ## Phase 42 result (kept): learned knowledge search and bounded pins
 

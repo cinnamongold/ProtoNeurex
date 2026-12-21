@@ -10,6 +10,7 @@ import { historyEntryText } from './history.js';
 import { KNOWLEDGE_BOUNDS } from './knowledge.js';
 import { CHANGELOG, formatChangelogDate, isChangelogUnread, readSeenChangelogId, markChangelogSeen } from './changelog.js';
 import { iconMarkup } from './icons.js';
+import { exportBrainFile, parseBrainFile, mergeBrainFile, replaceBrainFile, brainFileItemCounts } from './brainfile.js';
 
 const $ = id => document.getElementById(id);
 
@@ -26,6 +27,8 @@ function makeBackend() {
 
 let storage = new BrainStorage(makeBackend());
 let brain = new Brain();
+let pendingBrainFile = null;
+let pendingBrainFileName = '';
 let selectedCell = 0;
 let zoom = 1, panX = 0, panY = 0, dragState = null, mapOpen = false;
 let fixTargetId = null;
@@ -1201,6 +1204,174 @@ $('backupFile').addEventListener('change', async ev => {
     $('backupStatus').textContent = capDiagnosticText('Import failed; current brain unchanged. ' + err.message);
   }
 });
+// ---------- Readable brain file export and import -------------------------------
+const BRAIN_COUNT_ROWS = [
+  ['taughtPairs', 'taught pairs'], ['fixedReplies', 'fixed replies'], ['facts', 'facts'],
+  ['categories', 'categories'], ['quantities', 'quantities'], ['comparisons', 'comparisons'],
+  ['chains', 'chains'], ['layers', 'layers'], ['words', 'words'], ['pins', 'pins'],
+  ['conversationTurns', 'conversation turns']
+];
+
+function fileSizeText(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+function brainCountsText(counts) {
+  return BRAIN_COUNT_ROWS.map(([key, label]) => label + ' ' + (Number(counts?.[key]) || 0)).join(', ');
+}
+
+function brainCountsTotal(counts) {
+  return BRAIN_COUNT_ROWS.reduce((sum, [key]) => sum + (Number(counts?.[key]) || 0), 0);
+}
+
+function brainFileSize(brainToMeasure) {
+  try { return new TextEncoder().encode(exportBrainFile(brainToMeasure, { now: new Date().toISOString() })).length; }
+  catch { return 0; }
+}
+
+function currentBrainFileLine(prefix) {
+  const counts = brainFileItemCounts(brain).counts;
+  const readable = brain.settings.features.readableBrainFile !== false;
+  const kind = readable ? 'readable file' : 'old blob';
+  return prefix + ': ' + brainCountsTotal(counts) + ' items, ' + kind + ' ' + fileSizeText(brainFileSize(brain)) + ' (' + brainCountsText(counts) + ') \u00b7 stored total ' + brainCountsTotal(counts) + ' across kinds';
+}
+
+function clashSummaryText(clashes) {
+  if (!Array.isArray(clashes) || !clashes.length) return '';
+  const lines = ['Clashes (your existing wording was kept): ' + clashes.length];
+  clashes.slice(0, 12).forEach((c, i) => {
+    lines.push((i + 1) + '. ' + c.kind + ' "' + c.input + '": kept "' + c.kept + '", skipped "' + c.skipped + '"');
+  });
+  if (clashes.length > 12) lines.push('...and ' + (clashes.length - 12) + ' more clashes.');
+  return '\n' + lines.join('\n');
+}
+
+function adoptBrainFileBrain(nextBrain, notice) {
+  brain = nextBrain;
+  renderChat();
+  const saved = storage.save(brain.snapshot());
+  syncSettingsControls();
+  if (featuresPanel) featuresPanel.paint();
+  updateStatus();
+  if (saved && !saved.ok && saved.reason !== 'less-developed') notify('Save failed: ' + (saved.error || saved.reason));
+  else notify(notice);
+}
+
+function setBrainImportButtons(enabled) {
+  $('brainImportMerge').disabled = !enabled;
+  $('brainImportReplace').disabled = !enabled;
+  if (!enabled) $('brainReplaceConfirm').hidden = true;
+}
+
+$('exportBrainFile').addEventListener('click', () => {
+  try {
+    const now = new Date().toISOString();
+    const readableOn = brain.settings.features.readableBrainFile !== false;
+    const text = exportBrainFile(brain, { now });
+    const bytes = new TextEncoder().encode(text).length;
+    const stamp = now.replace(/[:.]/g, '-');
+    const ext = readableOn ? '.pnz.json' : '.pnb';
+    download('protoneuronz-next-' + stamp + ext, text, 'application/json');
+    const itemCounts = brainFileItemCounts(brain);
+    const status = readableOn
+      ? 'Readable brain exported (.pnz.json, ' + fileSizeText(bytes) + ', ' + itemCounts.total + ' item counts: ' + brainCountsText(itemCounts.counts) + ').'
+      : 'Readable format is off. Old backup blob exported (.pnb, ' + fileSizeText(bytes) + ').';
+    $('backupStatus').textContent = capDiagnosticText(status);
+    notify(readableOn ? 'Brain file exported (' + fileSizeText(bytes) + ')' : 'Old backup exported');
+  } catch (err) {
+    $('backupStatus').textContent = capDiagnosticText('Export failed; current brain unchanged. ' + (err && err.message ? err.message : 'unknown error'));
+    notify('Export failed');
+  }
+});
+
+$('importBrainFile').addEventListener('click', () => $('brainFileInput').click());
+$('brainFileInput').addEventListener('change', async ev => {
+  const file = ev.target.files?.[0];
+  ev.target.value = '';
+  if (!file) return;
+  pendingBrainFile = null;
+  pendingBrainFileName = file.name || 'brain file';
+  $('brainImportCounts').textContent = '';
+  $('brainImportBefore').textContent = currentBrainFileLine('Current brain before import');
+  $('brainImportResult').textContent = '';
+  $('brainReplaceConfirm').hidden = true;
+  setBrainImportButtons(false);
+  let text;
+  try { text = await file.text(); }
+  catch (err) {
+    $('brainImportSummary').textContent = 'Import refused. The file could not be read.';
+    if (!$('brainImportDialog').open) $('brainImportDialog').showModal();
+    notify('Import refused');
+    return;
+  }
+  const parsed = parseBrainFile(text);
+  if (!$('brainImportDialog').open) $('brainImportDialog').showModal();
+  if (!parsed.ok) {
+    pendingBrainFile = null;
+    $('brainImportSummary').textContent = 'Import refused. ' + parsed.message;
+    setBrainImportButtons(false);
+    notify('Import refused');
+    return;
+  }
+  pendingBrainFile = parsed;
+  const s = parsed.summary;
+  $('brainImportSummary').textContent = 'File: ' + pendingBrainFileName + ' (' + fileSizeText(s.sizeBytes) + ') \u00b7 made ' + s.exportedAt + ' \u00b7 app ' + s.app + ' ' + s.appVersion + ' \u00b7 schema ' + s.schema + ' \u00b7 ' + s.totalItems + ' item counts';
+  $('brainImportCounts').textContent = 'In this file: ' + brainCountsText(s.counts);
+  setBrainImportButtons(true);
+});
+
+$('brainImportMerge').addEventListener('click', () => {
+  if (!pendingBrainFile || !pendingBrainFile.ok) return;
+  const merged = mergeBrainFile(brain, pendingBrainFile, { now: new Date().toISOString() });
+  if (!merged.ok) {
+    $('brainImportResult').textContent = capDiagnosticText('Merge refused. ' + merged.message);
+    notify('Merge refused');
+    return;
+  }
+  const sum = merged.summary;
+  const added = sum.addedByKind;
+  const afterLine = 'Current brain after import: ' + brainCountsTotal(sum.countsAfter) + ' items (' + brainCountsText(sum.countsAfter) + ') \u00b7 file ' + fileSizeText(sum.sizeAfter);
+  const resultText = 'Merged "' + pendingBrainFileName + '". Added ' + sum.addedTotal + ' items (taught pairs ' + added.taughtPairs + ', fixed replies ' + added.fixedReplies + ', layers ' + added.layers + ', conversation turns ' + added.conversationTurns + ', pins ' + added.pins + ')' + (sum.skippedDuplicates ? '; skipped ' + sum.skippedDuplicates + ' duplicates' : '') + (sum.skippedPins ? '; skipped ' + sum.skippedPins + ' pins' : '') + '.\nBefore: ' + brainCountsTotal(sum.countsBefore) + ' items, ' + fileSizeText(sum.sizeBefore) + '. After: ' + brainCountsTotal(sum.countsAfter) + ' items, ' + fileSizeText(sum.sizeAfter) + '.' + clashSummaryText(sum.clashes);
+  adoptBrainFileBrain(merged.brain, 'Brain file merged');
+  $('brainImportBefore').textContent = afterLine;
+  $('brainImportResult').textContent = capDiagnosticText(resultText, 8000);
+  setBrainImportButtons(false);
+});
+
+$('brainImportReplace').addEventListener('click', () => {
+  if (!pendingBrainFile || !pendingBrainFile.ok) return;
+  $('brainReplaceConfirm').hidden = false;
+  $('brainConfirmReplace').focus();
+});
+$('brainReplaceCancel').addEventListener('click', () => {
+  $('brainReplaceConfirm').hidden = true;
+  $('brainImportReplace').focus();
+});
+$('brainConfirmReplace').addEventListener('click', () => {
+  if (!pendingBrainFile || !pendingBrainFile.ok) return;
+  const replaced = replaceBrainFile(brain, pendingBrainFile, { confirmed: true, now: new Date().toISOString() });
+  if (!replaced.ok) {
+    $('brainImportResult').textContent = capDiagnosticText('Replace refused. ' + replaced.message);
+    notify('Replace refused');
+    return;
+  }
+  const sum = replaced.summary;
+  const resultText = 'Replaced the brain with "' + pendingBrainFileName + '".\nBefore: ' + brainCountsTotal(sum.countsBefore) + ' items, ' + fileSizeText(sum.sizeBefore) + '. After: ' + brainCountsTotal(sum.countsAfter) + ' items, ' + fileSizeText(sum.sizeAfter) + '.';
+  const afterLine = 'Current brain after import: ' + brainCountsTotal(sum.countsAfter) + ' items (' + brainCountsText(sum.countsAfter) + ') \u00b7 file ' + fileSizeText(sum.sizeAfter);
+  adoptBrainFileBrain(replaced.brain, 'Brain replaced');
+  $('brainImportBefore').textContent = afterLine;
+  $('brainImportResult').textContent = capDiagnosticText(resultText, 8000);
+  setBrainImportButtons(false);
+});
+$('brainImportDialog').addEventListener('close', () => {
+  pendingBrainFile = null;
+  pendingBrainFileName = '';
+  $('brainReplaceConfirm').hidden = true;
+});
+
 $('exportDiagnostics').addEventListener('click', () => {
   const report = buildDiagnosticsReport({
     stats: brain.stats(), lastDiagnostics: brain.lastDiagnostics, settings: brain.settings,

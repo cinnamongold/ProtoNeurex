@@ -59,6 +59,28 @@ filters and warnings, pin round trip and bounds, unchanged answers, lazy UI
 wiring and mixed fuzz with pins and searches; screenshots are
 `docs/audit-screenshots/66-knowledge-*.png`.
 
+Phase 43 adds the 57th runtime flag `readableBrainFile` (row 57 in Self-learning
+and control, default on, live readout `on · readable file` or `off · old blob`).
+`src/brainfile.js` exports a plain indented `.pnz.json` file with a fixed key
+order: `format`, `schema`, `app`, `appVersion`, `exportedAt`, `counts`, then
+readable lists for taught pairs, fixed replies, facts, categories, quantities,
+comparisons, chains, layers with circumstance, words, pins and conversation,
+and one `exactState` section at the end. Only `exportedAt` changes between two
+exports of an unchanged brain, so exports are byte-identical. Owner text is
+stored as typed. `exactState` keeps the answer-relevant state and leaves out
+`continualEvaluation` checkpoints and `migration` bookkeeping; answer-relevant
+language and knowledge caches rebuild on import, and answers, eval output,
+pins and history stay identical. `BRAIN_FILE_BOUNDS` caps the file at 2 MB and
+bounds every list and text field. Import validates before changing anything,
+shows a summary and before/after counts and size, then offers Merge (keeps
+existing wording on direct clashes and lists them) or Replace (needs a second
+confirmation). With the flag off, Export brain returns the exact old backup
+blob. A real 98-taught-pair brain exports to 825,906 bytes (about 807 KB).
+Plain English guide: `docs/BRAIN_FILE.md`. Tests in
+`tests/features-43-brain-file.test.mjs` (8) cover round trip, byte identity,
+readable kinds, merge and clash, replace confirmation, refusals, fuzzing and UI
+wiring; screenshots are `docs/audit-screenshots/67-brain-file-*.png`.
+
 Machine-readable numbers: `docs/features.phase15.json` (produced by
 `node scripts/features-study.mjs docs/features.phase15.json`) is the current phase 15 behavioural
 pass output; the status table ablation values below use it. Phase 15 closes fact-matching and

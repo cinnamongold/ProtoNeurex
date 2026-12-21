@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'readable-brain-file-2026-12-21',
+    date: '2026-12-21',
+    title: 'Export and import a readable brain file',
+    lines: [
+      'Settings can export a small readable .pnz.json file with taught pairs, fixed replies, facts, layers, words, pins and chat in plain text.',
+      'Import shows a summary first, then merge that keeps your wording on clashes or replace behind a second confirm. Bad files are refused.'
+    ]
+  },
+  {
     id: 'engine-knowledge-search-2026-12-21',
     date: '2026-12-21',
     title: 'Search what the brain learned and pin useful items',
