@@ -54,6 +54,8 @@ export const FEATURE_KEYS = Object.freeze([
   'layeredreplies',
   'timefacts',
   'followupquestions',
+  'whyanswers',
+  'selfcheck',
   'neurochemistry'
 ]);
 
@@ -109,6 +111,8 @@ export const FEATURE_DEFAULTS = Object.freeze({
   layeredreplies: true,
   timefacts: true,
   followupquestions: true,
+  whyanswers: true,
+  selfcheck: true,
   neurochemistry: true
 });
 

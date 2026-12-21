@@ -27,9 +27,11 @@ import {
   learnedQueryNegation, learnedTense, contentWords as signalContentWords
 } from './signals.js';
 const CHAIN_ROUTE_FEATURE = { comparison: 'transitivecomparison', category: 'categoryinference', quantity: 'quantityreasoning', percent: 'percentreasoning' };
-import { oneLine, composeLineageParts, ENGINE_LINEAGE_MAX_FACTS } from './lineage.js';
+import { oneLine, composeLineageParts, ENGINE_LINEAGE_MAX_FACTS, ENGINE_LINEAGE_BYTE_CAP } from './lineage.js';
 import { extractTemporalClauses, collectTimeFacts, timeFactsSummaryFrom, answerTimeQuestion } from './timefacts.js';
 import { resolveFollowup, followUpSummaryFrom } from './followups.js';
+import { parseWhyQuestion, buildWhyEvidence } from './why.js';
+import { runSelfCheck, collectWordingFacts } from './selfcheck.js';
 import {
   CREDIT_BOUNDS, emptyCreditState, selectiveCreditAssignments, applyCreditAssignments,
   creditAssignmentSummary as summarizeCredit
@@ -192,6 +194,12 @@ export class Brain {
     this.factEntries = [];
     this.timeFacts = { facts: [], anchors: [], anchorRank: {}, orderStatements: [], orderAmbiguous: false, statements: 0 };
     this._lastRebuildStamp = null;
+    this._wordingFactsCache = null;
+    this._wordingFactsStamp = null;
+    this._selfCheckItemId = null;
+    this.selfCheckState = { checked: 0, agreed: 0, disagreements: [] };
+    this.whyState = { explained: 0, abstained: 0 };
+    this.lastWhyAnswer = null;
     // Unfamiliar terms seen in conversation: contextual observations only,
     // never definitions. Bounded; oldest least-seen entries are evicted.
     this.unfamiliar = new Map();
@@ -3016,6 +3024,22 @@ export class Brain {
     const kind = canonicalReplyKind(msg);
     if (!kind) return msg;
     msg.replyKindCanonical = kind;
+    if (kind === 'explanation') {
+      if (msg.replyKindWording === true || msg.systemNotice?.kind === 'explanation') return msg;
+      const wording = noteKindNotice(this.conversationState, kind);
+      if (wording) {
+        const evidence = String(msg.explanation?.evidence || '').split(/\n+/)
+          .map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean).join('; ');
+        msg.text = evidence ? wording + ' ' + evidence : wording;
+        msg.replyKindWording = true;
+        delete msg.systemNotice;
+      } else {
+        msg.text = SYSTEM_NOTICE_TEXT;
+        msg.systemNotice = { kind: 'explanation', text: SYSTEM_NOTICE_TEXT };
+        msg.replyKindWording = false;
+      }
+      return msg;
+    }
     const wording = noteKindNotice(this.conversationState, kind);
     if (wording) {
       msg.text = wording;
@@ -3378,7 +3402,8 @@ export class Brain {
     return msg;
   }
 
-  respond(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
+  respond(text, { seed = null, now = this._now(), cancelInference = false, itemId = null } = {}) {
+    this._selfCheckItemId = itemId || null;
     const raw = String(text ?? '').trim();
     const layered = !!raw && !!this.settings.features.layeredreplies;
     const moment = layered ? this.layerMomentBefore(now) : null;
@@ -3417,21 +3442,29 @@ export class Brain {
       wording: f.wording || f.object || '',
       suffix: '[' + (f.time?.label || result.evidence?.time || 'time') + ']'
     }));
-    const lineageText = composeLineageParts(parts);
     const factIds = [...new Set((result.factIds || []).filter(Boolean))];
     const timeFact = {
       answered: true, kind: result.order ? 'order' : 'time',
       time: result.time || null, evidence: result.evidence || null,
       ...(result.order ? { order: result.order } : {}), factIds
     };
+    const timeCheck = this._selfCheckRoute('time', raw, { answerText: result.text, inference: null, factIds, question: null, timeFact, now });
+    if (timeCheck.checked && !timeCheck.agree) {
+      return this._selfCheckAbstain('time', raw, timeCheck.check, {
+        seed: useSeed, now, engineOnly,
+        extra: { timeFact: { answered: false, reason: 'selfcheck-disagreement', questionMode: timeFact.time?.kind || null, subject: result.evidence?.subject || null } }
+      });
+    }
+    const pathTail = timeCheck.checked ? '[paths: ' + timeCheck.check.firstPath + ' + ' + timeCheck.check.secondPath + ']' : '';
+    const lineageText = composeLineageParts(parts, ENGINE_LINEAGE_BYTE_CAP, pathTail);
     const msg = this._reply({
       kind: 'generated', subtype: result.order ? 'time-order' : 'time-fact', text: result.text, at: now,
       replyKind: result.order ? 'time-order' : 'time-fact', replyKindCanonical: 'answer',
       provenance: factIds, seed: useSeed, engineDecided: true,
       ...(engineOnly ? { engineOnly: true } : {}),
-      timeFact
+      timeFact, ...(timeCheck.checked ? { selfCheck: timeCheck.check } : {})
     });
-    if (lineageText) msg.engineLineage = { factIds, text: lineageText };
+    if (lineageText) msg.engineLineage = { factIds, text: lineageText, ...(pathTail ? { paths: pathTail } : {}) };
     if (engineOnly) this._applyConversationKind(msg);
     this.lastDiagnostics = {
       turn: this.seq, seed: useSeed, status: 'ok', statusText: msg.text,
@@ -3440,6 +3473,77 @@ export class Brain {
       selection: { engineDecided: true, engineOnly, passed: true, engine: { final: 1, marginRatio: 1 } }
     };
     return msg;
+  }
+
+  _whyReply(raw, { now = this._now(), useSeed = null, engineOnly = false } = {}) {
+    if (!this.settings.features.whyanswers) return null;
+    if (!parseWhyQuestion(raw)) return null;
+    const chat = this.chat || [];
+    let lastIdx = -1;
+    for (let i = chat.length - 1; i >= 0; i--) {
+      if (chat[i]?.role === 'user') continue;
+      if (chat[i]?.role === 'brain') { lastIdx = i; break; }
+    }
+    const last = lastIdx >= 0 ? chat[lastIdx] : null;
+    let priorPrompt = '';
+    if (lastIdx >= 0) {
+      for (let i = lastIdx - 1; i >= 0; i--) {
+        if (chat[i]?.role === 'user') { priorPrompt = chat[i].text || ''; break; }
+      }
+    }
+    const whyState = this.whyState || (this.whyState = { explained: 0, abstained: 0 });
+    const wordText = id => {
+      const fact = (this.factEntries || []).find(f => f.recordId === id);
+      if (fact?.wording) return fact.wording;
+      const rec = this.store && typeof this.store.get === 'function' ? this.store.get(id) : null;
+      return rec?.input || '';
+    };
+    const evidence = buildWhyEvidence(last, {
+      priorPrompt, facts: this.factEntries || [], wordingForId: wordText, timeFacts: this.timeFacts
+    });
+    if (evidence.status === 'abstain') {
+      whyState.abstained += 1;
+      this.lastWhyAnswer = { status: 'abstained', reason: evidence.reason, mode: null };
+      const diagReason = evidence.reason === 'no-previous-answer' ? 'unparsed-question' : evidence.reason;
+      const msg = this._reply({
+        kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question',
+        abstained: true, factQuery: null, abstentionReason: evidence.reason, seed: useSeed,
+        engineDecided: false, ...(engineOnly ? { engineOnly: true } : {}),
+        whyAnswer: { status: 'abstained', reason: evidence.reason }
+      });
+      const worded = this._applyConversationKind(msg);
+      this.lastDiagnostics = {
+        turn: this.seq, seed: useSeed, status: 'abstained', statusText: worded.text,
+        candidates: [], facts: this.factSummary(), factMatches: [], engineOnly, engineDecided: false,
+        whyAnswer: worded.whyAnswer,
+        abstention: { abstain: true, reason: diagReason, support: null, queries: [] }
+      };
+      return worded;
+    }
+    whyState.explained += 1;
+    this.lastWhyAnswer = { status: evidence.status, mode: evidence.mode || null, lines: evidence.lines.length };
+    const explanation = {
+      status: evidence.status, mode: evidence.mode || (evidence.status === 'missing' ? 'missing' : 'fact'),
+      evidence: evidence.evidence, lines: evidence.lines.slice(), factIds: evidence.factIds.slice(),
+      reason: evidence.reason || null,
+      lastKind: last?.kind || null, lastReplyKind: last?.replyKindCanonical || last?.replyKind || null
+    };
+    const msg = this._reply({
+      kind: 'generated', subtype: 'explanation', text: '', at: now,
+      replyKind: 'explanation', replyKindCanonical: 'explanation',
+      provenance: evidence.factIds.slice(), seed: useSeed,
+      engineDecided: evidence.status === 'lineage', ...(engineOnly ? { engineOnly: true } : {}),
+      explanation
+    });
+    const worded = this._applyConversationKind(msg);
+    if (evidence.status === 'lineage' && evidence.factIds.length) this._attachEngineLineage(worded, evidence.factIds);
+    this.lastDiagnostics = {
+      turn: this.seq, seed: useSeed, status: 'ok', statusText: worded.text,
+      candidates: [], facts: this.factSummary(), factMatches: [],
+      engineOnly, engineDecided: evidence.status === 'lineage', whyAnswer: worded.explanation,
+      selection: { engineDecided: true, engineOnly, passed: true, engine: { final: 1, marginRatio: 1 } }
+    };
+    return worded;
   }
 
   _followupReply(raw, { now = this._now(), useSeed = null, engineOnly = false } = {}) {
@@ -3825,7 +3929,8 @@ export class Brain {
     return msg;
   }
 
-  respondEngineOnly(text, { seed = null, now = this._now(), abstain = false } = {}) {
+  respondEngineOnly(text, { seed = null, now = this._now(), abstain = false, itemId = null } = {}) {
+    this._selfCheckItemId = itemId || null;
     const raw = String(text ?? '').trim();
     if (!raw) return null;
     const useSeed = Number.isFinite(seed) ? (seed >>> 0) : freshSeed();
@@ -3844,6 +3949,8 @@ export class Brain {
       if (pre) return pre;
     }
     this._pushChat({ id: this._id(), role: 'user', text: raw, at: now });
+    const engineWhy = this._whyReply(raw, { now, useSeed, engineOnly: true });
+    if (engineWhy) return engineWhy;
     const rawLayers = layersForInput(this.layerState, raw);
     const layerQuestionLike = isQuestionMessage(raw);
     const explicitLayerReply = rawLayers.some(l => l.stated === true || l.source === 'fixAnswer' || l.source === 'layer-reuse' || String(l.when || '').trim().length > 0);
@@ -3995,6 +4102,8 @@ export class Brain {
     const priorUser = priorUsers[0] || '';
     const prevPrevUser = priorUsers[1] || '';
     this._pushChat({ id: this._id(), role: 'user', text: raw, at: now });
+    const coreWhy = this._whyReply(raw, { now, useSeed: Number.isFinite(seed) ? (seed >>> 0) : freshSeed(), engineOnly: false });
+    if (coreWhy) return coreWhy;
 
     // 0. Explicit counterfactual command: cf: assumption => reply ; prompt.
     const cfCmd = raw.match(/^cf:\s*([\s\S]+?)\s*=>\s*([\s\S]+?)\s*;\s*([\s\S]+)$/i);
@@ -4087,6 +4196,7 @@ export class Brain {
               replyKind: 'estimate-inference', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
               estimateInference
             });
+            this._attachEngineLineage(message, inferred.recordIds || []);
             this.lastDiagnostics = {
               turn: this.seq, seed: useSeed, status: 'ok', candidates: [],
               facts: this.factSummary(), factMatches: [], estimateInference
@@ -4147,11 +4257,22 @@ export class Brain {
               ...(inferred.comparison ? { comparison: inferred.comparison } : {}),
               query: percentQuestion.wording
             };
+            const percentCheck = this._selfCheckRoute('percent', raw, {
+              answerText: inferred.text, inference: percentInference, factIds: inferred.recordIds || [],
+              question: percentQuestion, timeFact: null, now
+            });
+            if (percentCheck.checked && !percentCheck.agree) {
+              return this._selfCheckAbstain('percent', raw, percentCheck.check, {
+                seed: useSeed, now, engineOnly: false, infField: 'percentInference', inference: percentInference
+              });
+            }
+            const percentTail = percentCheck.checked ? '[paths: ' + percentCheck.check.firstPath + ' + ' + percentCheck.check.secondPath + ']' : '';
             const message = this._reply({
               kind: 'generated', subtype: 'percent-inference', text: inferred.text, at: now,
               replyKind: 'percent-inference', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
-              percentInference
+              percentInference, ...(percentCheck.checked ? { selfCheck: percentCheck.check } : {})
             });
+            this._attachEngineLineage(message, inferred.recordIds || [], percentTail);
             this.lastDiagnostics = {
               turn: this.seq, seed: useSeed, status: 'ok', candidates: [],
               facts: this.factSummary(), factMatches: [], percentInference
@@ -4208,11 +4329,22 @@ export class Brain {
             ...(inferred.total ? { total: inferred.total } : {}),
             query: quantityQuestion.wording
           };
+          const quantityCheck = this._selfCheckRoute('quantity', raw, {
+            answerText: inferred.text, inference: quantityInference, factIds: inferred.recordIds || [],
+            question: quantityQuestion, timeFact: null, now
+          });
+          if (quantityCheck.checked && !quantityCheck.agree) {
+            return this._selfCheckAbstain('quantity', raw, quantityCheck.check, {
+              seed: useSeed, now, engineOnly: false, infField: 'quantityInference', inference: quantityInference
+            });
+          }
+          const quantityTail = quantityCheck.checked ? '[paths: ' + quantityCheck.check.firstPath + ' + ' + quantityCheck.check.secondPath + ']' : '';
           const message = this._reply({
             kind: 'generated', subtype: 'quantity-inference', text: inferred.text, at: now,
             replyKind: 'quantity-inference', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
-            quantityInference
+            quantityInference, ...(quantityCheck.checked ? { selfCheck: quantityCheck.check } : {})
           });
+          this._attachEngineLineage(message, inferred.recordIds || [], quantityTail);
           this.lastDiagnostics = {
             turn: this.seq, seed: useSeed, status: 'ok', candidates: [],
             facts: this.factSummary(), factMatches: [], quantityInference
@@ -4270,11 +4402,22 @@ export class Brain {
             ...(inferred.positive ? { positive: true } : {}),
             ...(inferred.negative ? { negative: true } : {})
           };
+          const comparisonCheck = this._selfCheckRoute('comparison', raw, {
+            answerText: inferred.text, inference: comparisonInference, factIds: inferred.recordIds || [],
+            question: comparisonQuestion, timeFact: null, now
+          });
+          if (comparisonCheck.checked && !comparisonCheck.agree) {
+            return this._selfCheckAbstain('comparison', raw, comparisonCheck.check, {
+              seed: useSeed, now, engineOnly: false, infField: 'comparisonInference', inference: comparisonInference
+            });
+          }
+          const comparisonTail = comparisonCheck.checked ? '[paths: ' + comparisonCheck.check.firstPath + ' + ' + comparisonCheck.check.secondPath + ']' : '';
           const message = this._reply({
             kind: 'generated', subtype: 'comparison-inference', text: inferred.text, at: now,
             replyKind: 'comparison-inference', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
-            comparisonInference
+            comparisonInference, ...(comparisonCheck.checked ? { selfCheck: comparisonCheck.check } : {})
           });
+          this._attachEngineLineage(message, inferred.recordIds || [], comparisonTail);
           this.lastDiagnostics = {
             turn: this.seq, seed: useSeed, status: 'ok', candidates: [],
             facts: this.factSummary(), factMatches: [], comparisonInference
@@ -4315,6 +4458,7 @@ export class Brain {
             replyKind: 'quantifier-inference', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
             quantifierInference
           });
+          this._attachEngineLineage(message, inferred.recordIds || []);
           this.lastDiagnostics = {
             turn: this.seq, seed: useSeed, status: 'ok', candidates: [],
             facts: this.factSummary(), factMatches: [], quantifierInference
@@ -4366,6 +4510,7 @@ export class Brain {
             replyKind: 'category-inference', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
             categoryInference
           });
+          this._attachEngineLineage(message, inferred.recordIds || []);
           this.lastDiagnostics = {
             turn: this.seq, seed: useSeed, status: 'ok', candidates: [],
             facts: this.factSummary(), factMatches: [], categoryInference
@@ -4793,7 +4938,7 @@ export class Brain {
     return reply;
   }
 
-  _engineLineage(ids = []) {
+  _engineLineage(ids = [], tail = '') {
     const list = [...new Set((Array.isArray(ids) ? ids : [ids]).filter(Boolean))].slice(0, ENGINE_LINEAGE_MAX_FACTS);
     const closed = new Map((this.factEntries || []).map(f => [f.recordId, f]));
     const parts = [];
@@ -4804,15 +4949,117 @@ export class Brain {
       parts.push({ id, wording: oneLine(wording) });
     }
     if (!parts.length) return null;
-    const text = composeLineageParts(parts);
-    return { factIds: parts.map(p => p.id), text };
+    const text = composeLineageParts(parts, ENGINE_LINEAGE_BYTE_CAP, tail);
+    return { factIds: parts.map(p => p.id), text, ...(tail ? { paths: tail } : {}) };
   }
 
-  _attachEngineLineage(msg, ids) {
+  _attachEngineLineage(msg, ids, tail = '') {
     if (!msg) return msg;
-    const lineage = this._engineLineage(ids);
+    const lineage = this._engineLineage(ids, tail);
     if (lineage) msg.engineLineage = lineage;
     return msg;
+  }
+
+  _wordingFacts() {
+    const stamp = this._storeStamp ? this._storeStamp() : null;
+    if (this._wordingFactsCache && this._wordingFactsStamp === stamp) return this._wordingFactsCache;
+    this._wordingFactsCache = collectWordingFacts(this.store ? this.store.all() : [], this._factOptions());
+    this._wordingFactsStamp = stamp;
+    return this._wordingFactsCache;
+  }
+
+  selfCheckSummary() {
+    const active = !!this.settings.features.selfcheck;
+    const disputes = (this.selfCheckState?.disagreements || []).slice();
+    return {
+      mode: active ? 'self-check' : 'off', active,
+      checked: this.selfCheckState?.checked || 0,
+      agreed: this.selfCheckState?.agreed || 0,
+      disagreements: disputes,
+      lastDisagreement: disputes.length ? disputes[disputes.length - 1] : null
+    };
+  }
+
+  whySummary() {
+    const active = !!this.settings.features.whyanswers;
+    return {
+      mode: active ? 'explanations' : 'off', active,
+      explained: this.whyState?.explained || 0,
+      abstained: this.whyState?.abstained || 0,
+      lastStatus: this.lastWhyAnswer?.status || null,
+      lastMode: this.lastWhyAnswer?.mode || null
+    };
+  }
+
+  _selfCheckSnapshot() {
+    return {
+      checked: this.selfCheckState?.checked || 0,
+      agreed: this.selfCheckState?.agreed || 0,
+      disagreements: (this.selfCheckState?.disagreements || []).slice(-32).map(d => ({ ...d })),
+      whyExplained: this.whyState?.explained || 0,
+      whyAbstained: this.whyState?.abstained || 0
+    };
+  }
+
+  _restoreSelfCheck(raw) {
+    const clean = { checked: 0, agreed: 0, disagreements: [], whyExplained: 0, whyAbstained: 0 };
+    if (raw && typeof raw === 'object') {
+      clean.checked = Number.isInteger(raw.checked) && raw.checked >= 0 ? raw.checked : 0;
+      clean.agreed = Number.isInteger(raw.agreed) && raw.agreed >= 0 ? raw.agreed : 0;
+      clean.disagreements = Array.isArray(raw.disagreements)
+        ? raw.disagreements.filter(d => d && typeof d === 'object').slice(-32).map(d => ({ ...d })) : [];
+      clean.whyExplained = Number.isInteger(raw.whyExplained) && raw.whyExplained >= 0 ? raw.whyExplained : 0;
+      clean.whyAbstained = Number.isInteger(raw.whyAbstained) && raw.whyAbstained >= 0 ? raw.whyAbstained : 0;
+    }
+    this.selfCheckState = { checked: clean.checked, agreed: clean.agreed, disagreements: clean.disagreements };
+    this.whyState = { explained: clean.whyExplained, abstained: clean.whyAbstained };
+  }
+
+  _selfCheckRoute(route, raw, { answerText, inference, factIds, question, timeFact, now }) {
+    if (!this.settings.features.selfcheck || !route) return { checked: false, agree: true, check: null };
+    const check = runSelfCheck({
+      route, query: raw, answerText, inference, factIds: factIds || [], question,
+      primaryFacts: this.factEntries || [], checkFacts: this._wordingFacts(),
+      timeFacts: this.timeFacts, timeFact
+    });
+    if (!check) return { checked: false, agree: true, check: null };
+    const state = this.selfCheckState || (this.selfCheckState = { checked: 0, agreed: 0, disagreements: [] });
+    state.checked += 1;
+    if (check.agree) state.agreed += 1;
+    else {
+      const itemId = this._selfCheckItemId || null;
+      const entry = {
+        itemId, id: itemId || ('turn-' + this.seq), turn: this.seq, at: now || this._now(),
+        route, query: String(raw || '').slice(0, 200), detail: check.detail || '',
+        firstPath: check.firstPath, secondPath: check.secondPath,
+        first: String(check.first || '').slice(0, 240), second: String(check.second || check.detail || '').slice(0, 240)
+      };
+      state.disagreements.push(entry);
+      if (state.disagreements.length > 32) state.disagreements.shift();
+      check.logged = entry;
+    }
+    return { checked: true, agree: check.agree, check };
+  }
+
+  _selfCheckAbstain(route, raw, check, { seed = null, now = this._now(), engineOnly = false, infField = null, inference = null, extra = {} } = {}) {
+    const msg = this._reply({
+      kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question',
+      abstained: true, factQuery: null, abstentionReason: 'selfcheck-disagreement', seed,
+      engineDecided: false, selfCheck: check,
+      ...(engineOnly ? { engineOnly: true } : {}),
+      ...(infField && inference ? { [infField]: inference } : {}),
+      ...extra
+    });
+    const worded = this._applyConversationKind(msg);
+    this.lastDiagnostics = {
+      turn: this.seq, seed, status: 'abstained', statusText: worded.text,
+      candidates: [], facts: this.factSummary(), factMatches: [],
+      engineOnly, selfCheck: check,
+      selfCheckDisagreement: check?.logged || null,
+      abstention: { abstain: true, reason: 'selfcheck-disagreement', support: null, queries: [] },
+      ...(infField && inference ? { [infField]: inference } : {})
+    };
+    return worded;
   }
 
   _chainReply(result, raw, { seed = null, now = this._now(), engineOnly = false } = {}) {
@@ -4843,16 +5090,30 @@ export class Brain {
       };
       return msg;
     }
+    let chainCheck = { checked: false, agree: true, check: null };
+    if (result.route === 'comparison' || result.route === 'quantity' || result.route === 'percent') {
+      chainCheck = this._selfCheckRoute(result.route, raw, {
+        answerText: result.text, inference: result.inference, factIds: result.factIds || [],
+        question: null, timeFact: null, now
+      });
+      if (chainCheck.checked && !chainCheck.agree) {
+        return this._selfCheckAbstain(result.route, raw, chainCheck.check, {
+          seed, now, engineOnly, infField, inference: result.inference
+        });
+      }
+    }
     if (engineOnly) this._rememberOutput(result.text);
     const subtype = result.route + '-inference';
+    const pathTail = chainCheck.checked ? '[paths: ' + chainCheck.check.firstPath + ' + ' + chainCheck.check.secondPath + ']' : '';
     const msg = this._reply({
       kind: 'generated', subtype, text: result.text, at: now,
       replyKind: subtype, replyKindCanonical: 'answer', provenance: result.factIds || [],
       seed, engineDecided: true,
       ...(engineOnly ? { engineOnly: true } : {}),
-      ...(infField ? { [infField]: result.inference } : {})
+      ...(infField ? { [infField]: result.inference } : {}),
+      ...(chainCheck.checked ? { selfCheck: chainCheck.check } : {})
     });
-    this._attachEngineLineage(msg, result.factIds);
+    this._attachEngineLineage(msg, result.factIds, pathTail);
     const selection = {
       engineDecided: true, engineOnly, passed: true,
       engine: { final: result.confidence ?? 1, marginRatio: 1 },
@@ -5129,6 +5390,7 @@ export class Brain {
       neurochemistry: this._chemistrySnapshot(),
       conversation: this.conversationSnapshot(),
       layers: this.layerSnapshot(),
+      selfCheck: this._selfCheckSnapshot(),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -5184,6 +5446,7 @@ export class Brain {
     brain._restoreChemistry(save.neurochemistry);
     brain._restoreConversation(save.conversation);
     brain._restoreLayers(save.layers);
+    brain._restoreSelfCheck(save.selfCheck);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }

@@ -18,7 +18,8 @@ import { ABSTENTION_FEATURES, LEARNED_ABSTENTION_MODEL, evidenceFeatures, learne
 const EVAL_SECTIONS = [
   'exact taught', 'held-out facts', 'wording base', 'wording split',
   'negation', 'tense', 'comparison', 'category', 'quantities', 'percent',
-  'quantifier', 'estimates', 'conversational', 'layers', 'single reply', 'time', 'followups'
+  'quantifier', 'estimates', 'conversational', 'layers', 'single reply', 'time', 'followups',
+  'why', 'selfcheck'
 ];
 
 // Phase 33 engine-only baseline, recorded before fact-level training and
@@ -123,6 +124,32 @@ export const PHASE37_ENGINE_ALONE = Object.freeze({
   'single reply': { correct: 4, total: 4, abstained: 0, wrong: 0, answered: 4 }
 });
 
+export const PHASE38_ENGINE_ALONE = Object.freeze({
+  'exact taught': { correct: 222, total: 252, abstained: 30, wrong: 0, answered: 222 },
+  'held-out facts': { correct: 40, total: 108, abstained: 68, wrong: 0, answered: 40 },
+  'wording base': { correct: 107, total: 120, abstained: 13, wrong: 0, answered: 107 },
+  'wording split': { correct: 155, total: 240, abstained: 85, wrong: 0, answered: 155 },
+  negation: { correct: 20, total: 20, abstained: 8, wrong: 0, answered: 12 },
+  tense: { correct: 20, total: 20, abstained: 0, wrong: 0, answered: 20 },
+  comparison: { correct: 26, total: 37, abstained: 16, wrong: 0, answered: 21 },
+  category: { correct: 36, total: 36, abstained: 7, wrong: 0, answered: 29 },
+  quantities: { correct: 34, total: 52, abstained: 26, wrong: 0, answered: 26 },
+  percent: { correct: 22, total: 41, abstained: 24, wrong: 0, answered: 17 },
+  quantifier: { correct: 16, total: 27, abstained: 18, wrong: 0, answered: 9 },
+  estimates: { correct: 9, total: 25, abstained: 19, wrong: 0, answered: 6 },
+  conversational: { correct: 29, total: 30, abstained: 1, wrong: 0, answered: 29 },
+  layers: { correct: 20, total: 25, abstained: 5, wrong: 0, answered: 20 },
+  'single reply': { correct: 4, total: 4, abstained: 0, wrong: 0, answered: 4 },
+  time: { correct: 40, total: 40, abstained: 10, wrong: 0, answered: 30 },
+  followups: { correct: 30, total: 31, abstained: 9, wrong: 0, answered: 22 }
+});
+
+export const PHASE39_TARGETS = Object.freeze({
+  zeroWrongSections: ['exact taught', 'held-out facts', 'wording base', 'wording split', 'negation', 'tense', 'comparison', 'category', 'quantities', 'percent', 'quantifier', 'estimates', 'conversational', 'layers', 'single reply', 'time', 'followups', 'why', 'selfcheck'],
+  why: { referenceCorrect: 24, referenceTotal: 30, minCorrectRatio: 0.8, maxWrong: 0 },
+  selfcheck: { referenceCorrect: 20, referenceTotal: 25, minCorrectRatio: 0.8, maxWrong: 0 }
+});
+
 export const PHASE38_TARGETS = Object.freeze({
   zeroWrongSections: ['exact taught', 'held-out facts', 'wording base', 'wording split', 'negation', 'tense', 'comparison', 'category', 'quantities', 'percent', 'quantifier', 'estimates', 'conversational', 'layers', 'single reply', 'time', 'followups'],
   time: { referenceCorrect: 24, referenceTotal: 30, minCorrectRatio: 0.8, maxWrong: 0 },
@@ -208,7 +235,9 @@ export function runEngineOnlyBaseline({ seed = 1337, brainSeed = 7, splitSeed = 
     layers: summarizePart(evalResult.layers),
     'single reply': summarizePart(evalResult.singleReply),
     time: summarizePart(evalResult.time),
-    followups: summarizePart(evalResult.followups)
+    followups: summarizePart(evalResult.followups),
+    why: summarizePart(evalResult.why),
+    selfcheck: summarizePart(evalResult.selfcheck)
   };
 
   // Probes: only rows whose final reply came from the engine-only responder
@@ -305,18 +334,22 @@ export function renderEngineBaseline(result) {
   lines.push('');
   tableLines(lines, PHASE37_ENGINE_ALONE, EVAL_SECTIONS);
   lines.push('');
-  lines.push('### After: Phase 38 time facts and follow-up questions');
+  lines.push('### Before: Phase 38 time facts and follow-up questions');
   lines.push('');
-  lines.push('Phase 37 had no `time` or `followups` section; both are new in Phase 38. In engine-only mode the same deterministic taught-fact time layer and follow-up resolver answer them, and every answer carries capped one-line lineage naming the fact id with its time label or recent turn. They are routed as engine decisions because they are not neural candidate-generator answers; the neural candidate engine itself is unchanged.');
+  tableLines(lines, PHASE38_ENGINE_ALONE, EVAL_SECTIONS);
+  lines.push('');
+  lines.push('### After: Phase 39 why explanations and second-path self-check');
+  lines.push('');
+  lines.push('Phase 39 adds two new eval sections, `why` and `selfcheck`. In engine-only mode explanations come from the same lineage and the learned explanation reply kind; the second path re-derives comparison, quantity, percent and time answers and names both agreeing paths in capped lineage, or abstains and logs the item id on disagreement. The 17 Phase 38 sections stay identical.');
   lines.push('');
   tableLines(lines, result.eval, EVAL_SECTIONS);
   lines.push('');
-  lines.push('### Phase 38 before and after, all sections');
+  lines.push('### Phase 39 before and after, all sections');
   lines.push('');
-  lines.push('| Eval section | Phase 37 engine-alone | Phase 38 engine-alone | Change |');
+  lines.push('| Eval section | Phase 38 engine-alone | Phase 39 engine-alone | Change |');
   lines.push('|---|---:|---:|---:|');
   for (const name of EVAL_SECTIONS) {
-    const before = PHASE37_ENGINE_ALONE[name];
+    const before = PHASE38_ENGINE_ALONE[name];
     const after = result.eval[name];
     if (!after) continue;
     if (!before) {
@@ -327,7 +360,18 @@ export function renderEngineBaseline(result) {
     }
   }
   lines.push('');
-  lines.push('### Phase 38 targets');
+  lines.push('### Phase 39 targets');
+  lines.push('');
+  for (const name of ['why', 'selfcheck']) {
+    const s = result.eval[name];
+    const t = PHASE39_TARGETS[name];
+    const rate = s.total ? s.correct / s.total : 0;
+    const pass = rate >= t.minCorrectRatio && s.wrong <= t.maxWrong;
+    lines.push(`- ${name}: ${s.correct}/${s.total} correct (target >= ${t.referenceCorrect}/${t.referenceTotal} = ${(t.minCorrectRatio * 100).toFixed(0)}%), ${s.wrong} wrong (target 0) — ${pass ? 'PASS' : 'MISS'}${!pass && s.wrong === 0 ? ' (honest partial, zero wrong)' : ''}.`);
+  }
+  lines.push(`- zero wrong in every section (all ${EVAL_SECTIONS.length}): ${EVAL_SECTIONS.every(name => result.eval[name] && result.eval[name].wrong === 0) ? 'PASS' : 'FAIL'}.`);
+  lines.push('');
+  lines.push('### Phase 38 targets (kept)');
   lines.push('');
   for (const name of ['time', 'followups']) {
     const s = result.eval[name];
@@ -336,7 +380,6 @@ export function renderEngineBaseline(result) {
     const pass = rate >= t.minCorrectRatio && s.wrong <= t.maxWrong;
     lines.push(`- ${name}: ${s.correct}/${s.total} correct (target >= ${t.referenceCorrect}/${t.referenceTotal} = ${(t.minCorrectRatio * 100).toFixed(0)}%), ${s.wrong} wrong (target 0) — ${pass ? 'PASS' : 'MISS'}${!pass && s.wrong === 0 ? ' (honest partial, zero wrong)' : ''}.`);
   }
-  lines.push(`- zero wrong in every section (all ${EVAL_SECTIONS.length}): ${EVAL_SECTIONS.every(name => result.eval[name] && result.eval[name].wrong === 0) ? 'PASS' : 'FAIL'}.`);
   lines.push('');
   lines.push('### Phase 37 targets (kept)');
   lines.push('');

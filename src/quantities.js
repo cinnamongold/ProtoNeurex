@@ -650,15 +650,18 @@ export function answerQuantityQuestion(facts, question) {
       const text = valueAnswer(fact);
       return { status: 'answer', text, answer: text, value: fact.object, family: fact.quantityFamily, unit: fact.quantityUnit, recordIds: [fact.recordId].filter(Boolean) };
     }
-    return answerConversion({
-      sourceFamily: fact.quantityFamily,
-      sourceUnit: fact.quantityUnit,
-      sourceLabel: fact.quantityUnitLabel,
-      amount: fact.quantityValue,
-      targetFamily: question.targetFamily,
-      targetUnit: question.targetUnit,
-      targetLabel: question.targetLabel
-    });
+    return {
+      ...answerConversion({
+        sourceFamily: fact.quantityFamily,
+        sourceUnit: fact.quantityUnit,
+        sourceLabel: fact.quantityUnitLabel,
+        amount: fact.quantityValue,
+        targetFamily: question.targetFamily,
+        targetUnit: question.targetUnit,
+        targetLabel: question.targetLabel
+      }),
+      recordIds: [fact.recordId].filter(Boolean)
+    };
   }
 
   if (question.type === 'value') {

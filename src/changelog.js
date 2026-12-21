@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'engine-why-selfcheck-2026-12-21',
+    date: '2026-12-21',
+    title: 'Answers explain themselves and check their own work',
+    lines: [
+      'Asking why repeats the taught facts, chain hops, time or turn behind the last answer in learned explanation wording; unclear cases abstain.',
+      'A second path re-checks comparison, quantity, percent and time answers, names both paths in lineage and logs any disagreement.'
+    ]
+  },
+  {
     id: 'engine-time-followups-2026-12-21',
     date: '2026-12-21',
     title: 'Facts over time and follow-up questions',

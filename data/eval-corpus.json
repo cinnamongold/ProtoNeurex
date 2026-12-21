@@ -6664,8 +6664,7 @@
         }
       ]
     }
-  }
-,
+  },
   "time": {
     "about": "Separate time-aware fact section: stated times and changes only, no calendar knowledge. Teach rows are invented owner statements and questions use only those statements.",
     "cases": [
@@ -7596,6 +7595,834 @@
             "id": "fu-topic-switch-q5",
             "text": "what color is the jar?",
             "expected": "blue"
+          }
+        ]
+      }
+    ]
+  },
+  "why": {
+    "about": "Why explanations from lineage: taught facts, chain hops, time labels, dialogue turns, missing-answer prompts, refusals and no-lineage abstentions. Explanation wording is taught as a reply kind.",
+    "cases": [
+      {
+        "id": "why-single-fact",
+        "category": "single-fact",
+        "teach": [
+          {
+            "input": "the box weighs 5 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the plank is 2 m long",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar holds 400 ml",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "why-sf-q1",
+            "text": "why?",
+            "after": [
+              "how much does the box weigh?"
+            ],
+            "wording": "Because",
+            "expected": "Because the box weighs 5 kg"
+          },
+          {
+            "id": "why-sf-q2",
+            "text": "how do you know?",
+            "after": [
+              "how long is the plank?"
+            ],
+            "wording": "The reason is",
+            "expected": "The reason is the plank is 2 m long"
+          },
+          {
+            "id": "why-sf-q3",
+            "text": "prove it",
+            "after": [
+              "how much does the jar hold?"
+            ],
+            "wording": "Since",
+            "expected": "Since the jar holds 400 ml"
+          }
+        ]
+      },
+      {
+        "id": "why-comparison-chain",
+        "category": "comparison-chain",
+        "teach": [
+          {
+            "input": "the box is bigger than the jar",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar is bigger than the coin",
+            "replyText": "noted"
+          },
+          {
+            "input": "the coin is bigger than the spoon",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "why-cmp-q1",
+            "text": "why?",
+            "after": [
+              "is the box bigger than the jar?"
+            ],
+            "wording": "Because",
+            "expected": "Because the box is bigger than the jar"
+          },
+          {
+            "id": "why-cmp-q2",
+            "text": "how do you know?",
+            "after": [
+              "is the box bigger than the jar?",
+              "is the jar bigger than the coin?"
+            ],
+            "wording": "Because",
+            "expected": "Because the jar is bigger than the coin"
+          },
+          {
+            "id": "why-cmp-q3",
+            "text": "why?",
+            "after": [
+              "which is the biggest of the box, the jar and the coin?"
+            ],
+            "wording": "Because",
+            "expected": "Because the box is bigger than the jar; the jar is bigger than the coin; the box is bigger than the coin"
+          }
+        ]
+      },
+      {
+        "id": "why-comparison-deep",
+        "category": "comparison-chain",
+        "teach": [
+          {
+            "input": "the box is bigger than the jar",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar is bigger than the coin",
+            "replyText": "noted"
+          },
+          {
+            "input": "the coin is bigger than the spoon",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "why-cmp-q4",
+            "text": "prove it",
+            "after": [
+              "is the box bigger than the spoon?"
+            ],
+            "wording": "Because",
+            "expected": "Because the box is bigger than the jar; the jar is bigger than the coin; the coin is bigger than the spoon; the box is bigger than the spoon"
+          },
+          {
+            "id": "why-cmp-q5",
+            "text": "why?",
+            "after": [
+              "which is the biggest of the box, the jar and the spoon?"
+            ],
+            "wording": "Because",
+            "expected": "Because the box is bigger than the jar; the jar is bigger than the coin; the coin is bigger than the spoon; the box is bigger than the spoon"
+          }
+        ]
+      },
+      {
+        "id": "why-quantity-chain",
+        "category": "quantity-chain",
+        "teach": [
+          {
+            "input": "the box weighs 5 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar weighs 2 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the plank is 2 m long",
+            "replyText": "noted"
+          },
+          {
+            "input": "the rope is 150 cm long",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "why-qty-q1",
+            "text": "why?",
+            "after": [
+              "what is the total weight of the box and the jar?"
+            ],
+            "wording": "Because",
+            "expected": "Because the box weighs 5 kg; the jar weighs 2 kg; 5 kg + 2 kg = 7 kg"
+          },
+          {
+            "id": "why-qty-q2",
+            "text": "how do you know?",
+            "after": [
+              "what is the difference in weight between the box and the jar?"
+            ],
+            "wording": "Because",
+            "expected": "Because the box weighs 5 kg; the jar weighs 2 kg; 5 kg - 2 kg = 3 kg"
+          },
+          {
+            "id": "why-qty-q3",
+            "text": "prove it",
+            "after": [
+              "what is the total length of the plank and the rope?"
+            ],
+            "wording": "Because",
+            "expected": "Because the plank is 2 m long; the rope is 150 cm long; 2 m + 150 cm = 3.5 m"
+          },
+          {
+            "id": "why-qty-q4",
+            "text": "why?",
+            "after": [
+              "how much heavier is the box than the jar?"
+            ],
+            "wording": "Because",
+            "expected": "Because the box weighs 5 kg; the jar weighs 2 kg; 5 kg - 2 kg = 3 kg"
+          }
+        ]
+      },
+      {
+        "id": "why-percent-chain",
+        "category": "percent-chain",
+        "teach": [
+          {
+            "input": "the jar holds 400 ml",
+            "replyText": "noted"
+          },
+          {
+            "input": "the cart holds 250 ml",
+            "replyText": "noted"
+          },
+          {
+            "input": "the box is 20% heavier than the jar",
+            "replyText": "noted"
+          },
+          {
+            "input": "the price is 200",
+            "replyText": "noted"
+          },
+          {
+            "input": "the price went up 10%",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "why-pct-q1",
+            "text": "why?",
+            "after": [
+              "what is 25% of the jar?"
+            ],
+            "wording": "Because",
+            "expected": "Because the jar holds 400 ml; 25% of 400 ml is 100 ml"
+          },
+          {
+            "id": "why-pct-q2",
+            "text": "how do you know?",
+            "after": [
+              "what is 10% of the cart?"
+            ],
+            "wording": "The reason is",
+            "expected": "The reason is the cart holds 250 ml; 10% of 250 ml is 25 ml"
+          },
+          {
+            "id": "why-pct-q3",
+            "text": "prove it",
+            "after": [
+              "what is 12.5% of the jar?"
+            ],
+            "wording": "Because",
+            "expected": "Because the jar holds 400 ml; 12.5% of 400 ml is 50 ml"
+          },
+          {
+            "id": "why-pct-q4",
+            "text": "why?",
+            "after": [
+              "how much does the box weigh?"
+            ],
+            "wording": "Because",
+            "expected": "Because the box is 20% heavier than the jar; the jar holds 400 ml; 20% of 400 ml is 80 ml; 400 ml + 80 ml = 480 ml"
+          },
+          {
+            "id": "why-pct-q5",
+            "text": "why?",
+            "after": [
+              "what is the price now?"
+            ],
+            "wording": "Because",
+            "expected": "Because the price went up 10%; the price is 200; the price is 220: 10% of 200 is 20; 200 + 20 = 220"
+          }
+        ]
+      },
+      {
+        "id": "why-time",
+        "category": "time",
+        "teach": [
+          {
+            "input": "the car used to be red",
+            "replyText": "noted"
+          },
+          {
+            "input": "the car is blue now",
+            "replyText": "noted"
+          },
+          {
+            "input": "the box was in the garage on Tuesday",
+            "replyText": "noted"
+          },
+          {
+            "input": "the box is in the kitchen now",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar was in the shed on Monday",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "why-time-q1",
+            "text": "why?",
+            "after": [
+              "what color was the car?"
+            ],
+            "wording": "Because",
+            "expected": "Because the car used to be red"
+          },
+          {
+            "id": "why-time-q2",
+            "text": "why is the car blue?",
+            "after": [
+              "what color is the car now?"
+            ],
+            "wording": "Because",
+            "expected": "Because the car is blue now"
+          },
+          {
+            "id": "why-time-q3",
+            "text": "how do you know?",
+            "after": [
+              "where was the box on Tuesday?"
+            ],
+            "wording": "Because",
+            "expected": "Because the box was in the garage on Tuesday"
+          },
+          {
+            "id": "why-time-q4",
+            "text": "prove it",
+            "after": [
+              "where is the box now?"
+            ],
+            "wording": "Because",
+            "expected": "Because the box is in the kitchen now"
+          },
+          {
+            "id": "why-time-q5",
+            "text": "why?",
+            "after": [
+              "where was the jar on Monday?"
+            ],
+            "wording": "Since",
+            "expected": "Since the jar was in the shed on Monday"
+          }
+        ]
+      },
+      {
+        "id": "why-followup",
+        "category": "follow-up",
+        "teach": [
+          {
+            "input": "the box is red",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar is blue",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "why-fu-q1",
+            "text": "why?",
+            "after": [
+              "what color is the box?",
+              "what about the jar?"
+            ],
+            "wording": "Because",
+            "expected": "Because the jar is blue (turn 1); the box is red (turn 1)"
+          },
+          {
+            "id": "why-fu-q2",
+            "text": "how do you know?",
+            "after": [
+              "what color is the box?",
+              "what about the jar?",
+              "what about the box?"
+            ],
+            "wording": "Because",
+            "expected": "Because the box is red (turn 2); the jar is blue (turn 2)"
+          }
+        ]
+      },
+      {
+        "id": "why-abstention",
+        "category": "abstention",
+        "teach": [],
+        "questions": [
+          {
+            "id": "why-ab-q1",
+            "text": "why?",
+            "after": [
+              "what color is the car?"
+            ],
+            "wording": "Because",
+            "expected": "Because what color is the car?"
+          },
+          {
+            "id": "why-ab-q2",
+            "text": "how do you know?",
+            "after": [
+              "how much does the sack weigh?"
+            ],
+            "wording": "Since",
+            "expected": "Since how much does the sack weigh?"
+          }
+        ]
+      },
+      {
+        "id": "why-refusal",
+        "category": "refusal",
+        "teach": [
+          {
+            "input": "the box weighs 5 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the bottle holds 3 litres",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "why-ref-q1",
+            "text": "why?",
+            "after": [
+              "which is heavier, the box or the bottle?"
+            ],
+            "wording": "Because",
+            "expected": "Because which is heavier, the box or the bottle?"
+          },
+          {
+            "id": "why-ref-q2",
+            "text": "how do you know?",
+            "after": [
+              "how many litres are in 5 kg?"
+            ],
+            "wording": "Since",
+            "expected": "Since how many litres are in 5 kg?"
+          }
+        ]
+      },
+      {
+        "id": "why-no-previous",
+        "category": "no-previous",
+        "teach": [
+          {
+            "input": "the box weighs 5 kg",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "why-np-q1",
+            "text": "why?",
+            "wording": "Because",
+            "expected": "The system doesn't know how to respond. Double-tap to teach it"
+          },
+          {
+            "id": "why-np-q2",
+            "text": "how do you know?",
+            "wording": "Because",
+            "expected": "The system doesn't know how to respond. Double-tap to teach it"
+          },
+          {
+            "id": "why-np-q3",
+            "text": "prove it",
+            "wording": "Because",
+            "expected": "The system doesn't know how to respond. Double-tap to teach it"
+          }
+        ]
+      },
+      {
+        "id": "why-no-lineage",
+        "category": "no-lineage",
+        "teach": [
+          {
+            "input": "the box weighs 5 kg",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "why-nl-q1",
+            "text": "why?",
+            "wording": "Because",
+            "context": [
+              {
+                "role": "user",
+                "text": "the box weighs 5 kg"
+              },
+              {
+                "role": "brain",
+                "text": "the box weighs 5 kg"
+              }
+            ],
+            "expected": "The system doesn't know how to respond. Double-tap to teach it"
+          },
+          {
+            "id": "why-nl-q2",
+            "text": "prove it",
+            "wording": "Because",
+            "context": [
+              {
+                "role": "user",
+                "text": "is the box big?"
+              },
+              {
+                "role": "brain",
+                "text": "yes"
+              }
+            ],
+            "expected": "The system doesn't know how to respond. Double-tap to teach it"
+          }
+        ]
+      }
+    ]
+  },
+  "selfcheck": {
+    "about": "Second-path self-check: agreement on comparison, quantity, percent and time items, plus deliberately inconsistent snapshots where the two paths must disagree, abstain and log the item id.",
+    "cases": [
+      {
+        "id": "sc-comparison",
+        "route": "comparison",
+        "teach": [
+          {
+            "input": "the box is bigger than the jar",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar is bigger than the coin",
+            "replyText": "noted"
+          },
+          {
+            "input": "the coin is bigger than the spoon",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "sc-cmp-q1",
+            "text": "is the box bigger than the jar?",
+            "expected": "the box is bigger than the jar"
+          },
+          {
+            "id": "sc-cmp-q2",
+            "text": "is the jar bigger than the coin?",
+            "expected": "the jar is bigger than the coin"
+          },
+          {
+            "id": "sc-cmp-q3",
+            "text": "is the box bigger than the coin?",
+            "expected": "the box is bigger than the jar\nthe jar is bigger than the coin"
+          },
+          {
+            "id": "sc-cmp-q4",
+            "text": "is the box bigger than the spoon?",
+            "expected": "the box is bigger than the jar\nthe jar is bigger than the coin\nthe coin is bigger than the spoon"
+          },
+          {
+            "id": "sc-cmp-q5",
+            "text": "which is the biggest of the box, the jar and the spoon?",
+            "expected": "the box is bigger than the jar\nthe jar is bigger than the coin\nthe coin is bigger than the spoon"
+          }
+        ]
+      },
+      {
+        "id": "sc-quantity",
+        "route": "quantity",
+        "teach": [
+          {
+            "input": "the box weighs 5 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar weighs 2 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the plank is 2 m long",
+            "replyText": "noted"
+          },
+          {
+            "input": "the rope is 150 cm long",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "sc-qty-q1",
+            "text": "how much does the box weigh?",
+            "expected": "The box weighs 5 kg."
+          },
+          {
+            "id": "sc-qty-q2",
+            "text": "how long is the plank?",
+            "expected": "The plank is 2 m long."
+          },
+          {
+            "id": "sc-qty-q3",
+            "text": "what is the difference in weight between the box and the jar?",
+            "expected": "The difference is 3 kg: 5 kg - 2 kg = 3 kg."
+          },
+          {
+            "id": "sc-qty-q4",
+            "text": "how much heavier is the box than the jar?",
+            "expected": "The box is 3 kg heavier than the jar: 5 kg - 2 kg = 3 kg."
+          },
+          {
+            "id": "sc-qty-q5",
+            "text": "what is the total weight of the box and the jar?",
+            "expected": "The total is 7 kg: 5 kg + 2 kg = 7 kg."
+          },
+          {
+            "id": "sc-qty-q6",
+            "text": "what is the total length of the plank and the rope?",
+            "expected": "The total is 3.5 m: 2 m + 150 cm = 3.5 m."
+          }
+        ]
+      },
+      {
+        "id": "sc-percent",
+        "route": "percent",
+        "teach": [
+          {
+            "input": "the jar holds 400 ml",
+            "replyText": "noted"
+          },
+          {
+            "input": "the cart holds 250 ml",
+            "replyText": "noted"
+          },
+          {
+            "input": "the box is 20% heavier than the jar",
+            "replyText": "noted"
+          },
+          {
+            "input": "the price is 200",
+            "replyText": "noted"
+          },
+          {
+            "input": "the price went up 10%",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "sc-pct-q1",
+            "text": "what is 25% of the jar?",
+            "expected": "25% of 400 ml is 100 ml"
+          },
+          {
+            "id": "sc-pct-q2",
+            "text": "what is 10% of the cart?",
+            "expected": "10% of 250 ml is 25 ml"
+          },
+          {
+            "id": "sc-pct-q3",
+            "text": "what is 12.5% of the jar?",
+            "expected": "12.5% of 400 ml is 50 ml"
+          },
+          {
+            "id": "sc-pct-q4",
+            "text": "how much does the box weigh?",
+            "expected": "the box is 20% heavier than the jar: 20% of 400 ml is 80 ml; 400 ml + 80 ml = 480 ml"
+          },
+          {
+            "id": "sc-pct-q5",
+            "text": "what is the price now?",
+            "expected": "the price is 220: 10% of 200 is 20; 200 + 20 = 220"
+          }
+        ]
+      },
+      {
+        "id": "sc-time",
+        "route": "time",
+        "teach": [
+          {
+            "input": "the car used to be red",
+            "replyText": "noted"
+          },
+          {
+            "input": "the car is blue now",
+            "replyText": "noted"
+          },
+          {
+            "input": "the box was in the garage on Tuesday",
+            "replyText": "noted"
+          },
+          {
+            "input": "the box is in the kitchen now",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar was in the shed on Monday",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "sc-time-q1",
+            "text": "what color was the car?",
+            "expected": "the car used to be red"
+          },
+          {
+            "id": "sc-time-q2",
+            "text": "what color is the car now?",
+            "expected": "the car is blue now"
+          },
+          {
+            "id": "sc-time-q3",
+            "text": "where was the box on Tuesday?",
+            "expected": "the box was in the garage on Tuesday"
+          },
+          {
+            "id": "sc-time-q4",
+            "text": "where is the box now?",
+            "expected": "the box is in the kitchen now"
+          },
+          {
+            "id": "sc-time-q5",
+            "text": "where was the jar on Monday?",
+            "expected": "the jar was in the shed on Monday"
+          }
+        ]
+      },
+      {
+        "id": "sc-inconsistent-comparison",
+        "route": "comparison",
+        "teach": [
+          {
+            "input": "the box is bigger than the jar",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar is bigger than the coin",
+            "replyText": "noted"
+          }
+        ],
+        "tamper": {
+          "record": 0,
+          "path": "fact.object",
+          "value": "the coin"
+        },
+        "questions": [
+          {
+            "id": "sc-inc-cmp",
+            "text": "is the box bigger than the coin?",
+            "inconsistent": true,
+            "expected": "The system doesn't know how to respond. Double-tap to teach it"
+          }
+        ]
+      },
+      {
+        "id": "sc-inconsistent-quantity",
+        "route": "quantity",
+        "teach": [
+          {
+            "input": "the box weighs 5 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar weighs 2 kg",
+            "replyText": "noted"
+          }
+        ],
+        "tamper": {
+          "record": 0,
+          "path": "fact.quantityValue",
+          "value": "9"
+        },
+        "questions": [
+          {
+            "id": "sc-inc-qty",
+            "text": "what is the total weight of the box and the jar?",
+            "inconsistent": true,
+            "expected": "The system doesn't know how to respond. Double-tap to teach it"
+          }
+        ]
+      },
+      {
+        "id": "sc-inconsistent-percent",
+        "route": "percent",
+        "teach": [
+          {
+            "input": "the jar holds 400 ml",
+            "replyText": "noted"
+          }
+        ],
+        "tamper": {
+          "record": 0,
+          "path": "fact.quantityValue",
+          "value": "900"
+        },
+        "questions": [
+          {
+            "id": "sc-inc-pct",
+            "text": "what is 25% of the jar?",
+            "inconsistent": true,
+            "expected": "The system doesn't know how to respond. Double-tap to teach it"
+          }
+        ]
+      },
+      {
+        "id": "sc-inconsistent-time",
+        "route": "time",
+        "teach": [
+          {
+            "input": "the car used to be red",
+            "replyText": "noted"
+          },
+          {
+            "input": "the car is blue now",
+            "replyText": "noted"
+          }
+        ],
+        "tamper": {
+          "record": 1,
+          "path": "fact.time.scope",
+          "value": "past"
+        },
+        "questions": [
+          {
+            "id": "sc-inc-time",
+            "text": "what color is the car now?",
+            "inconsistent": true,
+            "expected": "The system doesn't know how to respond. Double-tap to teach it"
           }
         ]
       }

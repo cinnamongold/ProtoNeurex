@@ -87,7 +87,9 @@ export const FEATURE_GROUPS = Object.freeze([
       { key: 'conversationallearning', number: '45', name: 'Conversational learning', description: 'Learns words, forms, sentence patterns, tone and reply-kind wording from ordinary owner chat, and picks up candidate facts with one clarifying question when unclear.' },
       { key: 'layeredreplies', number: '46', name: 'Layered replies', description: 'Keeps each taught or fixed reply as a layer with its circumstance, picks the most specific matching layer and asks when two equal layers disagree.' },
       { key: 'timefacts', number: '51', name: 'Facts over time', description: 'Stores stated times and changes beside old values, refuses same-time conflicts and answers only from facts matching the asked time.' },
-      { key: 'followupquestions', number: '52', name: 'Follow-up questions', description: 'Resolves what about and pronoun follow-ups from recent turns only when one taught subject matches, and abstains when the reference is unclear.' }
+      { key: 'followupquestions', number: '52', name: 'Follow-up questions', description: 'Resolves what about and pronoun follow-ups from recent turns only when one taught subject matches, and abstains when the reference is unclear.' },
+      { key: 'whyanswers', number: '53', name: 'Why explanations', description: 'Explains the last answer from its taught facts, chain hops, time label or turn, in a learned explanation reply kind.' },
+      { key: 'selfcheck', number: '54', name: 'Second-path self-check', description: 'Re-derives comparison, quantity, percent and time answers by a second route, names both paths in lineage and abstains on disagreement.' }
     ]
   },
   {
@@ -192,6 +194,15 @@ export function featureReadout(brain, key) {
     const summary = brain.followUpSummary ? brain.followUpSummary() : { resolved: 0 };
     const n = summary.resolved || 0;
     return (brain.settings.features.followupquestions ? 'on' : 'off') + ' · ' + n + ' follow-up ' + (n === 1 ? 'answer' : 'answers');
+  }
+  if (key === 'whyanswers') {
+    const n = brain.whySummary ? brain.whySummary().explained || 0 : 0;
+    return (brain.settings.features.whyanswers ? 'on' : 'off') + ' · ' + n + ' ' + (n === 1 ? 'explanation' : 'explanations');
+  }
+  if (key === 'selfcheck') {
+    const summary = brain.selfCheckSummary ? brain.selfCheckSummary() : { checked: 0, disagreements: [] };
+    const n = summary.checked || 0;
+    return (brain.settings.features.selfcheck ? 'on' : 'off') + ' · ' + n + ' ' + (n === 1 ? 'check' : 'checks');
   }
   if (key === 'categoryinference') {
     const summary = brain.categorySummary ? brain.categorySummary() : { categoryLinks: 0 };

@@ -33,19 +33,23 @@ export function capLineageText(text, cap = ENGINE_LINEAGE_BYTE_CAP) {
   return (prefix ? prefix + ' ' : '') + marker(shown);
 }
 
-export function composeLineageParts(parts, cap = ENGINE_LINEAGE_BYTE_CAP) {
+export function composeLineageParts(parts, cap = ENGINE_LINEAGE_BYTE_CAP, tail = '') {
   const list = (Array.isArray(parts) ? parts : []).map(p => ({ id: String(p.id ?? ''), wording: oneLine(p.wording || ''), suffix: oneLine(p.suffix || '') }));
   if (!list.length) return '';
+  const tailText = oneLine(tail);
+  const tailBytes = tailText ? byteLength(tailText) + 1 : 0;
+  const bodyCap = tailText ? Math.max(0, cap - tailBytes) : cap;
+  const finish = body => tailText ? (body ? body + ' ' + tailText : capLineageText(tailText, cap)) : body;
   const render = p => {
     const body = p.wording && p.suffix ? p.wording + ' ' + p.suffix : (p.wording || p.suffix);
     return body ? p.id + ': ' + body : p.id;
   };
   let joined = list.map(render).join('; ');
-  if (byteLength(joined) <= cap) return joined;
+  if (byteLength(joined) <= bodyCap) return finish(joined);
   const working = list.map(p => ({ ...p }));
   for (let guard = 0; guard < 400; guard++) {
     joined = working.map(render).join('; ');
-    if (byteLength(joined) <= cap) return joined;
+    if (byteLength(joined) <= bodyCap) return finish(joined);
     let longest = -1, longestBytes = 0;
     for (let i = 0; i < working.length; i++) {
       const bytes = byteLength(working[i].wording);
@@ -57,7 +61,7 @@ export function composeLineageParts(parts, cap = ENGINE_LINEAGE_BYTE_CAP) {
     working[longest].wording = chars.slice(0, nextLen).join('').trimEnd();
   }
   // If even bare ids cannot fit, capLineageText keeps the line capped.
-  return capLineageText(joined, cap);
+  return finish(capLineageText(joined, bodyCap));
 }
 
 export function hasEngineLineage(msg) {

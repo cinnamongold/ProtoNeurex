@@ -12,7 +12,8 @@ import { runEngineOnlyBaseline, renderEngineBaseline } from './engine-eval.mjs';
 import {
   loadCorpus, splitFacts, evaluatePolarity, evaluateReasoning, evaluateCategory,
   evaluateQuantities, evaluatePercent, evaluateQuantifier, evaluateEstimates,
-  evaluateConversational, evaluateLayers, evaluateSingleReplyGuard, evaluateTime, evaluateFollowups
+  evaluateConversational, evaluateLayers, evaluateSingleReplyGuard, evaluateTime, evaluateFollowups,
+  evaluateWhy, evaluateSelfcheck
 } from './eval.mjs';
 import { runProbes } from './probe-lib.mjs';
 
@@ -287,6 +288,8 @@ async function main() {
   runSpecial('layers', () => evaluateLayers(corpus, { seed, brainSeed }));
   runSpecial('time', () => evaluateTime(corpus, { seed, brainSeed }));
   runSpecial('followups', () => evaluateFollowups(corpus, { seed, brainSeed }));
+  runSpecial('why', () => evaluateWhy(corpus, { seed, brainSeed }));
+  runSpecial('selfcheck', () => evaluateSelfcheck(corpus, { seed, brainSeed }));
   runSpecial('single reply', () => evaluateSingleReplyGuard({ seed, brainSeed }));
 
   // Probe harness: each probe reports its final reply through the onResult hook.
@@ -332,7 +335,7 @@ async function main() {
   allOverall.scoreRows = evalOverall.scoreRows.concat(probeOverall.scoreRows);
   allOverall.items = evalOverall.items.concat(probeOverall.items);
 
-  const evalOrder = ['exact taught', 'held-out facts', 'wording base', 'wording split', 'negation', 'tense', 'comparison', 'category', 'quantities', 'percent', 'quantifier', 'estimates', 'conversational', 'layers', 'time', 'followups', 'single reply'];
+  const evalOrder = ['exact taught', 'held-out facts', 'wording base', 'wording split', 'negation', 'tense', 'comparison', 'category', 'quantities', 'percent', 'quantifier', 'estimates', 'conversational', 'layers', 'time', 'followups', 'why', 'selfcheck', 'single reply'];
   const pct = (n, total) => total ? (100 * n / total).toFixed(1) + '%' : '0.0%';
   const routeCell = (bucket, route) => String(bucket.byRoute[route] || 0);
   const tableHeader = '| ' + ['Section', 'Answered', ...ROUTES.map(r => r[0].toUpperCase() + r.slice(1)), 'Engine neural>0', 'No neural work'].join(' | ') + ' |';
@@ -400,23 +403,24 @@ async function main() {
   const phase35Engine = 579, phase35Total = 1022, phase35Eval = 570, phase35EvalTotal = 952, phase35Probes = 9, phase35ProbesTotal = 70;
   const phase36Engine = 615, phase36Total = 1022, phase36Eval = 601, phase36EvalTotal = 952, phase36Probes = 14, phase36ProbesTotal = 70;
   const phase37Engine = 615, phase37Total = 1022, phase37Eval = 601, phase37EvalTotal = 952, phase37Probes = 14, phase37ProbesTotal = 70;
-  lines.push('Before means the Phase 33 route report (recall-only engine-first gate, no fact-level training, no fact gate). Phase 34 added fact-level contrast, recalibrated recall floors and the fact-route gate. Phase 35 added the learned chain route gates for reasoning sections. Phase 36 extended chain coverage to category properties/overrides, quantity sum/difference, percent links and comparison ties. Phase 37 added learned dialogue-context, polarity and tense signals and removed the blanket conversational/layer route exclusion; every such engine answer names its turns or layer evidence in lineage, and full-system eval answers and meanings stayed unchanged from Phase 36. After (Phase 38) adds two new eval sections, time and followups, answered by the time-fact and follow-up handlers in full-system and engine-only modes; the 15 Phase 37 sections, all probes and their routes stay identical to Phase 37.');
+  const phase38Engine = 667, phase38Total = 1075, phase38Eval = 653, phase38EvalTotal = 1005, phase38Probes = 14, phase38ProbesTotal = 70;
+  lines.push('Before means the Phase 33 route report (recall-only engine-first gate, no fact-level training, no fact gate). Phase 34 added fact-level contrast, recalibrated recall floors and the fact-route gate. Phase 35 added the learned chain route gates for reasoning sections. Phase 36 extended chain coverage to category properties/overrides, quantity sum/difference, percent links and comparison ties. Phase 37 added learned dialogue-context, polarity and tense signals and removed the blanket conversational/layer route exclusion; every such engine answer names its turns or layer evidence in lineage, and full-system eval answers and meanings stayed unchanged from Phase 36. Phase 38 added two new eval sections, time and followups, answered by the time-fact and follow-up handlers in full-system and engine-only modes. After (Phase 39) adds two new eval sections, why and selfcheck, answered from the same capped lineage and the second path (the explanation reply kind is learned separately); the 17 Phase 38 sections, all probes and their routes stay identical to Phase 38.');
   lines.push('');
-  lines.push('| Measurement | Phase 33 | Phase 34 | Phase 35 | Phase 36 | Phase 37 (before) | Phase 38 (after) |');
-  lines.push('|---|---:|---:|---:|---:|---:|---:|');
-  lines.push(`| Engine answers, eval + probes | ${phase33Engine} | ${phase34Engine} | ${phase35Engine} | ${phase36Engine} | ${phase37Engine} | ${engineCount} |`);
-  lines.push(`| Engine share, all answered | ${pct(phase33Engine, phase33Total)} (${phase33Engine}/${phase33Total}) | ${pct(phase34Engine, phase34Total)} (${phase34Engine}/${phase34Total}) | ${pct(phase35Engine, phase35Total)} (${phase35Engine}/${phase35Total}) | ${pct(phase36Engine, phase36Total)} (${phase36Engine}/${phase36Total}) | ${pct(phase37Engine, phase37Total)} (${phase37Engine}/${phase37Total}) | ${pct(engineCount, total)} (${engineCount}/${total}) |`);
-  lines.push(`| Engine answers, eval | ${phase33Eval}/${phase33EvalTotal} (${pct(phase33Eval, phase33EvalTotal)}) | ${phase34Eval}/${phase34EvalTotal} (${pct(phase34Eval, phase34EvalTotal)}) | ${phase35Eval}/${phase35EvalTotal} (${pct(phase35Eval, phase35EvalTotal)}) | ${phase36Eval}/${phase36EvalTotal} (${pct(phase36Eval, phase36EvalTotal)}) | ${phase37Eval}/${phase37EvalTotal} (${pct(phase37Eval, phase37EvalTotal)}) | ${evalOverall.byRoute.engine || 0}/${evalOverall.answered} (${pct(evalOverall.byRoute.engine || 0, evalOverall.answered)}) |`);
-  lines.push(`| Engine answers, probes | ${phase33Probes}/${phase33ProbesTotal} (${pct(phase33Probes, phase33ProbesTotal)}) | ${phase34Probes}/${phase34ProbesTotal} (${pct(phase34Probes, phase34ProbesTotal)}) | ${phase35Probes}/${phase35ProbesTotal} (${pct(phase35Probes, phase35ProbesTotal)}) | ${phase36Probes}/${phase36ProbesTotal} (${pct(phase36Probes, phase36ProbesTotal)}) | ${phase37Probes}/${phase37ProbesTotal} (${pct(phase37Probes, phase37ProbesTotal)}) | ${probeOverall.byRoute.engine || 0}/${probeOverall.answered} (${pct(probeOverall.byRoute.engine || 0, probeOverall.answered)}) |`);
+  lines.push('| Measurement | Phase 33 | Phase 34 | Phase 35 | Phase 36 | Phase 37 | Phase 38 (before) | Phase 39 (after) |');
+  lines.push('|---|---:|---:|---:|---:|---:|---:|---:|');
+  lines.push(`| Engine answers, eval + probes | ${phase33Engine} | ${phase34Engine} | ${phase35Engine} | ${phase36Engine} | ${phase37Engine} | ${phase38Engine} | ${engineCount} |`);
+  lines.push(`| Engine share, all answered | ${pct(phase33Engine, phase33Total)} (${phase33Engine}/${phase33Total}) | ${pct(phase34Engine, phase34Total)} (${phase34Engine}/${phase34Total}) | ${pct(phase35Engine, phase35Total)} (${phase35Engine}/${phase35Total}) | ${pct(phase36Engine, phase36Total)} (${phase36Engine}/${phase36Total}) | ${pct(phase37Engine, phase37Total)} (${phase37Engine}/${phase37Total}) | ${pct(phase38Engine, phase38Total)} (${phase38Engine}/${phase38Total}) | ${pct(engineCount, total)} (${engineCount}/${total}) |`);
+  lines.push(`| Engine answers, eval | ${phase33Eval}/${phase33EvalTotal} (${pct(phase33Eval, phase33EvalTotal)}) | ${phase34Eval}/${phase34EvalTotal} (${pct(phase34Eval, phase34EvalTotal)}) | ${phase35Eval}/${phase35EvalTotal} (${pct(phase35Eval, phase35EvalTotal)}) | ${phase36Eval}/${phase36EvalTotal} (${pct(phase36Eval, phase36EvalTotal)}) | ${phase37Eval}/${phase37EvalTotal} (${pct(phase37Eval, phase37EvalTotal)}) | ${phase38Eval}/${phase38EvalTotal} (${pct(phase38Eval, phase38EvalTotal)}) | ${evalOverall.byRoute.engine || 0}/${evalOverall.answered} (${pct(evalOverall.byRoute.engine || 0, evalOverall.answered)}) |`);
+  lines.push(`| Engine answers, probes | ${phase33Probes}/${phase33ProbesTotal} (${pct(phase33Probes, phase33ProbesTotal)}) | ${phase34Probes}/${phase34ProbesTotal} (${pct(phase34Probes, phase34ProbesTotal)}) | ${phase35Probes}/${phase35ProbesTotal} (${pct(phase35Probes, phase35ProbesTotal)}) | ${phase36Probes}/${phase36ProbesTotal} (${pct(phase36Probes, phase36ProbesTotal)}) | ${phase37Probes}/${phase37ProbesTotal} (${pct(phase37Probes, phase37ProbesTotal)}) | ${phase38Probes}/${phase38ProbesTotal} (${pct(phase38Probes, phase38ProbesTotal)}) | ${probeOverall.byRoute.engine || 0}/${probeOverall.answered} (${pct(probeOverall.byRoute.engine || 0, probeOverall.answered)}) |`);
   lines.push('');
-  lines.push(`Of the Phase 38 engine answers, ${allOverall.chainAnswers || 0} came from the learned chain walk over taught facts (Phase 37: 91).`);
+  lines.push(`Of the Phase 39 engine answers, ${allOverall.chainAnswers || 0} came from the learned chain walk over taught facts (Phase 38: 91).`);
   lines.push('');
   if (flipAudit) {
     const transitions = Object.entries(flipAudit.byTransition || {}).map(([k, v]) => `${k} (${v})`).join(', ') || 'none';
     const wrongIds = (flipAudit.wrongIds || []).map(id => '`' + id + '`').join(', ') || '[]';
-    lines.push(`Phase 38 flip audit against Phase 37: ${flipAudit.compared} compared (${flipAudit.missingEvalRow || 0} missing rows, ${flipAudit.unknownMeaningCount || 0} unknown meanings), ${flipAudit.flipCount} flips, ${flipAudit.flipsKept || 0} kept, ${flipAudit.flipsReverted || 0} reverted, ${flipAudit.wrongFlipCount || 0} wrong flipped ids (wrongIds: ${wrongIds}), ${flipAudit.replyChangedOnFlips || 0} replies changed. Transitions: ${transitions}. Compared items are the 15 Phase 37 sections and probes only, because time and followups are new sections with no Phase 37 route baseline. Full-system eval answers and routes stay identical to Phase 37 on every compared item.`);
+    lines.push(`Phase 39 flip audit against Phase 38: ${flipAudit.compared} compared (${flipAudit.missingEvalRow || 0} missing rows, ${flipAudit.unknownMeaningCount || 0} unknown meanings), ${flipAudit.flipCount} flips, ${flipAudit.flipsKept || 0} kept, ${flipAudit.flipsReverted || 0} reverted, ${flipAudit.wrongFlipCount || 0} wrong flipped ids (wrongIds: ${wrongIds}), ${flipAudit.replyChangedOnFlips || 0} replies changed. Transitions: ${transitions}. Compared items are the 17 Phase 38 sections and probes only, because why and selfcheck are new sections with no Phase 38 route baseline. Full-system eval answers and routes stay identical to Phase 38 on every compared item.`);
   } else {
-    lines.push('Phase 38 flip audit: pass --flip-audit-json to embed the audited result (see docs/ENGINE.md for the kept Phase 38 audit: 1237 compared, 0 flips, wrongIds: []).');
+    lines.push('Phase 39 flip audit: pass --flip-audit-json to embed the audited result (see docs/ENGINE.md for the kept Phase 39 audit).');
   }
   lines.push('');
   lines.push('## Neural learning check');
@@ -482,6 +486,7 @@ async function main() {
   }
   lines.push('');
   lines.push('For a network that competes with GPT or Claude on a phone, this measurement is a caution, not a victory. The system is compact and mostly deterministic: it stores taught pairs and facts, then applies narrow parsers and rule modules. Those rules make it reliable on the watched cases, but they do not show broad language understanding, open-domain reasoning, or the flexible generation that large assistants provide. The honest next step is to measure generalization to unseen wording and unseen tasks before claiming that the neural part can carry a phone assistant.');
+  lines.push('In plain words, why explanations and self-check (Phase 39): a "why", "how do you know", "prove it" or "why is ..." question reads the lineage already stored on the last answer: taught fact ids and their owner wording, comparison chain hops followed by the derived conclusion, quantity and percent working, a time fact with its stated time, or a follow-up fact with its turn number. An explanation reply kind must be learned like every other kind; until the owner teaches wording it shows the normal system notice and double-tap flow. When the last answer was an abstention or refusal, "why" repeats the missing question without inventing facts; with no previous answer or no lineage it abstains. Limits: explanations only restate stored lineage and owner wording, they add no new reasoning, chains are shown in stored order using owner statements, follow-up turns are recent-chat turn indices rather than full dialogue semantics, and the whole readout stays in the one-line byte cap. The second path re-checks comparison chains by walking backwards from the conclusion, quantity and percent answers by a second order of operations and time answers by checking the newest taught fact for that time. When both paths agree the answer is unchanged and capped lineage names both agreeing paths; when they disagree the answer abstains and logs the item id instead of picking a path. Limits: the second path covers only comparison, quantity, percent and time items with stored fact lineage (literal arithmetic without facts is re-checked from the operands written in the answer, not from stored facts), comparison disagreements depend on the re-parsed owner wording graph, percent rounding is compared with the same display precision, and time re-checks only the taught time scopes and anchors; cycle, unknown-unit and missing-fact cases still abstain on their existing paths.');
   lines.push('');
 
   const markdown = lines.join('\n');

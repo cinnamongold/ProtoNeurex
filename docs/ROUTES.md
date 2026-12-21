@@ -17,7 +17,7 @@ Routes:
 Engine gates (Phases 34, 36 and 37): (1) Recall gate — for direct recall questions only, the neural candidate engine answers first when its top candidate is a direct recall candidate, its score is at least 6.2, and its margin ratio over the runner-up is at least 0.32. Otherwise plain recall keeps the reply. Calibration: train split seed 0: 84 facts / 252 questions; 5th percentile of 241 correct direct-recall tops, floored; direct-recall top requirement: 241/241 correct vs 0/11 non-direct (4 high-scoring non-direct tops were wrong). (2) Fact gate — when a question has one distinct fact answer, the engine may answer only when its top candidate is that same unique fact answer, its score is at least 8.7, and its margin ratio is at least 0.59; otherwise fact lookup keeps control. Calibration: train split seed 0: 84 facts / 252 questions; 52 unique-fact engine tops, 52/52 correct; 5th percentile score 8.73 and margin ratio 0.60, floored to 8.7 and 0.59; fact-route only, engine top must equal the single fact answer. (3) Engine-alone abstention gate — used only by the engine-only baseline, not by the full system: it combines a learned 6-feature fact-evidence logistic model (log score, margin ratio, candidate overlap, candidate subject overlap, fact/top agreement, log support facts; threshold 0.615) with at least one supporting fact, behind the legacy safety screen top score >= 6.5 and margin ratio >= 0.24; calibration: train split seed 0: 84 training facts taught in base wording; 168 other training-fact wordings; learned 6-feature fact-evidence logistic model (logScore, marginRatio, candOverlap, candSubject, agreement, logSupportFacts), threshold 0.615 answers 89 training rows correctly with 0 wrong and abstains on 79; legacy score 6.5 / margin ratio 0.24 kept as a safety screen; held-out rows never consulted. (4) Phase 37 dialogue, polarity and tense signals — conversational and stored-layer eval items are not route-excluded. Engine-only mode may answer them only from learned dialogue-context features (recent user and assistant turns, reply kind and layer circumstance keys) using frozen weights calibrated on non-eval training examples; the layer path also requires agreement with the full layer resolver, and every such answer names its recent turns or layer keys in the capped one-line lineage. Negation uses learned polarity marker weights and tense uses learned tense wording weights, replying with a current-state fact only when one exists. The Phase 37 guard fails any engine answer on a conversational or layer item that lacks dialogue-context evidence or differs in meaning from the full system. Phase 38 time facts and follow-ups run before the candidate generator in both modes and route as engine decisions only when they answer from a taught time fact or a resolved recent turn, with capped lineage naming the time label or turn number; their abstentions use the normal gap notice. Reasoning modules, stored layers and conflict paths are unchanged.
 Phase 35 and 36 learned chain gates (full system, per reasoning route reaching its target with zero wrong): comparison score >= 0.55, margin >= 0.02; category score >= 0.55, margin >= 0.02; quantity score >= 0.55, margin >= 0.02; percent score >= 0.55, margin >= 0.02. The step scorer and stop-versus-continue scorer train only on walks constructed from the owner-taught fact entries in each closed-book case (the taught facts are the training split); eval questions, answers and probes never train them. Phase 36 extends the same taught-fact chain to category properties and overrides, quantity difference/sum, percent applied-change/link chains and comparison ties; reverse comparatives whose direction was never taught stay abstained. Each route gate is enabled only after its engine-alone section clears its target with zero wrong; otherwise that route stays on its deterministic module and the attempt is logged in docs/ENGINE.md.
 
-Chain-decided answers in this report: 91 of 1075 answered items (8.5%). Full-system eval rows and answer meanings stay identical to Phase 36; only the internal decision route changes where a learned chain, dialogue, polarity or tense gate passes.
+Chain-decided answers in this report: 125 of 1152 answered items (10.9%). Full-system eval rows and answer meanings stay identical to Phase 36; only the internal decision route changes where a learned chain, dialogue, polarity or tense gate passes.
 
 
 ## Engine-alone before and after (what the network does alone)
@@ -104,9 +104,7 @@ Mode: the candidate engine is the only decider. It skips deterministic reasoning
 | layers | 20 | 25 | 5 | 0 |
 | single reply | 4 | 4 | 0 | 0 |
 
-### After: Phase 38 time facts and follow-up questions
-
-Phase 37 had no `time` or `followups` section; both are new in Phase 38. In engine-only mode the same deterministic taught-fact time layer and follow-up resolver answer them, and every answer carries capped one-line lineage naming the fact id with its time label or recent turn. They are routed as engine decisions because they are not neural candidate-generator answers; the neural candidate engine itself is unchanged.
+### Before: Phase 38 time facts and follow-up questions
 
 | Eval section | Correct | Total | Abstained | Wrong |
 |---|---:|---:|---:|---:|
@@ -128,9 +126,35 @@ Phase 37 had no `time` or `followups` section; both are new in Phase 38. In engi
 | time | 40 | 40 | 10 | 0 |
 | followups | 30 | 31 | 9 | 0 |
 
-### Phase 38 before and after, all sections
+### After: Phase 39 why explanations and second-path self-check
 
-| Eval section | Phase 37 engine-alone | Phase 38 engine-alone | Change |
+Phase 39 adds two new eval sections, `why` and `selfcheck`. In engine-only mode explanations come from the same lineage and the learned explanation reply kind; the second path re-derives comparison, quantity, percent and time answers and names both agreeing paths in capped lineage, or abstains and logs the item id on disagreement. The 17 Phase 38 sections stay identical.
+
+| Eval section | Correct | Total | Abstained | Wrong |
+|---|---:|---:|---:|---:|
+| exact taught | 222 | 252 | 30 | 0 |
+| held-out facts | 40 | 108 | 68 | 0 |
+| wording base | 107 | 120 | 13 | 0 |
+| wording split | 155 | 240 | 85 | 0 |
+| negation | 20 | 20 | 8 | 0 |
+| tense | 20 | 20 | 0 | 0 |
+| comparison | 26 | 37 | 16 | 0 |
+| category | 36 | 36 | 7 | 0 |
+| quantities | 34 | 52 | 26 | 0 |
+| percent | 22 | 41 | 24 | 0 |
+| quantifier | 16 | 27 | 18 | 0 |
+| estimates | 9 | 25 | 19 | 0 |
+| conversational | 29 | 30 | 1 | 0 |
+| layers | 20 | 25 | 5 | 0 |
+| single reply | 4 | 4 | 0 | 0 |
+| time | 40 | 40 | 10 | 0 |
+| followups | 30 | 31 | 9 | 0 |
+| why | 33 | 33 | 5 | 0 |
+| selfcheck | 25 | 25 | 4 | 0 |
+
+### Phase 39 before and after, all sections
+
+| Eval section | Phase 38 engine-alone | Phase 39 engine-alone | Change |
 |---|---:|---:|---:|
 | exact taught | 222/252, 0 wrong | 222/252, 0 wrong | +0 correct |
 | held-out facts | 40/108, 0 wrong | 40/108, 0 wrong | +0 correct |
@@ -147,14 +171,21 @@ Phase 37 had no `time` or `followups` section; both are new in Phase 38. In engi
 | conversational | 29/30, 0 wrong | 29/30, 0 wrong | +0 correct |
 | layers | 20/25, 0 wrong | 20/25, 0 wrong | +0 correct |
 | single reply | 4/4, 0 wrong | 4/4, 0 wrong | +0 correct |
-| time | — (new section) | 40/40, 0 wrong, 10 abstained | new |
-| followups | — (new section) | 30/31, 0 wrong, 9 abstained | new |
+| time | 40/40, 0 wrong | 40/40, 0 wrong | +0 correct |
+| followups | 30/31, 0 wrong | 30/31, 0 wrong | +0 correct |
+| why | — (new section) | 33/33, 0 wrong, 5 abstained | new |
+| selfcheck | — (new section) | 25/25, 0 wrong, 4 abstained | new |
 
-### Phase 38 targets
+### Phase 39 targets
+
+- why: 33/33 correct (target >= 24/30 = 80%), 0 wrong (target 0) — PASS.
+- selfcheck: 25/25 correct (target >= 20/25 = 80%), 0 wrong (target 0) — PASS.
+- zero wrong in every section (all 19): PASS.
+
+### Phase 38 targets (kept)
 
 - time: 40/40 correct (target >= 24/30 = 80%), 0 wrong (target 0) — PASS.
 - followups: 30/31 correct (target >= 20/25 = 80%), 0 wrong (target 0) — PASS.
-- zero wrong in every section (all 17): PASS.
 
 ### Phase 37 targets (kept)
 
@@ -232,8 +263,10 @@ Plain reading: alone, the engine answers 222/252 exact-taught questions and 155/
 | layers | 100 | 39 | 2 | 15 | 0 | 0 | 0 | 0 | 0 | 0 | 41 | 3 | 39 | 61 |
 | time | 30 | 30 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 30 |
 | followups | 23 | 22 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 23 |
+| why | 56 | 54 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 56 |
+| selfcheck | 21 | 21 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 21 |
 | single reply | 4 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 4 | 0 |
-| **All eval** | 1005 | 653 | 135 | 64 | 11 | 0 | 18 | 17 | 11 | 15 | 41 | 40 | 523 | 482 |
+| **All eval** | 1082 | 728 | 137 | 64 | 11 | 0 | 18 | 17 | 11 | 15 | 41 | 40 | 523 | 559 |
 
 ## Probe paths
 
@@ -265,33 +298,33 @@ Plain reading: alone, the engine answers 222/252 exact-taught questions and 155/
 
 | Route | Eval | Probes | Total | Share of all answered |
 |---|---:|---:|---:|---:|
-| engine | 653 | 14 | 667 | 62.0% |
-| fact | 135 | 22 | 157 | 14.6% |
-| recall | 64 | 6 | 70 | 6.5% |
-| comparison | 11 | 1 | 12 | 1.1% |
+| engine | 728 | 14 | 742 | 64.4% |
+| fact | 137 | 22 | 159 | 13.8% |
+| recall | 64 | 6 | 70 | 6.1% |
+| comparison | 11 | 1 | 12 | 1.0% |
 | category | 0 | 0 | 0 | 0.0% |
-| quantity | 18 | 8 | 26 | 2.4% |
-| percent | 17 | 1 | 18 | 1.7% |
-| quantifier | 11 | 4 | 15 | 1.4% |
-| estimate | 15 | 8 | 23 | 2.1% |
-| layer | 41 | 5 | 46 | 4.3% |
-| other | 40 | 1 | 41 | 3.8% |
-| **All answered** | **1005** | **70** | **1075** | **100.0%** |
+| quantity | 18 | 8 | 26 | 2.3% |
+| percent | 17 | 1 | 18 | 1.6% |
+| quantifier | 11 | 4 | 15 | 1.3% |
+| estimate | 15 | 8 | 23 | 2.0% |
+| layer | 41 | 5 | 46 | 4.0% |
+| other | 40 | 1 | 41 | 3.6% |
+| **All answered** | **1082** | **70** | **1152** | **100.0%** |
 
 ## Engine share before and after
 
-Before means the Phase 33 route report (recall-only engine-first gate, no fact-level training, no fact gate). Phase 34 added fact-level contrast, recalibrated recall floors and the fact-route gate. Phase 35 added the learned chain route gates for reasoning sections. Phase 36 extended chain coverage to category properties/overrides, quantity sum/difference, percent links and comparison ties. Phase 37 added learned dialogue-context, polarity and tense signals and removed the blanket conversational/layer route exclusion; every such engine answer names its turns or layer evidence in lineage, and full-system eval answers and meanings stayed unchanged from Phase 36. After (Phase 38) adds two new eval sections, time and followups, answered by the time-fact and follow-up handlers in both full-system and engine-only modes; the 15 Phase 37 sections, all probes and their routes stay identical to Phase 37.
+Before means the Phase 33 route report (recall-only engine-first gate, no fact-level training, no fact gate). Phase 34 added fact-level contrast, recalibrated recall floors and the fact-route gate. Phase 35 added the learned chain route gates for reasoning sections. Phase 36 extended chain coverage to category properties/overrides, quantity sum/difference, percent links and comparison ties. Phase 37 added learned dialogue-context, polarity and tense signals and removed the blanket conversational/layer route exclusion; every such engine answer names its turns or layer evidence in lineage, and full-system eval answers and meanings stayed unchanged from Phase 36. Phase 38 added two new eval sections, time and followups, answered by the time-fact and follow-up handlers in full-system and engine-only modes. After (Phase 39) adds two new eval sections, why and selfcheck, answered from the same capped lineage and the second path (the explanation reply kind is learned separately); the 17 Phase 38 sections, all probes and their routes stay identical to Phase 38.
 
-| Measurement | Phase 33 | Phase 34 | Phase 35 | Phase 36 | Phase 37 (before) | Phase 38 (after) |
-|---|---:|---:|---:|---:|---:|---:|
-| Engine answers, eval + probes | 396 | 524 | 579 | 615 | 615 | 667 |
-| Engine share, all answered | 38.7% (396/1022) | 51.3% (524/1022) | 56.7% (579/1022) | 60.2% (615/1022) | 60.2% (615/1022) | 62.0% (667/1075) |
-| Engine answers, eval | 396/952 (41.6%) | 523/952 (54.9%) | 570/952 (59.9%) | 601/952 (63.1%) | 601/952 (63.1%) | 653/1005 (65.0%) |
-| Engine answers, probes | 0/70 (0.0%) | 1/70 (1.4%) | 9/70 (12.9%) | 14/70 (20.0%) | 14/70 (20.0%) | 14/70 (20.0%) |
+| Measurement | Phase 33 | Phase 34 | Phase 35 | Phase 36 | Phase 37 | Phase 38 (before) | Phase 39 (after) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Engine answers, eval + probes | 396 | 524 | 579 | 615 | 615 | 667 | 742 |
+| Engine share, all answered | 38.7% (396/1022) | 51.3% (524/1022) | 56.7% (579/1022) | 60.2% (615/1022) | 60.2% (615/1022) | 62.0% (667/1075) | 64.4% (742/1152) |
+| Engine answers, eval | 396/952 (41.6%) | 523/952 (54.9%) | 570/952 (59.9%) | 601/952 (63.1%) | 601/952 (63.1%) | 653/1005 (65.0%) | 728/1082 (67.3%) |
+| Engine answers, probes | 0/70 (0.0%) | 1/70 (1.4%) | 9/70 (12.9%) | 14/70 (20.0%) | 14/70 (20.0%) | 14/70 (20.0%) | 14/70 (20.0%) |
 
-Of the Phase 38 engine answers, 91 came from the learned chain walk over taught facts (Phase 37: 91).
+Of the Phase 39 engine answers, 125 came from the learned chain walk over taught facts (Phase 38: 91).
 
-Phase 38 flip audit against Phase 37: 1237 compared (0 missing rows, 0 unknown meanings), 0 flips, 0 kept, 0 reverted, 0 wrong flipped ids (`wrongIds: []`), 0 replies changed. Transitions: none. Compared items are the 15 Phase 37 sections and probes only, because time and followups are new sections with no Phase 37 route baseline. Full-system eval answers and routes stay identical to Phase 37 on every compared item.
+Phase 39 flip audit against Phase 38: 1308 compared (0 missing rows, 0 unknown meanings), 0 flips, 0 kept, 0 reverted, 0 wrong flipped ids (wrongIds: []), 0 replies changed. Transitions: none. Compared items are the 17 Phase 38 sections and probes only, because why and selfcheck are new sections with no Phase 38 route baseline. Full-system eval answers and routes stay identical to Phase 38 on every compared item.
 
 ## Neural learning check
 
@@ -329,8 +362,10 @@ Only engine-route answers are listed. Ranked means at least two distinct candida
 | layers | 39 | 37 | 2 | 1.8758 | 1.3801 | 0.9086 | 0.4586 | 0.3678 | 0.878 |
 | time | 30 | 0 | 30 | n/a | n/a | n/a | n/a | n/a | n/a |
 | followups | 22 | 0 | 22 | n/a | n/a | n/a | n/a | n/a | n/a |
+| why | 54 | 0 | 54 | n/a | n/a | n/a | n/a | n/a | n/a |
+| selfcheck | 21 | 0 | 21 | n/a | n/a | n/a | n/a | n/a | n/a |
 | single reply | 4 | 4 | 0 | 1.9447 | 1.8591 | 0.2898 | 0.2995 | 0.1562 | 0.6413 |
-| **All eval** | 653 | 504 | 149 | 18.7671 | 17.7759 | 14.2405 | 12.9997 | 0.7113 | 0.7147 |
+| **All eval** | 728 | 504 | 224 | 18.7671 | 17.7759 | 14.2405 | 12.9997 | 0.7113 | 0.7147 |
 | probe: recall | 0 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a |
 | probe: reload | 1 | 0 | 1 | n/a | n/a | n/a | n/a | n/a | n/a |
 | probe: facts | 2 | 1 | 1 | 11.373 | 11.373 | 8.6199 | 8.6199 | 0.7579 | 0.2701 |
@@ -357,9 +392,9 @@ Only engine-route answers are listed. Ranked means at least two distinct candida
 
 The other route is made of: conversation-pickup 25, clarification-question 7, conversation-correction 6, layer-tie 3.
 
-Across 1075 answered items (1005 in the eval corpus and 70 in the probe harness), the largest route is **engine** with 667 answers (62.0%).
-The learned/neural candidate engine route produced 667 answers (62.0% of all answered items; 65.0% of eval answers, 20.0% of probe answers); 91 of those used the learned chain walk.
-Of those, 524 answers had a positive chosen neural alignment score (48.7% of all answered items). In total, 551 answers (51.3%) were answered without a positive neural contribution.
+Across 1152 answered items (1082 in the eval corpus and 70 in the probe harness), the largest route is **engine** with 742 answers (64.4%).
+The learned/neural candidate engine route produced 742 answers (64.4% of all answered items; 67.3% of eval answers, 20.0% of probe answers); 125 of those used the learned chain walk.
+Of those, 524 answers had a positive chosen neural alignment score (45.5% of all answered items). In total, 628 answers (54.5%) were answered without a positive neural contribution.
 On engine answers with a ranked runner-up (505 items), the median top score was 17.7596 and the median margin over the runner-up was 12.9933 (median ratio 0.7503).
 
 In plain words: the engine share now includes confident direct recall, unique fact-answer questions, the recalibrated recall floors, the learned chain walk on reasoning sections whose engine-alone run cleared its target with zero wrong, and learned dialogue-context, polarity and tense answers. Every Phase 37 full-system eval section stays at its Phase 37 answer counts and meanings, and the two Phase 38 sections add 30 time and 23 follow-up answers in the full system (30 time and 22 follow-up are engine-decided; one follow-up uses the normal fact route); the engine only takes a decision when its learned scores pass the route floors. How the walk works: from the owner-taught facts the engine builds small directed graphs using the wording order of each taught fact, trains a next-fact scorer and a stop-versus-continue scorer on walks over those facts, starts at the entity named in the question, scores each possible next taught fact, stops when the stop scorer says the chain has reached the asked item, and abstains when no learned relation wording matches or the walk is uncertain. Phase 36 extends the same taught-fact chain to category properties and overrides, quantity sums and differences, percentage applied-change and link chains, and comparison ties. The engine-alone abstention signal is a learned six-feature logistic model over fact evidence (log score, margin ratio, candidate overlap, candidate subject overlap, fact/top agreement and log support facts), trained on the training split only and used only by engine-only mode: it answers only when the legacy score and margin screen passes, at least one supporting fact exists, and the model probability clears 0.615. Phase 37 gives the engine learned dialogue context: recent user and assistant turns, reply kind and layer circumstance keys (previous topic, time of day, stage and named context) feed frozen logistic weights calibrated on non-eval training examples. The engine answers a conversational or layer item only when those learned scores pass their thresholds, the layer answer agrees with the full layer resolver, and the answer names its recent turns or layer keys in the capped lineage; otherwise it abstains. Negation uses learned polarity marker weights and tense uses learned tense wording weights, and a past or future question replies with the current-state fact only when that fact exists. Limits: it only uses facts and dialogue evidence already learned from taught statements, turns and layers; reverse comparative wordings flip only when an antonym pairing was taught (the corpus teaches none, so comparison stays 26/37 with zero wrong); property/override, quantity arithmetic, percent-link and tie chains need the matching taught fact wording; dialogue-context answers cover only the recent turn window and stored layer keys, and every other conversational or layer item abstains engine-alone.
@@ -368,3 +403,4 @@ In plain words, time facts and follow-ups (Phase 38): the time layer reads only 
 The neural candidate engine is now a major route in this run, but it still competes over a small set of learned candidates and learned structures, not general open-ended language.
 
 For a network that competes with GPT or Claude on a phone, this measurement is a caution, not a victory. The system is compact and mostly deterministic: it stores taught pairs and facts, then applies narrow parsers and rule modules. Those rules make it reliable on the watched cases, but they do not show broad language understanding, open-domain reasoning, or the flexible generation that large assistants provide. The honest next step is to measure generalization to unseen wording and unseen tasks before claiming that the neural part can carry a phone assistant.
+In plain words, why explanations and self-check (Phase 39): a "why", "how do you know", "prove it" or "why is ..." question reads the lineage already stored on the last answer: taught fact ids and their owner wording, comparison chain hops followed by the derived conclusion, quantity and percent working, a time fact with its stated time, or a follow-up fact with its turn number. An explanation reply kind must be learned like every other kind; until the owner teaches wording it shows the normal system notice and double-tap flow. When the last answer was an abstention or refusal, "why" repeats the missing question without inventing facts; with no previous answer or no lineage it abstains. Limits: explanations only restate stored lineage and owner wording, they add no new reasoning, chains are shown in stored order using owner statements, follow-up turns are recent-chat turn indices rather than full dialogue semantics, and the whole readout stays in the one-line byte cap. The second path re-checks comparison chains by walking backwards from the conclusion, quantity and percent answers by a second order of operations and time answers by checking the newest taught fact for that time. When both paths agree the answer is unchanged and capped lineage names both agreeing paths; when they disagree the answer abstains and logs the item id instead of picking a path. Limits: the second path covers only comparison, quantity, percent and time items with stored fact lineage (literal arithmetic without facts is re-checked from the operands written in the answer, not from stored facts), comparison disagreements depend on the re-parsed owner wording graph, percent rounding is compared with the same display precision, and time re-checks only the taught time scopes and anchors; cycle, unknown-unit and missing-fact cases still abstain on their existing paths.

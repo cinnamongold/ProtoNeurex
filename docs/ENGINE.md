@@ -1,6 +1,6 @@
 # Engine experiment log
 
-This file records Phase 38 and earlier engine phases. Newest attempts are
+This file records Phase 39 and earlier engine phases. Newest attempts are
 first. Every measurement is engine-alone (the candidate engine is the only
 decider; no fact lookup, reasoning modules, stored layers or direct recall
 forcing) unless it says full system. Reproduce with
@@ -8,6 +8,177 @@ forcing) unless it says full system. Reproduce with
 recall calibration is `--calibrate`, the abstention calibration is
 `--calibrate-abstention`, route counts are `node scripts/route-report.mjs`,
 and route flips are `node scripts/route-flip-audit.mjs`.
+
+## Phase 39 result (kept): why explanations and second-path self-check
+
+Date: 2026-12-21.
+
+What changed:
+
+- Explanation reply kind (`src/conversational.js`, `src/why.js`, `src/brain.js`):
+  `explanation` is now one of the learned reply kinds. Asking `why?`, `how do
+  you know?`, `prove it` or `why is ...` reads the lineage already stored on the
+  last answer and builds one short message from taught fact wording, chain
+  hops in stored order followed by the derived conclusion, quantity/percent
+  working, a time fact with its stated time, or a follow-up fact with its turn
+  or layer. A missing answer repeats the missing question without inventing
+  facts; no previous answer or no lineage abstains. Wording is never a fixed
+  frame: the explanation kind is learned per brain, and when untrained the
+  reply shows the normal system notice and double-tap flow. With the flag off,
+  no why handling runs.
+- Second-path self-check (`src/selfcheck.js`, wired through `src/brain.js`):
+  comparison chains are re-parsed from raw owner wording and walked backwards
+  from the conclusion; quantity and percent arithmetic are recomputed through
+  an alternate order of operations with exact BigInt rationals (including
+  compare, convert and literal arithmetic); time answers check the newest
+  taught fact for the asked time. Agreement answers exactly as before and adds
+  both path names to the capped lineage tail (`forward-chain + backward-chain`,
+  `direct-order + second-order`, `time-match + newest-time`). Disagreement
+  abstains instead of picking a path, sets `abstentionReason:
+  'selfcheck-disagreement'`, and logs `{itemId, id, turn, at, route, query,
+  detail, firstPath, secondPath, first, second}` (last 32 kept in snapshot).
+  Cycle, unknown-unit and missing-fact cases keep their existing abstentions.
+- Features: `whyanswers` (catalog 53) and `selfcheck` (catalog 54) default on,
+  with live readouts `on · N explanation(s)` / `on · N check(s)` (flag off
+  restores today's Phase 38 path and readout `off · N ...`).
+- Evals: `data/eval-corpus.json` gains `why` (33 items across single fact,
+  multi-hop comparison chain, quantity chain, percent chain, time, follow-up,
+  abstention, refusal, no previous answer and no lineage) and `selfcheck`
+  (25 items: 21 agreement across comparison, quantity, percent and time plus 4
+  deliberately inconsistent tamper cases). Both run through the same handlers
+  in full-system and engine-only mode.
+- Lineage cap: `composeLineageParts` now keeps a trailing evidence suffix when
+  shrinking long taught wording, so self-check path names are never pushed out
+  of the 240-byte one-line readout. A 9-link long-chain test produces 233
+  bytes and still names both path names.
+
+### Engine-alone before and after (Phase 38 to Phase 39)
+
+All 19 engine-alone eval sections have zero wrong answers. The 17 Phase 38
+sections are unchanged; the two new sections meet their targets.
+
+| Eval section | Phase 38 engine-alone | Phase 39 engine-alone | Change | Target | Result |
+|---|---:|---:|---:|---:|---|
+| exact taught | 222/252 (30 abstained, 0 wrong) | 222/252 (30, 0) | +0 | unchanged | PASS |
+| held-out facts | 40/108 (68, 0) | 40/108 (68, 0) | +0 | unchanged | PASS |
+| wording base | 107/120 (13, 0) | 107/120 (13, 0) | +0 | unchanged | PASS |
+| wording split | 155/240 (85, 0) | 155/240 (85, 0) | +0 | unchanged | PASS |
+| negation | 20/20 (8, 0) | 20/20 (8, 0) | +0 | unchanged | PASS |
+| tense | 20/20 (0, 0) | 20/20 (0, 0) | +0 | unchanged | PASS |
+| comparison | 26/37 (16, 0) | 26/37 (16, 0) | +0 | unchanged | PASS |
+| category | 36/36 (7, 0) | 36/36 (7, 0) | +0 | unchanged | PASS |
+| quantities | 34/52 (26, 0) | 34/52 (26, 0) | +0 | unchanged | PASS |
+| percent | 22/41 (24, 0) | 22/41 (24, 0) | +0 | unchanged | PASS |
+| quantifier | 16/27 (18, 0) | 16/27 (18, 0) | +0 | unchanged | PASS |
+| estimates | 9/25 (19, 0) | 9/25 (19, 0) | +0 | unchanged | PASS |
+| conversational | 29/30 (1, 0) | 29/30 (1, 0) | +0 | unchanged | PASS |
+| layers | 20/25 (5, 0) | 20/25 (5, 0) | +0 | unchanged | PASS |
+| single reply | 4/4 (0, 0) | 4/4 (0, 0) | +0 | unchanged | PASS |
+| time | 40/40 (10, 0) | 40/40 (10, 0) | +0 | unchanged | PASS |
+| followups | 30/31 (9, 0) | 30/31 (9, 0) | +0 | unchanged | PASS |
+| why | — (new section) | **33/33 (5, 0)** | new | >= 24/30, 0 wrong | PASS (28 answered + 5 expected abstains) |
+| selfcheck | — (new section) | **25/25 (4, 0)** | new | >= 20/25, 0 wrong | PASS (21 agreement + 4 expected inconsistent abstains) |
+
+Engine-decided probes stay 83 of 91 (25 correct / 58 abstained / 0 wrong,
+38/83 passed); the full probe harness passes 91/91 with the new code. Full
+system eval why is 33/33 with 0 wrong and 5 expected abstains; full system
+selfcheck is 25/25 with 0 wrong, 4 expected inconsistent abstains and all 4
+disagreements logged with item ids. Full system eval on the 17 Phase 38
+sections has identical numeric summaries to Phase 38; the only row-level
+difference is the added agreeing-path suffix in 30 time-row lineage strings.
+Full test suite: **622/622** (614 Phase 38 tests plus 8 new Phase 39 tests).
+
+### Attempts in this phase
+
+- Why evidence builder, first pass (kept): owner time phrases and comparison
+  chains needed hop-by-hop wording rather than a summary. `buildWhyEvidence`
+  lists fact wording in chain order and appends the derived conclusion, names
+  time labels in time evidence, names the turn or layer for follow-up and
+  dialogue evidence, and repeats the prior prompt for abstentions/refusals.
+  Kept: full-system and engine-alone `why` both 33/33 with 0 wrong.
+- Explanation wording guard (kept): explanation uses the same learned
+  reply-kind table as other kinds; an untrained brain gets the system notice
+  and double-tap fixAnswer, and double application is guarded. No fixed reply
+  frame exists in `src/why.js`. Kept.
+- Self-check first pass (fixed): focused eval initially showed four false
+  disagreements before full eval: comparison walked the chain in the wrong
+  direction, `formatRat` mishandled trailing-zero integers, quantity
+  convert-subject omitted the subject `recordId`, and the percent tamper path
+  read a stale fact. All four were fixed before the first complete full eval;
+  focused reasoning 37/37, quantities 52/52, percent 41/41 and time 40/40, and
+  the four tamper cases then logged the intended disagreements. Kept.
+- Mixed-direction comparison backward walk (fixed): the test fixture with
+  `anvil heavier than kettlebell` and `satchel lighter than kettlebell`
+  produced a valid forward chain but `chain-edges-do-not-link` because the
+  backward path treated `lighter` as subject→object. `compEdge` now orients
+  edges in the more-direction (`direction === 'less'` swaps endpoints); the
+  backward audit agrees and the regression test passes. Kept.
+- Quantity compare probe regression (fixed): the first probe run was 90/91;
+  `quantity-compare-mass` (`is the drali heavier than the kalu?`) abstained
+  because the second path returned `unsupported-quantity-check` for
+  `compare-yesno`. Added compare/compare-yesno operand and order verification;
+  the probe returns `8 kg > 2 kg` again and probes are **91/91**. Kept.
+- Full-suite regressions (fixed): a raw full test run exposed four existing
+  behavior tests: `Why does the river sing?` with no previous answer now keeps
+  the `unparsed-question` diagnostics reason; percent compare resolves a
+  subject base (`20% of the box`) from the stored base fact; literal quantity
+  arithmetic (`what is 5 kg plus 2 kg?`) uses written operands when there are
+  no fact ids; and the mixed-direction comparison fixture above. After fixes,
+  the complete suite passes **622/622**. Kept.
+- Long-chain lineage cap (fixed and proven): a 9-link chain with long taught
+  wording (about 56 chars per fact) shrinks the body to keep the path tail:
+  lineage is 233 bytes (<= 240), still lists every hop fact id and both
+  agreeing path names, and self-check agrees. Kept.
+- Phone round trip (`scripts/phone-speed.mjs`, 390x844 profile, 4x CPU
+  throttle estimate, offline loaded state 1,976,251 bytes with 98 experiences
+  and 60 mixed questions; four alternating runs of the Phase 38 archive and
+  the Phase 39 work tree): before median **277.78 ms** (run range 229.39-332.59),
+  p95 median 404.01 ms, worst median 964.34 ms (facts 286.66, reasoning 223.04,
+  layers 317.63). After median **253.77 ms** (run range 213.71-276.66), p95
+  median 374.34 ms, worst median 835.38 ms (facts 269.33, reasoning 205.77,
+  layers 269.50). Snapshot grew 197 bytes (1,966,303 to 1,966,500). The median
+  moved -8.6% and p95 -7.3%, within run noise; no new phone cost is hidden:
+  explanation parsing is a prefix check and the second path runs only on
+  comparison/quantity/percent/time answers. Kept.
+
+### Flip audit and full-system guard (Phase 39)
+
+The Phase 39 flip audit (`scripts/route-flip-audit.mjs`) compares the Phase 38
+route report with the Phase 39 report over all 1308 recorded Phase 38 eval and
+probe calls (17 sections plus probes; 0 missing eval rows, 0 unknown meanings,
+1075 answered in both). The two new sections have no Phase 38 route baseline,
+so they are summary rows, not flips.
+
+- Flip count: **0**. Flips kept: **0**. Flips reverted: **0**. Wrong flipped
+  items: **0** (`wrongIds: []`; no wrong flipped ids). Replies changed on
+  flips: **0**. Transitions: none.
+- Full-system engine share before (Phase 38): 667/1075 (62.0%; eval 653/1005
+  65.0%, probes 14/70 20.0%, chain answers 91). After (Phase 39): 742/1152
+  (64.4%; eval 728/1082 67.3%, probes 14/70 20.0%, chain answers 125). The 75
+  new engine-route rows are 54 explanation rows and 21 self-check rows recorded
+  by the route report; `why` also adds 2 fact-route rows from its multi-turn
+  setup answers. Total answered rows rise by 77 (1075 to 1152), eval answered
+  by 77 (1005 to 1082), probes unchanged at 70.
+- Full-system eval on all 17 Phase 38 sections is identical to Phase 38
+  ignoring `generatedAt` and the 30 added time-path lineage suffixes; new `why`
+  and `selfcheck` are 33/33 and 25/25 with 0 wrong. Probes pass 91/91. Full
+  test suite: **622/622**.
+
+Remaining weaknesses: explanations only restate stored lineage and owner
+wording, add no new reasoning, show chains in stored order, and report recent
+follow-up turn indices rather than full dialogue semantics; an explanation
+with no previous answer abstains as an unparsed question, and a capped lineage
+line can shorten very long taught wording while keeping its evidence tail.
+The second path covers only comparison, quantity, percent and time answers
+with stored fact lineage; literal quantity arithmetic is re-checked from the
+operands written in the answer, comparison disagreements depend on the
+re-parsed owner wording graph, percent rounding is compared at display
+precision, and time re-checks only taught scopes and anchors. Disagreement logs
+keep only the last 32 entries in a snapshot, and the four inconsistent
+self-check eval cases are deliberately tampered snapshots, not naturally
+occurring contradictions. Engine-alone comparison stays 26/37 with 0 wrong
+(no antonym pairing is taught), followups stays 30/31 with 0 wrong, and the
+new `why`/`selfcheck` sections are small hand-built corpora (33 and 25 items).
 
 ## Phase 38 result (kept): time-aware facts, follow-up references, and honest comparison closure
 

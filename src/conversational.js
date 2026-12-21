@@ -8,7 +8,7 @@ import { extractFactFromStatement, isQuestionLike, hasNegationCue, contentTokens
 
 export const SYSTEM_NOTICE_TEXT = "The system doesn't know how to respond. Double-tap to teach it";
 
-export const REPLY_KINDS = Object.freeze(['answer', 'does-not-know', 'conflicts', 'refused', 'clarified', 'tense-only', 'unparsed']);
+export const REPLY_KINDS = Object.freeze(['answer', 'does-not-know', 'conflicts', 'refused', 'clarified', 'tense-only', 'unparsed', 'explanation']);
 
 export const CONVERSATION_BOUNDS = Object.freeze({
   maxWords: 1200,
@@ -410,6 +410,7 @@ export function normalizeReplyKind(kind) {
   if (k === 'clarify' || k === 'clarification' || k === 'clarified' || k === 'clarifying-question') return 'clarified';
   if (k === 'tense' || k === 'tense-only' || k === 'current-state' || k === 'present-state-only') return 'tense-only';
   if (k === 'unparsed' || k === 'unparsed-question' || k === 'not-understood') return 'unparsed';
+  if (k === 'explanation' || k === 'explain' || k === 'why') return 'explanation';
   return null;
 }
 
@@ -428,6 +429,7 @@ export function canonicalReplyKind(msg) {
     return null;
   }
   if (msg.kind === 'generated') {
+    if (msg.explanation || rk === 'explanation') return 'explanation';
     if (msg.conflict) return 'conflicts';
     if (msg.refused) return 'refused';
     if (msg.tenseOnly || rk === 'present-state-only') return 'tense-only';

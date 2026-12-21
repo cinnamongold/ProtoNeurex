@@ -11,6 +11,7 @@ import { dirname, resolve } from 'node:path';
 import { Brain, ABSTAIN_TEXT } from '../src/brain.js';
 import { extractFactFromPair } from '../src/facts.js';
 import { SYSTEM_NOTICE_TEXT } from '../src/conversational.js';
+import { tamperSnapshotRecord } from '../src/selfcheck.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_CORPUS = resolve(ROOT, 'data/eval-corpus.json');
@@ -358,6 +359,70 @@ export function loadCorpus(path = DEFAULT_CORPUS) {
           throw new Error('followups ' + part.id + ' question is incomplete');
         }
         if (row.context !== undefined && !contextOk(row.context)) throw new Error('followups ' + part.id + ' question context is invalid');
+      }
+    }
+  }
+  if (raw.why !== undefined) {
+    if (!raw.why || typeof raw.why !== 'object' || !Array.isArray(raw.why.cases)) {
+      throw new Error('why section must be an object with cases');
+    }
+    for (const part of raw.why.cases) {
+      if (!part || typeof part.id !== 'string' || !part.id || typeof part.category !== 'string' || !part.category) {
+        throw new Error('why case needs id and category');
+      }
+      if (!Array.isArray(part.teach) || !Array.isArray(part.questions) || !part.questions.length) {
+        throw new Error('why case needs teach and questions arrays: ' + part.id);
+      }
+      for (const row of part.teach) {
+        if (!row || typeof row.input !== 'string' || !row.input.trim() || typeof row.replyText !== 'string' || !row.replyText.trim()) {
+          throw new Error('why ' + part.id + ' teach row is incomplete');
+        }
+      }
+      const contextOk = ctx => Array.isArray(ctx) && ctx.every(m => m && (m.role === 'user' || m.role === 'brain') && typeof m.text === 'string' && m.text.trim());
+      for (const row of part.questions) {
+        if (!row || typeof row.text !== 'string' || !row.text.trim() || typeof row.expected !== 'string' || !row.expected.trim()) {
+          throw new Error('why ' + part.id + ' question is incomplete');
+        }
+        if (row.after !== undefined && (!Array.isArray(row.after) || row.after.some(x => typeof x !== 'string' || !x.trim()))) {
+          throw new Error('why ' + part.id + ' question after list is invalid');
+        }
+        if (row.wording !== undefined && (typeof row.wording !== 'string' || !row.wording.trim())) {
+          throw new Error('why ' + part.id + ' question wording is invalid');
+        }
+        if (row.context !== undefined && !contextOk(row.context)) throw new Error('why ' + part.id + ' question context is invalid');
+      }
+    }
+  }
+  if (raw.selfcheck !== undefined) {
+    if (!raw.selfcheck || typeof raw.selfcheck !== 'object' || !Array.isArray(raw.selfcheck.cases)) {
+      throw new Error('selfcheck section must be an object with cases');
+    }
+    const routes = ['comparison', 'quantity', 'percent', 'time'];
+    for (const part of raw.selfcheck.cases) {
+      if (!part || typeof part.id !== 'string' || !part.id || !routes.includes(part.route)) {
+        throw new Error('selfcheck case needs id and a valid route');
+      }
+      if (!Array.isArray(part.teach) || !part.teach.length || !Array.isArray(part.questions) || !part.questions.length) {
+        throw new Error('selfcheck case needs teach and questions arrays: ' + part.id);
+      }
+      for (const row of part.teach) {
+        if (!row || typeof row.input !== 'string' || !row.input.trim() || typeof row.replyText !== 'string' || !row.replyText.trim()) {
+          throw new Error('selfcheck ' + part.id + ' teach row is incomplete');
+        }
+      }
+      const tampers = part.tamper === undefined ? [] : (Array.isArray(part.tamper) ? part.tamper : [part.tamper]);
+      for (const t of tampers) {
+        if (!t || typeof t !== 'object' || !Number.isInteger(t.record) || t.record < 0 || typeof t.path !== 'string' || !t.path || t.value === undefined) {
+          throw new Error('selfcheck ' + part.id + ' tamper is invalid');
+        }
+      }
+      for (const row of part.questions) {
+        if (!row || typeof row.text !== 'string' || !row.text.trim() || typeof row.expected !== 'string' || !row.expected.trim()) {
+          throw new Error('selfcheck ' + part.id + ' question is incomplete');
+        }
+        if (row.inconsistent && row.expected !== ABSTAIN_TEXT) {
+          throw new Error('selfcheck inconsistent question must expect abstention: ' + row.id);
+        }
       }
     }
   }
@@ -1464,6 +1529,129 @@ export function evaluateFollowups(corpus, { seed = 1337, brainSeed = 7 } = {}) {
   return evaluateSentenceSection(section, { seed, brainSeed, withContext: true });
 }
 
+export function evaluateWhy(corpus, { seed = 1337, brainSeed = 7 } = {}) {
+  const section = corpus?.why;
+  if (!section) return null;
+  const rows = [];
+  const cases = [];
+  const setupFailures = [];
+  const T0 = '2026-06-01T12:00:00.000Z';
+  for (const part of section.cases) {
+    const brain = new Brain({ seed });
+    for (const row of part.teach) {
+      const res = brain.teach({ input: row.input, replyText: row.replyText, source: 'eval-why', now: T0 });
+      if (!res.ok) setupFailures.push({ case: part.id, input: row.input, reason: res.reason || 'setup-failed', message: res.message || null });
+    }
+    const snapshot = JSON.parse(JSON.stringify(brain.snapshot()));
+    for (const q of part.questions) {
+      const b = Brain.fromSave(JSON.parse(JSON.stringify(snapshot)));
+      b.chat = [];
+      b.recentOutputs = [];
+      const wording = q.wording || 'Because';
+      const taught = b.teachReplyKind('explanation', wording);
+      if (!taught || !taught.ok) setupFailures.push({ case: part.id, id: q.id, reason: taught?.reason || 'wording-not-taught' });
+      if (Array.isArray(q.context)) {
+        b.chat = q.context.map((m, i) => ({ id: 'ctx' + (i + 1), role: m.role, text: m.text, at: T0, kind: 'generated' }));
+      }
+      let prior = null;
+      for (const prompt of q.after || []) {
+        prior = b.respond(prompt, { seed: brainSeed, now: T0 });
+      }
+      const msg = b.respond(q.text, { seed: brainSeed, now: T0 });
+      const reply = msg ? String(msg.text ?? '') : '';
+      const abstained = !!(msg && msg.kind === 'status' && (msg.abstained || msg.replyKind === 'unsupported-question'));
+      const expectsAbstain = expectsAbstention(q.expected);
+      const correct = expectsAbstain
+        ? (abstained && isGapNotice(msg, reply))
+        : (!abstained && isCorrect(reply, q.expected));
+      const wrong = !abstained && !correct;
+      rows.push({
+        id: q.id || (part.id + '#' + rows.length), case: part.id, category: part.category,
+        text: q.text, after: (q.after || []).slice(), expected: q.expected, reply,
+        abstained, correct, wrong, replyKind: msg?.replyKind || null,
+        canonicalKind: msg?.replyKindCanonical || null,
+        mode: msg?.explanation?.mode || null, status: msg?.explanation?.status || null,
+        lines: Array.isArray(msg?.explanation?.lines) ? msg.explanation.lines.slice() : [],
+        priorKind: prior?.replyKind || null,
+        lineage: msg?.engineLineage || null
+      });
+    }
+    cases.push({ id: part.id, category: part.category });
+  }
+  const summary = summarize(rows);
+  const categories = [...new Set(rows.map(r => r.category))].sort();
+  const byCategory = Object.fromEntries(categories.map(cat => [cat, summarize(rows.filter(r => r.category === cat))]));
+  return { about: section.about || '', ...summary, byCategory, setupFailures, cases, rows, failures: rows.filter(r => !r.correct) };
+}
+
+export function evaluateSelfcheck(corpus, { seed = 1337, brainSeed = 7 } = {}) {
+  const section = corpus?.selfcheck;
+  if (!section) return null;
+  const rows = [];
+  const cases = [];
+  const setupFailures = [];
+  const T0 = '2026-06-01T12:00:00.000Z';
+  for (const part of section.cases) {
+    const brain = new Brain({ seed });
+    for (const row of part.teach) {
+      const res = brain.teach({ input: row.input, replyText: row.replyText, source: 'eval-selfcheck', now: T0 });
+      if (!res.ok) setupFailures.push({ case: part.id, input: row.input, reason: res.reason || 'setup-failed', message: res.message || null });
+    }
+    const snapshot = JSON.parse(JSON.stringify(brain.snapshot()));
+    const tampers = part.tamper === undefined ? [] : (Array.isArray(part.tamper) ? part.tamper : [part.tamper]);
+    for (const t of tampers) {
+      if (!tamperSnapshotRecord(snapshot, t)) setupFailures.push({ case: part.id, reason: 'tamper-failed', tamper: t });
+    }
+    for (const q of part.questions) {
+      const b = Brain.fromSave(JSON.parse(JSON.stringify(snapshot)));
+      b.chat = [];
+      b.recentOutputs = [];
+      const msg = b.respond(q.text, { seed: brainSeed, now: T0, itemId: q.id || null });
+      const reply = msg ? String(msg.text ?? '') : '';
+      const abstained = !!(msg && msg.kind === 'status' && (msg.abstained || msg.replyKind === 'unsupported-question'));
+      const expectsAbstain = expectsAbstention(q.expected);
+      const inconsistent = !!q.inconsistent;
+      const check = msg?.selfCheck || null;
+      const disputes = b.selfCheckSummary().disagreements || [];
+      const logged = disputes.find(d => d.itemId === q.id) || null;
+      let answered = false;
+      if (expectsAbstain) {
+        answered = abstained && isGapNotice(msg, reply);
+      } else {
+        if (part.route === 'comparison') answered = replyContainsSegments(reply, chainSegments(q.expected));
+        else if (part.route === 'quantity') answered = quantityMeaning(q, msg, reply);
+        else if (part.route === 'percent') answered = percentMeaning(q, msg, reply);
+        else answered = isCorrect(reply, q.expected);
+        const lineageText = String(msg?.engineLineage?.text || '');
+        const pathsNamed = !!(check && check.agree === true && check.route === part.route &&
+          lineageText.includes(check.firstPath) && lineageText.includes(check.secondPath));
+        if (answered && !pathsNamed) answered = false;
+      }
+      const correct = inconsistent
+        ? (answered && !!check && check.agree === false && check.route === part.route && !!logged && logged.route === part.route)
+        : answered;
+      const wrong = inconsistent ? !correct : (!abstained && !correct);
+      rows.push({
+        id: q.id || (part.id + '#' + rows.length), case: part.id, route: part.route,
+        text: q.text, expected: q.expected, reply, abstained, inconsistent,
+        selfCheck: check ? { agree: check.agree, route: check.route, detail: check.detail, firstPath: check.firstPath, secondPath: check.secondPath } : null,
+        disagreement: logged ? { ...logged } : null,
+        lineage: msg?.engineLineage || null, replyKind: msg?.replyKind || null,
+        correct, wrong
+      });
+    }
+    cases.push({ id: part.id, route: part.route });
+  }
+  const summary = summarize(rows);
+  const routes = [...new Set(rows.map(r => r.route))].sort();
+  const byRoute = Object.fromEntries(routes.map(route => [route, summarize(rows.filter(r => r.route === route))]));
+  return {
+    about: section.about || '', ...summary, byRoute, setupFailures, cases, rows,
+    disagreements: rows.filter(r => r.disagreement).length,
+    failures: rows.filter(r => !r.correct)
+  };
+}
+
 export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 1337, brainSeed = 7, splitSeed = 0, verbose = false, engineTraining = false } = {}) {
   const { train, test } = splitFacts(corpus.facts, { testFraction, seed: splitSeed });
   const relationById = new Map(corpus.facts.map(f => [f.id, factRelation(f)]));
@@ -1693,6 +1881,8 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     layers: evaluateLayers(corpus, { seed, brainSeed }),
     time: evaluateTime(corpus, { seed, brainSeed }),
     followups: evaluateFollowups(corpus, { seed, brainSeed }),
+    why: evaluateWhy(corpus, { seed, brainSeed }),
+    selfcheck: evaluateSelfcheck(corpus, { seed, brainSeed }),
     singleReply: evaluateSingleReplyGuard({ seed, brainSeed }),
     failures,
     exactTaughtFailures: teachRows.filter(r => !r.brainCorrect),
@@ -1948,6 +2138,26 @@ export function printReport(report) {
       console.log(`    ${cat.padEnd(20)} ${row.correct}/${row.total} ${pct(row.accuracy)} | wrong ${row.wrong}`);
     }
     for (const f of ly.failures.slice(0, 12)) console.log(`    [${f.category}:${f.id}] ${f.step} => ${f.message}`);
+  }
+  console.log('');
+  if (report.why) {
+    const wy = report.why;
+    console.log('WHY EXPLANATIONS (separate section, not part of the 120-fact split)');
+    console.log(`  why ${wy.correct}/${wy.total} ${pct(wy.accuracy)} | abstained ${wy.abstained} wrong ${wy.wrong} | setup failures ${wy.setupFailures.length}`);
+    for (const [cat, row] of Object.entries(wy.byCategory)) {
+      console.log(`    ${cat.padEnd(20)} ${row.correct}/${row.total} ${pct(row.accuracy)} | wrong ${row.wrong}`);
+    }
+    for (const f of wy.failures.slice(0, 12)) console.log(`    [${f.category}:${f.id}] ${f.text} => got \"${String(f.reply).replace(/\n/g, ' / ')}\" want \"${String(f.expected).replace(/\n/g, ' / ')}\"`);
+  }
+  console.log('');
+  if (report.selfcheck) {
+    const sc = report.selfcheck;
+    console.log('SECOND-PATH SELF-CHECK (separate section, not part of the 120-fact split)');
+    console.log(`  selfcheck ${sc.correct}/${sc.total} ${pct(sc.accuracy)} | abstained ${sc.abstained} wrong ${sc.wrong} | disagreements logged ${sc.disagreements} | setup failures ${sc.setupFailures.length}`);
+    for (const [route, row] of Object.entries(sc.byRoute)) {
+      console.log(`    ${route.padEnd(12)} ${row.correct}/${row.total} ${pct(row.accuracy)} | wrong ${row.wrong}`);
+    }
+    for (const f of sc.failures.slice(0, 12)) console.log(`    [${f.route}:${f.id}] ${f.text} => got \"${String(f.reply).replace(/\n/g, ' / ')}\" want \"${String(f.expected).replace(/\n/g, ' / ')}\"`);
   }
   console.log('');
   if (report.time) {
