@@ -6665,4 +6665,940 @@
       ]
     }
   }
+,
+  "time": {
+    "about": "Separate time-aware fact section: stated times and changes only, no calendar knowledge. Teach rows are invented owner statements and questions use only those statements.",
+    "cases": [
+      {
+        "id": "time-past-used-to",
+        "category": "past-fact",
+        "teach": [
+          {
+            "input": "the car used to be red",
+            "replyText": "noted"
+          },
+          {
+            "input": "the car is blue now",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "time-past-used-q1",
+            "text": "what color was the car?",
+            "expected": "the car used to be red",
+            "kind": "past-fact"
+          },
+          {
+            "id": "time-past-used-q2",
+            "text": "what color is the car now?",
+            "expected": "the car is blue now",
+            "kind": "now-after-change"
+          },
+          {
+            "id": "time-past-used-q3",
+            "text": "what is the car's color now?",
+            "expected": "the car is blue now",
+            "kind": "now-after-change"
+          }
+        ]
+      },
+      {
+        "id": "time-past-anchor",
+        "category": "past-fact",
+        "teach": [
+          {
+            "input": "the box was in the garage on Tuesday",
+            "replyText": "noted"
+          },
+          {
+            "input": "the box is in the kitchen now",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "time-past-anchor-q1",
+            "text": "where was the box on Tuesday?",
+            "expected": "the box was in the garage on Tuesday",
+            "kind": "past-fact"
+          },
+          {
+            "id": "time-past-anchor-q2",
+            "text": "where is the box now?",
+            "expected": "the box is in the kitchen now",
+            "kind": "now-after-change"
+          },
+          {
+            "id": "time-past-anchor-q3",
+            "text": "where is the box on Tuesday?",
+            "expected": "I do not know that yet. Please teach me.",
+            "kind": "past-fact"
+          },
+          {
+            "id": "time-past-anchor-q4",
+            "text": "where was the box on Monday?",
+            "expected": "I do not know that yet. Please teach me.",
+            "kind": "past-anchor-missing"
+          }
+        ]
+      },
+      {
+        "id": "time-past-only-current",
+        "category": "past-only-current",
+        "teach": [
+          {
+            "input": "the gate is green now",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "time-only-current-q1",
+            "text": "what color was the gate?",
+            "expected": "I do not know that yet. Please teach me.",
+            "kind": "past-with-only-current"
+          },
+          {
+            "id": "time-only-current-q2",
+            "text": "what color will the gate be?",
+            "expected": "I do not know that yet. Please teach me.",
+            "kind": "future-with-only-current"
+          },
+          {
+            "id": "time-only-current-q3",
+            "text": "what color is the gate now?",
+            "expected": "the gate is green now",
+            "kind": "now"
+          }
+        ]
+      },
+      {
+        "id": "time-jar-change",
+        "category": "change-keeps-old",
+        "teach": [
+          {
+            "input": "the jar was empty on Monday and full on Wednesday",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar is full now",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "time-jar-q1",
+            "text": "what was the jar like on Monday?",
+            "expected": "the jar was empty on Monday",
+            "kind": "past-fact"
+          },
+          {
+            "id": "time-jar-q2",
+            "text": "what was the jar like on Wednesday?",
+            "expected": "the jar was full on Wednesday",
+            "kind": "past-fact"
+          },
+          {
+            "id": "time-jar-q3",
+            "text": "what is the jar like now?",
+            "expected": "the jar is full now",
+            "kind": "now-after-change"
+          },
+          {
+            "id": "time-jar-q4",
+            "text": "what happened first, the jar being empty on Monday or being full on Wednesday?",
+            "expected": "the jar was empty on Monday",
+            "kind": "ordering-first"
+          },
+          {
+            "id": "time-jar-q5",
+            "text": "what happened before the jar was full on Wednesday?",
+            "expected": "the jar was empty on Monday",
+            "kind": "ordering-before"
+          },
+          {
+            "id": "time-jar-q6",
+            "text": "what happened after the jar was empty on Monday?",
+            "expected": "the jar was full on Wednesday",
+            "kind": "ordering-after"
+          },
+          {
+            "id": "time-jar-q7",
+            "text": "was the jar empty on Monday before it was full on Wednesday?",
+            "expected": "the jar was empty on Monday\nthe jar was full on Wednesday",
+            "kind": "ordering-before"
+          },
+          {
+            "id": "time-jar-q8",
+            "text": "what was the jar like on Tuesday?",
+            "expected": "I do not know that yet. Please teach me.",
+            "kind": "past-time-missing"
+          }
+        ]
+      },
+      {
+        "id": "time-explicit-order",
+        "category": "ordering",
+        "teach": [
+          {
+            "input": "the parcel was at the shop on Monday",
+            "replyText": "noted"
+          },
+          {
+            "input": "the parcel was at the depot on Friday",
+            "replyText": "noted"
+          },
+          {
+            "input": "Friday is before Monday",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "time-order-q1",
+            "text": "what happened first, the parcel being at the depot on Friday or being at the shop on Monday?",
+            "expected": "the parcel was at the depot on Friday",
+            "kind": "ordering-first"
+          },
+          {
+            "id": "time-order-q2",
+            "text": "what happened after the parcel was at the depot on Friday?",
+            "expected": "the parcel was at the shop on Monday",
+            "kind": "ordering-after"
+          },
+          {
+            "id": "time-order-q3",
+            "text": "what happened before the parcel was at the shop on Monday?",
+            "expected": "the parcel was at the depot on Friday",
+            "kind": "ordering-before"
+          },
+          {
+            "id": "time-order-q4",
+            "text": "was the parcel at the depot on Friday before it was at the shop on Monday?",
+            "expected": "the parcel was at the depot on Friday\nthe parcel was at the shop on Monday",
+            "kind": "ordering-before"
+          }
+        ]
+      },
+      {
+        "id": "time-since-current",
+        "category": "now-after-change",
+        "teach": [
+          {
+            "input": "since Tuesday the box is in the garage",
+            "replyText": "noted"
+          },
+          {
+            "input": "the box is in the kitchen now",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "time-since-q1",
+            "text": "where is the box now?",
+            "expected": "the box is in the kitchen now",
+            "kind": "now-after-change"
+          },
+          {
+            "id": "time-since-q2",
+            "text": "where was the box on Tuesday?",
+            "expected": "since Tuesday the box is in the garage",
+            "kind": "past-fact"
+          },
+          {
+            "id": "time-since-q3",
+            "text": "where is the box on Tuesday?",
+            "expected": "since Tuesday the box is in the garage",
+            "kind": "since"
+          },
+          {
+            "id": "time-since-q4",
+            "text": "where was the box on Wednesday?",
+            "expected": "I do not know that yet. Please teach me.",
+            "kind": "past-time-missing"
+          }
+        ]
+      },
+      {
+        "id": "time-future-plan",
+        "category": "future-fact",
+        "teach": [
+          {
+            "input": "the gate is closed now",
+            "replyText": "noted"
+          },
+          {
+            "input": "the gate will be open on Friday",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "time-future-q1",
+            "text": "will the gate be open on Friday?",
+            "expected": "the gate will be open on Friday",
+            "kind": "future-fact"
+          },
+          {
+            "id": "time-future-q2",
+            "text": "was the gate open on Friday?",
+            "expected": "I do not know that yet. Please teach me.",
+            "kind": "past-with-only-future"
+          },
+          {
+            "id": "time-future-q3",
+            "text": "what is the gate like now?",
+            "expected": "the gate is closed now",
+            "kind": "now"
+          },
+          {
+            "id": "time-future-q4",
+            "text": "what was the gate like before?",
+            "expected": "I do not know that yet. Please teach me.",
+            "kind": "past-with-only-now"
+          }
+        ]
+      },
+      {
+        "id": "time-same-time-replace",
+        "category": "now-after-change",
+        "teach": [
+          {
+            "input": "the car is red now",
+            "replyText": "noted"
+          },
+          {
+            "input": "the car is blue now",
+            "replyText": "noted"
+          },
+          {
+            "input": "the car used to be green",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "time-replace-q1",
+            "text": "what color is the car now?",
+            "expected": "the car is blue now",
+            "kind": "same-time-replace"
+          },
+          {
+            "id": "time-replace-q2",
+            "text": "what color was the car?",
+            "expected": "the car used to be green",
+            "kind": "past-fact"
+          },
+          {
+            "id": "time-replace-q3",
+            "text": "what color is the car?",
+            "expected": "the car is blue now",
+            "kind": "now"
+          },
+          {
+            "id": "time-replace-q4",
+            "text": "what color was the car on Monday?",
+            "expected": "I do not know that yet. Please teach me.",
+            "kind": "past-time-missing"
+          }
+        ]
+      },
+      {
+        "id": "time-window-anchor",
+        "category": "past-fact",
+        "teach": [
+          {
+            "input": "the window was open on Sunday",
+            "replyText": "noted"
+          },
+          {
+            "input": "the window is closed now",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "time-window-q1",
+            "text": "what was the window like on Sunday?",
+            "expected": "the window was open on Sunday",
+            "kind": "past-fact"
+          },
+          {
+            "id": "time-window-q2",
+            "text": "what is the window like now?",
+            "expected": "the window is closed now",
+            "kind": "now"
+          },
+          {
+            "id": "time-window-q3",
+            "text": "what was the window like on Saturday?",
+            "expected": "I do not know that yet. Please teach me.",
+            "kind": "past-time-missing"
+          }
+        ]
+      },
+      {
+        "id": "time-stated-order",
+        "category": "ordering",
+        "teach": [
+          {
+            "input": "the lantern was bright on DayOne",
+            "replyText": "noted"
+          },
+          {
+            "input": "the lantern was dim on DayTwo",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "time-stated-order-q1",
+            "text": "what happened first, the lantern being bright on DayOne or being dim on DayTwo?",
+            "expected": "the lantern was bright on DayOne",
+            "kind": "ordering-first"
+          },
+          {
+            "id": "time-stated-order-q2",
+            "text": "what happened after the lantern was bright on DayOne?",
+            "expected": "the lantern was dim on DayTwo",
+            "kind": "ordering-after"
+          },
+          {
+            "id": "time-stated-order-q3",
+            "text": "what happened before the lantern was dim on DayTwo?",
+            "expected": "the lantern was bright on DayOne",
+            "kind": "ordering-before"
+          }
+        ]
+      }
+    ]
+  },
+  "followups": {
+    "about": "Separate follow-up section: subject and property carry-over, one-candidate pronouns, ambiguous pronouns that abstain, and topic switches that must not reuse the old subject. Context turns are seeded prior chat, not live answers.",
+    "cases": [
+      {
+        "id": "fu-subject-color",
+        "category": "subject-carry-over",
+        "teach": [
+          {
+            "input": "the box is red",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar is blue",
+            "replyText": "noted"
+          },
+          {
+            "input": "the ball is green",
+            "replyText": "noted"
+          }
+        ],
+        "context": [
+          {
+            "role": "user",
+            "text": "what color is the box?"
+          },
+          {
+            "role": "brain",
+            "text": "red"
+          }
+        ],
+        "questions": [
+          {
+            "id": "fu-subject-color-q1",
+            "text": "what about the jar?",
+            "expected": "blue"
+          },
+          {
+            "id": "fu-subject-color-q2",
+            "text": "and the ball?",
+            "expected": "green"
+          },
+          {
+            "id": "fu-subject-color-q3",
+            "text": "what about the box?",
+            "expected": "red"
+          }
+        ]
+      },
+      {
+        "id": "fu-subject-material",
+        "category": "subject-carry-over",
+        "teach": [
+          {
+            "input": "the cup is made of glass",
+            "replyText": "noted"
+          },
+          {
+            "input": "the bottle is made of metal",
+            "replyText": "noted"
+          }
+        ],
+        "context": [
+          {
+            "role": "user",
+            "text": "what is the cup made of?"
+          },
+          {
+            "role": "brain",
+            "text": "glass"
+          }
+        ],
+        "questions": [
+          {
+            "id": "fu-subject-material-q1",
+            "text": "what about the bottle?",
+            "expected": "metal"
+          },
+          {
+            "id": "fu-subject-material-q2",
+            "text": "and the bottle?",
+            "expected": "metal"
+          }
+        ]
+      },
+      {
+        "id": "fu-subject-quantity",
+        "category": "subject-carry-over",
+        "teach": [
+          {
+            "input": "the box weighs 5 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar weighs 3 kg",
+            "replyText": "noted"
+          }
+        ],
+        "context": [
+          {
+            "role": "user",
+            "text": "how heavy is the box?"
+          },
+          {
+            "role": "brain",
+            "text": "5 kg"
+          }
+        ],
+        "questions": [
+          {
+            "id": "fu-subject-quantity-q1",
+            "text": "what about the jar?",
+            "expected": "3 kg"
+          },
+          {
+            "id": "fu-subject-quantity-q2",
+            "text": "and the box?",
+            "expected": "5 kg"
+          }
+        ]
+      },
+      {
+        "id": "fu-subject-location",
+        "category": "subject-carry-over",
+        "teach": [
+          {
+            "input": "the coin is in the drawer",
+            "replyText": "noted"
+          },
+          {
+            "input": "the key is in the bag",
+            "replyText": "noted"
+          }
+        ],
+        "context": [
+          {
+            "role": "user",
+            "text": "where is the coin?"
+          },
+          {
+            "role": "brain",
+            "text": "the drawer"
+          }
+        ],
+        "questions": [
+          {
+            "id": "fu-subject-location-q1",
+            "text": "what about the key?",
+            "expected": "the bag"
+          },
+          {
+            "id": "fu-subject-location-q2",
+            "text": "what about the spoon?",
+            "expected": "I do not know that yet. Please teach me."
+          }
+        ]
+      },
+      {
+        "id": "fu-property-shape-color",
+        "category": "property-carry-over",
+        "teach": [
+          {
+            "input": "the ball is round",
+            "replyText": "noted"
+          },
+          {
+            "input": "the ball is red",
+            "replyText": "noted"
+          },
+          {
+            "input": "the box is square",
+            "replyText": "noted"
+          }
+        ],
+        "context": [
+          {
+            "role": "user",
+            "text": "what is the shape of the ball?"
+          },
+          {
+            "role": "brain",
+            "text": "round"
+          }
+        ],
+        "questions": [
+          {
+            "id": "fu-property-shape-color-q1",
+            "text": "and the color?",
+            "expected": "red"
+          },
+          {
+            "id": "fu-property-shape-color-q2",
+            "text": "what about the color?",
+            "expected": "red"
+          },
+          {
+            "id": "fu-property-shape-color-q3",
+            "text": "what about the shape?",
+            "expected": "round"
+          }
+        ]
+      },
+      {
+        "id": "fu-property-material",
+        "category": "property-carry-over",
+        "teach": [
+          {
+            "input": "the ball is round",
+            "replyText": "noted"
+          },
+          {
+            "input": "the ball is made of rubber",
+            "replyText": "noted"
+          }
+        ],
+        "context": [
+          {
+            "role": "user",
+            "text": "what is the shape of the ball?"
+          },
+          {
+            "role": "brain",
+            "text": "round"
+          }
+        ],
+        "questions": [
+          {
+            "id": "fu-property-material-q1",
+            "text": "what about the material?",
+            "expected": "rubber"
+          },
+          {
+            "id": "fu-property-material-q2",
+            "text": "and the material?",
+            "expected": "rubber"
+          }
+        ]
+      },
+      {
+        "id": "fu-property-color-shape",
+        "category": "property-carry-over",
+        "teach": [
+          {
+            "input": "the ball is red",
+            "replyText": "noted"
+          },
+          {
+            "input": "the ball is round",
+            "replyText": "noted"
+          }
+        ],
+        "context": [
+          {
+            "role": "user",
+            "text": "what color is the ball?"
+          },
+          {
+            "role": "brain",
+            "text": "red"
+          }
+        ],
+        "questions": [
+          {
+            "id": "fu-property-color-shape-q1",
+            "text": "what about the shape?",
+            "expected": "round"
+          },
+          {
+            "id": "fu-property-color-shape-q2",
+            "text": "and the shape?",
+            "expected": "round"
+          }
+        ]
+      },
+      {
+        "id": "fu-pronoun-one-color",
+        "category": "pronoun-one-candidate",
+        "teach": [
+          {
+            "input": "the box is red",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar is blue",
+            "replyText": "noted"
+          },
+          {
+            "input": "the ball is green",
+            "replyText": "noted"
+          }
+        ],
+        "context": [
+          {
+            "role": "user",
+            "text": "what color is the box?"
+          },
+          {
+            "role": "brain",
+            "text": "red"
+          }
+        ],
+        "questions": [
+          {
+            "id": "fu-pronoun-one-color-q1",
+            "text": "what color is it?",
+            "expected": "red"
+          },
+          {
+            "id": "fu-pronoun-one-color-q2",
+            "text": "what about it?",
+            "expected": "red"
+          }
+        ]
+      },
+      {
+        "id": "fu-pronoun-one-quantity",
+        "category": "pronoun-one-candidate",
+        "teach": [
+          {
+            "input": "the box weighs 5 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar weighs 3 kg",
+            "replyText": "noted"
+          }
+        ],
+        "context": [
+          {
+            "role": "user",
+            "text": "how heavy is the box?"
+          },
+          {
+            "role": "brain",
+            "text": "5 kg"
+          }
+        ],
+        "questions": [
+          {
+            "id": "fu-pronoun-one-quantity-q1",
+            "text": "how heavy is it?",
+            "expected": "5 kg"
+          },
+          {
+            "id": "fu-pronoun-one-quantity-q2",
+            "text": "what does it weigh?",
+            "expected": "the box weighs 5 kg"
+          },
+          {
+            "id": "fu-pronoun-one-quantity-q3",
+            "text": "what about its weight?",
+            "expected": "5 kg"
+          }
+        ]
+      },
+      {
+        "id": "fu-pronoun-two-context",
+        "category": "pronoun-two-candidates",
+        "teach": [
+          {
+            "input": "the box is red",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar is blue",
+            "replyText": "noted"
+          },
+          {
+            "input": "the box weighs 5 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar weighs 3 kg",
+            "replyText": "noted"
+          }
+        ],
+        "context": [
+          {
+            "role": "user",
+            "text": "what color is the box?"
+          },
+          {
+            "role": "brain",
+            "text": "red"
+          },
+          {
+            "role": "user",
+            "text": "what color is the jar?"
+          },
+          {
+            "role": "brain",
+            "text": "blue"
+          }
+        ],
+        "questions": [
+          {
+            "id": "fu-pronoun-two-q1",
+            "text": "what color is it?",
+            "expected": "I do not know that yet. Please teach me."
+          },
+          {
+            "id": "fu-pronoun-two-q2",
+            "text": "what about it?",
+            "expected": "I do not know that yet. Please teach me."
+          },
+          {
+            "id": "fu-pronoun-two-q3",
+            "text": "how heavy is it?",
+            "expected": "I do not know that yet. Please teach me."
+          }
+        ]
+      },
+      {
+        "id": "fu-pronoun-two-one-reply",
+        "category": "pronoun-two-candidates",
+        "teach": [
+          {
+            "input": "the box is red",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar is blue",
+            "replyText": "noted"
+          }
+        ],
+        "context": [
+          {
+            "role": "user",
+            "text": "which is bigger, the box or the jar?"
+          },
+          {
+            "role": "brain",
+            "text": "the box is bigger than the jar"
+          }
+        ],
+        "questions": [
+          {
+            "id": "fu-pronoun-two-reply-q1",
+            "text": "what color is it?",
+            "expected": "I do not know that yet. Please teach me."
+          }
+        ]
+      },
+      {
+        "id": "fu-pronoun-zero-candidate",
+        "category": "pronoun-two-candidates",
+        "teach": [
+          {
+            "input": "the box is red",
+            "replyText": "noted"
+          }
+        ],
+        "context": [
+          {
+            "role": "user",
+            "text": "tell me a story"
+          },
+          {
+            "role": "brain",
+            "text": "once upon a time"
+          }
+        ],
+        "questions": [
+          {
+            "id": "fu-pronoun-zero-q1",
+            "text": "what color is it?",
+            "expected": "I do not know that yet. Please teach me."
+          }
+        ]
+      },
+      {
+        "id": "fu-topic-switch",
+        "category": "topic-switch",
+        "teach": [
+          {
+            "input": "the box is red",
+            "replyText": "noted"
+          },
+          {
+            "input": "the jar is blue",
+            "replyText": "noted"
+          },
+          {
+            "input": "the ball is green",
+            "replyText": "noted"
+          }
+        ],
+        "context": [
+          {
+            "role": "user",
+            "text": "what color is the box?"
+          },
+          {
+            "role": "brain",
+            "text": "red"
+          }
+        ],
+        "questions": [
+          {
+            "id": "fu-topic-switch-q1",
+            "text": "what about the jar?",
+            "expected": "blue"
+          },
+          {
+            "id": "fu-topic-switch-q2",
+            "text": "and the ball?",
+            "expected": "green"
+          },
+          {
+            "id": "fu-topic-switch-q3",
+            "text": "what about the river?",
+            "expected": "I do not know that yet. Please teach me."
+          },
+          {
+            "id": "fu-topic-switch-q4",
+            "text": "and the river?",
+            "expected": "I do not know that yet. Please teach me."
+          },
+          {
+            "id": "fu-topic-switch-q5",
+            "text": "what color is the jar?",
+            "expected": "blue"
+          }
+        ]
+      }
+    ]
+  }
 }

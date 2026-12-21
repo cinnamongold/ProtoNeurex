@@ -42,7 +42,7 @@ function evalRows(section) {
   const map = {
     comparison: 'reasoning', category: 'category', quantities: 'quantities', percent: 'percent',
     quantifier: 'quantifier', estimates: 'estimates', conversational: 'conversational', layers: 'layers',
-    'single reply': 'singleReply'
+    time: 'time', followups: 'followups', 'single reply': 'singleReply'
   };
   const key = map[section];
   const rows = key ? (evalJson[key]?.rows || []) : [];

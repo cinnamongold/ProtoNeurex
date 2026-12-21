@@ -10,6 +10,7 @@ import { parseQuantityStatement } from './quantities.js';
 import { parsePercentStatement } from './percent.js';
 import { parseQuantifierStatement } from './quantifiers.js';
 import { parseEstimateStatement } from './estimates.js';
+import { extractTemporalClauses, parseTimeOrderStatement } from './timefacts.js';
 
 const STOP_WORDS = new Set([
   'a', 'an', 'the', 'of', 'on', 'in', 'at', 'to', 'by', 'with', 'from', 'for',
@@ -525,6 +526,16 @@ export function extractFactFromStatement(text, options = {}) {
   if (/\?\s*$/.test(String(text || '').trim())) return null;
   const w = surface(text);
   if (!w) return null;
+  if (options.timeFacts !== false && !parseTimeOrderStatement(w)) {
+    const clauses = extractTemporalClauses(w, {
+      ...options,
+      parseBase: baseText => extractFactFromStatement(baseText, { ...options, timeFacts: false })
+    });
+    if (clauses.length) {
+      const temporal = clauses[0].fact;
+      return temporal && FACT_RELATIONS.includes(temporal.relation) ? temporal : null;
+    }
+  }
   const fact = factFromStatement(w, options);
   return fact && FACT_RELATIONS.includes(fact.relation) ? fact : null;
 }
@@ -916,7 +927,16 @@ export function collectFacts(recordsOrStore, options = {}) {
   const out = [];
   for (const rec of records) {
     if (!rec || rec.kind === 'equivalence' || rec.withdrawn) continue;
-    const fact = rec.fact || extractFactFromPair(rec.input, rec.reply, options);
+    let fact = rec.fact || extractFactFromPair(rec.input, rec.reply, options);
+    if (options.timeFacts !== false) {
+      if (fact && !fact.time) {
+        const temporal = extractFactFromPair(rec.input, rec.reply, { ...options, timeFacts: true });
+        if (temporal?.time) fact = temporal;
+      }
+    } else if (fact && fact.time) {
+      // Flag off must restore the pre-time-layer fact extraction.
+      fact = extractFactFromPair(rec.input, rec.reply, { ...options, timeFacts: false });
+    }
     if (!fact || !fact.subject || !fact.relation || !fact.object) continue;
     out.push({
       recordId: rec.id,
@@ -982,6 +1002,10 @@ export function collectFacts(recordsOrStore, options = {}) {
         quantityItemLabel: fact.quantityItemLabel ?? null,
         quantityMeasure: fact.quantityMeasure || fact.quantityFamily
       } : {}),
+      ...(fact.time ? {
+        time: { ...fact.time },
+        timeKey: fact.time.key || null
+      } : {}),
       subjectKey: fact.subjectKey || entityKey(fact.subject),
       support: Math.max(1, Number(rec.support) || 1),
       source: rec.provenance?.origin || 'teach'
@@ -1005,11 +1029,12 @@ export function singleValuedFactKey(fact) {
   if (factPolarity(fact) !== 'positive') return null;
   if (/^(?:not|never|no)\b/i.test(String(fact.object || '').trim())) return null;
   const subject = fact.subjectKey || entityKey(fact.subject || '');
+  const when = fact.time?.key ? '|time:' + fact.time.key : '';
   if (fact.relation === 'quantity' && fact.quantityFamily) {
     const item = fact.quantityFamily === 'count' ? (fact.quantityItem || fact.quantityItemLabel || '') : '';
-    return subject + '|quantity|' + fact.quantityFamily + '|' + item;
+    return subject + '|quantity|' + fact.quantityFamily + '|' + item + when;
   }
-  if (SINGLE_VALUED_RELATIONS.has(fact.relation)) return subject + '|' + fact.relation;
+  if (SINGLE_VALUED_RELATIONS.has(fact.relation)) return subject + '|' + fact.relation + when;
   return null;
 }
 

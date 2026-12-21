@@ -312,6 +312,55 @@ export function loadCorpus(path = DEFAULT_CORPUS) {
       }
     }
   }
+  if (raw.time !== undefined) {
+    if (!raw.time || typeof raw.time !== 'object' || !Array.isArray(raw.time.cases)) {
+      throw new Error('time section must be an object with cases');
+    }
+    for (const part of raw.time.cases) {
+      if (!part || typeof part.id !== 'string' || !part.id || typeof part.category !== 'string' || !part.category) {
+        throw new Error('time case needs id and category');
+      }
+      if (!Array.isArray(part.teach) || !part.teach.length || !Array.isArray(part.questions) || !part.questions.length) {
+        throw new Error('time case needs teach and questions arrays: ' + part.id);
+      }
+      for (const row of part.teach) {
+        if (!row || typeof row.input !== 'string' || !row.input.trim() || typeof row.replyText !== 'string' || !row.replyText.trim()) {
+          throw new Error('time ' + part.id + ' teach row is incomplete');
+        }
+      }
+      for (const row of part.questions) {
+        if (!row || typeof row.text !== 'string' || !row.text.trim() || typeof row.expected !== 'string' || !row.expected.trim()) {
+          throw new Error('time ' + part.id + ' question is incomplete');
+        }
+      }
+    }
+  }
+  if (raw.followups !== undefined) {
+    if (!raw.followups || typeof raw.followups !== 'object' || !Array.isArray(raw.followups.cases)) {
+      throw new Error('followups section must be an object with cases');
+    }
+    for (const part of raw.followups.cases) {
+      if (!part || typeof part.id !== 'string' || !part.id || typeof part.category !== 'string' || !part.category) {
+        throw new Error('followups case needs id and category');
+      }
+      if (!Array.isArray(part.teach) || !part.teach.length || !Array.isArray(part.questions) || !part.questions.length) {
+        throw new Error('followups case needs teach and questions arrays: ' + part.id);
+      }
+      const contextOk = ctx => Array.isArray(ctx) && ctx.every(m => m && (m.role === 'user' || m.role === 'brain') && typeof m.text === 'string' && m.text.trim());
+      if (!contextOk(part.context)) throw new Error('followups ' + part.id + ' needs prior context turns');
+      for (const row of part.teach) {
+        if (!row || typeof row.input !== 'string' || !row.input.trim() || typeof row.replyText !== 'string' || !row.replyText.trim()) {
+          throw new Error('followups ' + part.id + ' teach row is incomplete');
+        }
+      }
+      for (const row of part.questions) {
+        if (!row || typeof row.text !== 'string' || !row.text.trim() || typeof row.expected !== 'string' || !row.expected.trim()) {
+          throw new Error('followups ' + part.id + ' question is incomplete');
+        }
+        if (row.context !== undefined && !contextOk(row.context)) throw new Error('followups ' + part.id + ' question context is invalid');
+      }
+    }
+  }
   for (const fact of raw.facts) {
     if (!fact || typeof fact.id !== 'string' || !fact.id) throw new Error('fact id missing');
     if (seenIds.has(fact.id)) throw new Error('duplicate fact id: ' + fact.id);
@@ -1359,6 +1408,62 @@ function failuresAll(rows) {
   return out;
 }
 
+function evaluateSentenceSection(section, { seed = 1337, brainSeed = 7, withContext = false } = {}) {
+  const T0 = '2026-06-01T12:00:00.000Z';
+  const rows = [];
+  const cases = [];
+  const setupFailures = [];
+  for (const part of section.cases) {
+    const brain = new Brain({ seed });
+    for (const row of part.teach) {
+      const res = brain.teach({ input: row.input, replyText: row.replyText, source: withContext ? 'eval-followups' : 'eval-time', now: T0 });
+      if (!res.ok) setupFailures.push({ id: part.id, input: row.input, reason: res.reason || 'setup-failed', message: res.message || null });
+    }
+    const snapshot = JSON.parse(JSON.stringify(brain.snapshot()));
+    for (const q of part.questions) {
+      const b = Brain.fromSave(JSON.parse(JSON.stringify(snapshot)));
+      b.chat = [];
+      b.recentOutputs = [];
+      if (withContext) {
+        const ctx = q.context || part.context || [];
+        b.chat = ctx.map((m, i) => ({ id: 'ctx' + (i + 1), role: m.role, text: m.text, at: T0, kind: 'generated' }));
+      }
+      const msg = b.respond(q.text, { seed: brainSeed, now: T0 });
+      const reply = msg ? String(msg.text ?? '') : '';
+      const abstained = !!(msg && msg.kind === 'status' && (msg.abstained || msg.replyKind === 'unsupported-question'));
+      const expectsAbstain = expectsAbstention(q.expected);
+      const correct = expectsAbstain
+        ? (abstained && isGapNotice(msg, reply))
+        : (!abstained && isCorrect(reply, q.expected));
+      const wrong = !abstained && !correct;
+      rows.push({
+        id: q.id || (part.id + '#' + rows.length), text: q.text, expected: q.expected, reply,
+        kind: q.kind || part.category, category: part.category, abstained, correct, wrong,
+        replyKind: msg?.replyKind || null, engineDecided: msg?.engineDecided === true,
+        lineage: msg?.engineLineage ? { factIds: (msg.engineLineage.factIds || []).slice(), text: msg.engineLineage.text } : null,
+        timeFact: msg?.timeFact || null, followupContext: msg?.followupContext || null
+      });
+    }
+    cases.push({ id: part.id, category: part.category });
+  }
+  const summary = summarize(rows);
+  const categories = [...new Set(rows.map(r => r.category))].sort();
+  const byCategory = Object.fromEntries(categories.map(cat => [cat, summarize(rows.filter(r => r.category === cat))]));
+  return { about: section.about || '', ...summary, byCategory, setupFailures, cases, rows, failures: rows.filter(r => !r.correct) };
+}
+
+export function evaluateTime(corpus, { seed = 1337, brainSeed = 7 } = {}) {
+  const section = corpus?.time;
+  if (!section) return null;
+  return evaluateSentenceSection(section, { seed, brainSeed, withContext: false });
+}
+
+export function evaluateFollowups(corpus, { seed = 1337, brainSeed = 7 } = {}) {
+  const section = corpus?.followups;
+  if (!section) return null;
+  return evaluateSentenceSection(section, { seed, brainSeed, withContext: true });
+}
+
 export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 1337, brainSeed = 7, splitSeed = 0, verbose = false, engineTraining = false } = {}) {
   const { train, test } = splitFacts(corpus.facts, { testFraction, seed: splitSeed });
   const relationById = new Map(corpus.facts.map(f => [f.id, factRelation(f)]));
@@ -1586,6 +1691,8 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     estimates: evaluateEstimates(corpus, { seed, brainSeed }),
     conversational: evaluateConversational(corpus, { seed, brainSeed }),
     layers: evaluateLayers(corpus, { seed, brainSeed }),
+    time: evaluateTime(corpus, { seed, brainSeed }),
+    followups: evaluateFollowups(corpus, { seed, brainSeed }),
     singleReply: evaluateSingleReplyGuard({ seed, brainSeed }),
     failures,
     exactTaughtFailures: teachRows.filter(r => !r.brainCorrect),
@@ -1841,6 +1948,26 @@ export function printReport(report) {
       console.log(`    ${cat.padEnd(20)} ${row.correct}/${row.total} ${pct(row.accuracy)} | wrong ${row.wrong}`);
     }
     for (const f of ly.failures.slice(0, 12)) console.log(`    [${f.category}:${f.id}] ${f.step} => ${f.message}`);
+  }
+  console.log('');
+  if (report.time) {
+    const tm = report.time;
+    console.log('TIME-AWARE FACTS (separate section, not part of the 120-fact split)');
+    console.log(`  time ${tm.correct}/${tm.total} ${pct(tm.accuracy)} | abstained ${tm.abstained} wrong ${tm.wrong} | setup failures ${tm.setupFailures.length}`);
+    for (const [cat, row] of Object.entries(tm.byCategory)) {
+      console.log(`    ${cat.padEnd(20)} ${row.correct}/${row.total} ${pct(row.accuracy)} | wrong ${row.wrong}`);
+    }
+    for (const f of tm.failures.slice(0, 12)) console.log(`    [${f.kind}] ${f.text} => got "${String(f.reply).replace(/\n/g, ' / ')}" want "${String(f.expected).replace(/\n/g, ' / ')}"`);
+  }
+  console.log('');
+  if (report.followups) {
+    const fu = report.followups;
+    console.log('FOLLOW-UP QUESTIONS (separate section, not part of the 120-fact split)');
+    console.log(`  followups ${fu.correct}/${fu.total} ${pct(fu.accuracy)} | abstained ${fu.abstained} wrong ${fu.wrong} | setup failures ${fu.setupFailures.length}`);
+    for (const [cat, row] of Object.entries(fu.byCategory)) {
+      console.log(`    ${cat.padEnd(24)} ${row.correct}/${row.total} ${pct(row.accuracy)} | wrong ${row.wrong}`);
+    }
+    for (const f of fu.failures.slice(0, 12)) console.log(`    [${f.kind}] ${f.text} => got "${String(f.reply).replace(/\n/g, ' / ')}" want "${String(f.expected).replace(/\n/g, ' / ')}"`);
   }
   console.log('');
   if (report.singleReply) {

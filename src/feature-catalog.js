@@ -85,7 +85,9 @@ export const FEATURE_GROUPS = Object.freeze([
     items: [
       { key: 'negativepolarity', number: '41', name: 'Negative polarity and tense', description: 'Stores negative statements as negative, refuses conflicts and says when a question is past or future.' },
       { key: 'conversationallearning', number: '45', name: 'Conversational learning', description: 'Learns words, forms, sentence patterns, tone and reply-kind wording from ordinary owner chat, and picks up candidate facts with one clarifying question when unclear.' },
-      { key: 'layeredreplies', number: '46', name: 'Layered replies', description: 'Keeps each taught or fixed reply as a layer with its circumstance, picks the most specific matching layer and asks when two equal layers disagree.' }
+      { key: 'layeredreplies', number: '46', name: 'Layered replies', description: 'Keeps each taught or fixed reply as a layer with its circumstance, picks the most specific matching layer and asks when two equal layers disagree.' },
+      { key: 'timefacts', number: '51', name: 'Facts over time', description: 'Stores stated times and changes beside old values, refuses same-time conflicts and answers only from facts matching the asked time.' },
+      { key: 'followupquestions', number: '52', name: 'Follow-up questions', description: 'Resolves what about and pronoun follow-ups from recent turns only when one taught subject matches, and abstains when the reference is unclear.' }
     ]
   },
   {
@@ -180,6 +182,16 @@ export function featureReadout(brain, key) {
     const summary = brain.layerSummary ? brain.layerSummary() : { totalLayers: 0 };
     const n = summary.totalLayers || 0;
     return (brain.settings.features.layeredreplies ? 'on' : 'off') + ' · ' + n + ' ' + (n === 1 ? 'layer' : 'layers');
+  }
+  if (key === 'timefacts') {
+    const summary = brain.timeFactsSummary ? brain.timeFactsSummary() : { timeFacts: 0 };
+    const n = summary.timeFacts || 0;
+    return (brain.settings.features.timefacts ? 'on' : 'off') + ' · ' + n + ' time ' + (n === 1 ? 'fact' : 'facts');
+  }
+  if (key === 'followupquestions') {
+    const summary = brain.followUpSummary ? brain.followUpSummary() : { resolved: 0 };
+    const n = summary.resolved || 0;
+    return (brain.settings.features.followupquestions ? 'on' : 'off') + ' · ' + n + ' follow-up ' + (n === 1 ? 'answer' : 'answers');
   }
   if (key === 'categoryinference') {
     const summary = brain.categorySummary ? brain.categorySummary() : { categoryLinks: 0 };

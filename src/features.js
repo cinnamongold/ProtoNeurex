@@ -52,6 +52,8 @@ export const FEATURE_KEYS = Object.freeze([
   'estimatereasoning',
   'conversationallearning',
   'layeredreplies',
+  'timefacts',
+  'followupquestions',
   'neurochemistry'
 ]);
 
@@ -105,6 +107,8 @@ export const FEATURE_DEFAULTS = Object.freeze({
   estimatereasoning: true,
   conversationallearning: true,
   layeredreplies: true,
+  timefacts: true,
+  followupquestions: true,
   neurochemistry: true
 });
 

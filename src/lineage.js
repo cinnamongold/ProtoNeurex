@@ -34,9 +34,12 @@ export function capLineageText(text, cap = ENGINE_LINEAGE_BYTE_CAP) {
 }
 
 export function composeLineageParts(parts, cap = ENGINE_LINEAGE_BYTE_CAP) {
-  const list = (Array.isArray(parts) ? parts : []).map(p => ({ id: String(p.id ?? ''), wording: oneLine(p.wording || '') }));
+  const list = (Array.isArray(parts) ? parts : []).map(p => ({ id: String(p.id ?? ''), wording: oneLine(p.wording || ''), suffix: oneLine(p.suffix || '') }));
   if (!list.length) return '';
-  const render = p => p.wording ? p.id + ': ' + p.wording : p.id;
+  const render = p => {
+    const body = p.wording && p.suffix ? p.wording + ' ' + p.suffix : (p.wording || p.suffix);
+    return body ? p.id + ': ' + body : p.id;
+  };
   let joined = list.map(render).join('; ');
   if (byteLength(joined) <= cap) return joined;
   const working = list.map(p => ({ ...p }));

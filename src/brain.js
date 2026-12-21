@@ -28,6 +28,8 @@ import {
 } from './signals.js';
 const CHAIN_ROUTE_FEATURE = { comparison: 'transitivecomparison', category: 'categoryinference', quantity: 'quantityreasoning', percent: 'percentreasoning' };
 import { oneLine, composeLineageParts, ENGINE_LINEAGE_MAX_FACTS } from './lineage.js';
+import { extractTemporalClauses, collectTimeFacts, timeFactsSummaryFrom, answerTimeQuestion } from './timefacts.js';
+import { resolveFollowup, followUpSummaryFrom } from './followups.js';
 import {
   CREDIT_BOUNDS, emptyCreditState, selectiveCreditAssignments, applyCreditAssignments,
   creditAssignmentSummary as summarizeCredit
@@ -188,6 +190,7 @@ export class Brain {
     this._neuralTeachCount = 0;
     this._neuralReviewQueue = [];
     this.factEntries = [];
+    this.timeFacts = { facts: [], anchors: [], anchorRank: {}, orderStatements: [], orderAmbiguous: false, statements: 0 };
     this._lastRebuildStamp = null;
     // Unfamiliar terms seen in conversation: contextual observations only,
     // never definitions. Bounded; oldest least-seen entries are evicted.
@@ -2227,20 +2230,45 @@ export class Brain {
   rebuild() {
     this.language.setFeatures(this.settings.features);
     this.language.rebuild(this.store);
-    this.factEntries = collectFacts(this.store, {
+    this.factEntries = collectFacts(this.store, this._factOptions());
+    this._refreshTimeFacts();
+    if (this.tokenizer && typeof this.tokenizer.setAutoSubwords === 'function') {
+      this.tokenizer.setAutoSubwords(!!this.settings.features.subwordInduction);
+    }
+    this._lastRebuildStamp = this._storeStamp();
+    return this;
+  }
+
+  _factOptions() {
+    return {
       negativePolarity: !!this.settings.features.negativepolarity,
       transitiveComparison: !!this.settings.features.transitivecomparison,
       categoryInference: !!this.settings.features.categoryinference,
       quantityReasoning: !!this.settings.features.quantityreasoning,
       percentReasoning: !!this.settings.features.percentreasoning,
       quantifierReasoning: !!this.settings.features.quantifierreasoning,
-      estimateReasoning: !!this.settings.features.estimatereasoning
-    });
-    if (this.tokenizer && typeof this.tokenizer.setAutoSubwords === 'function') {
-      this.tokenizer.setAutoSubwords(!!this.settings.features.subwordInduction);
+      estimateReasoning: !!this.settings.features.estimatereasoning,
+      timeFacts: !!this.settings.features.timefacts
+    };
+  }
+
+  _refreshTimeFacts() {
+    if (!this.settings.features.timefacts) {
+      this.timeFacts = { facts: [], anchors: [], anchorRank: {}, orderStatements: [], orderAmbiguous: false, statements: 0 };
+      return;
     }
-    this._lastRebuildStamp = this._storeStamp();
-    return this;
+    const options = this._factOptions();
+    this.timeFacts = collectTimeFacts(this.store, {
+      parseBase: baseText => extractFactFromStatement(baseText, { ...options, timeFacts: false })
+    });
+  }
+
+  timeFactsSummary() {
+    return timeFactsSummaryFrom(this.timeFacts, !!this.settings.features.timefacts);
+  }
+
+  followUpSummary() {
+    return followUpSummaryFrom(this.chat, !!this.settings.features.followupquestions);
   }
 
   listFacts() {
@@ -2516,19 +2544,68 @@ export class Brain {
 
   // Find a stored fact about the same subject, relation and value with the
   // opposite polarity. Such a pair cannot both be true.
+  _sameTimeScope(a, b) {
+    const ka = a?.time?.key || (a?.time ? null : 'now');
+    const kb = b?.time?.key || (b?.time ? null : 'now');
+    if (ka === null || kb === null) return true;
+    return ka === kb;
+  }
+
   _findFactConflict(candidate) {
     if (!candidate || candidate.relation === 'estimate') return null;
     const objectKey = contentTokens(candidate.object).join(' ').toLowerCase() || String(candidate.object || '').trim().toLowerCase();
     return (this.factEntries || []).find(f => {
       if (!f || f.subjectKey !== candidate.subjectKey || f.relation !== candidate.relation) return false;
       if (factPolarity(f) === factPolarity(candidate)) return false;
+      if (!this._sameTimeScope(candidate, f)) return false;
       const storedKey = contentTokens(f.object).join(' ').toLowerCase() || String(f.object || '').trim().toLowerCase();
       return storedKey === objectKey;
     }) || null;
   }
 
+  _teachTemporalClauses(clauses, { input, replyText, context, source, now, when }) {
+    const seen = new Map();
+    for (const clause of clauses) {
+      const fact = clause.fact;
+      if (!fact || !fact.time) continue;
+      const existingConflict = this._findFactConflict(fact);
+      if (existingConflict) {
+        return {
+          ok: false, reason: 'fact-conflict', message: factConflictMessage(existingConflict),
+          conflict: { existing: { ...existingConflict }, incoming: { ...fact } }
+        };
+      }
+      const key = (fact.subjectKey || '') + '|' + fact.relation + '|' + fact.time.key;
+      const objKey = contentTokens(fact.object).join(' ').toLowerCase() || String(fact.object || '').trim().toLowerCase();
+      if (seen.has(key)) {
+        const prev = seen.get(key);
+        if (prev.objKey !== objKey || factPolarity(prev.fact) !== factPolarity(fact)) {
+          return {
+            ok: false, reason: 'fact-conflict', message: factConflictMessage(prev.fact),
+            conflict: { existing: { ...prev.fact }, incoming: { ...fact } }
+          };
+        }
+        clause.duplicate = true;
+      } else {
+        seen.set(key, { fact, objKey });
+      }
+    }
+    const results = [];
+    for (const clause of clauses) {
+      if (clause.duplicate) continue;
+      const res = this.teach({
+        input: clause.text, replyText, context, source, now, when, _timeSplit: true
+      });
+      if (!res.ok) return res;
+      results.push(res);
+    }
+    if (!results.length) return { ok: false, reason: 'empty-input' };
+    const primary = results[0];
+    return { ...primary, records: results.map(r => r.record), clauses: clauses.map(c => c.text) };
+  }
+
   // Learn one taught experience (Teach panel, seeds, teach: command).
-  teach({ input, replyText, context = '', source = 'teach', now = this._now(), when = '' }) {
+  teach({ input, replyText, context = '', source = 'teach', now = this._now(), when = '', _timeSplit = false }) {
     if (!when) {
       const split = splitWhenFromText(input);
       if (split.when) { input = split.text; when = split.when; }
@@ -2540,11 +2617,21 @@ export class Brain {
     const percentReasoning = !!this.settings.features.percentreasoning;
     const quantifierReasoning = !!this.settings.features.quantifierreasoning;
     const estimateReasoning = !!this.settings.features.estimatereasoning;
+    const timeFacts = !!this.settings.features.timefacts;
+    if (timeFacts && !_timeSplit && input) {
+      const convOpts = this._factOptions();
+      const clauses = extractTemporalClauses(input, {
+        parseBase: baseText => extractFactFromStatement(baseText, { ...convOpts, timeFacts: false })
+      });
+      if (clauses.length > 1) {
+        return this._teachTemporalClauses(clauses, { input, replyText, context, source, now, when });
+      }
+    }
     if (this.settings.features.conversationallearning && source !== 'conversation-passive' && source !== 'conversation-correction') {
       const initialParsed = parseGuidance(replyText);
       const initialDialogue = initialParsed.dialogue.trim();
       if (input && initialDialogue) {
-        const candidate = extractFactFromPair(input, initialDialogue, { negativePolarity, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning });
+        const candidate = extractFactFromPair(input, initialDialogue, { negativePolarity, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning, timeFacts });
         if (candidate && candidate.relation !== 'estimate') {
           const incomingKey = contentTokens(candidate.object).join(' ').toLowerCase() || String(candidate.object || '').trim().toLowerCase();
           const existingFact = (this.factEntries || []).find(f => f && f.subjectKey === candidate.subjectKey && f.relation === candidate.relation && (() => {
@@ -2569,7 +2656,7 @@ export class Brain {
       const candidate = dialogue && input ? parseEstimateStatement(input) : null;
       let conflictCandidate = candidate;
       if (!candidate && dialogue && input) {
-        const exact = extractFactFromPair(input, dialogue, { negativePolarity, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning });
+        const exact = extractFactFromPair(input, dialogue, { negativePolarity, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning, timeFacts });
         if (exact && exact.relation === 'quantity') conflictCandidate = exact;
       }
       if (conflictCandidate) {
@@ -2667,7 +2754,7 @@ export class Brain {
     if (negativePolarity) {
       const parsed = parseGuidance(replyText);
       const dialogue = parsed.dialogue.trim();
-      const candidate = dialogue && input ? extractFactFromPair(input, dialogue, { negativePolarity: true, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning }) : null;
+      const candidate = dialogue && input ? extractFactFromPair(input, dialogue, { negativePolarity: true, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning, timeFacts }) : null;
       const conflict = candidate ? this._findFactConflict(candidate) : null;
       if (conflict) {
         return {
@@ -2677,7 +2764,7 @@ export class Brain {
         };
       }
     }
-    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning });
+    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning, timeFacts });
     if (!res.ok) return res;
     if (this.settings.features.conversationallearning && res.record?.provenance) {
       if (source === 'conversation-passive') { res.record.provenance.priority = 'passive'; res.record.provenance.boost = 1; }
@@ -2698,6 +2785,19 @@ export class Brain {
         if (this.store.withdraw(old.recordId, { reason: 'fact-changed', now }).ok) replacedOld = true;
       }
     }
+    // Same-time time facts replace an older value for the same subject and
+    // relation; facts at another time stay beside it.
+    if (timeFacts && res.record?.fact?.time) {
+      const nf = res.record.fact;
+      for (const old of (this.factEntries || [])) {
+        if (!old || old.recordId === res.record.id || !old.time) continue;
+        if (old.subjectKey !== nf.subjectKey || old.relation !== nf.relation) continue;
+        if (old.time.key !== nf.time.key) continue;
+        if (factPolarity(old) !== factPolarity(nf)) continue;
+        if (String(old.object) === String(nf.object)) continue;
+        if (this.store.withdraw(old.recordId, { reason: 'time-fact-changed', now }).ok) replacedOld = true;
+      }
+    }
     const chemistryOn = !!this.settings.features.neurochemistry;
     const chemistryNovelty = chemistryOn ? this._chemistryNoveltyShare(input) : 0;
     // Tokenizer learns dialogue only; guidance text is learned as tokens for
@@ -2709,7 +2809,8 @@ export class Brain {
     // existing record's weight, so that case rebuilds from the store.
     if (!res.deduped && !replacedOld) this.language.appendExperience(res.record);
     else this.rebuild();
-    this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning });
+    this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning, timeFacts });
+    this._refreshTimeFacts();
     let chemistryEncoding = null, chemistryOutcome = null;
     if (chemistryOn) {
       chemistryEncoding = this._applyChemistryEncoding({ novelty: chemistryNovelty, source: res.deduped ? 'confirmation' : 'teach', turn: this.seq, at: now });
@@ -2892,15 +2993,7 @@ export class Brain {
   _restoreConversation(raw) { this.conversationState = restoreConversationState(raw); }
 
   convFactOptions() {
-    return {
-      negativePolarity: !!this.settings.features.negativepolarity,
-      transitiveComparison: !!this.settings.features.transitivecomparison,
-      categoryInference: !!this.settings.features.categoryinference,
-      quantityReasoning: !!this.settings.features.quantityreasoning,
-      percentReasoning: !!this.settings.features.percentreasoning,
-      quantifierReasoning: !!this.settings.features.quantifierreasoning,
-      estimateReasoning: !!this.settings.features.estimatereasoning
-    };
+    return this._factOptions();
   }
 
   teachReplyKind(kind, text, { now = this._now() } = {}) {
@@ -3294,6 +3387,148 @@ export class Brain {
     return msg;
   }
 
+  _timeFactReply(raw, { now = this._now(), useSeed = null, engineOnly = false } = {}) {
+    if (!this.settings.features.timefacts) return null;
+    if (!isQuestionMessage(raw)) return null;
+    const result = answerTimeQuestion(raw, this.timeFacts);
+    if (!result) return null;
+    if (result.abstain) {
+      const reason = result.reason || 'no-time-match';
+      const msg = this._reply({
+        kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question',
+        abstained: true, factQuery: null, abstentionReason: reason,
+        ...(engineOnly ? { engineOnly: true } : {}),
+        engineDecided: false,
+        timeFact: { answered: false, reason, ...(result.query ? { questionMode: result.query.mode, anchor: result.query.anchor || null, subject: result.query.subject } : {}) }
+      });
+      if (engineOnly) this._applyConversationKind(msg);
+      this.lastDiagnostics = {
+        turn: this.seq, seed: useSeed, status: 'abstained', statusText: msg.text,
+        candidates: [], facts: this.factSummary(), factMatches: [],
+        engineOnly, engineDecided: false, timeFact: msg.timeFact,
+        abstention: { abstain: true, reason, support: null, queries: [] }
+      };
+      return msg;
+    }
+    const factById = new Map((this.factEntries || []).map(f => [f.recordId, f]));
+    const factList = (result.facts || []).map(f => factById.get(f.recordId) || f);
+    const parts = factList.map(f => ({
+      id: f.recordId,
+      wording: f.wording || f.object || '',
+      suffix: '[' + (f.time?.label || result.evidence?.time || 'time') + ']'
+    }));
+    const lineageText = composeLineageParts(parts);
+    const factIds = [...new Set((result.factIds || []).filter(Boolean))];
+    const timeFact = {
+      answered: true, kind: result.order ? 'order' : 'time',
+      time: result.time || null, evidence: result.evidence || null,
+      ...(result.order ? { order: result.order } : {}), factIds
+    };
+    const msg = this._reply({
+      kind: 'generated', subtype: result.order ? 'time-order' : 'time-fact', text: result.text, at: now,
+      replyKind: result.order ? 'time-order' : 'time-fact', replyKindCanonical: 'answer',
+      provenance: factIds, seed: useSeed, engineDecided: true,
+      ...(engineOnly ? { engineOnly: true } : {}),
+      timeFact
+    });
+    if (lineageText) msg.engineLineage = { factIds, text: lineageText };
+    if (engineOnly) this._applyConversationKind(msg);
+    this.lastDiagnostics = {
+      turn: this.seq, seed: useSeed, status: 'ok', statusText: msg.text,
+      candidates: [], facts: this.factSummary(), factMatches: [],
+      engineOnly, engineDecided: true, timeFact,
+      selection: { engineDecided: true, engineOnly, passed: true, engine: { final: 1, marginRatio: 1 } }
+    };
+    return msg;
+  }
+
+  _followupReply(raw, { now = this._now(), useSeed = null, engineOnly = false } = {}) {
+    if (!this.settings.features.followupquestions) return null;
+    if (!isQuestionMessage(raw)) return null;
+    const result = resolveFollowup({ raw, chat: this.chat, facts: this.factEntries || [] });
+    if (!result) return null;
+    if (result.abstain) {
+      const reason = result.reason || 'unresolved-followup';
+      const followupContext = {
+        kind: 'followup', answered: false, reason,
+        ...(result.candidates ? { candidates: result.candidates.slice() } : {}),
+        ...(result.resolvedSubject ? { resolvedSubject: result.resolvedSubject } : {}),
+        ...(result.relation ? { relation: result.relation } : {})
+      };
+      const msg = this._reply({
+        kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question',
+        abstained: true, factQuery: null, abstentionReason: reason,
+        ...(engineOnly ? { engineOnly: true } : {}),
+        engineDecided: false, followupContext
+      });
+      if (engineOnly) this._applyConversationKind(msg);
+      this.lastDiagnostics = {
+        turn: this.seq, seed: useSeed, status: 'abstained', statusText: msg.text,
+        candidates: [], facts: this.factSummary(), factMatches: [],
+        engineOnly, engineDecided: false, followupContext,
+        abstention: { abstain: true, reason, support: null, queries: [] }
+      };
+      return msg;
+    }
+    const factById = new Map((this.factEntries || []).map(f => [f.recordId, f]));
+    const wordingFor = id => {
+      const fact = factById.get(id);
+      if (fact?.wording) return fact.wording;
+      const rec = this.store && typeof this.store.get === 'function' ? this.store.get(id) : null;
+      return rec?.input || '';
+    };
+    const tag = result.pronoun ? 'pronoun ' + result.pronoun
+      : result.subjectCarry ? 'carried subject'
+        : result.propertyCarry ? 'carried property' : 'recent turn';
+    const turnSuffix = ' (turn ' + result.priorTurn + (result.chain ? ', chain' : ', ' + tag) + ')';
+    const parts = [];
+    const addPart = (id, wording, suffix = '') => {
+      if (!id || parts.some(p => p.id === id)) return;
+      parts.push({ id, wording: wording || wordingFor(id) || String(result.text || ''), suffix });
+    };
+    const factIds = [...new Set((result.factIds || []).filter(Boolean))];
+    if (result.factId) addPart(result.factId, wordingFor(result.factId) || String(result.text || ''), turnSuffix);
+    if (result.sourceFactId && result.sourceFactId !== result.factId) {
+      addPart(result.sourceFactId, wordingFor(result.sourceFactId), ' (turn ' + result.priorTurn + ')');
+    }
+    for (const id of factIds) if (!parts.some(p => p.id === id)) addPart(id, wordingFor(id), ' (turn ' + result.priorTurn + ')');
+    if (!parts.length && factIds.length) addPart(factIds[0], String(result.text || ''), turnSuffix);
+    if (!parts.length) parts.push({ id: result.chain?.route || 'followup', wording: String(result.text || ''), suffix: turnSuffix });
+    const lineageText = composeLineageParts(parts);
+    const lineageIds = parts.map(p => p.id);
+    const followupContext = {
+      kind: 'followup', answered: true,
+      factId: result.factId || null, factIds: lineageIds,
+      turn: result.priorTurn, evidence: 'recent-turn',
+      reference: {
+        pronoun: result.pronoun || null, subjectCarry: !!result.subjectCarry,
+        propertyCarry: !!result.propertyCarry, resolvedSubject: result.resolvedSubject,
+        relation: result.relation
+      },
+      previousTurn: {
+        text: result.priorText || '', factId: result.sourceFactId || null,
+        subject: result.previousSubject || null, relation: result.previousRelation || null
+      },
+      ...(result.chain ? { chain: result.chain } : {})
+    };
+    const msg = this._reply({
+      kind: 'generated', subtype: result.chain ? 'followup-chain' : 'followup', text: result.text, at: now,
+      replyKind: result.chain ? 'followup-chain' : 'followup', replyKindCanonical: 'answer',
+      provenance: lineageIds, seed: useSeed, engineDecided: true,
+      ...(engineOnly ? { engineOnly: true } : {}),
+      followupContext
+    });
+    if (lineageText) msg.engineLineage = { factIds: lineageIds, text: lineageText };
+    if (engineOnly) this._applyConversationKind(msg);
+    this.lastDiagnostics = {
+      turn: this.seq, seed: useSeed, status: 'ok', statusText: msg.text,
+      candidates: [], facts: this.factSummary(), factMatches: [],
+      engineOnly, engineDecided: true, followupContext,
+      selection: { engineDecided: true, engineOnly, passed: true, engine: { final: 1, marginRatio: 1 } }
+    };
+    return msg;
+  }
+
   // Diagnostic baseline: answer from the candidate engine alone. It skips
   // reasoning modules, fact lookup, stored layers and direct recall forcing.
   // The top-scored candidate is the only decider; no other shortcut answers.
@@ -3650,6 +3885,10 @@ export class Brain {
       this._conversationAfterCore(raw, msg, { now });
       return msg;
     }
+    const timeReply = this._timeFactReply(raw, { now, useSeed, engineOnly: true });
+    if (timeReply) return timeReply;
+    const followupReply = this._followupReply(raw, { now, useSeed, engineOnly: true });
+    if (followupReply) return followupReply;
     const polarityReply = this._enginePolarityReply(raw, { now, useSeed });
     if (polarityReply) return polarityReply;
     const tenseReply = this._engineTenseReply(raw, { now, useSeed });
@@ -3812,9 +4051,14 @@ export class Brain {
       return this._reply({ kind: 'tool', text: math.text, at: now, replyKind: 'calculation', deterministic: true });
     }
 
+    const useSeed = Number.isFinite(seed) ? (seed >>> 0) : freshSeed();
+    const timeReply = this._timeFactReply(raw, { now, useSeed, engineOnly: false });
+    if (timeReply) return timeReply;
+    const followupReply = this._followupReply(raw, { now, useSeed, engineOnly: false });
+    if (followupReply) return followupReply;
+
     // 4. Generative reply from learned language.
     this._observeUnfamiliar(raw, priorUser, now);
-    const useSeed = Number.isFinite(seed) ? (seed >>> 0) : freshSeed();
     const entityProfile = this._entityProfile(raw);
     this.lastEntityProfile = entityProfile;
     const wmProfile = this._workingMemoryProfile(raw, priorUser);

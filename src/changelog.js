@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'engine-time-followups-2026-12-21',
+    date: '2026-12-21',
+    title: 'Facts over time and follow-up questions',
+    lines: [
+      'Taught time words like used to and on Monday keep old and new values apart; past and future questions use only the matching time.',
+      'Follow-ups like "what about the jar?" or "it" reuse the last taught subject or property, and abstain when unsure.'
+    ]
+  },
+  {
     id: 'engine-dialogue-signals-2026-12-21',
     date: '2026-12-21',
     title: 'Engine learns dialogue and wider honesty',
