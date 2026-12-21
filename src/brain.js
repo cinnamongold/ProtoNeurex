@@ -83,6 +83,9 @@ import {
   summarizeLayers, normalizeLayerInput, countLayers
 } from './layers.js';
 import {
+  HISTORY_BOUNDS, HISTORY_KINDS, emptyHistoryState, sanitizeHistoryState, undoDiff, applyUndoPatch, snapshotHash
+} from './history.js';
+import {
   SYSTEM_NOTICE_TEXT, CONVERSATION_BOUNDS, emptyConversationState, restoreConversationState,
   observeOwnerMessage, summarizeConversation, composeOwnerReply, canonicalReplyKind, noteKindNotice,
   normalizeWithLearnedForms, teachReplyKind as teachConversationReplyKind, replyKindWording,
@@ -225,6 +228,9 @@ export class Brain {
     this.conversationState = emptyConversationState();
     this.layerState = emptyLayerState();
     this.lastLayerUsed = null;
+    this.historyState = emptyHistoryState();
+    this._historyDepth = 0;
+    this._historySuppress = false;
   }
 
   // --- feature 24: information-seeking behavior ----------------------------
@@ -1187,9 +1193,11 @@ export class Brain {
     const s = this.selfSupervisedState || emptySelfSupervisedState();
     return {
       relations: (s.relations || []).map(r => ({ ...r, sources: { ...(r.sources || {}) }, recordIds: (r.recordIds || []).slice() })),
-      observations: (s.observations || []).slice(-SELF_SUPERVISED_BOUNDS.maxObservations).map(o => ({ ...o })),
+      observations: (s.observations || []).slice(-SELF_SUPERVISED_BOUNDS.maxObservations).map(o => ({
+        ...o, ...(o.bounds && typeof o.bounds === 'object' ? { bounds: { ...o.bounds } } : {})
+      })),
       totals: { ...emptySelfSupervisedState().totals, ...(s.totals || {}) },
-      last: s.last ? { ...s.last } : null
+      last: s.last ? { ...s.last, ...(s.last.bounds && typeof s.last.bounds === 'object' ? { bounds: { ...s.last.bounds } } : {}) } : null
     };
   }
 
@@ -1208,15 +1216,25 @@ export class Brain {
           lastTurn: Number.isFinite(r.lastTurn) ? r.lastTurn : null, lastAt: typeof r.lastAt === 'string' ? r.lastAt.slice(0, 40) : null
         }));
     }
-    if (Array.isArray(raw.observations)) clean.observations = raw.observations.filter(o => o && typeof o === 'object').slice(-SELF_SUPERVISED_BOUNDS.maxObservations).map(o => ({
-      mode: o.mode === 'off' ? 'off' : 'self-supervised', active: !!o.active, applied: !!o.applied,
-      observationId: typeof o.observationId === 'string' ? o.observationId.slice(0, 60) : null,
-      at: typeof o.at === 'string' ? o.at.slice(0, 40) : '', turn: Number.isFinite(o.turn) ? o.turn : null,
-      source: ['taught', 'correction', 'user-turn', 'guidance'].includes(o.source) ? o.source : 'user-turn',
-      recordId: typeof o.recordId === 'string' ? o.recordId.slice(0, 80) : null,
-      messageId: typeof o.messageId === 'string' ? o.messageId.slice(0, 80) : null,
-      labeled: !!o.labeled, keyCount: nonNeg(o.keyCount), pairCount: nonNeg(o.pairCount), relationCount: nonNeg(o.relationCount), reason: typeof o.reason === 'string' ? o.reason.slice(0, 80) : 'observed'
-    }));
+    if (Array.isArray(raw.observations)) clean.observations = raw.observations.filter(o => o && typeof o === 'object').slice(-SELF_SUPERVISED_BOUNDS.maxObservations).map(o => {
+      const entry = {
+        mode: o.mode === 'off' ? 'off' : 'self-supervised', active: !!o.active, applied: !!o.applied,
+        observationId: typeof o.observationId === 'string' ? o.observationId.slice(0, 60) : null,
+        at: typeof o.at === 'string' ? o.at.slice(0, 40) : '', turn: Number.isFinite(o.turn) ? o.turn : null,
+        source: ['taught', 'correction', 'user-turn', 'guidance'].includes(o.source) ? o.source : 'user-turn',
+        recordId: typeof o.recordId === 'string' ? o.recordId.slice(0, 80) : null,
+        messageId: typeof o.messageId === 'string' ? o.messageId.slice(0, 80) : null,
+        labeled: !!o.labeled, keyCount: nonNeg(o.keyCount), pairCount: nonNeg(o.pairCount), relationCount: nonNeg(o.relationCount), reason: typeof o.reason === 'string' ? o.reason.slice(0, 80) : 'observed'
+      };
+      // Observation bounds are part of the snapshot record; keep a bounded copy
+      // so save/reload and undo restore the identical state.
+      if (o.bounds && typeof o.bounds === 'object' && !Array.isArray(o.bounds)) {
+        let copy = null;
+        try { copy = JSON.parse(JSON.stringify(o.bounds)); } catch { copy = null; }
+        if (copy && JSON.stringify(copy).length <= 4096) entry.bounds = copy;
+      }
+      return entry;
+    });
     clean.last = raw.last && typeof raw.last === 'object' ? JSON.parse(JSON.stringify(raw.last)) : null;
     this.selfSupervisedState = clean;
   }
@@ -1324,7 +1342,7 @@ export class Brain {
 
   // --- feature 40: continual evaluation and rollback ----------------------
   _continualLearningPayload() {
-    const snap = JSON.parse(JSON.stringify(this.snapshot()));
+    const snap = JSON.parse(JSON.stringify(this.snapshot({ includeHistory: false })));
     delete snap.continualEvaluation;
     return snap;
   }
@@ -1355,7 +1373,7 @@ export class Brain {
   _continualCleanEvaluation(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const num = v => Number.isFinite(v) ? +v.toFixed(4) : 0;
-    return {
+    const out = {
       ok: raw.ok !== false, evaluationId: typeof raw.evaluationId === 'string' ? raw.evaluationId.slice(0, 80) : null,
       checkpointId: typeof raw.checkpointId === 'string' ? raw.checkpointId.slice(0, 80) : null,
       at: typeof raw.at === 'string' ? raw.at.slice(0, 40) : '', turn: Number.isFinite(raw.turn) ? raw.turn : null,
@@ -1372,6 +1390,9 @@ export class Brain {
         accuracy: num(r?.accuracy), expectedLength: r?.expectedLength ?? null, gotLength: r?.gotLength ?? null
       })) : []
     };
+    if (raw.mode === 'continual' || raw.mode === 'off') out.mode = raw.mode;
+    if (typeof raw.active === 'boolean') out.active = raw.active;
+    return out;
   }
 
   createCheckpoint({ label = '', tasks = null, now = this._now(), auto = false } = {}) {
@@ -1507,12 +1528,16 @@ export class Brain {
     const savedDiagnostics = this.lastDiagnostics;
     const restored = Brain.fromSave(JSON.parse(JSON.stringify(cp.payload)));
     for (const key of Object.keys(restored)) {
-      if (key === 'continualState' || key === 'lastDiagnostics' || key === '_continualBusy') continue;
+      if (key === 'continualState' || key === 'lastDiagnostics' || key === '_continualBusy' || key === 'historyState') continue;
       this[key] = restored[key];
     }
     this.continualState = state;
     this.lastDiagnostics = savedDiagnostics;
     this.rebuild();
+    this.recordHistoryEvent({
+      kind: 'restore', input: cp.label || cp.checkpointId, reply: '',
+      detail: 'checkpoint restored' + (cp.label ? ': ' + cp.label : ''), at: now, turn: this.seq
+    });
     const afterPayload = this._continualLearningPayload();
     const afterFingerprint = this._continualFingerprint(afterPayload);
     const exactRecovery = afterFingerprint === cp.summary?.fingerprint;
@@ -1641,7 +1666,6 @@ export class Brain {
     for (const g of groups.values()) if (g.replies.size > 1) for (const id of g.docs) conflictDocs.add(id);
     const revised = (doc, field) => Array.isArray(doc.rec?.[field]) && doc.rec[field].length > 1;
     const next = [];
-    let added = 0;
     for (const doc of this.language.docs) {
       const reasons = [];
       let priority = 0.2; // underrepresented single-evidence doc
@@ -1662,11 +1686,10 @@ export class Brain {
       }
       next.push({
         docId: doc.id, reps: 0, interval: r.baseInterval,
-        nextTurn: r.turnCounter + r.baseInterval + Math.min(8, added),
+        nextTurn: r.turnCounter + r.baseInterval + Math.min(8, next.length),
         lastTurn: null, lastAt: null, strength: 0, priority: freshPriority,
         reasons, lastReason: 'scheduled'
       });
-      added++;
     }
     // Drop withdrawn docs; keep active entries bounded, strongest first.
     next.sort((a, b) => b.priority - a.priority || a.nextTurn - b.nextTurn || a.docId.localeCompare(b.docId));
@@ -2378,8 +2401,19 @@ export class Brain {
 
   setFeature(name, value) {
     if (!FEATURE_KEYS.includes(name)) return this;
-    this.settings.features[name] = !!value;
+    const next = !!value;
+    if (!!this.settings.features[name] === next) return this;
+    const record = this._historyEnabled();
+    const before = record ? this._historyLearningSnapshot() : null;
+    this.settings.features[name] = next;
     this.rebuild();
+    if (record) {
+      this._historyCommit(before, {
+        kind: 'feature', input: '', reply: name,
+        detail: (name === 'historyUndo' ? 'history and undo' : name) + ' ' + (next ? 'on' : 'off'),
+        at: this._now(), turn: this.seq
+      });
+    }
     return this;
   }
 
@@ -2396,8 +2430,23 @@ export class Brain {
       if (Number.isFinite(v)) this.settings[key] = Math.max(0, Math.min(2, v));
     }
     if (key === 'features' && value && typeof value === 'object') {
-      for (const f of FEATURE_KEYS) if (typeof value[f] === 'boolean') this.settings.features[f] = value[f];
-      this.rebuild();
+      const record = this._historyEnabled();
+      const before = record ? this._historyLearningSnapshot() : null;
+      let changed = 0;
+      for (const f of FEATURE_KEYS) {
+        if (typeof value[f] === 'boolean' && this.settings.features[f] !== value[f]) {
+          this.settings.features[f] = value[f];
+          changed++;
+        }
+      }
+      if (changed) {
+        this.rebuild();
+        if (record) this._historyCommit(before, {
+          kind: 'feature', input: '', reply: 'features',
+          detail: changed + ' feature' + (changed === 1 ? '' : 's') + ' changed',
+          at: this._now(), turn: this.seq
+        });
+      }
     }
     return this;
   }
@@ -2553,8 +2602,47 @@ export class Brain {
     return { ...primary, records: results.map(r => r.record), clauses: clauses.map(c => c.text) };
   }
 
+  // Public teach wrapper records a bounded history entry with an exact inverse
+  // patch. Recursive clause calls and passive chat learning stay internal.
+  teach(opts = {}) {
+    const args = { ...opts };
+    if (args.now === undefined) args.now = this._now();
+    if (this._historyDepth > 0) return this._teachInternal(args);
+    const source = args.source || 'teach';
+    if (source === 'conversation-passive' || source === 'conversation-correction') {
+      this._historyDepth++;
+      let res;
+      try { res = this._teachInternal(args); } finally { this._historyDepth--; }
+      if (res?.ok) {
+        this._recordHistoryEntry({
+          kind: 'auto', input: args.input, reply: res.record?.reply || args.replyText,
+          detail: source === 'conversation-correction' ? 'corrected a fact from chat' : 'picked up a fact from chat',
+          at: args.now, turn: this.seq
+        });
+      }
+      return res;
+    }
+    const record = this._historyEnabled();
+    const before = record ? this._historyLearningSnapshot() : null;
+    this._historyDepth++;
+    let res;
+    try { res = this._teachInternal(args); } finally { this._historyDepth--; }
+    if (record && res?.ok) {
+      const rec = res.record;
+      let detail = res.deduped ? 'confirmed existing experience' : 'new experience';
+      if (rec?.guidance?.length) detail += ', guidance ' + rec.guidance.length + ' line' + (rec.guidance.length === 1 ? '' : 's');
+      if (res.layer) detail += ', layer added';
+      if (res.continual && (res.continual.checkpointId || res.continual.auto)) detail += ', auto checkpoint';
+      this._historyCommit(before, {
+        kind: 'teach', input: args.input, reply: rec?.reply || args.replyText || '', detail,
+        at: args.now, turn: this.seq
+      });
+    }
+    return res;
+  }
+
   // Learn one taught experience (Teach panel, seeds, teach: command).
-  teach({ input, replyText, context = '', source = 'teach', now = this._now(), when = '', _timeSplit = false }) {
+  _teachInternal({ input, replyText, context = '', source = 'teach', now = this._now(), when = '', _timeSplit = false }) {
     if (!when) {
       const split = splitWhenFromText(input);
       if (split.when) { input = split.text; when = split.when; }
@@ -2872,6 +2960,7 @@ export class Brain {
       const temp = Brain.fromSave(cloneState(this.snapshot()));
       temp.chat = [];
       temp.recentOutputs = [];
+      temp._historySuppress = true;
       return temp;
     };
     const baselineBrain = makeClone();
@@ -5088,7 +5177,78 @@ export class Brain {
   }
 
   // Apply the "Fix this answer" modal result. The original stays in history.
-  fixAnswer({ messageId, text, scopeToPrevious = false, now = this._now(), when = '' }) {
+  // Public wrapper records a bounded history entry with an exact inverse patch.
+  fixAnswer(opts = {}) {
+    const args = { ...opts };
+    if (args.now === undefined) args.now = this._now();
+    if (this._historyDepth > 0) return this._fixAnswerInternal(args);
+    const msgBefore = this.chat.find(m => m.id === args.messageId) || null;
+    let prompt = '';
+    const idx = msgBefore ? this.chat.indexOf(msgBefore) : -1;
+    for (let i = idx - 1; i >= 0; i--) { if (this.chat[i]?.role === 'user') { prompt = this.chat[i].text; break; } }
+    const record = this._historyEnabled();
+    const before = record ? this._historyLearningSnapshot() : null;
+    this._historyDepth++;
+    let res;
+    try { res = this._fixAnswerInternal(args); } finally { this._historyDepth--; }
+    if (record && res?.ok && res.changed) {
+      const correctionText = String(args.text ?? '');
+      const parsedNow = parseGuidance(correctionText);
+      const parsedOld = parseGuidance(msgBefore?.text || '');
+      const oldGuidance = parsedOld.guidance.map(g => g.text).join('\n');
+      const newGuidance = parsedNow.guidance.map(g => g.text).join('\n');
+      const guidanceOnly = parsedOld.dialogue.trim() === parsedNow.dialogue.trim() && oldGuidance !== newGuidance;
+      const kind = guidanceOnly ? 'guidance' : 'fix';
+      const parts = [];
+      if (res.layered) parts.push('new correction layer');
+      else if (res.replyKind) parts.push('reply-kind correction');
+      else if (res.record) {
+        parts.push('revision ' + Math.max(1, res.record.revisions?.length || 1));
+        if (res.layer) parts.push('correction layer');
+      }
+      const guidanceCount = res.record?.guidance?.length || 0;
+      if (guidanceCount) parts.push('guidance ' + guidanceCount + ' line' + (guidanceCount === 1 ? '' : 's'));
+      const creditKeys = res.credit?.keysAppliedCount || 0;
+      if (creditKeys) parts.push('credit applied ' + creditKeys + ' key' + (creditKeys === 1 ? '' : 's'));
+      if (!parts.length) parts.push(kind === 'guidance' ? 'guidance updated' : 'reply corrected');
+      this._historyCommit(before, {
+        kind, input: prompt, reply: res.record?.reply || parsedNow.dialogue.trim() || correctionText,
+        detail: parts.join(', '), at: args.now, turn: this.seq
+      });
+    }
+    return res;
+  }
+
+  // Apply a guidance-only edit to an existing experience and record it.
+  addGuidance({ experienceId, text, now = this._now() } = {}) {
+    const rec = this.store.get(experienceId);
+    if (!rec) return { ok: false, reason: 'missing' };
+    const beforeText = (rec.guidance || []).map(g => g.text).join('\n');
+    const parsed = parseGuidance(text);
+    const nextText = parsed.guidance.map(g => g.text).join('\n');
+    if (beforeText === nextText) return { ok: true, changed: false, record: rec };
+    const record = this._historyEnabled();
+    const before = record ? this._historyLearningSnapshot() : null;
+    this._historyDepth++;
+    let res;
+    try {
+      res = this.store.attachGuidance(experienceId, text, now);
+      if (res.ok) {
+        for (const g of res.record.guidance) this.tokenizer.learn(g.text);
+        this.rebuild();
+      }
+    } finally { this._historyDepth--; }
+    if (record && res.ok) {
+      const count = res.record.guidance?.length || 0;
+      this._historyCommit(before, {
+        kind: 'guidance', input: res.record.input, reply: res.record.reply,
+        detail: 'guidance ' + count + ' line' + (count === 1 ? '' : 's'), at: now, turn: this.seq
+      });
+    }
+    return { ...res, changed: true };
+  }
+
+  _fixAnswerInternal({ messageId, text, scopeToPrevious = false, now = this._now(), when = '' }) {
     const index = this.chat.findIndex(m => m.id === messageId);
     if (index < 1) return { ok: false, reason: 'message-not-found' };
     const msg = this.chat[index];
@@ -5299,8 +5459,145 @@ export class Brain {
     return summarizeChemistry(this.chemistryState || emptyChemistryState(), { mode: 'chemistry', active: on, featureOn: on });
   }
 
+  // --- learning history ---------------------------------------------------
+  _historyEnabled() { return !!this.settings.features.historyUndo; }
+
+  _historyLearningSnapshot() {
+    return this.snapshot({ includeHistory: false });
+  }
+
+  _historySnapshot() { return sanitizeHistoryState(this.historyState, HISTORY_BOUNDS, { clonePatches: false }); }
+
+  _restoreHistory(raw) { this.historyState = sanitizeHistoryState(raw); }
+
+  historyList() { return this._historySnapshot().entries; }
+
+  historySummary() {
+    const state = this._historySnapshot();
+    const active = this._historyEnabled();
+    return {
+      mode: active ? 'history' : 'off', active,
+      entryCount: state.entries.length,
+      activeCount: state.entries.filter(e => e.status === 'active').length,
+      undoneCount: state.entries.filter(e => e.status === 'undone').length,
+      bounds: { ...HISTORY_BOUNDS }
+    };
+  }
+
+  recordHistoryEvent({ kind = 'auto', input = '', reply = '', detail = '', at = this._now(), turn = this.seq } = {}) {
+    if (!this._historyEnabled()) return null;
+    return this._recordHistoryEntry({ kind, input, reply, detail, at, turn });
+  }
+
+  _recordHistoryEntry({ kind = 'auto', input = '', reply = '', detail = '', at = '', turn = null, undo = null } = {}) {
+    if (this._historySuppress) return null;
+    const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+    const base = this.historyState && Array.isArray(this.historyState.entries) ? this.historyState : emptyHistoryState();
+    const idNum = Number.isInteger(base.nextId) && base.nextId >= 1 ? base.nextId : 1;
+    const entry = {
+      id: 'h_' + idNum,
+      turn: Number.isInteger(turn) && turn >= 0 ? turn : (Number.isInteger(this.seq) ? this.seq : 0),
+      at: String(at || this._now()).slice(0, 40),
+      kind: HISTORY_KINDS.includes(kind) ? kind : 'auto',
+      input: clean(input, HISTORY_BOUNDS.maxTextLength),
+      reply: clean(reply, HISTORY_BOUNDS.maxTextLength),
+      detail: clean(detail, HISTORY_BOUNDS.maxDetailLength),
+      status: 'active'
+    };
+    if (undo) entry.undo = undo;
+    const candidates = [entry, ...base.entries].slice(0, HISTORY_BOUNDS.maxEntries);
+    const kept = [];
+    let totalBytes = 0;
+    for (const item of candidates) {
+      if (item && item.undo) {
+        const size = JSON.stringify(item.undo).length;
+        if (size > HISTORY_BOUNDS.maxPatchBytes || totalBytes + size > HISTORY_BOUNDS.maxTotalPatchBytes) {
+          const copy = { ...item };
+          delete copy.undo;
+          kept.push(copy);
+          continue;
+        }
+        totalBytes += size;
+      }
+      kept.push(item);
+    }
+    this.historyState = { nextId: idNum + 1, entries: kept };
+    return kept.find(e => e && e.id === entry.id) || null;
+  }
+
+  _historyCommit(before, info) {
+    if (!before || this._historySuppress) return null;
+    const after = this._historyLearningSnapshot();
+    const patch = undoDiff(before, after);
+    if (!patch) return null;
+    const candidate = { h: snapshotHash(after), p: patch };
+    const undo = JSON.stringify(candidate).length <= HISTORY_BOUNDS.maxPatchBytes ? candidate : null;
+    return this._recordHistoryEntry({ ...info, undo });
+  }
+
+  historyUndoCheck(entryOrId) {
+    if (!this._historyEnabled()) return { ok: false, reason: 'feature-off', message: 'History and undo is off.' };
+    const entries = this.historyState && Array.isArray(this.historyState.entries) ? this.historyState.entries : [];
+    const entry = typeof entryOrId === 'string' ? entries.find(e => e.id === entryOrId) : entryOrId;
+    if (!entry || !entries.some(e => e.id === entry.id)) return { ok: false, reason: 'not-found', message: 'That history entry no longer exists.' };
+    const idx = entries.findIndex(e => e.id === entry.id);
+    if (entry.status === 'undone') return { ok: false, reason: 'already-undone', message: 'That action is already undone.' };
+    if (entries.slice(0, idx).some(e => e && e.status === 'active')) {
+      return { ok: false, reason: 'later-dependent-learning', message: 'Cannot undo: newer learning depends on this action.' };
+    }
+    if (!entry.undo) {
+      if (entry.kind === 'auto') return { ok: false, reason: 'automatic-learning', message: 'Cannot undo automatic learning from chat.' };
+      if (entry.kind === 'import') return { ok: false, reason: 'import-not-undoable', message: 'Cannot undo an import. Restore a checkpoint for a whole backup.' };
+      if (entry.kind === 'restore') return { ok: false, reason: 'restore-not-undoable', message: 'Cannot undo a checkpoint restore.' };
+      return { ok: false, reason: 'not-undoable', message: 'This change is too large to undo safely.' };
+    }
+    if (snapshotHash(this._historyLearningSnapshot()) !== entry.undo.h) {
+      return { ok: false, reason: 'later-dependent-learning', message: 'Cannot undo: later learning or changes depend on this action.' };
+    }
+    return { ok: true, reason: null, message: '' };
+  }
+
+  undoHistory(entryId = null, { now = this._now() } = {}) {
+    const list = this.historyState && Array.isArray(this.historyState.entries) ? this.historyState.entries : [];
+    const newestActive = list.find(e => e.status === 'active');
+    const targetId = entryId == null ? (newestActive?.id || null) : entryId;
+    const entry = targetId ? list.find(e => e.id === targetId) : null;
+    const check = this.historyUndoCheck(entry || targetId);
+    if (!check.ok) return check;
+    const current = this._historyLearningSnapshot();
+    const restoredLearning = applyUndoPatch(current, entry.undo.p);
+    if (!restoredLearning || typeof restoredLearning !== 'object' || Array.isArray(restoredLearning)) {
+      return { ok: false, reason: 'undo-failed', message: 'Could not undo safely.' };
+    }
+    const hist = this._historySnapshot();
+    const target = hist.entries.find(e => e.id === entry.id);
+    if (!target) return { ok: false, reason: 'not-found', message: 'That history entry no longer exists.' };
+    target.status = 'undone';
+    delete target.undo;
+    const restoredSave = { ...restoredLearning, history: hist };
+    let restoredBrain;
+    try {
+      restoredBrain = Brain.fromSave(JSON.parse(JSON.stringify(restoredSave)));
+    } catch {
+      return { ok: false, reason: 'undo-failed', message: 'Could not undo safely: the restored state would be invalid.' };
+    }
+    const savedDiagnostics = this.lastDiagnostics;
+    const savedDepth = this._historyDepth;
+    const savedSuppress = this._historySuppress;
+    for (const key of Object.keys(restoredBrain)) {
+      if (key === 'lastDiagnostics' || key === '_historyDepth' || key === '_historySuppress') continue;
+      this[key] = restoredBrain[key];
+    }
+    this.lastDiagnostics = savedDiagnostics;
+    this._historyDepth = savedDepth;
+    this._historySuppress = savedSuppress;
+    void now;
+    const undoneEntry = this.historyList().find(e => e.id === entry.id) || null;
+    return { ok: true, undone: true, id: entry.id, entry: undoneEntry, message: 'Undid: ' + (entry.detail || 'action') };
+  }
+
   // --- persistence --------------------------------------------------------
-  snapshot() {
+  snapshot({ includeHistory = true } = {}) {
     if (this._lastRebuildStamp !== this._storeStamp()) this.rebuild();
     return {
       format: SAVE_FORMAT,
@@ -5332,6 +5629,7 @@ export class Brain {
       conversation: this.conversationSnapshot(),
       layers: this.layerSnapshot(),
       selfCheck: this._selfCheckSnapshot(),
+      ...(includeHistory ? { history: this._historySnapshot() } : {}),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -5388,6 +5686,7 @@ export class Brain {
     brain._restoreConversation(save.conversation);
     brain._restoreLayers(save.layers);
     brain._restoreSelfCheck(save.selfCheck);
+    brain._restoreHistory(save.history);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -5435,6 +5734,7 @@ export class Brain {
       resourceScheduler: this.schedulerSummary(),
       continualEvaluation: this.continualEvaluationSummary(),
       neurochemistry: this.chemistrySummary(),
+      history: this.historySummary(),
       layers: this.layerSummary(),
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,

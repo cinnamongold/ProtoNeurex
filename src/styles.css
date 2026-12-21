@@ -153,7 +153,8 @@ input[type=text],input[type=email],input[type=search],#seedText,.g-input{width:1
   .topbar{gap:6px;padding-left:10px;padding-right:10px}
   .brand{gap:8px}
   .brand h1{font-size:16px}
-  .bar-actions{gap:4px}
+  .bar-actions{gap:3px}
+  .history-button{gap:0}
   .composer{padding-left:8px;padding-right:8px}
   #composerForm{gap:4px;padding:5px}
 }
@@ -169,6 +170,29 @@ input[type=text],input[type=email],input[type=search],#seedText,.g-input{width:1
 .layer-row small{display:block;width:100%;color:var(--accent2);font-size:11px;overflow-wrap:anywhere}
 .layer-row b{font-weight:600;font-size:14px;overflow-wrap:anywhere}
 .layer-row[data-current="true"]{border-color:#7fd6c288;background:#20302d}
+
+/* History panel: newest first, plain rows with icon Undo and confirm step. */
+.history-sheet{width:min(calc(100vw - 16px),640px)}
+.history-summary{margin:2px 2px 10px}
+.history-list{display:grid;gap:8px;min-width:0}
+.history-row{display:flex;flex-direction:column;gap:8px;background:#22222a;border-radius:16px;padding:11px 12px;min-width:0;overflow-wrap:anywhere}
+.history-row[data-status="undone"]{opacity:.72}
+.history-main{min-width:0}
+.history-head{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.history-icon{flex:none;color:var(--accent2);margin-top:1px}
+.history-icon .icon{width:18px;height:18px}
+.history-text{font-size:14px;font-weight:600;line-height:1.35;min-width:0;overflow-wrap:anywhere}
+.history-meta{margin-top:4px;font-size:12px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere}
+.history-badge{align-self:flex-start;font-size:11px;color:var(--accent2);border:1px solid #7fd6c255;border-radius:999px;padding:3px 8px}
+.history-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.history-undo,.history-confirm,.history-cancel{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:40px;padding:6px 12px;border-radius:999px;font-size:13px;flex:0 0 auto}
+.history-undo .icon,.history-confirm .icon,.history-cancel .icon{width:16px;height:16px}
+.history-confirm{background:#2f4a44;border-color:#7fd6c288;color:#d9fff6}
+.history-reason{flex:1 1 100%;color:var(--muted);overflow-wrap:anywhere}
+@media(max-width:420px){
+  .history-row{padding:10px}
+  .history-actions{gap:5px}
+}
 
 /* What's new: a single readable list sized for a phone. */
 dialog.changelog-sheet{width:min(calc(100vw - 16px),560px)}

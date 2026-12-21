@@ -12,6 +12,7 @@ import { parseGuidance } from './guidance.js';
 import { analyzeCorrection } from './differential.js';
 import { FEATURE_DEFAULTS, normalizeFeatureFlags } from './features.js';
 import { CREDIT_BOUNDS } from './credit.js';
+import { validateHistoryState } from './history.js';
 
 export const SAVE_FORMAT = 'PNZNextBrain';
 export const SAVE_VERSION = 4;
@@ -462,6 +463,10 @@ export function validateSave(save) {
     if (!plain(nc) || !levelsOk || !totalsOk || !eventsOk || (nc.last !== null && nc.last !== undefined && !plain(nc.last))) {
       return { ok: false, error: 'Neurochemistry state is invalid' };
     }
+  }
+  if (save.history !== undefined) {
+    const historyError = validateHistoryState(save.history);
+    if (historyError) return { ok: false, error: historyError };
   }
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];

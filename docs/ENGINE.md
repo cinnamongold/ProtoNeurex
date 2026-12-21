@@ -1,6 +1,6 @@
 # Engine experiment log
 
-This file records Phase 40 and earlier engine phases. Newest attempts are
+This file records Phase 41 and earlier engine phases. Newest attempts are
 first. Every measurement is engine-alone (the candidate engine is the only
 decider; no fact lookup, reasoning modules, stored layers or direct recall
 forcing) unless it says full system. Reproduce with
@@ -8,6 +8,82 @@ forcing) unless it says full system. Reproduce with
 recall calibration is `--calibrate`, the abstention calibration is
 `--calibrate-abstention`, route counts are `node scripts/route-report.mjs`,
 and route flips are `node scripts/route-flip-audit.mjs`.
+
+## Phase 41 result (kept): bounded learning history and safe exact undo
+
+Date: 2026-12-21.
+
+What changed:
+
+- History store (`src/history.js`, `src/brain.js`): `HISTORY_BOUNDS` fixes the
+  limits at 10 entries (newest first), 80 characters for input and reply, 120
+  characters for detail, 65,536 bytes per undo patch and 131,072 bytes total
+  for undo patches. Entries have a stable `h_N` id, turn, time, kind (`teach`,
+  `fix`, `guidance`, `feature`, `import`, `restore`, `auto`), capped input and
+  reply, and a short detail such as `new experience`, `revision 2`,
+  `correction layer`, `guidance 2 lines` or `credit applied 6 keys`. Teach,
+  fix, guidance edits, feature toggles, imports, restores and passive chat
+  learning record entries; the ring buffer drops the oldest entry when full.
+  History is excluded from continual-evaluation checkpoint payloads, so undo
+  patches are stored once in the snapshot and not duplicated in checkpoints.
+- Safe exact undo (`src/brain.js`, `src/history.js`): each undoable entry stores
+  a compact inverse JSON patch of the before-to-after learning snapshot
+  (changed keys and array items only, not a second full snapshot) plus a
+  canonical key-sorted `snapshotHash` of the after-state. Undo works only on
+  the newest active entry, after the current learning snapshot matches the
+  stored hash; it applies the inverse patch, restores through `Brain.fromSave`,
+  marks the entry undone and deletes its patch. Refusals
+  (`later-dependent-learning`, `automatic-learning`, `import-not-undoable`,
+  `restore-not-undoable`, `feature-off`) return a plain reason and leave state
+  untouched. Patches reject prototype keys (`__proto__`, `constructor`,
+  `prototype`).
+- Persistence (`src/persistence.js`, `src/brain.js`): top-level optional
+  `history` passes `validateSave` with the same `HISTORY_BOUNDS` used by the
+  producer and restorer; old saves without `history` load. Snapshot sanitizing
+  clamps entries, text, patches and total patch bytes; `Brain.fromSave`
+  restores and sanitizes the field. Restore fixes found while making undo
+  exact: self-supervised observations keep their bounded `bounds` record, and
+  continual evaluation keeps optional `mode`/`active` fields on stored events.
+  Spaced replay's stagger offset now uses the number of scheduled entries, so
+  syncing incrementally after each action gives the same schedule as a single
+  batch sync.
+- Feature and UI (`src/features.js`, `src/feature-catalog.js`, `index.html`,
+  `src/ui.js`, `src/styles.css`): flag 55 `historyUndo` defaults on, sits in
+  Self-learning and control with readout `on · N entries` or `off · N entries`.
+  The History panel sits in the header and learning menu next to Features and
+  Lab, lists entries newest first in plain English with icons, shows what
+  changed, has an Undo button per active entry, a Confirm undo / Cancel step,
+  disabled reasons for unsafe entries and 40px touch targets. Desktop
+  1280x800 and phone 390x844 have no horizontal overflow. Changelog and docs
+  updated.
+
+Tests added in `tests/features-41-history-undo.test.mjs` (6, all fail before
+the change):
+
+- `phase 41 teach then undo restores the exact prior snapshot ignoring the history entry`
+- `phase 41 fix then undo restores the reply and the prior credit state`
+- `phase 41 undo refuses later dependent learning with a clear reason and leaves state untouched`
+- `phase 41 history cap, save reload round trip, bounded text and validation bounds`
+- `phase 41 automatic, guidance, feature, import and restore entries are recorded honestly`
+- `phase 41 fuzz: mixed learning, feature toggles, reloads and undo calls stay valid and bounded`
+
+Verification: full suite **633/633** (627 existing plus 6 new); full offline
+eval JSON is identical to the Phase 40 baseline ignoring `generatedAt`, with
+every count and every correct/wrong answer unchanged; engine-alone eval JSON
+is identical to the Phase 40 baseline ignoring `generatedAt`; probes **91/91**;
+stress curve **0.6417 to 1.0** with **13/13** break scenarios (same curve as
+Phase 40; batch teaching is slower because each teach records history); phone
+profile (`scripts/phone-speed.mjs`, 390x844 profile, 4x CPU throttle estimate,
+offline loaded state 1,976,251 bytes with 98 experiences and 60 mixed
+questions, 8 alternating runs of the Phase 40 archive and the work tree):
+before median **242.75 ms** (run range 225.71-284.80), p95 median 404.86 ms,
+worst median 807.94 ms; after median **261.70 ms** (run range 224.15-280.01),
+p95 median 418.73 ms, worst median 853.10 ms. The +7.8% median moved within
+run-to-run noise and no timing gate is claimed. Snapshot bytes moved
+1,966,500 to 1,976,545 (+0.5%) because self-supervised observation bounds now
+survive restore and the empty history field is kept. Preview screenshots
+`65-history-*` show the History panel, Confirm undo, the undone entry and
+feature row 55 at 1280x800 and 390x844 with no overflow. Kept.
 
 ## Phase 40 result (kept): save credit bound and save audit
 

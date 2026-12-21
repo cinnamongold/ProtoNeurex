@@ -15,6 +15,27 @@ live readout `on · N layers`) and the separate 25-case `layers` eval section. E
 `tests/layers.test.mjs`, `docs/eval.phase22.json` (layers 25/25, 0 wrong) and
 `docs/features.phase22.json`. Older phase snapshots and the other 46 flags are unchanged.
 
+Phase 41 adds the 55th runtime flag `historyUndo` (row 55 in Self-learning and
+control, default on, live readout `on · N entries` or `off · N entries`).
+`src/history.js` keeps a bounded newest-first ring buffer of the last 10 learning
+actions (teach, fix, guidance, feature toggles, imports, restores and observable
+automatic chat learning) with capped text (80 characters input and reply, 120
+detail) and one compact inverse JSON patch per undoable entry (max 65,536 bytes
+each, 131,072 bytes total; oldest undo patches are dropped first). `validateSave`
+validates `history` with the same `HISTORY_BOUNDS` that the producer and restorer
+use; old saves without `history` still load. Undo works only on the newest active
+entry, after `snapshotHash` confirms the current learning state matches the stored
+after-state; it applies the inverse patch, restores through `Brain.fromSave`, marks
+the entry undone, deletes its patch and refuses plainly (`later-dependent-learning`,
+`automatic-learning`, `import-not-undoable`, `restore-not-undoable`, `feature-off`)
+without changing state. The History panel is in the header and learning menu next
+to Features and Lab, uses plain rows with icon Undo, a Confirm undo step and 40px
+touch targets; phone 390 has no overflow. Tests in
+`tests/features-41-history-undo.test.mjs` (6) cover exact teach and fix undo,
+later-learning refusal, cap/round-trip/bounds/sanitizer, auto/guidance/feature/
+import/restore entries and mixed fuzz with undo; screenshots are
+`docs/audit-screenshots/65-history-*.png`.
+
 Machine-readable numbers: `docs/features.phase15.json` (produced by
 `node scripts/features-study.mjs docs/features.phase15.json`) is the current phase 15 behavioural
 pass output; the status table ablation values below use it. Phase 15 closes fact-matching and

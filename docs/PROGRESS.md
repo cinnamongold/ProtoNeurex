@@ -184,6 +184,25 @@ estimate facts, answers or readouts are created. Tests are in
 question, 0 wrong) and every existing eval number is unchanged. Screenshots
 are `docs/audit-screenshots/53-estimates-*.png`.
 
+## Phase 41: history and undo
+
+Phase 41 adds the 55th flag `historyUndo` (default on) and a bounded newest-first
+history of the last 10 learning actions in `src/history.js`: teaches, fixes,
+guidance edits, feature toggles, imports, restores and observable automatic chat
+learning. Entries keep turn/time, kind, stable id, capped input/reply (80 chars),
+capped detail (120 chars) and what changed (new experience, revision, correction
+layer, credit applied). Undoable entries hold one compact inverse patch (max
+65,536 bytes each, 131,072 bytes total) instead of a second snapshot. Undo works
+one step at a time, newest active entry first, only when the current learning
+state matches the stored after-state; it restores the exact prior snapshot via
+`Brain.fromSave`, marks the entry undone and deletes its patch. Refusals
+(`later-dependent-learning`, `automatic-learning`, `import-not-undoable`,
+`restore-not-undoable`, `feature-off`) leave state untouched and explain why.
+The History panel sits beside Features and Lab in the header and learning menu,
+with plain rows, icon buttons, a Confirm undo step and no phone overflow at 390.
+Tests are in `tests/features-41-history-undo.test.mjs`; screenshots are
+`docs/audit-screenshots/65-history-*.png`.
+
 ## Next
 
 Features 01–40 plus the owner-extra chemistry layer are delivered, documented, committed locally

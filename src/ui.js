@@ -5,6 +5,8 @@ import { parseGuidance, guidanceLineMask, formatGuidanceForDisplay } from './gui
 import { parseSeeds, messageLabel, isCorrectable, buildDiagnosticsReport, setLearningMenuOpen, composerSubmission, loadNotice, capDiagnosticText, serializeDiagnosticsReport, lastAnswerRoute, lastAnswerLineage } from './ui-helpers.js';
 import { createSyncClient } from './sync.js';
 import { createFeaturePanel } from './feature-panel.js';
+import { FEATURE_PANEL_ITEMS } from './feature-catalog.js';
+import { historyEntryText } from './history.js';
 import { CHANGELOG, formatChangelogDate, isChangelogUnread, readSeenChangelogId, markChangelogSeen } from './changelog.js';
 import { iconMarkup } from './icons.js';
 
@@ -29,6 +31,8 @@ let fixTargetId = null;
 let debugSeed = null;
 let syncClient = null;
 let featuresPanel = null;
+let historyConfirmId = null;
+const featureNames = new Map(FEATURE_PANEL_ITEMS.map(item => [item.key, item.name]));
 
 // ---------- Guidance editor (live gray highlight, DOM never rebuilt) --------
 class GuidanceEditor {
@@ -554,6 +558,144 @@ $('memoryButton').addEventListener('click', () => {
 });
 $('memoryFilter').addEventListener('input', renderMemory);
 
+// ---------- History panel -------------------------------------------------------
+function historyKindIcon(kind) {
+  switch (kind) {
+    case 'teach': return 'pencil';
+    case 'fix': return 'layers';
+    case 'guidance': return 'list';
+    case 'feature': return 'features';
+    case 'import': return 'memory';
+    case 'restore': return 'reset';
+    default: return 'map';
+  }
+}
+
+function historyTimeText(at) {
+  if (!at) return '';
+  const m = /T(\d\d:\d\d)/.exec(at);
+  return m ? m[1] : '';
+}
+
+function makeHistoryButton(className, icon, label, title, ariaLabel) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.innerHTML = iconMarkup(icon) + '<span>' + label + '</span>';
+  button.title = title;
+  button.setAttribute('aria-label', ariaLabel);
+  return button;
+}
+
+function doHistoryUndo(entryId) {
+  const res = brain.undoHistory(entryId);
+  historyConfirmId = null;
+  if (!res.ok) {
+    notify(res.message || 'Cannot undo this action.');
+    renderHistory();
+    return;
+  }
+  persist();
+  renderChat();
+  syncSettingsControls();
+  if (featuresPanel) featuresPanel.paint();
+  renderHistory();
+  notify(res.message || 'Undid last learning action');
+}
+
+function renderHistory() {
+  const host = $('historyList');
+  if (!host) return;
+  host.replaceChildren();
+  const entries = brain.historyList();
+  const newestActive = entries.find(e => e.status === 'active');
+  const summary = $('historySummary');
+  if (summary) {
+    const bounds = brain.historySummary().bounds;
+    summary.textContent = 'Newest first · ' + entries.length + ' of ' + bounds.maxEntries + ' kept';
+  }
+  if (!entries.length) {
+    host.textContent = 'No learning actions yet.';
+    return;
+  }
+  for (const entry of entries) {
+    const row = document.createElement('div');
+    row.className = 'history-row';
+    row.dataset.entryId = entry.id;
+    row.dataset.kind = entry.kind;
+    row.dataset.status = entry.status;
+    const main = document.createElement('div');
+    main.className = 'history-main';
+    const head = document.createElement('div');
+    head.className = 'history-head';
+    const icon = document.createElement('span');
+    icon.className = 'history-icon';
+    icon.innerHTML = iconMarkup(historyKindIcon(entry.kind));
+    const text = document.createElement('span');
+    text.className = 'history-text';
+    const featureName = entry.kind === 'feature' && entry.reply !== 'features' ? (featureNames.get(entry.reply) || entry.reply) : null;
+    text.textContent = historyEntryText(entry, featureName);
+    head.append(icon, text);
+    const meta = document.createElement('div');
+    meta.className = 'history-meta';
+    const time = historyTimeText(entry.at);
+    meta.textContent = (entry.status === 'undone' ? 'Undone' : entry.kind === 'auto' ? 'Automatic' : 'Changed') + ': ' + entry.detail + (time ? ' · ' + time : '');
+    main.append(head, meta);
+    row.append(main);
+    if (entry.status === 'undone') {
+      const badge = document.createElement('span');
+      badge.className = 'history-badge';
+      badge.textContent = 'Undone';
+      row.append(badge);
+      host.append(row);
+      continue;
+    }
+    const check = brain.historyUndoCheck(entry.id);
+    const actions = document.createElement('div');
+    actions.className = 'history-actions';
+    if (check.ok && historyConfirmId === entry.id) {
+      const confirmBtn = makeHistoryButton('history-confirm', 'check', 'Confirm undo', 'Confirm undo of this action', 'Confirm undo');
+      confirmBtn.dataset.historyConfirm = entry.id;
+      confirmBtn.addEventListener('click', () => doHistoryUndo(entry.id));
+      const cancelBtn = makeHistoryButton('history-cancel', 'close', 'Cancel', 'Keep this action', 'Cancel undo');
+      cancelBtn.addEventListener('click', () => { historyConfirmId = null; renderHistory(); });
+      actions.append(confirmBtn, cancelBtn);
+    } else {
+      const undo = makeHistoryButton('history-undo', 'undo', 'Undo', check.ok ? 'Undo this action' : check.message, check.ok ? 'Undo this action' : check.message);
+      undo.dataset.historyUndo = entry.id;
+      undo.disabled = !check.ok;
+      if (!check.ok) undo.dataset.reason = check.reason;
+      undo.addEventListener('click', () => { if (check.ok) { historyConfirmId = entry.id; renderHistory(); } });
+      actions.append(undo);
+      if (!check.ok) {
+        const reason = document.createElement('small');
+        reason.className = 'history-reason';
+        reason.textContent = check.message;
+        actions.append(reason);
+      }
+    }
+    row.append(actions);
+    host.append(row);
+  }
+  void newestActive;
+}
+
+function openHistory() {
+  setLearningMenuOpen($('extras'), $('moreButton'), false);
+  historyConfirmId = null;
+  renderHistory();
+  $('historyDialog').showModal();
+}
+$('historyButton').addEventListener('click', openHistory);
+$('historyOpenFromMenu').addEventListener('click', openHistory);
+$('historyDialog').addEventListener('close', () => { historyConfirmId = null; });
+$('historyDialog').addEventListener('click', ev => {
+  const dialog = $('historyDialog');
+  if (ev.target !== dialog || !dialog.open) return;
+  const rect = dialog.getBoundingClientRect();
+  if (ev.clientX < rect.left || ev.clientX > rect.right || ev.clientY < rect.top || ev.clientY > rect.bottom) dialog.close();
+});
+
 // ---------- Features panel ------------------------------------------------------
 function openFeatures() {
   setLearningMenuOpen($('extras'), $('moreButton'), false);
@@ -680,6 +822,7 @@ $('backupFile').addEventListener('change', async ev => {
       return;
     }
     const restored = Brain.fromSave(guarded.save);
+    restored.recordHistoryEvent({ kind: 'import', input: file.name, reply: '', detail: 'backup imported' });
     brain = restored;
     renderChat();
     const saved = storage.save(brain.snapshot());
@@ -1018,6 +1161,7 @@ function boot() {
     applySnapshot: (snapshot) => {
       const restored = Brain.importSnapshot(snapshot);
       brain = restored;
+      brain.recordHistoryEvent({ kind: 'import', input: 'cloud backup', reply: '', detail: 'cloud state loaded' });
       renderChat();
       syncSettingsControls();
       if (featuresPanel) featuresPanel.paint();

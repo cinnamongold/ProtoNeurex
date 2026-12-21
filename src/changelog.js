@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'engine-history-undo-2026-12-21',
+    date: '2026-12-21',
+    title: 'See what changed the brain and undo the last safe action',
+    lines: [
+      'History keeps the last 10 learning actions with short plain rows for teaches, fixes, guidance, features, imports and chat learning.',
+      'Undo restores the exact prior state after a confirm step and refuses plainly when later learning depends on the action.'
+    ]
+  },
+  {
     id: 'engine-save-credit-2026-12-21',
     date: '2026-12-21',
     title: 'Saving stays reliable after many corrections',

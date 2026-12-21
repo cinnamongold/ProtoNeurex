@@ -76,7 +76,8 @@ export const FEATURE_GROUPS = Object.freeze([
       { key: 'metacognitiveFailureDetection', number: '37', name: 'Metacognitive failure detection', description: 'Runs simple statistical checks to flag likely failures and applies a small score penalty.' },
       { key: 'selfSupervisedLearning', number: '38', name: 'Self-supervised learning', description: 'Learns likely neighbouring word pairs from user turns and taught examples and uses them as soft evidence.' },
       { key: 'resourceAwareScheduling', number: '39', name: 'Resource-aware scheduling', description: 'Plans how much work each inference stage may use under a budget and adjusts later plans from outcomes.' },
-      { key: 'continualEvaluation', number: '40', name: 'Continual evaluation', description: 'Makes automatic checkpoints, re-runs small tasks to check for regressions and can roll back a harmful update.' }
+      { key: 'continualEvaluation', number: '40', name: 'Continual evaluation', description: 'Makes automatic checkpoints, re-runs small tasks to check for regressions and can roll back a harmful update.' },
+      { key: 'historyUndo', number: '55', name: 'History and undo', description: 'Keeps a short list of learning actions and lets you undo the newest safe action.' }
     ]
   },
   {
@@ -232,6 +233,10 @@ export function featureReadout(brain, key) {
   if (key === 'neurochemistry') {
     const summary = brain.chemistrySummary();
     return summary.mode === 'off' ? 'off' : summary.mode + ' · DA ' + Number(summary.levels.dopamine).toFixed(2);
+  }
+  if (key === 'historyUndo') {
+    const summary = brain.historySummary ? brain.historySummary() : { entryCount: 0 };
+    return (brain.settings.features.historyUndo ? 'on' : 'off') + ' · ' + (summary.entryCount || 0) + ' ' + ((summary.entryCount || 0) === 1 ? 'entry' : 'entries');
   }
   return brain.settings.features[key] ? 'on' : 'off';
 }
