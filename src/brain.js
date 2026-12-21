@@ -11,6 +11,7 @@ import { NeuralNetwork } from './neural.js';
 import { buildCandidates, GENERATOR_DEFAULTS, signature } from './generator.js';
 import { guidanceText } from './guidance.js';
 import { parseQuantifierStatement, parseQuantifierQuestion, answerQuantifierQuestion, quantifierLoop, quantifierConflict, quantifierLoopMessage, quantifierConflictMessage, quantifierRuleCount } from './quantifiers.js';
+import { parseEstimateStatement, parseEstimateQuestion, answerEstimateQuestion, estimateConflict, estimateConflictMessage, estimateFactCount } from './estimates.js';
 import { parseGuidance } from './guidance.js';
 import {
   SAVE_FORMAT, SAVE_VERSION, DEFAULT_SETTINGS, migrateSave, validateSave,
@@ -2197,7 +2198,8 @@ export class Brain {
       categoryInference: !!this.settings.features.categoryinference,
       quantityReasoning: !!this.settings.features.quantityreasoning,
       percentReasoning: !!this.settings.features.percentreasoning,
-      quantifierReasoning: !!this.settings.features.quantifierreasoning
+      quantifierReasoning: !!this.settings.features.quantifierreasoning,
+      estimateReasoning: !!this.settings.features.estimatereasoning
     });
     if (this.tokenizer && typeof this.tokenizer.setAutoSubwords === 'function') {
       this.tokenizer.setAutoSubwords(!!this.settings.features.subwordInduction);
@@ -2262,6 +2264,20 @@ export class Brain {
       most: facts.filter(f => f.quantifier === 'most').length,
       some: facts.filter(f => f.quantifier === 'some').length,
       notAll: facts.filter(f => f.quantifier === 'not-all').length
+    };
+  }
+
+  estimateSummary() {
+    const active = !!this.settings.features.estimatereasoning;
+    const facts = active ? (this.factEntries || []).filter(f => f && f.relation === 'estimate' && f.estimateMarker) : [];
+    return {
+      mode: active ? 'loose-bounds' : 'off',
+      active,
+      estimates: estimateFactCount(facts),
+      about: facts.filter(f => f.estimateMarker === 'about').length,
+      lower: facts.filter(f => f.estimateMarker === 'lower').length,
+      upper: facts.filter(f => f.estimateMarker === 'upper').length,
+      families: [...new Set(facts.map(f => f.estimateFamily))].sort()
     };
   }
 
@@ -2399,7 +2415,7 @@ export class Brain {
   // Find a stored fact about the same subject, relation and value with the
   // opposite polarity. Such a pair cannot both be true.
   _findFactConflict(candidate) {
-    if (!candidate) return null;
+    if (!candidate || candidate.relation === 'estimate') return null;
     const objectKey = contentTokens(candidate.object).join(' ').toLowerCase() || String(candidate.object || '').trim().toLowerCase();
     return (this.factEntries || []).find(f => {
       if (!f || f.subjectKey !== candidate.subjectKey || f.relation !== candidate.relation) return false;
@@ -2421,12 +2437,13 @@ export class Brain {
     const quantityReasoning = !!this.settings.features.quantityreasoning;
     const percentReasoning = !!this.settings.features.percentreasoning;
     const quantifierReasoning = !!this.settings.features.quantifierreasoning;
+    const estimateReasoning = !!this.settings.features.estimatereasoning;
     if (this.settings.features.conversationallearning && source !== 'conversation-passive' && source !== 'conversation-correction') {
       const initialParsed = parseGuidance(replyText);
       const initialDialogue = initialParsed.dialogue.trim();
       if (input && initialDialogue) {
-        const candidate = extractFactFromPair(input, initialDialogue, { negativePolarity, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning });
-        if (candidate) {
+        const candidate = extractFactFromPair(input, initialDialogue, { negativePolarity, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning });
+        if (candidate && candidate.relation !== 'estimate') {
           const incomingKey = contentTokens(candidate.object).join(' ').toLowerCase() || String(candidate.object || '').trim().toLowerCase();
           const existingFact = (this.factEntries || []).find(f => f && f.subjectKey === candidate.subjectKey && f.relation === candidate.relation && (() => {
             const rec = this.store.get(f.recordId);
@@ -2441,6 +2458,26 @@ export class Brain {
               conflict: { existing: { ...existingFact }, incoming: { ...candidate } }
             };
           }
+        }
+      }
+    }
+    if (estimateReasoning) {
+      const parsed = parseGuidance(replyText);
+      const dialogue = parsed.dialogue.trim();
+      const candidate = dialogue && input ? parseEstimateStatement(input) : null;
+      let conflictCandidate = candidate;
+      if (!candidate && dialogue && input) {
+        const exact = extractFactFromPair(input, dialogue, { negativePolarity, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning });
+        if (exact && exact.relation === 'quantity') conflictCandidate = exact;
+      }
+      if (conflictCandidate) {
+        const conflict = estimateConflict(this.factEntries, conflictCandidate);
+        if (conflict) {
+          return {
+            ok: false, reason: 'estimate-conflict',
+            message: estimateConflictMessage(conflictCandidate, conflict),
+            estimate: { incoming: { ...conflictCandidate }, existing: { ...conflict.existing } }
+          };
         }
       }
     }
@@ -2510,7 +2547,7 @@ export class Brain {
     if (negativePolarity) {
       const parsed = parseGuidance(replyText);
       const dialogue = parsed.dialogue.trim();
-      const candidate = dialogue && input ? extractFactFromPair(input, dialogue, { negativePolarity: true, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning }) : null;
+      const candidate = dialogue && input ? extractFactFromPair(input, dialogue, { negativePolarity: true, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning }) : null;
       const conflict = candidate ? this._findFactConflict(candidate) : null;
       if (conflict) {
         return {
@@ -2520,7 +2557,7 @@ export class Brain {
         };
       }
     }
-    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning });
+    const res = this.store.teach({ input, replyText, context, source, now, negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning });
     if (!res.ok) return res;
     if (this.settings.features.conversationallearning && res.record?.provenance) {
       if (source === 'conversation-passive') { res.record.provenance.priority = 'passive'; res.record.provenance.boost = 1; }
@@ -2538,7 +2575,7 @@ export class Brain {
     // existing record's weight, so that case rebuilds from the store.
     if (!res.deduped) this.language.appendExperience(res.record);
     else this.rebuild();
-    this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning });
+    this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning });
     let chemistryEncoding = null, chemistryOutcome = null;
     if (chemistryOn) {
       chemistryEncoding = this._applyChemistryEncoding({ novelty: chemistryNovelty, source: res.deduped ? 'confirmation' : 'teach', turn: this.seq, at: now });
@@ -2722,7 +2759,8 @@ export class Brain {
       categoryInference: !!this.settings.features.categoryinference,
       quantityReasoning: !!this.settings.features.quantityreasoning,
       percentReasoning: !!this.settings.features.percentreasoning,
-      quantifierReasoning: !!this.settings.features.quantifierreasoning
+      quantifierReasoning: !!this.settings.features.quantifierreasoning,
+      estimateReasoning: !!this.settings.features.estimatereasoning
     };
   }
 
@@ -2786,7 +2824,7 @@ export class Brain {
 
   _conversationStoreFact(fact, statement, { now, source = 'passive', old = null } = {}) {
     const state = this.conversationState;
-    if (source !== 'correction') {
+    if (source !== 'correction' && fact.relation !== 'estimate') {
       const incomingKey = contentTokens(fact.object).join(' ').toLowerCase() || String(fact.object || '').trim().toLowerCase();
       const existing = (this.factEntries || []).find(f => {
         if (!f || f.subjectKey !== fact.subjectKey || f.relation !== fact.relation) return false;
@@ -2840,7 +2878,7 @@ export class Brain {
   _conversationLearnPassiveFact(raw, fact, msg, now) {
     const res = this._conversationStoreFact(fact, raw, { now, source: 'passive' });
     if (!res.ok) {
-      if (['fact-conflict', 'category-conflict', 'category-loop', 'comparison-cycle', 'quantifier-conflict', 'quantifier-loop'].includes(res.reason)) {
+      if (['fact-conflict', 'category-conflict', 'category-loop', 'comparison-cycle', 'quantifier-conflict', 'quantifier-loop', 'estimate-conflict'].includes(res.reason)) {
         const conflicts = /conflict|cycle|loop/.test(res.reason || '');
         msg.kind = 'status'; msg.text = res.message || ABSTAIN_TEXT; msg.replyKind = res.reason;
         if (conflicts) {
@@ -3185,7 +3223,7 @@ export class Brain {
       const teachParts = splitWhenFromText(teachCmd[1].trim());
       const res = this.teach({ input: teachParts.text, replyText: teachCmd[2], when: teachParts.when, source: 'teach-command', now });
       if (!res.ok) {
-        const message = (res.reason === 'fact-conflict' || res.reason === 'comparison-cycle' || res.reason === 'category-loop' || res.reason === 'category-conflict' || res.reason === 'quantifier-loop' || res.reason === 'quantifier-conflict') ? res.message
+        const message = (res.reason === 'fact-conflict' || res.reason === 'comparison-cycle' || res.reason === 'category-loop' || res.reason === 'category-conflict' || res.reason === 'quantifier-loop' || res.reason === 'quantifier-conflict' || res.reason === 'estimate-conflict') ? res.message
           : res.reason === 'guidance-only'
             ? 'Guidance lines were kept separate, but no dialogue target was given.'
             : 'Nothing was learned: the example was empty or storage is full.';
@@ -3216,6 +3254,65 @@ export class Brain {
     const schedulerPlan = this._planInference();
     const buildStart = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
     const chemistryTurn = this._tickChemistry({ turn: this.seq, at: now });
+    const estimateOn = !!this.settings.features.estimatereasoning;
+    if (estimateOn) {
+      const estimateQuestion = parseEstimateQuestion(raw);
+      if (estimateQuestion) {
+        const inferred = answerEstimateQuestion(this.factEntries, estimateQuestion);
+        if (inferred && inferred.status !== 'no-estimate') {
+          if (inferred.status === 'answer') {
+            const estimateInference = {
+              type: inferred.type || estimateQuestion.type, inferred: true,
+              answer: inferred.answer || inferred.text, working: inferred.working || inferred.text,
+              marker: inferred.marker || null, strength: inferred.marker || null,
+              amount: inferred.amount ?? null, values: inferred.values || [],
+              query: estimateQuestion.wording
+            };
+            const message = this._reply({
+              kind: 'generated', subtype: 'estimate-inference', text: inferred.text, at: now,
+              replyKind: 'estimate-inference', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
+              estimateInference
+            });
+            this.lastDiagnostics = {
+              turn: this.seq, seed: useSeed, status: 'ok', candidates: [],
+              facts: this.factSummary(), factMatches: [], estimateInference
+            };
+            return message;
+          }
+          if (inferred.status === 'refuse') {
+            const estimateInference = {
+              type: estimateQuestion.type, refused: true, reason: inferred.reason,
+              query: estimateQuestion.wording
+            };
+            const message = this._reply({
+              kind: 'status', at: now, replyKind: 'estimate-refusal', rejected: true,
+              estimateInference
+            });
+            message.refused = true;
+            message.replyKindCanonical = 'refused';
+            const worded = this._applyConversationKind(message);
+            this.lastDiagnostics = {
+              turn: this.seq, seed: useSeed, status: 'refused', statusText: worded.text,
+              candidates: [], facts: this.factSummary(), factMatches: [], estimateInference,
+              abstention: { abstain: false, reason: inferred.reason || 'estimate-refusal', support: null, queries: [] }
+            };
+            return worded;
+          }
+          const message = this._reply({
+            kind: 'status', at: now, replyKind: 'unsupported-question',
+            abstained: true, factQuery: null,
+            abstentionReason: inferred?.reason || 'estimate-abstain'
+          });
+          const worded = this._applyConversationKind(message);
+          this.lastDiagnostics = {
+            turn: this.seq, seed: useSeed, status: 'abstained', statusText: worded.text,
+            candidates: [], facts: this.factSummary(), factMatches: [],
+            abstention: { abstain: true, reason: inferred?.reason || 'estimate-abstain', support: null, queries: [] }
+          };
+          return worded;
+        }
+      }
+    }
     const percentOn = !!this.settings.features.percentreasoning;
     if (percentOn) {
       const percentQuestion = parsePercentQuestion(raw);
@@ -3946,7 +4043,8 @@ export class Brain {
       categoryInference: !!this.settings.features.categoryinference,
       quantityReasoning: !!this.settings.features.quantityreasoning,
       percentReasoning: !!this.settings.features.percentreasoning,
-      quantifierReasoning: !!this.settings.features.quantifierreasoning
+      quantifierReasoning: !!this.settings.features.quantifierreasoning,
+      estimateReasoning: !!this.settings.features.estimatereasoning
     });
     if (!res.ok) return res;
     if (!res.changed) return { ok: true, changed: false, record: res.record, layers: this.layersFor(prompt) };

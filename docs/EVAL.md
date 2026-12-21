@@ -95,6 +95,29 @@ All 27 rows are correct, 0 are wrong, and stored facts stay unchanged after
 every refusal. None of the quantifier question or teaching text appears in
 `src/`.
 
+The file also has a separate top-level `estimates` section for loose numbers
+and bounds. It has 6 cases, 13 case questions, 6 trap questions and 6 trap
+teaching attempts. The cases cover loose event counts, owner words (`roughly`,
+`around`), lower and upper totals and differences, rough sums and differences,
+and percentages of rough and bounded bases. Expected abstentions are listed in
+the corpus: 3 trap questions say `I do not know that yet. Please teach me.`
+(a rough comparison, an undecidable difference of two lower bounds and an
+untaught subject). One trap question is listed as a plain refusal
+(`I cannot ...`) for mixed units. Refused trap attempts are listed with their
+reason `estimate-conflict`; allowed new, repeated and compatible bounds are
+also listed. All 25 rows are correct, 0 are wrong, and stored facts stay
+unchanged after every refusal. None of the estimates question or teaching text
+appears in `src/`.
+
+**Marker display rule:** direct estimate answers reuse the owner's stored
+wording exactly, so the owner's word (`about`, `roughly`, `around`, `at least`,
+`at most`, `up to`, `less than`) is what appears. Derived equations (total,
+difference, percent, conversion) use one fixed canonical word per internal
+marker: `about` for a rough result, `at least` for a lower bound, and `at most`
+for an upper bound, on both the operands and the result (for example
+`at least 5 kg + at least 3 kg = at least 8 kg`). No bound is ever shown as an
+exact number, and no rough number loses its marker.
+
 **Rounding rule:** percentage arithmetic uses exact integer ratios. If the
 exact result has a finite decimal expansion with four or fewer decimal places,
 it is printed exactly (for example `25% of 400 ml is 100 ml`, `15% of 250 ml is
@@ -149,6 +172,13 @@ The eval expectations were changed honestly to match this rule:
   and untaught cases must abstain with the does-not-know notice. Refused conflict
   and loop attempts must keep the reason, the message and stored facts; allowed
   repeats and weaker additions are listed in the corpus.
+- **Estimates (25)**: direct answers reuse the owner's wording; totals,
+  differences, percentages and conversions use the fixed canonical marker
+  display above. Expected abstentions must show the does-not-know notice and
+  mixed-unit questions must be refused with the notice. Refused conflict
+  attempts must keep the `estimate-conflict` reason, both owner wordings and
+  stored facts; allowed new, repeated and compatible attempts are listed in the
+  corpus.
 - **Conversational, layers, single-reply, anti-hardcoding**: unchanged
   expectations, plus `tests/no-fixed-replies.test.mjs` guards the banned fixed
   reply frames and proves that teaching a kind's wording makes the same
@@ -161,7 +191,8 @@ Results: exact taught **252/252**, held-out **0/108** with **108 abstained** and
 refused), category **36/36** (7 abstained, 3 traps refused), quantities
 **52/52** (8 abstained, 8 refusals), percent **41/41** (5 abstained, 4
 refusals, 9 traps), quantifier **27/27** (7 abstained, 5 refusals, 9 allowed
-trap attempts), conversational **30/30**, layers **25/25**, single-reply
+trap attempts), estimates **25/25** (3 abstained, 3 refusals, 4 allowed trap
+attempts), conversational **30/30**, layers **25/25**, single-reply
 **4/4**. No reported number went down. The only removed
 checks were literal fixed-frame wordings; that wording-exactness was tied to
 frames that no longer exist, and the meaning-based checks still report full
@@ -407,6 +438,22 @@ wrong answers, and stored facts stay unchanged after every refused attempt. All
 the category numbers, the quantity numbers and the percent numbers are
 unchanged.
 
+### Safe loose numbers and bounds (separate section)
+
+These checks use a fresh brain for each case taught only the small setup list
+in the `estimates` section. They are reported outside the 120-fact split. All
+25 scored rows (13 case questions, 6 trap teaching attempts and 6 trap
+questions) are correct in the primary run: 3 rows are listed expected
+abstentions (a rough comparison, lower-minus-lower difference and an untaught
+subject), 2 trap attempts are plain `estimate-conflict` refusals, 1 trap
+question is a mixed-unit refusal, and 4 trap attempts are allowed new,
+repeated or compatible bounds checked as stored. Wrong answers are 0 and setup
+failures are 0. All question kinds have zero wrong answers, and stored facts
+stay unchanged after every refused attempt. All 120-fact numbers, the
+negation/tense numbers, the comparison reasoning numbers, the category
+numbers, the quantity numbers, the percent numbers and the quantifier numbers
+are unchanged.
+
 ### Per-relation coverage (primary split, wording held out)
 
 Relation counts come from the base question's extracted fact relation. All
@@ -527,7 +574,7 @@ cases and negative guards: the `suop` tie must abstain, a 2-letter typo must
 not match, a 3-letter substitution must not match, omitted subjects must stay
 abstained, and normal words such as `oven`, `wall` and `glass` must not be
 changed. `docs/eval.phase20.json` is the current output and includes the separate
-`reasoning`, `category`, `quantities`, `percent` and `quantifier` sections. The comparison section adds
+`reasoning`, `category`, `quantities`, `percent`, `quantifier` and `estimates` sections. The comparison section adds
 34 scale-case questions and three cycle trap rows; the category section adds 31
 case questions, three refusal traps and two post-trap questions; the quantities
 section adds 36 case questions and 16 trap questions. `docs/eval.phase21.json`

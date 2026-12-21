@@ -156,6 +156,34 @@ the separate eval section is `quantifier` in `data/eval-corpus.json` (27/27,
 7 abstained, 5 refused attempts, 0 wrong) and every existing eval number is
 unchanged. Screenshots are `docs/audit-screenshots/52-quantifiers-*.png`.
 
+## Loose numbers and bounds (Phase 29, feature 50 / 53rd phase)
+
+`estimatereasoning` is the sixth row in the **Reasoning** group of the
+Features panel, default on, with a live readout `on · N estimates`. It uses
+`src/estimates.js`. Loose statements such as `about 30 people`, `roughly 5 km`
+and `around 20 minutes`, and bounds such as `at least 5 kg`, `at most 10`,
+`up to 8 people` and `less than 3 kg`, are stored with a marker
+(`about`, `lower` or `upper`), the owner's word and the four-family quantity
+metadata. Direct answers reuse the owner's wording, so `roughly` stays
+`roughly`. Derived equations use one fixed display per marker: `about`,
+`at least` or `at most`, as documented in `docs/EVAL.md`. A loose result is
+always marked; bounds stay bounds. Sums and differences follow sound interval
+rules: lower plus lower stays lower, upper plus upper stays upper, `about`
+plus anything stays `about`, and upper minus upper gives a sound upper bound
+instead of an exact value. Lower minus lower abstains because the answer
+would be a guess. Percentages keep the base marker. Repeated statements never
+sharpen a marker. Contradictory bounds (a lower bound above an upper bound,
+or an exact value outside a bound) refuse with `estimate-conflict`, show both
+owner wordings and leave stored facts unchanged for a correction. Untrained
+or undecidable questions (rough comparisons, lower-minus-lower, untaught
+subjects) abstain with the does-not-know notice, and mixed units keep the
+existing refusal rules. With the flag off, statements parse as before and no
+estimate facts, answers or readouts are created. Tests are in
+`tests/estimates.test.mjs`; the separate eval section is `estimates` in
+`data/eval-corpus.json` (25/25, 3 abstained, 2 refused attempts plus 1 refused
+question, 0 wrong) and every existing eval number is unchanged. Screenshots
+are `docs/audit-screenshots/53-estimates-*.png`.
+
 ## Next
 
 Features 01–40 plus the owner-extra chemistry layer are delivered, documented, committed locally

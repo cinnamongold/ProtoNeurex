@@ -56,7 +56,14 @@ test('production code has no fixed reply sentence frames', () => {
     'Yes, it is a ',
     'No, it is not a ',
     'Most of the ',
-    'Some of the '
+    'Some of the ',
+    'The estimate is ',
+    'The bound is ',
+    'cannot be exact',
+    'approximately equal',
+    'roughly between',
+    'the exact value is',
+    'The range is '
   ];
   for (const phrase of banned) {
     for (const f of files) {

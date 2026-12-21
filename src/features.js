@@ -49,6 +49,7 @@ export const FEATURE_KEYS = Object.freeze([
   'quantityreasoning',
   'percentreasoning',
   'quantifierreasoning',
+  'estimatereasoning',
   'conversationallearning',
   'layeredreplies',
   'neurochemistry'
@@ -101,6 +102,7 @@ export const FEATURE_DEFAULTS = Object.freeze({
   quantityreasoning: true,
   percentreasoning: true,
   quantifierreasoning: true,
+  estimatereasoning: true,
   conversationallearning: true,
   layeredreplies: true,
   neurochemistry: true

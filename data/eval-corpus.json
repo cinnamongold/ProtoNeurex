@@ -6387,5 +6387,282 @@
         }
       ]
     }
+  },
+  "estimates": {
+    "about": "Separate safe loose-number and bound checks: about/roughly/around, at least/at most/up to/less than, sound arithmetic and percentages, contradictions refused, untrained and undecidable abstentions, mixed units refused. Never part of the 120-fact split.",
+    "cases": [
+      {
+        "id": "rough-event",
+        "domain": "about-or-rough",
+        "teach": [
+          {
+            "input": "about 30 people came",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-est-1",
+            "kind": "about-answer",
+            "text": "how many came?",
+            "expected": "about 30 people came."
+          },
+          {
+            "id": "q-est-2",
+            "kind": "about-answer",
+            "text": "how many people came?",
+            "expected": "about 30 people came."
+          }
+        ]
+      },
+      {
+        "id": "rough-words",
+        "domain": "owner-word",
+        "teach": [
+          {
+            "input": "the trip is roughly 5 km",
+            "replyText": "noted"
+          },
+          {
+            "input": "the meeting lasts around 20 minutes",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-est-3",
+            "kind": "about-answer",
+            "text": "how long is the trip?",
+            "expected": "the trip is roughly 5 km."
+          },
+          {
+            "id": "q-est-4",
+            "kind": "about-answer",
+            "text": "how long does the meeting last?",
+            "expected": "the meeting lasts around 20 minutes."
+          }
+        ]
+      },
+      {
+        "id": "lower-total",
+        "domain": "lower-sum",
+        "teach": [
+          {
+            "input": "the box is at least 5 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the bag is at least 3 kg",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-est-5",
+            "kind": "bound-total",
+            "text": "what is the total weight of the box and the bag?",
+            "expected": "at least 5 kg + at least 3 kg = at least 8 kg"
+          },
+          {
+            "id": "q-est-6",
+            "kind": "bound-answer",
+            "text": "how much does the box weigh?",
+            "expected": "the box is at least 5 kg."
+          }
+        ]
+      },
+      {
+        "id": "upper-difference",
+        "domain": "upper-sum-diff",
+        "teach": [
+          {
+            "input": "the crate is at most 10 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the parcel is at most 4 kg",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-est-7",
+            "kind": "bound-difference",
+            "text": "what is the difference in weight between the crate and the parcel?",
+            "expected": "at most 10 kg - at most 4 kg = at most 10 kg"
+          },
+          {
+            "id": "q-est-8",
+            "kind": "bound-total",
+            "text": "what is the total weight of the crate and the parcel?",
+            "expected": "at most 10 kg + at most 4 kg = at most 14 kg"
+          }
+        ]
+      },
+      {
+        "id": "rough-sum-diff",
+        "domain": "about-sum-diff",
+        "teach": [
+          {
+            "input": "the walk is about 5 km",
+            "replyText": "noted"
+          },
+          {
+            "input": "the ride is about 3 km",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-est-9",
+            "kind": "about-total",
+            "text": "what is the total length of the walk and the ride?",
+            "expected": "about 5 km + about 3 km = about 8 km"
+          },
+          {
+            "id": "q-est-10",
+            "kind": "about-difference",
+            "text": "what is the difference in length between the walk and the ride?",
+            "expected": "about 5 km - about 3 km = about 2 km"
+          }
+        ]
+      },
+      {
+        "id": "percent-estimates",
+        "domain": "percent",
+        "teach": [
+          {
+            "input": "the jar holds about 400 ml",
+            "replyText": "noted"
+          },
+          {
+            "input": "the box is at least 5 kg",
+            "replyText": "noted"
+          },
+          {
+            "input": "the crate is at most 10 kg",
+            "replyText": "noted"
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-est-11",
+            "kind": "about-percent",
+            "text": "what is 25% of the jar?",
+            "expected": "25% of about 400 ml is about 100 ml"
+          },
+          {
+            "id": "q-est-12",
+            "kind": "bound-percent",
+            "text": "what is 10% of the box?",
+            "expected": "10% of at least 5 kg is at least 0.5 kg"
+          },
+          {
+            "id": "q-est-13",
+            "kind": "bound-percent",
+            "text": "what is 10% of the crate?",
+            "expected": "10% of at most 10 kg is at most 1 kg"
+          }
+        ]
+      }
+    ],
+    "traps": {
+      "teach": [
+        {
+          "input": "the walk is about 5 km",
+          "replyText": "noted"
+        },
+        {
+          "input": "the ride is about 3 km",
+          "replyText": "noted"
+        },
+        {
+          "input": "the box is at least 10 kg",
+          "replyText": "noted"
+        },
+        {
+          "input": "the bag is at least 3 kg",
+          "replyText": "noted"
+        },
+        {
+          "input": "the crate is at most 4 kg",
+          "replyText": "noted"
+        },
+        {
+          "input": "the trip is at least 5 km",
+          "replyText": "noted"
+        }
+      ],
+      "attempts": [
+        {
+          "input": "about 30 people came",
+          "replyText": "noted",
+          "expectedReason": "allowed-new"
+        },
+        {
+          "input": "about 30 people came",
+          "replyText": "noted",
+          "expectedReason": "allowed-repetition"
+        },
+        {
+          "input": "the box is at most 4 kg",
+          "replyText": "noted",
+          "expectedReason": "estimate-conflict"
+        },
+        {
+          "input": "the box is at least 8 kg",
+          "replyText": "noted",
+          "expectedReason": "allowed-compatible"
+        },
+        {
+          "input": "the crate is at least 10 kg",
+          "replyText": "noted",
+          "expectedReason": "estimate-conflict"
+        },
+        {
+          "input": "the crate is at most 8 kg",
+          "replyText": "noted",
+          "expectedReason": "allowed-compatible"
+        }
+      ],
+      "questions": [
+        {
+          "id": "q-est-trap-1",
+          "kind": "trap-compare",
+          "text": "which is longer, the walk or the ride?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "q-est-trap-2",
+          "kind": "trap-difference-undecided",
+          "text": "what is the difference in weight between the box and the bag?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "q-est-trap-3",
+          "kind": "trap-untaught",
+          "text": "how much does the ladder weigh?",
+          "expected": "I do not know that yet. Please teach me."
+        },
+        {
+          "id": "q-est-trap-4",
+          "kind": "trap-mixed-units",
+          "text": "what is the total weight of the box and the trip?",
+          "expected": "I cannot add weight and length."
+        },
+        {
+          "id": "q-est-trap-5",
+          "kind": "trap-repetition",
+          "text": "how many came?",
+          "expected": "about 30 people came."
+        },
+        {
+          "id": "q-est-trap-6",
+          "kind": "trap-convert",
+          "text": "how many grams does the bag weigh?",
+          "expected": "at least 3 kg = at least 3000 g"
+        }
+      ]
+    }
   }
 }

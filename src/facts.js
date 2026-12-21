@@ -9,6 +9,7 @@ import { parseCategoryStatement } from './categories.js';
 import { parseQuantityStatement } from './quantities.js';
 import { parsePercentStatement } from './percent.js';
 import { parseQuantifierStatement } from './quantifiers.js';
+import { parseEstimateStatement } from './estimates.js';
 
 const STOP_WORDS = new Set([
   'a', 'an', 'the', 'of', 'on', 'in', 'at', 'to', 'by', 'with', 'from', 'for',
@@ -199,7 +200,7 @@ const HEAD_BREAK = new Set([
 export const FACT_RELATIONS = Object.freeze([
   'capital', 'color', 'material', 'shape', 'location', 'time', 'quantity',
   'duration', 'owner', 'name', 'property', 'topic', 'origin', 'action', 'comparison',
-  'category', 'category-property', 'percent-base', 'percent-link', 'percent-change', 'quantifier'
+  'category', 'category-property', 'percent-base', 'percent-link', 'percent-change', 'quantifier', 'estimate'
 ]);
 
 function surface(text) {
@@ -401,6 +402,10 @@ function factFromStatement(text, options = {}) {
   if (options.quantifierReasoning !== false) {
     const quantifier = parseQuantifierStatement(w);
     if (quantifier) return quantifier;
+  }
+  if (options.estimateReasoning !== false) {
+    const estimate = parseEstimateStatement(w);
+    if (estimate) return estimate;
   }
   if (options.categoryInference !== false) {
     const category = parseCategoryStatement(w);
@@ -820,6 +825,18 @@ export function collectFacts(recordsOrStore, options = {}) {
         polarity: fact.polarity === 'negative' ? 'negative' : 'positive',
         ...(fact.subjectStyle ? { subjectStyle: fact.subjectStyle } : {}),
         objectKey: categoryKeyFor(fact.property || fact.object)
+      } : {}),
+      ...(fact.relation === 'estimate' ? {
+        estimateMarker: fact.estimateMarker,
+        estimateWord: fact.estimateWord,
+        estimateCanon: fact.estimateCanon,
+        estimateAmount: fact.estimateAmount,
+        estimateFamily: fact.estimateFamily,
+        estimateUnit: fact.estimateUnit ?? null,
+        estimateUnitLabel: fact.estimateUnitLabel ?? null,
+        estimateItemKey: fact.estimateItemKey ?? null,
+        estimateItemLabel: fact.estimateItemLabel ?? null,
+        estimateEventKey: fact.estimateEventKey ?? null
       } : {}),
       ...(fact.relation === 'quantifier' ? {
         quantifier: fact.quantifier,

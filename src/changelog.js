@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'loose-numbers-bounds-2026-12-21',
+    date: '2026-12-21',
+    title: 'Loose numbers and bounds',
+    lines: [
+      'Loose numbers like about 25 minutes stay rough, and bounds like at least 4 kg stay bounded.',
+      'Sums, differences and percentages follow that strength, bad bounds are refused for a fix, and guesses are skipped.'
+    ]
+  },
+  {
     id: 'quantifier-rules-2026-12-20',
     date: '2026-12-20',
     title: 'Rules with all, most, some and no',

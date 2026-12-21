@@ -39,7 +39,7 @@ export class ExperienceStore {
 
   // Teach a new example. Guidance lines are parsed out before storage.
   // A guidance-only submission creates no dialogue target.
-  teach({ input, replyText, context = '', source = 'teach', now = new Date().toISOString(), negativePolarity = true, transitiveComparison = true, categoryInference = true, quantityReasoning = true, percentReasoning = true, quantifierReasoning = true }) {
+  teach({ input, replyText, context = '', source = 'teach', now = new Date().toISOString(), negativePolarity = true, transitiveComparison = true, categoryInference = true, quantityReasoning = true, percentReasoning = true, quantifierReasoning = true, estimateReasoning = true }) {
     const parsed = parseGuidance(replyText);
     if (parsed.guidanceOnly) return { ok: false, reason: 'guidance-only', guidance: parsed.guidance };
     const dialogue = parsed.dialogue.trim();
@@ -56,7 +56,7 @@ export class ExperienceStore {
       return { ok: true, record: existing, deduped: true };
     }
     if (this.size >= EXPERIENCE_LIMIT) return { ok: false, reason: 'storage-full' };
-    const fact = extractFactFromPair(input, dialogue, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning });
+    const fact = extractFactFromPair(input, dialogue, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning });
     const rec = {
       id: this._id(),
       kind: source === 'seed' ? 'taught' : 'taught',
@@ -97,7 +97,7 @@ export class ExperienceStore {
   // An already-corrected displayed answer updated again does not add support.
   // Each real text change stores a differential analysis (spans with context)
   // so the language model can learn transferable edits and their scope.
-  correct({ experienceId = null, input, displayedReply, correctionText, context = '', scopeAfter = false, prevText = '', tokenize = null, now = new Date().toISOString(), negativePolarity = true, transitiveComparison = true, categoryInference = true, quantityReasoning = true, percentReasoning = true, quantifierReasoning = true }) {
+  correct({ experienceId = null, input, displayedReply, correctionText, context = '', scopeAfter = false, prevText = '', tokenize = null, now = new Date().toISOString(), negativePolarity = true, transitiveComparison = true, categoryInference = true, quantityReasoning = true, percentReasoning = true, quantifierReasoning = true, estimateReasoning = true }) {
     const parsed = parseGuidance(correctionText);
     if (parsed.guidanceOnly) return { ok: false, reason: 'guidance-only', guidance: parsed.guidance };
     const dialogue = parsed.dialogue.trim();
@@ -115,7 +115,7 @@ export class ExperienceStore {
         input: String(input || ''), context: ctxAfter, prevText, tokenize
       });
       analysis.at = now;
-      const createdFact = extractFactFromPair(String(input || ''), dialogue, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning });
+      const createdFact = extractFactFromPair(String(input || ''), dialogue, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning });
       rec = {
         id: this._id(),
         kind: 'corrected',
@@ -160,7 +160,7 @@ export class ExperienceStore {
     rec.reply = dialogue;
     rec.guidance = parsed.guidance;
     rec.guidanceSource = guidanceText(parsed.guidance);
-    const nextFact = extractFactFromPair(rec.input, dialogue, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning });
+    const nextFact = extractFactFromPair(rec.input, dialogue, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning });
     if (nextFact) rec.fact = nextFact; else delete rec.fact;
     if (scopeAfter) rec.context = { after: String(context || '') };
     rec.provenance.updatedAt = now;
@@ -241,6 +241,16 @@ export class ExperienceStore {
           (f.relation === 'category-property' && (typeof (f.property || f.object) !== 'string' || !(f.property || f.object) ||
             (f.form !== undefined && !['can', 'have'].includes(f.form)) ||
             (f.polarity !== undefined && !['positive', 'negative'].includes(f.polarity)))) ||
+          (f.relation === 'estimate' &&
+            (!['about', 'lower', 'upper'].includes(f.estimateMarker) ||
+             typeof f.estimateWord !== 'string' || !f.estimateWord ||
+             typeof f.estimateAmount !== 'string' || !/^\d+(?:\.\d+)?$/.test(f.estimateAmount) ||
+             !['mass', 'length', 'volume', 'count', 'duration', 'number'].includes(f.estimateFamily) ||
+             (f.estimateUnit !== null && f.estimateUnit !== undefined && typeof f.estimateUnit !== 'string') ||
+             (f.estimateUnitLabel !== null && f.estimateUnitLabel !== undefined && typeof f.estimateUnitLabel !== 'string') ||
+             (f.estimateItemKey !== null && f.estimateItemKey !== undefined && typeof f.estimateItemKey !== 'string') ||
+             (f.estimateItemLabel !== null && f.estimateItemLabel !== undefined && typeof f.estimateItemLabel !== 'string') ||
+             (f.estimateEventKey !== null && f.estimateEventKey !== undefined && typeof f.estimateEventKey !== 'string'))) ||
           (f.relation === 'quantifier' &&
             (!['all', 'most', 'some', 'no', 'not-all'].includes(f.quantifier) ||
              typeof f.quantifierWord !== 'string' || !f.quantifierWord ||
