@@ -786,7 +786,7 @@ function renderLab() {
   add(countWord(s.neural.spikes, 'spike'), s.neural.spikes);
   add('dopamine', s.neural.dopamine.toFixed(2));
   add(countWord(s.neural.readoutTokens, 'readout token'), s.neural.readoutTokens);
-  const lastReply = [...brain.chat].reverse().find(m => m.role === 'assistant') || null;
+  const lastReply = [...brain.chat].reverse().find(m => m.role === 'brain') || null;
   const routeEl = $('lastRoute');
   if (routeEl) routeEl.textContent = 'Last route: ' + lastAnswerRoute(lastReply, brain.lastDiagnostics);
   const diag = $('labDiagnostics');

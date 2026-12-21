@@ -88,5 +88,6 @@ test('the Lab has the one-line last-route readout', () => {
   const ui = readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8');
   assert.match(html, /id="lastRoute"[^>]*>Last route: —<\/p>/);
   assert.match(ui, /lastAnswerRoute/);
+  assert.match(ui, /m\.role === 'brain'/);
   assert.match(ui, /'Last route: ' \+ lastAnswerRoute/);
 });
