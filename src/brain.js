@@ -48,7 +48,7 @@ import {
 import {
   collectFacts, lookupFacts, extractQuestionQueries, isQuestionLike, contentTokens,
   extractFactFromPair, extractFactFromStatement, factPolarity, factConflictMessage, lookupNegativeFacts,
-  hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply
+  hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey
 } from './facts.js';
 import {
   parseComparisonStatement, parseComparisonQuestion, comparisonCycle, comparisonCycleMessage,
@@ -2564,6 +2564,20 @@ export class Brain {
       else if (source === 'conversation-correction') { res.record.provenance.priority = 'correction'; res.record.provenance.boost = 5; }
       else if (source === 'teach-command' || source === 'teach') { res.record.provenance.priority = 'explicit'; res.record.provenance.boost = 3; }
     }
+    // An explicit teaching of a new value for a single-valued plain fact
+    // replaces the old value. The old record stays in the store as withdrawn
+    // audit evidence; it no longer contributes facts or candidate replies.
+    let replacedOld = false;
+    const newFactKey = res.record?.fact ? singleValuedFactKey(res.record.fact) : null;
+    if (newFactKey) {
+      for (const old of (this.factEntries || [])) {
+        if (!old || old.recordId === res.record.id) continue;
+        if (old.relation !== res.record.fact.relation) continue;
+        if (singleValuedFactKey(old) !== newFactKey) continue;
+        if (String(old.object) === String(res.record.fact.object)) continue;
+        if (this.store.withdraw(old.recordId, { reason: 'fact-changed', now }).ok) replacedOld = true;
+      }
+    }
     const chemistryOn = !!this.settings.features.neurochemistry;
     const chemistryNovelty = chemistryOn ? this._chemistryNoveltyShare(input) : 0;
     // Tokenizer learns dialogue only; guidance text is learned as tokens for
@@ -2573,7 +2587,7 @@ export class Brain {
     for (const g of res.record.guidance) this.tokenizer.learn(g.text);
     // New examples append incrementally. A deduped confirmation changes an
     // existing record's weight, so that case rebuilds from the store.
-    if (!res.deduped) this.language.appendExperience(res.record);
+    if (!res.deduped && !replacedOld) this.language.appendExperience(res.record);
     else this.rebuild();
     this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning });
     let chemistryEncoding = null, chemistryOutcome = null;

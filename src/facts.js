@@ -873,6 +873,29 @@ export function collectFacts(recordsOrStore, options = {}) {
   return out;
 }
 
+// Single-valued plain facts: an explicit teaching of a new value replaces the
+// old value for the same subject and relation instead of keeping both. Only
+// relations that hold one value per subject are listed. Time, duration,
+// location, generic property, bounds, estimates, comparisons, category links,
+// counts with different items and percent links stay multi-valued.
+const SINGLE_VALUED_RELATIONS = new Set([
+  'capital', 'color', 'material', 'shape', 'owner', 'name'
+]);
+
+export function singleValuedFactKey(fact) {
+  if (!fact || !fact.relation) return null;
+  if (fact.kind && fact.kind !== 'statement') return null;
+  if (factPolarity(fact) !== 'positive') return null;
+  if (/^(?:not|never|no)\b/i.test(String(fact.object || '').trim())) return null;
+  const subject = fact.subjectKey || entityKey(fact.subject || '');
+  if (fact.relation === 'quantity' && fact.quantityFamily) {
+    const item = fact.quantityFamily === 'count' ? (fact.quantityItem || fact.quantityItemLabel || '') : '';
+    return subject + '|quantity|' + fact.quantityFamily + '|' + item;
+  }
+  if (SINGLE_VALUED_RELATIONS.has(fact.relation)) return subject + '|' + fact.relation;
+  return null;
+}
+
 function categoryKeyFor(label) {
   return String(label || '').toLowerCase().replace(/^(a|an|the)\s+/, '').replace(/\s+/g, ' ').trim();
 }

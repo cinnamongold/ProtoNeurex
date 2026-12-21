@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'weakness-hunt-probes-2026-12-21',
+    date: '2026-12-21',
+    title: 'Probe hunt and fact changes',
+    lines: [
+      'A probe harness now attacks every brain path and ranks real failures in a weakness table.',
+      'Changing a taught value now replaces the old one, and which-is-heavier questions use known chains.'
+    ]
+  },
+  {
     id: 'loose-numbers-bounds-2026-12-21',
     date: '2026-12-21',
     title: 'Loose numbers and bounds',

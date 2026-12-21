@@ -121,6 +121,27 @@ export function parseComparisonQuestion(text) {
   if (!raw || !/\?\s*$/.test(String(text || '').trim())) return null;
   const core = raw.replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:tell\s+me|say)|do\s+you\s+know|tell\s+me)\s+/i, '').trim();
   let m;
+  // Natural two-way comparison question: which item is heavier, X or Y.
+  if ((m = /^(?:which|what)(?:\s+(?:one|thing|object|item))?\s+is\s+(?:the\s+)?([a-z]+),?\s+(.+?)\s+or\s+(.+?)\?*$/i.exec(core))) {
+    const comparative = lower(m[1]);
+    const info = COMPARATIVES[comparative];
+    if (info) {
+      const subject = surface(m[2]);
+      const object = surface(m[3]);
+      if (subject && object) {
+        return {
+          type: 'binary',
+          subject,
+          comparative,
+          object,
+          scale: info.scale,
+          scales: [info.scale, ...(info.altScales || [])],
+          direction: info.direction,
+          wording: raw
+        };
+      }
+    }
+  }
   if ((m = /^(?:which|what)(?:\s+(?:one|thing|object|item))?\s+is\s+(?:the\s+)?([a-z]+)(?:\s+(?:of|among|between))?\s+(.+?)\?*$/i.exec(core))) {
     const superlative = lower(m[1]);
     const info = SUPERLATIVES[superlative];
