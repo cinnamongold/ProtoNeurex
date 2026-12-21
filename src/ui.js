@@ -32,6 +32,8 @@ let pendingBrainFileName = '';
 let selectedCell = 0;
 let zoom = 1, panX = 0, panY = 0, dragState = null, mapOpen = false;
 let fixTargetId = null;
+let fixTargetDreamId = null;
+let activeDreamId = null;
 let debugSeed = null;
 let syncClient = null;
 let featuresPanel = null;
@@ -117,11 +119,27 @@ function updateStatus() {
 }
 
 // ---------- Chat rendering --------------------------------------------------
+function findDreamMessage(messageId, dreamId = null) {
+  for (const dream of brain.dreams()) {
+    if (dreamId && dream.id !== dreamId) continue;
+    const index = dream.messages.findIndex(m => m.id === messageId);
+    if (index >= 0) return { dream, message: dream.messages[index], index };
+  }
+  return null;
+}
+
 function promptForMessage(messageId) {
   const index = brain.chat.findIndex(m => m.id === messageId);
-  if (index < 0) return '';
-  for (let i = index - 1; i >= 0; i--) {
-    if (brain.chat[i].role === 'user') return brain.chat[i].text;
+  if (index >= 0) {
+    for (let i = index - 1; i >= 0; i--) {
+      if (brain.chat[i].role === 'user') return brain.chat[i].text;
+    }
+    return '';
+  }
+  const found = findDreamMessage(messageId);
+  if (!found) return '';
+  for (let i = found.index - 1; i >= 0; i--) {
+    if (found.dream.messages[i].role === 'user') return found.dream.messages[i].text;
   }
   return '';
 }
@@ -259,6 +277,160 @@ function renderChat() {
   host.scrollTop = host.scrollHeight;
 }
 
+// ---------- Dream topics and dream threads -----------------------------------
+function syncDreamAction() {
+  const button = $('dreamOpen');
+  if (!button) return;
+  const enabled = brain.settings.features.dreamTopics !== false;
+  button.hidden = !enabled;
+  button.setAttribute('aria-hidden', String(!enabled));
+  brain.onDreamsChanged = () => {
+    if (featuresPanel) featuresPanel.paint();
+  };
+}
+
+function buildDreamMessageElement(dream, msg) {
+  const div = document.createElement('div');
+  div.className = 'message ' + (msg.role === 'user' ? 'user' : 'brain') +
+    (msg.kind === 'status' ? ' status' : msg.kind === 'corrected' ? ' corrected' : '') + ' dream-message';
+  div.dataset.id = msg.id;
+  const notice = msg.systemNotice && typeof msg.systemNotice === 'object' ? msg.systemNotice : null;
+  if (msg.role === 'brain') {
+    const badge = document.createElement('span');
+    badge.className = 'dream-badge dream-message-badge';
+    badge.innerHTML = iconMarkup('sparkles') + '<span>Dream</span>';
+    div.append(badge);
+  }
+  if (notice && msg.text === notice.text) {
+    const n = document.createElement('span');
+    n.className = 'system-notice';
+    n.textContent = notice.text;
+    div.append(n);
+  } else {
+    const text = document.createElement('span');
+    text.className = 'msg-text';
+    text.textContent = msg.text;
+    div.append(text);
+    if (notice) {
+      const n = document.createElement('span');
+      n.className = 'system-notice';
+      n.textContent = String(notice.text || '');
+      div.append(n);
+    }
+  }
+  if (msg.role === 'brain' && msg.dreamTopic) {
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = 'Dream topic · mixed from learned material';
+    div.append(meta);
+  }
+  if (msg.role === 'brain' && !msg.dreamTopic && isCorrectable(msg)) {
+    div.dataset.correctable = 'true';
+    div.tabIndex = 0;
+    div.title = notice ? 'Double-click, double-tap, or press Enter to teach the wording for this reply' : 'Double-click, double-tap, or press Enter to fix this answer';
+    div.setAttribute('aria-label', 'Dream reply: ' + msg.text.slice(0, 120) + '. Press Enter to fix this answer.');
+    bindFixGestures(div, msg.id);
+  }
+  return div;
+}
+
+function renderDreamDialog() {
+  const dialog = $('dreamDialog');
+  const dreams = brain.dreams();
+  const dream = dreams.find(d => d.id === activeDreamId) || null;
+  const host = $('dreamThreadMessages');
+  if (!dream) {
+    host.replaceChildren();
+    if (dialog.open) dialog.close();
+    return;
+  }
+  $('dreamTitle').textContent = dream.title || 'Dream';
+  $('dreamMeta').textContent = (dream.notice ? 'Waiting for phrasing' : plural(dream.messages.length, 'message')) +
+    ' · ' + plural(dreams.length, 'dream') + ' stored';
+  const sources = dream.sources.map(source => source.kind + ': ' + source.label);
+  $('dreamSources').textContent = sources.length ? 'Mixed from learned material: ' + sources.join(' · ') : '';
+  host.replaceChildren();
+  for (const msg of dream.messages) host.append(buildDreamMessageElement(dream, msg));
+  if (!dream.notice && !dream.messages.some(m => m.role === 'user')) {
+    const hint = document.createElement('p');
+    hint.className = 'muted dream-hint';
+    hint.textContent = 'Reply to keep this dream going. Normal learning, answers and abstention rules apply.';
+    host.append(hint);
+  }
+  host.scrollTop = host.scrollHeight;
+  $('dreamDeleteConfirm').hidden = true;
+}
+
+function openDreamThread(dreamId) {
+  activeDreamId = dreamId;
+  $('dreamInfo').textContent = '';
+  $('dreamReplyInput').value = '';
+  renderDreamDialog();
+  if (!$('dreamDialog').open) $('dreamDialog').showModal();
+}
+
+function dreamUpAndOpen() {
+  setLearningMenuOpen($('extras'), $('moreButton'), false);
+  const started = performance.now();
+  const res = brain.dreamUp();
+  const tookMs = performance.now() - started;
+  if (!res.dream) {
+    notify(res.message || 'Could not dream right now.');
+    return res;
+  }
+  persist();
+  openDreamThread(res.dream.id);
+  $('dreamDialog').dataset.lastDreamMs = tookMs.toFixed(1);
+  $('dreamDialog').dataset.dreamCount = String(brain.dreams().length);
+  if (!res.ok && res.message) $('dreamInfo').textContent = res.message;
+  if (res.ok) $('dreamReplyInput').focus();
+  return res;
+}
+
+$('dreamOpen').addEventListener('click', () => { dreamUpAndOpen(); });
+$('dreamAnother').addEventListener('click', () => { dreamUpAndOpen(); });
+$('dreamReplyForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  if (!activeDreamId) return;
+  const input = $('dreamReplyInput');
+  const text = input.value.trim();
+  if (!text) { $('dreamInfo').textContent = 'Type a reply first.'; return; }
+  const res = brain.respondInDream(activeDreamId, text);
+  if (!res.ok) { $('dreamInfo').textContent = res.message || 'Could not reply in this dream.'; return; }
+  input.value = '';
+  $('dreamInfo').textContent = '';
+  persist();
+  renderDreamDialog();
+  if (featuresPanel) featuresPanel.paint();
+  input.focus();
+});
+$('dreamDelete').addEventListener('click', () => {
+  if (!activeDreamId) return;
+  $('dreamDeleteConfirm').hidden = false;
+  $('dreamInfo').textContent = 'Confirm deleting this dream.';
+  $('dreamDeleteConfirmButton').focus();
+});
+$('dreamDeleteCancel').addEventListener('click', () => {
+  $('dreamDeleteConfirm').hidden = true;
+  $('dreamInfo').textContent = '';
+});
+$('dreamDeleteConfirmButton').addEventListener('click', () => {
+  if (!activeDreamId) return;
+  const res = brain.deleteDream(activeDreamId, { confirmed: true });
+  if (!res.ok) { $('dreamInfo').textContent = res.message || 'Could not delete this dream.'; return; }
+  activeDreamId = null;
+  $('dreamDeleteConfirm').hidden = true;
+  $('dreamDialog').close();
+  persist();
+  if (featuresPanel) featuresPanel.paint();
+  if ($('knowledgeDialog').open) runKnowledgeSearch();
+  notify(res.message || 'Dream deleted.');
+});
+$('dreamDialog').addEventListener('close', () => {
+  activeDreamId = null;
+  $('dreamDeleteConfirm').hidden = true;
+});
+
 // Double-click (desktop), double-tap (touch), Enter (keyboard).
 function bindFixGestures(el, messageId) {
   // A browser double-click selects the word under the pointer before the
@@ -335,14 +507,28 @@ document.addEventListener('click', ev => {
 function openFix(messageId) {
   if ($('fixDialog').open && fixTargetId === messageId) return;
   const index = brain.chat.findIndex(m => m.id === messageId);
-  if (index < 0) return;
-  const msg = brain.chat[index];
-  if (!isCorrectable(msg)) return;
-  let promptIndex = -1;
-  for (let i = index - 1; i >= 0; i--) if (brain.chat[i].role === 'user') { promptIndex = i; break; }
+  let msg = null;
+  let prompt = '';
   let priorUser = '';
-  for (let i = promptIndex - 1; i >= 0; i--) if (brain.chat[i].role === 'user') { priorUser = brain.chat[i].text; break; }
-  const prompt = promptIndex >= 0 ? brain.chat[promptIndex].text : '';
+  fixTargetDreamId = null;
+  if (index >= 0) {
+    msg = brain.chat[index];
+    if (!isCorrectable(msg)) return;
+    let promptIndex = -1;
+    for (let i = index - 1; i >= 0; i--) if (brain.chat[i].role === 'user') { promptIndex = i; break; }
+    for (let i = promptIndex - 1; i >= 0; i--) if (brain.chat[i].role === 'user') { priorUser = brain.chat[i].text; break; }
+    prompt = promptIndex >= 0 ? brain.chat[promptIndex].text : '';
+  } else {
+    const found = findDreamMessage(messageId);
+    if (!found) return;
+    msg = found.message;
+    if (!isCorrectable(msg)) return;
+    fixTargetDreamId = found.dream.id;
+    let promptIndex = -1;
+    for (let i = found.index - 1; i >= 0; i--) if (found.dream.messages[i].role === 'user') { promptIndex = i; break; }
+    for (let i = promptIndex - 1; i >= 0; i--) if (found.dream.messages[i].role === 'user') { priorUser = found.dream.messages[i].text; break; }
+    prompt = promptIndex >= 0 ? found.dream.messages[promptIndex].text : (found.dream.topic || '');
+  }
   fixTargetId = messageId;
   $('fixPromptLine').textContent = 'Message: ' + prompt;
   $('fixPriorLine').textContent = priorUser ? 'Previous message: ' + priorUser : '';
@@ -364,22 +550,24 @@ function openFix(messageId) {
 
 function closeFix() {
   fixTargetId = null;
+  fixTargetDreamId = null;
   if ($('fixDialog').open) $('fixDialog').close();
 }
 
 $('fixCancel').addEventListener('click', closeFix);
-$('fixDialog').addEventListener('close', () => { fixTargetId = null; });
-$('fixDialog').addEventListener('cancel', () => { fixTargetId = null; });
+$('fixDialog').addEventListener('close', () => { fixTargetId = null; fixTargetDreamId = null; });
+$('fixDialog').addEventListener('cancel', () => { fixTargetId = null; fixTargetDreamId = null; });
 
 $('fixSave').addEventListener('click', () => {
   if (!fixTargetId) return;
   const messageId = fixTargetId;
+  const dreamId = fixTargetDreamId;
   const scope = $('fixScope').checked;
   const text = fixEditor.value;
   const when = $('fixWhen') ? $('fixWhen').value.trim() : '';
   $('fixSave').disabled = true;
   try {
-    const res = brain.fixAnswer({ messageId, text, scopeToPrevious: scope, when });
+    const res = brain.fixAnswer({ messageId, text, scopeToPrevious: scope, when, ...(dreamId ? { dreamId } : {}) });
     if (!res.ok) {
       $('fixInfo').textContent = capDiagnosticText(res.reason === 'guidance-only'
         ? 'Guidance lines were kept separate, but no corrected dialogue was given.'
@@ -388,9 +576,15 @@ $('fixSave').addEventListener('click', () => {
       return;
     }
     if (res.changed) {
-      const msg = brain.chat.find(m => m.id === messageId);
-      updateMessageElement(msg);
-      persist();
+      if (dreamId) {
+        renderDreamDialog();
+        persist();
+        if (featuresPanel) featuresPanel.paint();
+      } else {
+        const msg = brain.chat.find(m => m.id === messageId);
+        if (msg) updateMessageElement(msg);
+        persist();
+      }
     }
     closeFix();
   } catch (err) {
@@ -713,6 +907,7 @@ function knowledgeKindIcon(kind) {
     case 'chain': return 'map';
     case 'conversation': return 'memory';
     case 'word': return 'book';
+    case 'dream': return 'sparkles';
     default: return 'book';
   }
 }
@@ -840,7 +1035,7 @@ function renderKnowledgeDetail(item) {
   const back = makeKnowledgeButton('knowledge-back', 'chevron-left', 'Back to results', 'Back to search results', 'Back to search results');
   back.addEventListener('click', () => {
     knowledgeSelectedId = null;
-    if ($('knowledgeSearch').value.trim()) runKnowledgeSearch();
+    if ($('knowledgeSearch').value.trim() || knowledgeKind === 'dream') runKnowledgeSearch();
     else resetKnowledgePanel();
   });
   const head = document.createElement('div');
@@ -876,6 +1071,49 @@ function renderKnowledgeDetail(item) {
   const actions = document.createElement('div');
   actions.className = 'knowledge-row-actions';
   actions.append(back, knowledgePinButton(item, pinned));
+  let dreamConfirmSection = null;
+  if (item.kind === 'dream' && item.dreamId) {
+    const openDreamButton = makeKnowledgeButton('knowledge-dream-open', 'sparkles', 'Open dream', 'Open this dream thread', 'Open dream ' + item.title);
+    openDreamButton.id = 'knowledge-dream-open';
+    openDreamButton.addEventListener('click', () => {
+      $('knowledgeDialog').close();
+      openDreamThread(item.dreamId);
+    });
+    const deleteDreamButton = makeKnowledgeButton('knowledge-dream-delete', 'trash', 'Delete dream', 'Delete this dream after a confirm', 'Delete dream ' + item.title);
+    deleteDreamButton.id = 'knowledge-dream-delete';
+    deleteDreamButton.addEventListener('click', () => {
+      if (dreamConfirmSection) {
+        dreamConfirmSection.hidden = false;
+        const yes = dreamConfirmSection.querySelector('.knowledge-dream-delete-confirm');
+        if (yes) yes.focus();
+      }
+    });
+    actions.append(openDreamButton, deleteDreamButton);
+    dreamConfirmSection = document.createElement('section');
+    dreamConfirmSection.className = 'knowledge-section dream-knowledge-confirm';
+    dreamConfirmSection.hidden = true;
+    const confirmText = document.createElement('p');
+    confirmText.className = 'muted';
+    confirmText.textContent = 'Delete this dream? This removes its whole thread and cannot be undone.';
+    const confirmActions = document.createElement('div');
+    confirmActions.className = 'knowledge-row-actions';
+    const confirmDelete = makeKnowledgeButton('knowledge-dream-delete-confirm', 'trash', 'Confirm delete dream', 'Confirm deleting this dream', 'Confirm delete dream ' + item.title);
+    confirmDelete.id = 'knowledge-dream-delete-confirm';
+    const keepDream = makeKnowledgeButton('knowledge-dream-delete-cancel', 'close', 'Keep dream', 'Cancel deleting this dream', 'Keep dream ' + item.title);
+    keepDream.id = 'knowledge-dream-delete-cancel';
+    keepDream.addEventListener('click', () => { dreamConfirmSection.hidden = true; });
+    confirmDelete.addEventListener('click', () => {
+      const res = brain.deleteDream(item.dreamId, { confirmed: true });
+      if (!res.ok) { notify(res.message || 'Could not delete this dream.'); return; }
+      persist();
+      if (featuresPanel) featuresPanel.paint();
+      knowledgeSelectedId = null;
+      runKnowledgeSearch();
+      notify(res.message || 'Dream deleted.');
+    });
+    confirmActions.append(confirmDelete, keepDream);
+    dreamConfirmSection.append(confirmText, confirmActions);
+  }
   detail.append(head, actions);
 
   const addSection = (heading, className, text) => {
@@ -908,6 +1146,7 @@ function renderKnowledgeDetail(item) {
     addSection('Layers', 'list', item.layers.map(layer => '"' + layer.text + '"' + (layer.when ? ' when ' + layer.when : '') + ' (' + layer.source + ')'));
   }
   addSection('Why it answers this way', 'knowledge-why', item.why);
+  if (dreamConfirmSection) detail.append(dreamConfirmSection);
   const historySection = document.createElement('section');
   historySection.className = 'knowledge-section';
   const historyHeading = document.createElement('h3');
@@ -979,7 +1218,7 @@ function runKnowledgeSearch() {
   const info = $('knowledgeInfo');
   const dialog = $('knowledgeDialog');
   knowledgeSelectedId = null;
-  if (!query) {
+  if (!query && knowledgeKind !== 'dream') {
     host.replaceChildren();
     summary.textContent = 'Type to search what the brain learned.';
     info.textContent = '';
@@ -1029,14 +1268,19 @@ for (const button of document.querySelectorAll('.knowledge-filter[data-kind]')) 
     if (knowledgeTimer) { clearTimeout(knowledgeTimer); knowledgeTimer = null; }
     knowledgeKind = button.dataset.kind;
     renderKnowledgeFilters();
-    if ($('knowledgeSearch').value.trim()) runKnowledgeSearch();
+    if ($('knowledgeSearch').value.trim() || knowledgeKind === 'dream') runKnowledgeSearch();
+    else {
+      $('knowledgeResults').replaceChildren();
+      $('knowledgeSummary').textContent = 'Type to search what the brain learned.';
+      $('knowledgeInfo').textContent = '';
+    }
   });
 }
 $('knowledgeWarnFilter').addEventListener('click', () => {
   if (knowledgeTimer) { clearTimeout(knowledgeTimer); knowledgeTimer = null; }
   knowledgeWarningsOnly = !knowledgeWarningsOnly;
   renderKnowledgeFilters();
-  if ($('knowledgeSearch').value.trim()) runKnowledgeSearch();
+  if ($('knowledgeSearch').value.trim() || knowledgeKind === 'dream') runKnowledgeSearch();
 });
 $('knowledgeSearch').addEventListener('input', () => {
   const input = $('knowledgeSearch');
@@ -1046,6 +1290,7 @@ $('knowledgeSearch').addEventListener('input', () => {
   knowledgeTimer = null;
   if (!input.value.trim()) {
     knowledgeSelectedId = null;
+    if (knowledgeKind === 'dream') { runKnowledgeSearch(); return; }
     $('knowledgeResults').replaceChildren();
     $('knowledgeSummary').textContent = 'Type to search what the brain learned.';
     $('knowledgeInfo').textContent = '';
@@ -1072,7 +1317,7 @@ function openFeatures() {
     featuresPanel = createFeaturePanel({
       document, host: $('featuresList'), brain,
       countEl: $('featuresCount'), resetButton: $('featuresReset'),
-      onChange: () => persist()
+      onChange: () => { persist(); syncDreamAction(); if ($('dreamDialog').open) renderDreamDialog(); }
     });
   } else {
     featuresPanel.paint();
@@ -1194,6 +1439,7 @@ $('backupFile').addEventListener('change', async ev => {
     restored.recordHistoryEvent({ kind: 'import', input: file.name, reply: '', detail: 'backup imported' });
     brain = restored;
     renderChat();
+    syncDreamAction();
     const saved = storage.save(brain.snapshot());
     syncSettingsControls();
     if (featuresPanel) featuresPanel.paint();
@@ -1209,7 +1455,7 @@ const BRAIN_COUNT_ROWS = [
   ['taughtPairs', 'taught pairs'], ['fixedReplies', 'fixed replies'], ['facts', 'facts'],
   ['categories', 'categories'], ['quantities', 'quantities'], ['comparisons', 'comparisons'],
   ['chains', 'chains'], ['layers', 'layers'], ['words', 'words'], ['pins', 'pins'],
-  ['conversationTurns', 'conversation turns']
+  ['conversationTurns', 'conversation turns'], ['dreams', 'dreams']
 ];
 
 function fileSizeText(bytes) {
@@ -1252,6 +1498,7 @@ function clashSummaryText(clashes) {
 function adoptBrainFileBrain(nextBrain, notice) {
   brain = nextBrain;
   renderChat();
+  syncDreamAction();
   const saved = storage.save(brain.snapshot());
   syncSettingsControls();
   if (featuresPanel) featuresPanel.paint();
@@ -1700,6 +1947,7 @@ function boot() {
       brain = restored;
       brain.recordHistoryEvent({ kind: 'import', input: 'cloud backup', reply: '', detail: 'cloud state loaded' });
       renderChat();
+      syncDreamAction();
       syncSettingsControls();
       if (featuresPanel) featuresPanel.paint();
       const saved = storage.save(brain.snapshot(), { force: true });
@@ -1709,6 +1957,7 @@ function boot() {
     }
   });
   renderChat();
+  syncDreamAction();
   updateStatus();
   updateChangelogDot();
   $('storageLine').textContent = capDiagnosticText(loaded.ok

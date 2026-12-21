@@ -33,7 +33,8 @@ final `exactState` section.
     "layers": 8,
     "words": 24,
     "pins": 2,
-    "conversationTurns": 4
+    "conversationTurns": 4,
+    "dreams": 1
   },
   "taught": [
     {
@@ -71,6 +72,18 @@ final `exactState` section.
   "words": [{ "word": "bird", "kind": "category" }],
   "pins": [{ "id": "word:bird", "kind": "word", "title": "bird" }],
   "conversation": [{ "role": "user", "text": "mira watches", "at": "2026-12-21T10:00:00.000Z", "kind": "message" }],
+  "dreams": [
+    {
+      "id": "dream_1",
+      "title": "Kora Smooth",
+      "topic": "The kora stone is smooth?",
+      "createdAt": "2026-12-21T10:00:00.000Z",
+      "updatedAt": "2026-12-21T10:00:00.000Z",
+      "notice": false,
+      "sources": ["taught: kora is a bird -> kora is a bird", "word: smooth"],
+      "messages": [{ "role": "brain", "text": "The kora stone is smooth?", "at": "2026-12-21T10:00:00.000Z", "kind": "dream-topic", "dream": true }]
+    }
+  ],
   "exactState": { "format": "PNZNextBrain", "version": 4 }
 }
 ```
@@ -78,7 +91,7 @@ final `exactState` section.
 The top-level key order is fixed: `format`, `schema`, `app`, `appVersion`,
 `exportedAt`, `counts`, then `taught`, `fixed`, `facts`, `categories`,
 `quantities`, `comparisons`, `chains`, `layers`, `words`, `pins`,
-`conversation`, and `exactState` last. Keys inside `exactState` are sorted, so
+`conversation`, `dreams`, and `exactState` last. Keys inside `exactState` are sorted, so
 the file has no random ids or timestamps beyond `exportedAt`. History entries
 and provenance keep the times of the actions the owner actually did.
 
@@ -90,7 +103,10 @@ text. A fixed reply also shows `earlierReply`. Facts show `subject`,
 facts also appear in their own lists. Chains show the taught wording of each
 step. Layers keep their `when` circumstance and simple circumstance fields.
 Words show the visible word and whether it is learned or a category word. Pins
-show the id, kind and title. Conversation turns show role and text.
+show the id, kind and title. Conversation turns show role and text. Dreams
+show the short title, the dream topic, the learned pieces it was mixed from,
+and each message with role, text, time, kind and the dream flag. A notice
+dream has an empty title and topic and starts with the system notice.
 
 All text is stored exactly as the owner typed it. The readable lists are rebuilt
 from `exactState` on import and compared with the lists in the file, so editing
@@ -112,7 +128,8 @@ Two derived or backup areas are left out of `exactState`:
   always the current schema and does not need the upgrade log.
 
 The app rebuilds language caches, fact tables, chains, knowledge search items
-and neural readouts from the saved state on import. Omitting the checkpoints
+and neural readouts from the saved state on import. `exactState` also carries
+the full dream state for a lossless round trip. Omitting the checkpoints
 means rollback checkpoints do not survive a readable file import; answers,
 pins and undo history are unchanged.
 
@@ -132,7 +149,15 @@ which is under the 2 MB cap. The old pretty backup blob for that same state is
 
 `exactState` still holds most of the bytes because neural weights and
 tokenizer tables are needed for identical answers. The readable part is small
-and easy to read.
+and easy to read. With one dream topic and one dream reply added to that same
+phone state, the readable file is 853,655 bytes, about 27.6 KB more; the
+without-dream export is 826,070 bytes.
+
+Dreams have their own shared bounds: at most 12 dreams, 150 messages per dream
+thread (the same bound as main chat) and 600 dream messages in total. The
+producer, save validator, readable file validator and restorer all use the same
+bounds. An over-limit dream is refused with a plain message before any change,
+and the fuzz test covers mutated dream sections.
 
 ## Import, merge and replace
 
@@ -142,7 +167,9 @@ current brain counts and file size before any change. Then choose:
 
 - **Merge into current brain** keeps the current brain's other state, appends
   non-clashing taught pairs and fixed replies with new record ids, adds new
-  layers, chat turns and pins, and remaps pin ids. A direct clash is the same
+  layers, chat turns, dreams and pins, and remaps pin ids. Dream duplicates
+  with the same topic are skipped, and added dreams get new ids within the
+  shared dream and message bounds. A direct clash is the same
   normalized input with different normalized reply wording. Existing wording
   wins and each clash is listed with kept and skipped text. Duplicate items are
   skipped. The merged result is checked again against the 2 MB cap.
@@ -182,3 +209,13 @@ New tests are in `tests/features-43-brain-file.test.mjs` (8):
 - A file bigger than 2 MB is refused, even if it is a valid readable brain.
   The cap keeps imports predictable and memory-bounded.
 - The file keeps owner text in plain JSON. It is not encrypted.
+- Dream topics are assembled from learned words and owner-taught sentence
+  shapes. They can be grammatically odd because no grammar rules are authored
+  in code. A dream is always a question, never a claim.
+- A Phase 44 dream section adds a `dreams` list and `dreams` count to the file
+  and import summary. Tests are in `tests/features-44-dream-topic.test.mjs`
+  (8): generation from learned material and the fresh-brain notice, the no
+  fixed wording grep guard, question-only honesty, separate thread and
+  Knowledge kind with confirmed delete, readable round trip, shared bounds and
+  fuzz refusal, identical main chat answers, and the feature flag and UI
+  wiring.

@@ -271,3 +271,23 @@ keys/scheduler stage-cost heuristics/continual probe sets, small invented fixtur
 source/temporal penalties, lazy concept postings, one-fixture index timing, learned-clarification-
 frame limits, explicit-only counterfactuals, snapshot-only rollback, and no real-world outcome or
 causal claims).
+
+## Phase 44: Dream topics
+
+Phase 44 adds a Dream up a topic action in the plus menu. A dream mixes two or
+three unrelated learned pieces (words, taught pairs, facts, categories,
+quantities, comparisons, layers and recent turns) using only owner-taught
+sentence shapes and learned words. Every topic ends as a question. A fresh
+brain with no learned material shows the system notice inside the dream and a
+double-tap opens teach. Each dream has its own bounded thread, short title and
+prompt; replies use normal learning, answers and abstention and stay out of the
+main chat log. Dreams are marked, saved, shown in Knowledge as kind Dream, can
+be opened and deleted after a confirm, survive save, reload and the readable
+brain file (new `dreams` section and count), and sit behind flag 58 (`dreamTopics`,
+default on; off hides the action and keeps existing dreams readable). New tests
+are in `tests/features-44-dream-topic.test.mjs` (8, full suite 655/655). Offline
+eval and engine-alone eval are identical to Phase 43 ignoring `generatedAt`;
+probes are 91/91; stress is 13/13 on the same curve. A dream generated in
+25.5 ms at 4x CPU throttle on the 390x844 phone profile; main-chat reply medians
+were 289.5 ms before and 295.6 ms after. Screenshots are
+`docs/audit-screenshots/68-dream-topic-*.png`.

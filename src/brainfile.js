@@ -12,6 +12,7 @@ import {
 import { FEATURE_KEYS } from './features.js';
 import { KNOWLEDGE_BOUNDS, isKnowledgePinId, buildKnowledgeItems } from './knowledge.js';
 import { LAYER_BOUNDS, normalizeLayerInput } from './layers.js';
+import { DREAM_BOUNDS, DREAM_SOURCE_KINDS, validateDreamState } from './dreams.js';
 
 export const BRAIN_FILE_FORMAT = 'PNZNextReadableBrain';
 export const BRAIN_FILE_SCHEMA = 1;
@@ -31,37 +32,38 @@ export const FILE_BOUNDS = Object.freeze({
   maxWords: 600,
   maxPins: KNOWLEDGE_BOUNDS.maxPins,
   maxConversationTurns: 150,
-  maxGuidanceLines: 16
+  maxGuidanceLines: 16,
+  maxDreams: DREAM_BOUNDS.maxDreams
 });
 
 export { FILE_BOUNDS as BRAIN_FILE_BOUNDS };
 
 export const COUNT_KEYS = Object.freeze([
   'taughtPairs', 'fixedReplies', 'facts', 'categories', 'quantities', 'comparisons',
-  'chains', 'layers', 'words', 'pins', 'conversationTurns'
+  'chains', 'layers', 'words', 'pins', 'conversationTurns', 'dreams'
 ]);
 
 const TOP_KEYS = Object.freeze([
   'format', 'schema', 'app', 'appVersion', 'exportedAt', 'counts',
   'taught', 'fixed', 'facts', 'categories', 'quantities', 'comparisons', 'chains',
-  'layers', 'words', 'pins', 'conversation', 'exactState'
+  'layers', 'words', 'pins', 'conversation', 'dreams', 'exactState'
 ]);
 
 const SECTION_KEYS = Object.freeze([
   'taught', 'fixed', 'facts', 'categories', 'quantities', 'comparisons', 'chains',
-  'layers', 'words', 'pins', 'conversation'
+  'layers', 'words', 'pins', 'conversation', 'dreams'
 ]);
 
 const SECTION_COUNT_KEY = Object.freeze({
   taught: 'taughtPairs', fixed: 'fixedReplies', facts: 'facts', categories: 'categories',
   quantities: 'quantities', comparisons: 'comparisons', chains: 'chains', layers: 'layers',
-  words: 'words', pins: 'pins', conversation: 'conversationTurns'
+  words: 'words', pins: 'pins', conversation: 'conversationTurns', dreams: 'dreams'
 });
 
 const SECTION_LIMIT = Object.freeze({
   taught: 'maxItems', fixed: 'maxItems', facts: 'maxFacts', categories: 'maxCategories',
   quantities: 'maxQuantities', comparisons: 'maxComparisons', chains: 'maxChains',
-  layers: 'maxLayers', words: 'maxWords', pins: 'maxPins', conversation: 'maxConversationTurns'
+  layers: 'maxLayers', words: 'maxWords', pins: 'maxPins', conversation: 'maxConversationTurns', dreams: 'maxDreams'
 });
 
 const SECTION_RULES = Object.freeze({
@@ -75,7 +77,8 @@ const SECTION_RULES = Object.freeze({
   layers: { required: ['input', 'reply', 'when', 'timeOfDay', 'topic', 'stage'], optional: [] },
   words: { required: ['word', 'kind'], optional: [] },
   pins: { required: ['id', 'kind', 'title'], optional: [] },
-  conversation: { required: ['role', 'text', 'at', 'kind'], optional: [] }
+  conversation: { required: ['role', 'text', 'at', 'kind'], optional: [] },
+  dreams: { required: ['id', 'title', 'topic', 'createdAt', 'updatedAt', 'notice', 'sources', 'messages'], optional: [] }
 });
 
 const CORE_KEYS = Object.freeze([
@@ -84,7 +87,7 @@ const CORE_KEYS = Object.freeze([
   'workingMemory', 'replay', 'calibration', 'inquiry', 'attribution', 'creditAssignment',
   'strategySelection', 'adaptiveExploration', 'metacognition', 'selfSupervised',
   'resourceScheduler', 'neurochemistry', 'conversation', 'layers', 'selfCheck', 'history',
-  'knowledge'
+  'knowledge', 'dreams'
 ]);
 
 const SETTINGS_KEYS = Object.freeze(['neuralMode', 'neuralGain', 'guidanceGain', 'features', 'factContrast']);
@@ -276,6 +279,27 @@ export function buildReadableSections(brain) {
     kind: String(msg?.kind || (msg?.role === 'user' ? 'message' : 'reply'))
   }));
 
+  const dreams = (Array.isArray(snap.dreams?.dreams) ? snap.dreams.dreams : []).slice(0, FILE_BOUNDS.maxDreams).map(dream => ({
+    id: String(dream?.id ?? ''),
+    title: String(dream?.title ?? ''),
+    topic: String(dream?.topic ?? ''),
+    createdAt: String(dream?.createdAt ?? ''),
+    updatedAt: String(dream?.updatedAt ?? ''),
+    notice: !!dream?.notice,
+    sources: (Array.isArray(dream?.sources) ? dream.sources : [])
+      .slice(0, DREAM_BOUNDS.maxSources)
+      .map(source => String(source?.kind ?? '') + ': ' + String(source?.label ?? '')),
+    messages: (Array.isArray(dream?.messages) ? dream.messages : [])
+      .slice(0, DREAM_BOUNDS.maxMessagesPerDream)
+      .map(message => ({
+        role: message?.role === 'brain' ? 'brain' : 'user',
+        text: String(message?.text ?? ''),
+        at: String(message?.at ?? ''),
+        kind: String(message?.kind || (message?.role === 'user' ? 'message' : 'reply')),
+        dream: !!message?.dream
+      }))
+  }));
+
   const counts = {
     taughtPairs: taught.length,
     fixedReplies: fixed.length,
@@ -287,10 +311,11 @@ export function buildReadableSections(brain) {
     layers: layers.length,
     words: words.length,
     pins: pins.length,
-    conversationTurns: conversation.length
+    conversationTurns: conversation.length,
+    dreams: dreams.length
   };
 
-  return { taught, fixed, facts, categories, quantities, comparisons, chains, layers, words, pins, conversation, counts };
+  return { taught, fixed, facts, categories, quantities, comparisons, chains, layers, words, pins, conversation, dreams, counts };
 }
 
 export function brainFileCounts(brain) {
@@ -380,6 +405,7 @@ function renderReadableFile(brain, nowValue) {
     words: sections.words,
     pins: sections.pins,
     conversation: sections.conversation,
+    dreams: sections.dreams,
     exactState: core
   };
   const text = formatReadableJson(file);
@@ -416,6 +442,7 @@ function validateSectionItems(section, list) {
   const limit = FILE_BOUNDS[limitKey];
   if (!Array.isArray(list)) return section + ' must be a list.';
   if (list.length > limit) return section + ' has too many items. The limit is ' + limit + '.';
+  let totalDreamMessages = 0;
   const rules = SECTION_RULES[section];
   const allowed = [...rules.required, ...rules.optional];
   for (let i = 0; i < list.length; i++) {
@@ -501,6 +528,44 @@ function validateSectionItems(section, list) {
       }
       if (item.at.length > 80) return label + ' time text is too long.';
       if (item.kind.length > 40) return label + ' kind text is too long.';
+    } else if (section === 'dreams') {
+      for (const key of ['id', 'title', 'topic', 'createdAt', 'updatedAt']) {
+        const err = validateTextField(item[key], label + ' ' + key);
+        if (err) return err;
+      }
+      if (!/^dream_\d+$/.test(item.id) || item.id.length > DREAM_BOUNDS.maxIdLength) return label + ' id is invalid.';
+      if (item.title.length > DREAM_BOUNDS.maxTitleLength) return label + ' title is too long.';
+      if (item.topic.length > DREAM_BOUNDS.maxTopicLength) return label + ' topic is too long.';
+      if (item.createdAt.length > DREAM_BOUNDS.maxTimeLength || item.updatedAt.length > DREAM_BOUNDS.maxTimeLength) return label + ' timestamp is too long.';
+      if (typeof item.notice !== 'boolean') return label + ' notice must be true or false.';
+      if (item.notice && (item.title !== '' || item.topic !== '')) return label + ' notice dream cannot carry a title or topic.';
+      if (!item.notice && (!item.title || !item.topic)) return label + ' title and topic are required.';
+      if (!Array.isArray(item.sources) || item.sources.length > DREAM_BOUNDS.maxSources) return label + ' sources are invalid.';
+      if (!item.notice && !item.sources.length) return label + ' sources are required.';
+      for (const source of item.sources) {
+        const err = validateTextField(source, label + ' source');
+        if (err) return err;
+        if (!source || source.length > DREAM_BOUNDS.maxSourceLabelLength + DREAM_BOUNDS.maxSourceKindLength + 2) return label + ' source is too long.';
+        const sep = source.indexOf(': ');
+        if (sep < 1 || !DREAM_SOURCE_KINDS.includes(source.slice(0, sep))) return label + ' source is invalid.';
+      }
+      if (!Array.isArray(item.messages) || !item.messages.length || item.messages.length > DREAM_BOUNDS.maxMessagesPerDream) return label + ' thread length is invalid.';
+      if (item.messages.length > DREAM_BOUNDS.maxMessagesPerDream) return label + ' has too many messages.';
+      totalDreamMessages += item.messages.length;
+      if (totalDreamMessages > DREAM_BOUNDS.maxTotalMessages) return 'dreams have too many messages. The limit is ' + DREAM_BOUNDS.maxTotalMessages + '.';
+      for (const message of item.messages) {
+        if (!checkPlainObject(message)) return label + ' message must be an object.';
+        const extraMsg = unknownKeys(message, ['role', 'text', 'at', 'kind', 'dream']);
+        if (extraMsg.length) return 'Unknown field in ' + label + ' message: ' + extraMsg[0] + '.';
+        for (const req of ['role', 'text', 'at', 'kind', 'dream']) if (!(req in message)) return 'Missing field in ' + label + ' message: ' + req + '.';
+        if (message.role !== 'user' && message.role !== 'brain') return label + ' message role is invalid.';
+        const err = validateTextField(message.text, label + ' message text');
+        if (err) return err;
+        if (!message.text.trim() || message.text.length > DREAM_BOUNDS.maxMessageLength) return label + ' message text is invalid.';
+        if (typeof message.at !== 'string' || message.at.length > DREAM_BOUNDS.maxTimeLength) return label + ' message time is invalid.';
+        if (typeof message.kind !== 'string' || message.kind.length > 40) return label + ' message kind is invalid.';
+        if (typeof message.dream !== 'boolean') return label + ' message dream flag must be true or false.';
+      }
     }
   }
   return null;
@@ -521,7 +586,7 @@ function validateCoreShape(core) {
   if (!plain(core)) return 'The saved brain state must be an object.';
   const coreExtra = unknownKeys(core, CORE_KEYS);
   if (coreExtra.length) return 'Unknown field in the saved brain state: ' + coreExtra[0] + '.';
-  for (const key of CORE_KEYS) if (!(key in core)) return 'Missing field in the saved brain state: ' + key + '.';
+  for (const key of CORE_KEYS) if (key !== 'dreams' && !(key in core)) return 'Missing field in the saved brain state: ' + key + '.';
   if (core.format !== SAVE_FORMAT) return 'The saved brain state has an unsupported format.';
   if (core.version !== SAVE_VERSION) return 'The saved brain state has an unsupported schema version.';
   if (!plain(core.settings)) return 'The saved brain settings are invalid.';
@@ -546,6 +611,11 @@ function validateCoreShape(core) {
       const recExtra = unknownKeys(rec, RECORD_KEYS);
       if (recExtra.length) return 'Unknown field in saved experience ' + (i + 1) + ': ' + recExtra[0] + '.';
     }
+  }
+  if (core.dreams !== undefined) {
+    if (!plain(core.dreams)) return 'Saved dreams are invalid.';
+    const dreamError = validateDreamState(core.dreams);
+    if (dreamError) return 'Saved dreams are invalid: ' + dreamError + '.';
   }
   if (core.knowledge !== undefined) {
     if (!plain(core.knowledge) || unknownKeys(core.knowledge, ['pins']).length) return 'Unknown field in saved knowledge pins.';
@@ -641,7 +711,7 @@ export function parseBrainFile(text) {
   }
 }
 
-function remapPinId(pin, idMap, msgIdMap, baseChat) {
+function remapPinId(pin, idMap, msgIdMap, baseChat, dreamIdMap = null) {
   if (typeof pin !== 'string') return null;
   if (pin.startsWith('exp:')) {
     const oldId = pin.slice(4);
@@ -659,6 +729,10 @@ function remapPinId(pin, idMap, msgIdMap, baseChat) {
     if (baseChat.some(m => m && m.id === oldId)) return pin;
     return null;
   }
+  if (pin.startsWith('dream:')) {
+    const id = pin.slice(6);
+    return dreamIdMap && dreamIdMap.has(id) ? 'dream:' + dreamIdMap.get(id) : null;
+  }
   if (pin.startsWith('word:') || pin.startsWith('chain:')) return pin;
   return null;
 }
@@ -674,7 +748,7 @@ export function mergeBrainFile(currentBrain, parsed, { now = new Date().toISOStr
     const base = clone(currentBrain.snapshot());
     const incoming = clone(parsed.exactState);
     const clashes = [];
-    const addedByKind = { taughtPairs: 0, fixedReplies: 0, layers: 0, conversationTurns: 0, pins: 0 };
+    const addedByKind = { taughtPairs: 0, fixedReplies: 0, layers: 0, conversationTurns: 0, pins: 0, dreams: 0 };
     let skippedDuplicates = 0;
     let skippedPins = 0;
 
@@ -826,13 +900,49 @@ export function mergeBrainFile(currentBrain, parsed, { now = new Date().toISOStr
     baseLayers.nextOrder = nextOrderNum;
     base.layers = baseLayers;
 
+    // Merge dreams within the shared dream and message bounds.
+    const baseDreamState = plain(base.dreams) ? clone(base.dreams) : { version: 1, nextId: 1, wording: '', dreams: [] };
+    if (!Array.isArray(baseDreamState.dreams)) baseDreamState.dreams = [];
+    let nextDreamNum = Number.isInteger(baseDreamState.nextId) && baseDreamState.nextId >= 1 ? baseDreamState.nextId : 1;
+    for (const dream of baseDreamState.dreams) {
+      const m = /^dream_(\d+)$/.exec(dream?.id || '');
+      if (m) nextDreamNum = Math.max(nextDreamNum, Number(m[1]) + 1);
+    }
+    const seenDreamTopics = new Set(baseDreamState.dreams.map(d => (d.topic || '').toLowerCase()).filter(Boolean));
+    const seenDreamIds = new Set(baseDreamState.dreams.map(d => d.id));
+    const dreamIdMap = new Map();
+    let totalDreamMessages = baseDreamState.dreams.reduce((n, d) => n + (Array.isArray(d.messages) ? d.messages.length : 0), 0);
+    const incomingDreams = Array.isArray(incoming.dreams?.dreams) ? incoming.dreams.dreams : [];
+    for (const dream of incomingDreams) {
+      if (!plain(dream) || !Array.isArray(dream.messages) || !dream.messages.length) continue;
+      const topicKey = String(dream.topic || '').toLowerCase();
+      if (topicKey && seenDreamTopics.has(topicKey)) { skippedDuplicates++; continue; }
+      if (baseDreamState.dreams.length >= DREAM_BOUNDS.maxDreams) break;
+      if (totalDreamMessages + dream.messages.length > DREAM_BOUNDS.maxTotalMessages) break;
+      const copy = clone(dream);
+      const oldId = copy.id;
+      let newId;
+      do { newId = 'dream_' + nextDreamNum++; } while (seenDreamIds.has(newId));
+      seenDreamIds.add(newId);
+      copy.id = newId;
+      if (oldId) dreamIdMap.set(oldId, newId);
+      copy.messages = copy.messages.map(message => ({ ...message, dreamId: newId }));
+      baseDreamState.dreams.push(copy);
+      totalDreamMessages += copy.messages.length;
+      if (topicKey) seenDreamTopics.add(topicKey);
+      addedByKind.dreams++;
+    }
+    baseDreamState.nextId = Math.max(nextDreamNum, baseDreamState.nextId || 1);
+    if (!baseDreamState.wording && typeof incoming.dreams?.wording === 'string') baseDreamState.wording = incoming.dreams.wording;
+    base.dreams = baseDreamState;
+
     // Merge pins with remapped ids and the shared 8-pin cap.
     const basePins = Array.isArray(base.knowledge?.pins) ? base.knowledge.pins.slice() : [];
     const mergedPins = basePins.slice();
     const pinSet = new Set(mergedPins);
     const incomingPins = Array.isArray(incoming.knowledge?.pins) ? incoming.knowledge.pins : [];
     for (const pin of incomingPins) {
-      const mapped = remapPinId(pin, idMap, msgIdMap, baseChat);
+      const mapped = remapPinId(pin, idMap, msgIdMap, baseChat, dreamIdMap);
       if (!mapped || !isKnowledgePinId(mapped)) { skippedPins++; continue; }
       if (pinSet.has(mapped)) continue;
       if (mergedPins.length >= KNOWLEDGE_BOUNDS.maxPins) { skippedPins++; continue; }

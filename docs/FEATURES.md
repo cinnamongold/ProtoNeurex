@@ -1033,3 +1033,60 @@ guards this. The flag off restores the old path exactly. Evidence: `tests/conver
 no fixture strings in `src/`. Honest limits: morphology and pattern learning are bounded
 observations of owner text; style mimicry is not semantic knowledge; untrained honesty kinds show
 the notice until the owner teaches wording for that kind.
+
+## Feature 58: Dream topics (phase 44)
+
+`dreamTopics` is flag 58 in Self-learning and control, default on, with a live
+readout `on · N dreams` or `off · N dreams`. The plus menu has a Dream up a
+topic action with a sparkles icon. One tap makes a fresh dream and opens its own
+thread dialog; the main chat log is not touched.
+
+A topic is assembled only from learned material: word items, taught pairs and
+their words, facts (subject, property and value), categories, quantities,
+comparisons, layers and recent conversation turns. The generator takes an
+owner-taught sentence shape (fixed function words from the owner's sentence
+with content slots) and fills the slots with two or three unrelated learned
+pieces. It never authors a sentence frame, topic list or phrase in `src/`, and
+no dream wording literals exist there. Every topic ends as a question and every
+word in it must appear in the learned vocabulary, so a dream is never a claim
+about an untaught fact.
+
+When the brain has no learned word or no usable sentence shape, the message
+shows `SYSTEM_NOTICE_TEXT` inside the dream thread and a double-tap opens the
+existing teach dialog. Teaching a wording there stores the preferred dream
+sentence shape for later dreams.
+
+Each dream has a short title from its content words, a topic, source pieces and
+its own bounded message thread. Replies use the normal `Brain.respond` path
+with the dream messages as context, so learning, answers and abstention follow
+the same rules. User and brain messages carry dream marks and a Dream badge in
+the dialog, and the thread shows the learned pieces it came from. The thread
+can be continued, a new dream can be requested at any time, and deleting one
+dream needs a second confirm in the dialog or in Knowledge. Knowledge lists
+dreams under kind Dream and can open or delete one with a confirm.
+
+Bounds are shared by producer, validator and restorer: at most 12 dreams, 150
+messages per thread (the main chat bound) and 600 dream messages in total.
+Over-limit dreams are refused cleanly. Dreams survive save, reload, backup
+export and the readable brain file, which has a top-level `dreams` section and
+a `dreams` count in the import summary. With the flag off the action is hidden
+and existing dreams stay readable and manageable.
+
+Evidence: `tests/features-44-dream-topic.test.mjs` (8 tests), full suite
+655/655. Offline eval and engine-alone eval JSON are identical to Phase 43
+ignoring `generatedAt`; probes are 91/91 and stress is 13/13 on the unchanged
+0.6417 to 1.0 curve. On the 390x844 phone profile with 4x CPU throttle a dream
+generated in 25.5 ms and the whole tap-to-open path took 280.4 ms. Main-chat
+reply medians with the same five prompts were 289.5 ms before dreams and 295.6
+ms after, with identical answers in the fixed-seed identity test. Preview and
+live checks with cache disabled passed at 1280x800 and 390x844 with no page
+errors and no horizontal overflow. Screenshots are
+`docs/audit-screenshots/68-dream-topic-*.png`. Plain English guide:
+`docs/BRAIN_FILE.md`.
+
+Limits: a dream topic can be grammatically odd because the code contains no
+grammar rules or authored frames; it can repeat a fill word when a shape has
+more slots than chosen pieces; the generator samples bounded material at dream
+time and does not reason about meaning; the wording taught through the notice
+is a preferred sentence shape, not a guarantee that every future topic reads
+well.

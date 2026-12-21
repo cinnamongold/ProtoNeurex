@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'dream-topics-2026-12-21',
+    date: '2026-12-21',
+    title: 'Dream up a topic from what the brain learned',
+    lines: [
+      'The plus menu has Dream up a topic. It mixes two or three learned pieces into a playful question in its own bounded thread.',
+      'Dreams are marked, saved, shown in Knowledge as Dream and deleted after a confirm. Flag off hides the action, dreams stay readable.'
+    ]
+  },
+  {
     id: 'readable-brain-file-2026-12-21',
     date: '2026-12-21',
     title: 'Export and import a readable brain file',

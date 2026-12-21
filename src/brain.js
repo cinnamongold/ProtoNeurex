@@ -18,6 +18,10 @@ import {
   developmentScore, exportBackup
 } from './persistence.js';
 import { freshSeed } from './prng.js';
+import {
+  DREAM_BOUNDS, emptyDreamState, sanitizeDreamState, restoreDreamState, validateDreamState,
+  generateDreamTopic, dreamTitleFromTopic, SYSTEM_NOTICE_TEXT as DREAM_NOTICE_TEXT
+} from './dreams.js';
 import { FEATURE_KEYS, normalizeFeatureFlags } from './features.js';
 import { runChainReasoning } from './chain.js';
 import { learnedAbstentionDecision, LEARNED_ABSTENTION_MODEL } from './abstention.js';
@@ -236,6 +240,7 @@ export class Brain {
     this._historyDepth = 0;
     this._historySuppress = false;
     this.knowledgeState = emptyKnowledgeState();
+    this.dreamState = emptyDreamState();
   }
 
   // --- feature 24: information-seeking behavior ----------------------------
@@ -2917,6 +2922,199 @@ export class Brain {
     while (this.recentOutputs.length > MAX_RECENT) this.recentOutputs.shift();
   }
 
+  // --- Phase 44: dream topics and bounded dream threads --------------------
+  dreamSnapshot() {
+    return sanitizeDreamState(this.dreamState || emptyDreamState(), DREAM_BOUNDS);
+  }
+
+  _restoreDreams(raw) {
+    if (raw === undefined || raw === null) { this.dreamState = emptyDreamState(); return; }
+    const restored = restoreDreamState(raw, DREAM_BOUNDS);
+    this.dreamState = restored || emptyDreamState();
+  }
+
+  dreams() {
+    return JSON.parse(JSON.stringify(this.dreamSnapshot().dreams));
+  }
+
+  dreamSummary() {
+    const state = this.dreamSnapshot();
+    const totalMessages = state.dreams.reduce((n, d) => n + d.messages.length, 0);
+    return {
+      enabled: this.settings.features.dreamTopics !== false,
+      count: state.dreams.length, totalMessages, notice: state.dreams.filter(d => d.notice).length,
+      wording: state.wording, maxDreams: DREAM_BOUNDS.maxDreams,
+      maxMessagesPerDream: DREAM_BOUNDS.maxMessagesPerDream, maxTotalMessages: DREAM_BOUNDS.maxTotalMessages
+    };
+  }
+
+  _findDreamMessage(messageId, dreamId = null) {
+    const state = this.dreamState;
+    if (!state || !Array.isArray(state.dreams)) return null;
+    for (const dream of state.dreams) {
+      if (dreamId && dream.id !== dreamId) continue;
+      const message = dream.messages.find(m => m.id === messageId);
+      if (message) return { dream, message };
+    }
+    return null;
+  }
+
+  _notifyDreamsChanged() {
+    if (typeof this.onDreamsChanged === 'function') {
+      try { this.onDreamsChanged(this.dreamSummary()); } catch { /* listener errors stay local */ }
+    }
+  }
+
+  dreamUp({ seed = null, now = this._now() } = {}) {
+    if (this.settings.features.dreamTopics === false) {
+      return { ok: false, reason: 'feature-off', message: 'Dream topics are off.', dream: null };
+    }
+    const state = this.dreamState || (this.dreamState = emptyDreamState());
+    if (state.dreams.length >= DREAM_BOUNDS.maxDreams) {
+      return { ok: false, reason: 'dream-limit', message: 'Dream limit reached. Delete a dream first.', dream: null };
+    }
+    const useSeed = seed === null || seed === undefined
+      ? ((this.seq * 2654435761 + state.nextId * 97 + 17) >>> 0) || 1
+      : (Number(seed) >>> 0) || 1;
+    const made = generateDreamTopic(this, { seed: useSeed });
+    const id = 'dream_' + state.nextId;
+    state.nextId++;
+    const at = String(now || this._now()).slice(0, DREAM_BOUNDS.maxTimeLength);
+    if (!made.ok) {
+      const dream = {
+        id, title: '', topic: '', createdAt: at, updatedAt: at, notice: true, sources: [],
+        messages: [{
+          id: this._id(), role: 'brain', text: DREAM_NOTICE_TEXT, at, kind: 'status',
+          systemNotice: { kind: 'dream', text: DREAM_NOTICE_TEXT }, dream: true
+        }]
+      };
+      state.dreams.push(dream);
+      this._notifyDreamsChanged();
+      return { ok: false, reason: made.reason || 'no-dream-pattern', message: DREAM_NOTICE_TEXT, topic: '', dream: JSON.parse(JSON.stringify(dream)) };
+    }
+    const dream = {
+      id, title: made.title, topic: made.topic, createdAt: at, updatedAt: at, notice: false,
+      sources: made.sources.map(source => ({ kind: source.kind, label: source.label })),
+      messages: [{
+        id: this._id(), role: 'brain', text: made.topic, at, kind: 'dream-topic', dream: true, dreamTopic: true
+      }]
+    };
+    state.dreams.push(dream);
+    this._notifyDreamsChanged();
+    return { ok: true, topic: made.topic, title: made.title, message: made.topic, dream: JSON.parse(JSON.stringify(dream)) };
+  }
+
+  respondInDream(dreamId, text, { seed = null, now = this._now() } = {}) {
+    const state = this.dreamState;
+    const dream = state?.dreams?.find(d => d.id === dreamId);
+    if (!dream) return { ok: false, reason: 'missing', message: 'Dream not found.' };
+    const raw = String(text ?? '').trim();
+    if (!raw) return { ok: false, reason: 'empty', message: 'Type a reply first.' };
+    if (raw.length > DREAM_BOUNDS.maxMessageLength) {
+      return { ok: false, reason: 'too-long', message: 'That reply is too long for a dream thread.' };
+    }
+    if (dream.messages.length + 2 > DREAM_BOUNDS.maxMessagesPerDream) {
+      return { ok: false, reason: 'thread-limit', message: 'This dream thread is full. Start another dream.' };
+    }
+    const at = String(now || this._now()).slice(0, DREAM_BOUNDS.maxTimeLength);
+    const mainChat = this.chat;
+    const before = dream.messages.length;
+    this.chat = dream.messages.map(message => ({ ...message }));
+    let reply;
+    try {
+      reply = this.respond(raw, { seed, now: at });
+    } finally {
+      const temp = this.chat;
+      this.chat = mainChat;
+      const added = temp.slice(before);
+      for (const message of added) {
+        message.dream = true;
+        message.dreamId = dream.id;
+        if (message.id === undefined) message.id = this._id();
+        if (message.at === undefined) message.at = at;
+      }
+      for (const message of added) dream.messages.push(message);
+      dream.updatedAt = at;
+    }
+    if (dream.messages.length > DREAM_BOUNDS.maxMessagesPerDream) {
+      dream.messages.length = DREAM_BOUNDS.maxMessagesPerDream;
+    }
+    this._notifyDreamsChanged();
+    const added = reply ? dream.messages.slice(before).map(m => JSON.parse(JSON.stringify(m))) : [];
+    return { ok: true, reply: reply ? JSON.parse(JSON.stringify(reply)) : null, messages: added, dream: JSON.parse(JSON.stringify(dream)) };
+  }
+
+  _teachDreamWording(dreamId, text, now = this._now()) {
+    const state = this.dreamState;
+    const dream = state?.dreams?.find(d => d.id === dreamId);
+    if (!dream) return { ok: false, reason: 'missing', message: 'Dream not found.' };
+    const wording = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, DREAM_BOUNDS.maxWordingLength);
+    if (!wording) return { ok: false, reason: 'empty', message: 'Type a sentence shape first.' };
+    state.wording = wording;
+    const made = generateDreamTopic(this, { seed: ((this.seq * 2246822519 + 53) >>> 0) || 1 });
+    const at = String(now || this._now()).slice(0, DREAM_BOUNDS.maxTimeLength);
+    if (made.ok) {
+      dream.title = made.title;
+      dream.topic = made.topic;
+      dream.notice = false;
+      dream.sources = made.sources.map(source => ({ kind: source.kind, label: source.label }));
+      dream.messages = [{
+        id: dream.messages[0]?.id || this._id(), role: 'brain', text: made.topic, at, kind: 'dream-topic',
+        dream: true, dreamTopic: true
+      }];
+    }
+    dream.updatedAt = at;
+    this._notifyDreamsChanged();
+    return {
+      ok: true, changed: true, wording, generated: !!made.ok,
+      reason: made.ok ? undefined : made.reason,
+      message: made.ok ? 'Saved your dream wording and opened a dream.' : 'Saved your dream wording.',
+      dream: JSON.parse(JSON.stringify(dream))
+    };
+  }
+
+  _fixDreamAnswer(args = {}) {
+    const found = this._findDreamMessage(args.messageId, args.dreamId);
+    if (!found) return { ok: false, reason: 'missing' };
+    const { dream, message } = found;
+    if (dream.notice && message.systemNotice) return this._teachDreamWording(dream.id, args.text, args.now);
+    const mainChat = this.chat;
+    const dreamChat = dream.messages.map(m => ({ ...m }));
+    this.chat = dreamChat;
+    let res;
+    try {
+      res = this._fixAnswerInternal({ ...args, messageId: message.id });
+    } finally {
+      this.chat = mainChat;
+    }
+    if (res?.ok) {
+      const at = String(args.now || this._now()).slice(0, DREAM_BOUNDS.maxTimeLength);
+      dream.messages = dreamChat.map(m => ({ ...m, dream: true, dreamId: dream.id }));
+      if (dream.messages.length > DREAM_BOUNDS.maxMessagesPerDream) dream.messages.length = DREAM_BOUNDS.maxMessagesPerDream;
+      dream.updatedAt = at;
+      this._notifyDreamsChanged();
+    }
+    return res;
+  }
+
+  deleteDream(dreamId, { confirmed = false } = {}) {
+    const state = this.dreamState;
+    const index = state?.dreams?.findIndex(d => d.id === dreamId) ?? -1;
+    if (index < 0) return { ok: false, reason: 'missing', message: 'Dream not found.' };
+    if (confirmed !== true) {
+      return { ok: false, reason: 'confirm-required', message: 'Confirm deleting this dream.', dreamId };
+    }
+    const [removed] = state.dreams.splice(index, 1);
+    const pin = 'dream:' + dreamId;
+    if (Array.isArray(this.knowledgeState?.pins) && this.knowledgeState.pins.includes(pin)) {
+      this.knowledgeState = { ...this.knowledgeState, pins: this.knowledgeState.pins.filter(id => id !== pin) };
+    }
+    this._notifyDreamsChanged();
+    return { ok: true, deleted: removed.id, count: state.dreams.length, message: 'Dream deleted.' };
+  }
+
+  validateDreams(raw) { return validateDreamState(raw, DREAM_BOUNDS); }
+
   // Feature 28: counterfactual reasoning in an isolated snapshot clone.
   // An assumption replaces matching active records (or adds a temporary one)
   // only inside the clone; the original store, tokenizer, neural state,
@@ -5186,6 +5384,10 @@ export class Brain {
   fixAnswer(opts = {}) {
     const args = { ...opts };
     if (args.now === undefined) args.now = this._now();
+    const inMainChat = this.chat.some(m => m.id === args.messageId);
+    if (args.dreamId || (!inMainChat && this._findDreamMessage(args.messageId, args.dreamId))) {
+      return this._fixDreamAnswer(args);
+    }
     if (this._historyDepth > 0) return this._fixAnswerInternal(args);
     const msgBefore = this.chat.find(m => m.id === args.messageId) || null;
     let prompt = '';
@@ -5688,6 +5890,7 @@ export class Brain {
       neurochemistry: this._chemistrySnapshot(),
       conversation: this.conversationSnapshot(),
       layers: this.layerSnapshot(),
+      dreams: this.dreamSnapshot(),
       selfCheck: this._selfCheckSnapshot(),
       ...(includeHistory ? { history: this._historySnapshot() } : {}),
       ...(includeKnowledge ? { knowledge: this._knowledgeSnapshot() } : {}),
@@ -5746,6 +5949,7 @@ export class Brain {
     brain._restoreChemistry(save.neurochemistry);
     brain._restoreConversation(save.conversation);
     brain._restoreLayers(save.layers);
+    brain._restoreDreams(save.dreams);
     brain._restoreSelfCheck(save.selfCheck);
     brain._restoreHistory(save.history);
     brain._restoreKnowledge(save.knowledge);

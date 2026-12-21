@@ -22,7 +22,7 @@ export const CONVERSATION_BOUNDS = Object.freeze({
 });
 
 const WORD_RE = /[\p{L}][\p{L}'-]*/gu;
-const FUNCTION_WORDS = new Set([
+export const FUNCTION_WORDS = new Set([
   'a', 'an', 'the', 'this', 'that', 'these', 'those', 'is', 'are', 'was', 'were', 'be', 'been',
   'being', 'am', 'do', 'does', 'did', 'has', 'have', 'had', 'can', 'could', 'would', 'should',
   'will', 'shall', 'may', 'might', 'must', 'what', 'which', 'who', 'whom', 'whose', 'where',

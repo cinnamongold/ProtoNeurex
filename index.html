@@ -40,6 +40,8 @@
     <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.2v.3"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><path d="M5 19h14"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/><path d="M5 15.5l.6 1.6 1.6.6-1.6.6L5 19.9l-.6-1.6-1.6-.6 1.6-.6z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/><path d="M10 11v6M14 11v6"/></symbol>
   </defs>
 </svg>
 <main id="app">
@@ -81,6 +83,7 @@
       <button id="teachOpen" type="button" title="Teach the brain an example"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-pencil"></use></svg><span>Teach an example</span></button>
       <button id="seedOpen" type="button" title="Learn from a list of examples"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-list"></use></svg><span>Response seeds</span></button>
       <button id="knowledgeOpenFromMenu" type="button" title="Search learned knowledge and pins"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-book"></use></svg><span>Knowledge</span></button>
+      <button id="dreamOpen" type="button" title="Dream up a topic from learned words and facts" aria-label="Dream up a topic"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-sparkles"></use></svg><span>Dream up a topic</span></button>
       <button id="historyOpenFromMenu" type="button" title="Open learning history and undo"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-history"></use></svg><span>History</span></button>
       <button id="labOpenFromMenu" type="button" title="Open Advanced Lab"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-lab"></use></svg><span>Advanced Lab</span></button>
     </div>
@@ -177,11 +180,34 @@
       <button type="button" class="knowledge-filter" data-kind="chain" aria-pressed="false" title="Show chains only"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-map"></use></svg><span>Chain</span></button>
       <button type="button" class="knowledge-filter" data-kind="conversation" aria-pressed="false" title="Show conversation turns only"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-memory"></use></svg><span>Conversation</span></button>
       <button type="button" class="knowledge-filter" data-kind="word" aria-pressed="false" title="Show words and category words only"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-book"></use></svg><span>Word</span></button>
+      <button type="button" class="knowledge-filter" data-kind="dream" aria-pressed="false" title="Show dream threads only"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-sparkles"></use></svg><span>Dream</span></button>
       <button type="button" id="knowledgeWarnFilter" class="knowledge-filter knowledge-warn-filter" aria-pressed="false" title="Show only items with a warning or conflict"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-warning"></use></svg><span>Warnings and conflicts</span></button>
     </div>
     <p class="muted knowledge-summary" id="knowledgeSummary" role="status">Type to search what the brain learned.</p>
     <div id="knowledgeResults" class="knowledge-results"></div>
     <p class="muted" id="knowledgeInfo" role="status"></p>
+  </div>
+</dialog>
+
+<dialog id="dreamDialog" class="sheet dream-dialog" aria-label="Dream">
+  <div class="sheet-inner">
+    <div class="sheet-title"><h2 id="dreamTitle">Dream</h2><button type="button" class="close-btn" data-close="dreamDialog" aria-label="Close dream" title="Close dream"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
+    <div class="dream-head"><span class="dream-badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-sparkles"></use></svg><span>Dream</span></span><span id="dreamMeta" class="muted"></span></div>
+    <p id="dreamSources" class="muted dream-sources"></p>
+    <div id="dreamThreadMessages" class="dream-messages" role="log" aria-live="polite"></div>
+    <p id="dreamInfo" class="muted" role="status"></p>
+    <form id="dreamReplyForm" class="dream-reply">
+      <label class="field" for="dreamReplyInput">Reply in this dream<input id="dreamReplyInput" type="text" maxlength="600" autocomplete="off" placeholder="Reply to the dream topic"></label>
+      <div class="dream-actions"><button type="submit" id="dreamReplySend" class="primary"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-send"></use></svg><span>Send</span></button></div>
+    </form>
+    <div class="dream-actions">
+      <button type="button" id="dreamAnother"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-sparkles"></use></svg><span>Dream another</span></button>
+      <button type="button" id="dreamDelete" class="dream-danger"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-trash"></use></svg><span>Delete dream</span></button>
+    </div>
+    <div id="dreamDeleteConfirm" class="dream-confirm" hidden>
+      <p>Delete this dream? This removes its whole thread and cannot be undone.</p>
+      <div class="dream-actions"><button type="button" id="dreamDeleteConfirmButton" class="dream-danger"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-trash"></use></svg><span>Confirm delete dream</span></button><button type="button" id="dreamDeleteCancel"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span>Keep dream</span></button></div>
+    </div>
   </div>
 </dialog>
 

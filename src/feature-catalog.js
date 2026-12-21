@@ -80,6 +80,7 @@ export const FEATURE_GROUPS = Object.freeze([
       { key: 'historyUndo', number: '55', name: 'History and undo', description: 'Keeps a short list of learning actions and lets you undo the newest safe action.' },
       { key: 'knowledgeSearch', number: '56', name: 'Knowledge search', description: 'Searches learned pairs, facts, chains, words and chat turns, and pins a few items for quick reach.' },
       { key: 'readableBrainFile', number: '57', name: 'Readable brain file', description: 'Exports a small readable .pnz.json file with your taught pairs, facts, words and pins for import, merge or replace.' }
+      ,{ key: 'dreamTopics', number: '58', name: 'Dream topics', description: 'Dreams up a playful question from two or three learned pieces, opens its own bounded thread and lists it in Knowledge.' }
     ]
   },
   {
@@ -247,6 +248,10 @@ export function featureReadout(brain, key) {
   }
   if (key === 'readableBrainFile') {
     return brain.settings.features.readableBrainFile ? 'on · readable file' : 'off · old blob';
+  }
+  if (key === 'dreamTopics') {
+    const count = brain.dreamSummary ? brain.dreamSummary().count : 0;
+    return (brain.settings.features.dreamTopics !== false ? 'on' : 'off') + ' · ' + count + ' ' + (count === 1 ? 'dream' : 'dreams');
   }
   return brain.settings.features[key] ? 'on' : 'off';
 }

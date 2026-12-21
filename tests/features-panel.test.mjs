@@ -54,7 +54,7 @@ function makePanel(brain, onChange = null) {
 }
 
 test('feature panel catalog covers every runtime flag exactly once in nine groups', () => {
-  assert.equal(FEATURE_KEYS.length, 57);
+  assert.equal(FEATURE_KEYS.length, 58);
   assert.deepEqual(
     FEATURE_PANEL_ITEMS.map(item => item.key).sort(),
     [...FEATURE_KEYS].sort(),
@@ -151,27 +151,27 @@ test('flipping every switch changes a live brain value and survives save, reload
 test('reset all turns every flag back on and updates the count and switches', () => {
   const brain = new Brain();
   const { panel, countEl, resetButton } = makePanel(brain);
-  assert.equal(countEl.textContent, '57 of 57 on');
-  assert.equal(featurePanelCountText(brain), '57 of 57 on');
+  assert.equal(countEl.textContent, '58 of 58 on');
+  assert.equal(featurePanelCountText(brain), '58 of 58 on');
 
   panel.rows.get('neurochemistry').button.click();
   panel.rows.get('workingMemory').button.click();
   panel.rows.get('typedRelations').button.click();
-  assert.equal(countEl.textContent, '54 of 57 on');
+  assert.equal(countEl.textContent, '55 of 58 on');
 
   const allOff = {};
   for (const key of FEATURE_KEYS) allOff[key] = false;
   brain.setSetting('features', allOff);
   panel.paint();
-  assert.equal(countEl.textContent, '0 of 57 on');
+  assert.equal(countEl.textContent, '0 of 58 on');
 
   resetButton.click();
   for (const key of FEATURE_KEYS) {
     assert.equal(brain.settings.features[key], true, key + ' reset to on');
     assert.equal(panel.rows.get(key).button.getAttribute('aria-checked'), 'true', key + ' switch shows on');
   }
-  assert.equal(countEl.textContent, '57 of 57 on');
-  assert.equal(featurePanelCountText(brain), '57 of 57 on');
+  assert.equal(countEl.textContent, '58 of 58 on');
+  assert.equal(featurePanelCountText(brain), '58 of 58 on');
 });
 
 test('Features panel is wired from the header without stacking on Settings and keeps 40px switches', () => {

@@ -266,3 +266,32 @@ dialog.brain-file-dialog{width:min(calc(100vw - 16px),560px);max-width:calc(100v
   .brain-file-actions{gap:6px}
   .brain-file-actions button{padding:8px 10px;font-size:12px}
 }
+
+/* Phase 44: dream topic action, dream thread dialog and Knowledge dream kind. */
+.dream-dialog{width:min(calc(100vw - 16px),560px);max-width:calc(100vw - 16px);overflow-x:hidden;overflow-wrap:anywhere}
+.dream-dialog .sheet-inner{min-width:0;overflow-wrap:anywhere}
+.dream-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:2px 0 6px;min-width:0}
+.dream-badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--accent2);border:1px solid #7fd6c255;border-radius:999px;padding:3px 8px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.dream-badge .icon{width:14px;height:14px;flex:none}
+.dream-message-badge{align-self:flex-start}
+.dream-sources{font-size:12px;line-height:1.45;margin:4px 0 8px;min-width:0;overflow-wrap:anywhere}
+.dream-messages{display:grid;gap:8px;max-height:46vh;overflow-y:auto;overflow-x:hidden;padding:2px 2px 6px;min-width:0}
+.dream-messages .message{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.dream-hint{font-size:13px;margin:2px 0}
+.dream-reply{margin:8px 0 6px;min-width:0}
+.dream-reply .field{min-width:0}
+.dream-reply input{min-width:0;max-width:100%}
+.dream-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px;min-width:0}
+.dream-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:0;max-width:100%;min-height:40px;padding:8px 12px;white-space:normal;text-align:left;overflow-wrap:anywhere;flex:0 1 auto}
+.dream-actions button .icon{flex:none;width:16px;height:16px}
+.dream-actions button.dream-danger,.dream-confirm button.dream-danger{background:#4a2f33;border-color:#e58f8f88;color:#ffe2e2}
+.dream-confirm{border:1px solid #e5b77f55;border-radius:14px;padding:10px 12px;margin:10px 0;min-width:0;overflow-wrap:anywhere;background:#2c2622}
+.dream-confirm p{margin:0 0 6px;font-size:13px;line-height:1.45;color:#ffe2bd;overflow-wrap:anywhere}
+.dream-knowledge-confirm{border:1px solid #e5b77f55;border-radius:14px;padding:10px 12px;margin:10px 0;min-width:0;overflow-wrap:anywhere;background:#2c2622}
+.dream-knowledge-confirm p{margin:0 0 6px;font-size:13px;line-height:1.45;color:#ffe2bd;overflow-wrap:anywhere}
+.knowledge-row-actions #knowledge-dream-delete,.knowledge-row-actions #knowledge-dream-delete-confirm{background:#4a2f33;border-color:#e58f8f88;color:#ffe2e2}
+@media(max-width:420px){
+  .dream-actions{gap:6px}
+  .dream-actions button{padding:8px 10px;font-size:12px}
+  .dream-messages{max-height:42vh}
+}

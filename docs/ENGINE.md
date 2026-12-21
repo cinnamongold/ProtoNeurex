@@ -1,6 +1,6 @@
 # Engine experiment log
 
-This file records Phase 43 and earlier engine phases. Newest attempts are
+This file records Phase 44 and earlier engine phases. Newest attempts are
 first. Every measurement is engine-alone (the candidate engine is the only
 decider; no fact lookup, reasoning modules, stored layers or direct recall
 forcing) unless it says full system. Reproduce with
@@ -8,6 +8,64 @@ forcing) unless it says full system. Reproduce with
 recall calibration is `--calibrate`, the abstention calibration is
 `--calibrate-abstention`, route counts are `node scripts/route-report.mjs`,
 and route flips are `node scripts/route-flip-audit.mjs`.
+
+## Phase 44 result: dream topics without answer changes
+
+Date: 2026-12-21.
+
+What changed:
+
+- New `src/dreams.js`: `DREAM_BOUNDS` shares caps with the producer, save
+  validator, readable file validator and restorer (12 dreams, 150 messages per
+  thread, 600 total). `generateDreamTopic` samples learned words, taught pairs,
+  facts, categories, quantities, comparisons, layers and recent turns, picks an
+  owner-taught sentence shape, fills its slots with two or three unrelated
+  learned pieces and always ends with a question. No frame or phrase text is
+  authored in `src/`; a fresh brain returns `no-dream-material` or
+  `no-dream-pattern` with `SYSTEM_NOTICE_TEXT`.
+- `src/brain.js`: `dreamState` with `dreamUp`, `respondInDream`, `deleteDream`,
+  `dreams`, `dreamSnapshot`, `dreamSummary`, `_restoreDreams`, plus dream
+  message routing in `fixAnswer` and notice wording teaching. `respondInDream`
+  swaps in the dream thread for the normal `respond` call and restores the
+  main chat, so dream replies use the same learning, answers and abstention and
+  stay out of the main log. `snapshot()` carries `dreams`; old saves without it
+  stay valid.
+- Knowledge and readable file: `dream` is a Knowledge kind with open and
+  confirmed delete; the readable `.pnz.json` file gains a top-level `dreams`
+  section before `exactState` and a `dreams` count in the import summary.
+  Merge adds non-duplicate dreams within bounds and remaps dream pins.
+- Feature flag `dreamTopics` is row 58, default on. The action hides when off
+  while existing dreams remain readable. `ui.js` adds the plus menu action,
+  dream dialog, marked messages, reply form, another and confirmed delete, and
+  dream-message double-tap teach. `styles.css` keeps 40px targets and wraps at
+  390px.
+
+Checks:
+
+- `tests/features-44-dream-topic.test.mjs` (8 tests) covers learned-only
+  generation and the fresh notice, the no fixed wording grep guard, question-only
+  honesty, separate thread survival and Knowledge kind with confirmed delete,
+  readable round trip, shared bounds and fuzz refusal, identical main chat
+  answers, and feature/UI wiring. Full suite is 655/655.
+- Offline eval and engine-alone eval JSON are identical to Phase 43 ignoring
+  `generatedAt`; probes are 91/91; stress is 13/13 on the unchanged 0.6417 to
+  1.0 curve.
+- Phone profile 390x844 with 4x CPU throttle: dream generation 25.5 ms
+  (inside `brain.dreamUp`), whole tap-to-open path 280.4 ms on the 2 MB phone
+  state. Main-chat reply medians for the same five prompts were 289.5 ms
+  before dreams and 295.6 ms after (about 2%); fixed-seed identity test answers
+  are identical with dreams present.
+- Readable file for the phone state with one dream topic and one reply is
+  853,655 bytes (826,070 bytes without dreams). Preview and live checks with
+  cache disabled passed at 1280x800 and 390x844 with no page errors or
+  horizontal overflow. Screenshots are `docs/audit-screenshots/68-dream-topic-*.png`.
+
+Weak points: dream topics can be grammatically odd and repeat a fill word when
+a shape has more slots than selected pieces, because no grammar rules or
+sentence frames are authored. The generator is a bounded sampler, not semantic
+reasoning; it never makes a factual claim because every topic is a question.
+The main-chat timing delta is within noise on a busy VM, and answers are proven
+identical by the fixed-seed test rather than by timing.
 
 ## Phase 43 result (kept): readable brain file, merge and replace
 

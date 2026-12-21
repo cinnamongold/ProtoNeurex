@@ -16,7 +16,7 @@ export const KNOWLEDGE_BOUNDS = Object.freeze({
   debounceMs: 140
 });
 
-export const KNOWLEDGE_KINDS = Object.freeze(['taught', 'fixed', 'fact', 'chain', 'conversation', 'word']);
+export const KNOWLEDGE_KINDS = Object.freeze(['taught', 'fixed', 'fact', 'chain', 'conversation', 'word', 'dream']);
 
 export const KNOWLEDGE_KIND_LABELS = Object.freeze({
   taught: 'Taught',
@@ -24,7 +24,8 @@ export const KNOWLEDGE_KIND_LABELS = Object.freeze({
   fact: 'Fact',
   chain: 'Chain',
   conversation: 'Conversation',
-  word: 'Word'
+  word: 'Word',
+  dream: 'Dream'
 });
 
 const PIN_ID_RE = /^[A-Za-z0-9_.:~%-]+$/;
@@ -236,6 +237,7 @@ function makeItem(fields, bounds) {
     layers: Array.isArray(fields.layers) ? fields.layers.slice(0, 8) : [],
     history: Array.isArray(fields.history) ? fields.history.slice(0, 10) : [],
     role: fields.role || null,
+    dreamId: typeof fields.dreamId === 'string' ? fields.dreamId : null,
     searchText: cap(searchParts.join(' ').toLowerCase(), bounds.maxTextLength * 2)
   };
 }
@@ -670,6 +672,44 @@ function buildItems(brain, bounds) {
     }, bounds));
   }
 
+  // 6. Dream threads from the dream topic feature.
+  const dreams = Array.isArray(brain.dreamState?.dreams) ? brain.dreamState.dreams : [];
+  for (const dream of dreams) {
+    if (!dream || typeof dream !== 'object' || typeof dream.id !== 'string') continue;
+    const messages = Array.isArray(dream.messages) ? dream.messages : [];
+    const title = norm(dream.title) || 'Dream';
+    const firstText = norm(messages[0]?.systemNotice?.text || messages[0]?.text || '');
+    const topicText = norm(dream.topic) || firstText || 'A dream is waiting for words.';
+    const sourceLines = (Array.isArray(dream.sources) ? dream.sources : [])
+      .map(source => (String(source?.kind || '') + ': ' + String(source?.label || '')).trim())
+      .filter(Boolean);
+    const builtFrom = sourceLines.map(line => 'Mixed from learned piece: "' + line + '".');
+    const transcript = messages.map(message =>
+      (message?.role === 'user' ? 'You: ' : 'Brain: ') + norm(message?.text)
+    ).filter(Boolean);
+    const fullText = [topicText, ...transcript, ...sourceLines.map(line => 'Source: ' + line)].join('\n');
+    items.push(makeItem({
+      id: 'dream:' + dream.id,
+      kind: 'dream',
+      typeLabel: 'Dream',
+      dreamId: dream.id,
+      title: dream.title ? title : 'Dream',
+      preview: topicText,
+      input: topicText,
+      reply: messages.filter(m => m?.role === 'brain').map(m => norm(m.text)).join(' '),
+      fullText,
+      at: norm(dream.createdAt),
+      turn: null,
+      warningReasons: [],
+      builtFrom: builtFrom.length ? builtFrom : ['This dream has no learned pieces yet.'],
+      why: builtFrom.length
+        ? 'This dream topic was mixed from ' + sourceLines.length + ' learned ' + (sourceLines.length === 1 ? 'piece' : 'pieces') + '. Your replies stay in its own thread and use the normal rules.'
+        : 'This dream was opened because no learned wording was ready yet. Teach a sentence shape to give it words.',
+      history: [],
+      searchParts: [title, topicText, ...sourceLines, ...messages.map(m => norm(m?.text)), norm(messages[0]?.systemNotice?.text || '')]
+    }, bounds));
+  }
+
   return items.slice(0, bounds.maxItems);
 }
 
@@ -700,6 +740,15 @@ export function searchKnowledge(brain, { query = '', kind = 'all', warningOnly =
     };
   }
   if (!clean) {
+    if (kindFilter === 'dream') {
+      const dreamItems = buildItems(brain, bounds).filter(item => item.kind === 'dream' && (!warningOnly || item.warning));
+      const max = Number.isInteger(limit) && limit > 0 ? Math.min(limit, bounds.maxResults) : bounds.maxResults;
+      const shown = dreamItems.slice(0, max);
+      return {
+        ok: true, query: '', kind: kindFilter, warningOnly: !!warningOnly, total: dreamItems.length,
+        shown: shown.length, items: shown, pinnedCount: pins.length, bounds: { ...bounds }, tookMs: elapsed()
+      };
+    }
     return {
       ok: true, query: '', kind: kindFilter, warningOnly: !!warningOnly, total: 0, items: [],
       pinnedCount: pins.length, bounds: { ...bounds }, tookMs: elapsed(), note: 'Type at least one word to search.'
@@ -708,7 +757,7 @@ export function searchKnowledge(brain, { query = '', kind = 'all', warningOnly =
   const tokens = clean.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 16);
   const allItems = buildItems(brain, bounds);
   const pinnedSet = new Set(pins);
-  const kindOrder = { taught: 0, fixed: 1, fact: 2, chain: 3, conversation: 4, word: 5 };
+  const kindOrder = { taught: 0, fixed: 1, fact: 2, chain: 3, conversation: 4, word: 5, dream: 6 };
   const phrase = clean.toLowerCase();
   const hits = [];
   for (const item of allItems) {
