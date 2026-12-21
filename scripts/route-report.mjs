@@ -1,0 +1,412 @@
+// Route measurement for the offline eval corpus and the probe harness.
+// Usage: node scripts/route-report.mjs [--out docs/ROUTES.md] [--json /tmp/routes.json]
+//
+// It does not change behavior. It wraps Brain.respond during the normal eval
+// functions, classifies each answered reply, and records candidate scores.
+import { writeFileSync } from 'node:fs';
+import { Brain } from '../src/brain.js';
+import {
+  loadCorpus, splitFacts, evaluatePolarity, evaluateReasoning, evaluateCategory,
+  evaluateQuantities, evaluatePercent, evaluateQuantifier, evaluateEstimates,
+  evaluateConversational, evaluateLayers, evaluateSingleReplyGuard
+} from './eval.mjs';
+import { runProbes } from './probe-lib.mjs';
+
+const clone = value => JSON.parse(JSON.stringify(value));
+const ROUTES = ['engine', 'fact', 'recall', 'comparison', 'category', 'quantity', 'percent', 'quantifier', 'estimate', 'layer', 'other'];
+const INFERENCE_ROUTES = [
+  ['comparison', 'comparisonInference'],
+  ['category', 'categoryInference'],
+  ['quantity', 'quantityInference'],
+  ['percent', 'percentInference'],
+  ['quantifier', 'quantifierInference'],
+  ['estimate', 'estimateInference']
+];
+const msgInfo = new WeakMap();
+let captureBuffer = null;
+
+function finite(n) { return typeof n === 'number' && Number.isFinite(n); }
+function round(n, digits = 4) { return finite(n) ? +n.toFixed(digits) : null; }
+
+function scoreSummary(diag, chosen) {
+  const scored = (diag?.candidates || []).filter(c => finite(c.final)).slice().sort((a, b) => b.final - a.final);
+  if (!scored.length) return { topScore: null, runnerUpScore: null, margin: null, marginRatio: null, candidateCount: 0, chosenFinal: null };
+  const top = scored[0];
+  const runner = scored.find(c => c.text !== top.text) || null;
+  const margin = runner ? top.final - runner.final : null;
+  const marginRatio = margin === null ? null : margin / (Math.abs(top.final) || 1);
+  return {
+    topScore: round(top.final, 6),
+    runnerUpScore: runner ? round(runner.final, 6) : null,
+    margin: round(margin, 6),
+    marginRatio: round(marginRatio, 6),
+    candidateCount: scored.length,
+    chosenFinal: chosen && finite(chosen.final) ? round(chosen.final, 6) : null
+  };
+}
+
+function describeResponse(brain, text, msg) {
+  const diag = brain?.lastDiagnostics || {};
+  if (!msg || typeof msg !== 'object') return { answered: false, input: text };
+  const replyKind = String(msg.replyKind || '');
+  const refused = !!msg.refused || msg.replyKindCanonical === 'conflicts' || msg.replyKindCanonical === 'refused' || /conflict|refus/i.test(replyKind);
+  const abstained = !!msg.abstained || msg.replyKindCanonical === 'does-not-know' || replyKind === 'unsupported-question';
+  const teaching = msg.kind === 'teaching' || msg.kind === 'tool';
+  const base = { input: text, kind: msg.kind || '', replyKind, reply: String(msg.text ?? '') };
+  if (refused || abstained || teaching) return { ...base, answered: false, refused, abstained, teaching };
+  if (msg.kind === 'status' && !msg.tenseOnly && !msg.layerUsed) return { ...base, answered: false, refused: false, abstained: false };
+  if (replyKind === 'layer-tie' || replyKind === 'clarification-question' || replyKind === 'conversation-pickup' || replyKind === 'conversation-correction') {
+    return { ...base, answered: true, route: 'other', otherKind: replyKind, engineNeural: false, neural: null };
+  }
+  const module = INFERENCE_ROUTES.find(([, field]) => msg[field] && msg[field].inferred === true);
+  if (module) return { ...base, answered: true, route: module[0], engineNeural: false, neural: null };
+  if (msg.tenseOnly) {
+    return { ...base, answered: true, route: 'fact', engineNeural: false, neural: diag.neural?.chosenAlignment ?? null };
+  }
+  if (msg.layerUsed) return { ...base, answered: true, route: 'layer', engineNeural: false, neural: diag.neural?.chosenAlignment ?? null };
+  const chosenText = diag.selection?.chosenText || msg.text;
+  const candidates = Array.isArray(diag.candidates) ? diag.candidates : [];
+  const chosen = candidates.find(c => c.text === chosenText) || candidates.find(c => c.text === msg.text) || null;
+  let route = 'other';
+  if (chosen) {
+    const origins = chosen.origins || [];
+    const tier = chosen.directMatch?.tier || diag.selection?.directMatch?.tier || null;
+    if (tier === 'exact' || tier === 'near' || tier === 'reworded' || origins.includes('recall')) route = 'recall';
+    else if (origins.includes('fact') || chosen.factMatch || tier === 'fact') route = 'fact';
+    else route = 'engine';
+  } else if (diag.factMatches?.length) {
+    route = 'fact';
+  }
+  const chosenNeural = chosen && finite(chosen.neural) ? chosen.neural : null;
+  const neuralMode = diag.neural?.mode || null;
+  const engineNeural = route === 'engine' && neuralMode !== 'off' && finite(chosenNeural) && chosenNeural > 0;
+  const scores = route === 'engine' ? scoreSummary(diag, chosen) : null;
+  return {
+    ...base, answered: true, route, engineNeural,
+    neural: chosenNeural,
+    neuralMode,
+    ...(scores || {})
+  };
+}
+
+const originalRespond = Brain.prototype.respond;
+Brain.prototype.respond = function patchedRespond(text, opts = {}) {
+  const msg = originalRespond.call(this, text, opts);
+  const info = describeResponse(this, text, msg);
+  if (msg && typeof msg === 'object') msgInfo.set(msg, info);
+  if (captureBuffer) captureBuffer.push(info);
+  return msg;
+};
+
+function newBucket() {
+  return { calls: 0, answered: 0, nonAnswered: 0, byRoute: Object.fromEntries(ROUTES.map(r => [r, 0])), engineNeural: 0, engineSingleCandidate: 0, scoreRows: [], items: [] };
+}
+
+function addToBucket(bucket, info) {
+  if (!info) return;
+  bucket.calls++;
+  if (!info.answered) {
+    bucket.nonAnswered++;
+    if (info.input !== undefined) bucket.items.push({ input: info.input, answered: false, refused: !!info.refused, abstained: !!info.abstained });
+    return;
+  }
+  bucket.answered++;
+  bucket.byRoute[info.route] = (bucket.byRoute[info.route] || 0) + 1;
+  if (info.route === 'engine') {
+    if (info.engineNeural) bucket.engineNeural++;
+    if (finite(info.margin)) bucket.scoreRows.push(info);
+    else bucket.engineSingleCandidate++;
+  }
+  bucket.items.push({
+    input: info.input, reply: info.reply, replyKind: info.replyKind, answered: true,
+    route: info.route, otherKind: info.otherKind ?? null, neuralAlignment: info.neural, neuralMode: info.neuralMode,
+    engineNeural: !!info.engineNeural, topScore: info.topScore ?? null,
+    runnerUpScore: info.runnerUpScore ?? null, margin: info.margin ?? null,
+    marginRatio: info.marginRatio ?? null, candidateCount: info.candidateCount ?? null,
+    chosenFinal: info.chosenFinal ?? null
+  });
+}
+
+function median(values) {
+  const nums = values.filter(finite).slice().sort((a, b) => a - b);
+  if (!nums.length) return null;
+  const mid = Math.floor(nums.length / 2);
+  return nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+}
+
+function mean(values) {
+  const nums = values.filter(finite);
+  return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+}
+
+function summarizeScores(bucket) {
+  const rows = bucket.scoreRows || [];
+  return {
+    engineAnswers: bucket.byRoute.engine || 0,
+    rankedWithRunnerUp: rows.length,
+    singleCandidate: bucket.engineSingleCandidate || 0,
+    meanTopScore: round(mean(rows.map(r => r.topScore))),
+    medianTopScore: round(median(rows.map(r => r.topScore))),
+    meanMargin: round(mean(rows.map(r => r.margin))),
+    medianMargin: round(median(rows.map(r => r.margin))),
+    meanMarginRatio: round(mean(rows.map(r => r.marginRatio))),
+    medianMarginRatio: round(median(rows.map(r => r.marginRatio))),
+    meanEngineNeuralAlignment: round(mean(bucket.items.filter(i => i.answered && i.route === 'engine').map(i => i.neuralAlignment)))
+  };
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  let outPath = null;
+  let jsonPath = null;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--out') outPath = args[++i];
+    else if (args[i] === '--json') jsonPath = args[++i];
+    else throw new Error('unknown argument: ' + args[i]);
+  }
+
+  const seed = 1337;
+  const brainSeed = 7;
+  const testFraction = 0.3;
+  const splitSeed = 0;
+  const probeSeed = 20261221;
+  const evalStats = {};
+
+  function bucketFor(label) {
+    if (!evalStats[label]) evalStats[label] = newBucket();
+    return evalStats[label];
+  }
+
+  function askSnapshot(snapshot, text) {
+    const b = Brain.fromSave(clone(snapshot));
+    b.chat = [];
+    b.recentOutputs = [];
+    const before = captureBuffer;
+    captureBuffer = null;
+    const msg = b.respond(text, { seed: brainSeed });
+    captureBuffer = before;
+    return { msg, info: msgInfo.get(msg) || describeResponse(b, text, msg) };
+  }
+
+  function runSpecial(label, fn, split = null) {
+    const buffer = [];
+    captureBuffer = buffer;
+    let result;
+    try {
+      result = fn();
+    } finally {
+      captureBuffer = null;
+    }
+    if (split) {
+      split(buffer);
+    } else {
+      const bucket = bucketFor(label);
+      for (const info of buffer) addToBucket(bucket, info);
+    }
+    return result;
+  }
+
+  const corpus = loadCorpus();
+
+  // Core eval: exact taught rows, held-out facts, and the wording split.
+  const { train, test } = splitFacts(corpus.facts, { testFraction, seed: splitSeed });
+  const trainQuestions = train.flatMap(fact => fact.questions.map(q => ({ fact, ...q })));
+  const testQuestions = test.flatMap(fact => fact.questions.map(q => ({ fact, ...q })));
+  const coreBrain = new Brain({ seed });
+  for (const row of trainQuestions) coreBrain.teach({ input: row.text, replyText: row.fact.answer });
+  const coreSnapshot = clone(coreBrain.snapshot());
+  for (const row of trainQuestions) {
+    const { info } = askSnapshot(coreSnapshot, row.text);
+    addToBucket(bucketFor('exact taught'), info);
+  }
+  for (const row of testQuestions) {
+    const { info } = askSnapshot(coreSnapshot, row.text);
+    addToBucket(bucketFor('held-out facts'), info);
+  }
+  const wordingBrain = new Brain({ seed });
+  for (const fact of corpus.facts) {
+    const base = fact.questions.find(q => q.kind === 'base');
+    wordingBrain.teach({ input: base.text, replyText: fact.answer });
+  }
+  const wordingSnapshot = clone(wordingBrain.snapshot());
+  for (const fact of corpus.facts) {
+    for (const q of fact.questions) {
+      const { info } = askSnapshot(wordingSnapshot, q.text);
+      addToBucket(bucketFor(q.kind === 'base' ? 'wording base' : 'wording split'), info);
+    }
+  }
+
+  // Separate eval sections, each run with the same seed settings as eval.mjs.
+  const polarityBuffer = [];
+  {
+    captureBuffer = polarityBuffer;
+    try { evaluatePolarity(corpus, { seed, brainSeed }); } finally { captureBuffer = null; }
+    const negCount = corpus.polarity?.negation?.questions?.length || 0;
+    polarityBuffer.forEach((info, index) => addToBucket(bucketFor(index < negCount ? 'negation' : 'tense'), info));
+  }
+  runSpecial('comparison', () => evaluateReasoning(corpus, { seed, brainSeed }));
+  runSpecial('category', () => evaluateCategory(corpus, { seed, brainSeed }));
+  runSpecial('quantities', () => evaluateQuantities(corpus, { seed, brainSeed }));
+  runSpecial('percent', () => evaluatePercent(corpus, { seed, brainSeed }));
+  runSpecial('quantifier', () => evaluateQuantifier(corpus, { seed, brainSeed }));
+  runSpecial('estimates', () => evaluateEstimates(corpus, { seed, brainSeed }));
+  runSpecial('conversational', () => evaluateConversational(corpus, { seed, brainSeed }));
+  runSpecial('layers', () => evaluateLayers(corpus, { seed, brainSeed }));
+  runSpecial('single reply', () => evaluateSingleReplyGuard({ seed, brainSeed }));
+
+  // Probe harness: each probe reports its final reply through the onResult hook.
+  captureBuffer = null;
+  const probeEvents = [];
+  const probes = runProbes({ seed: probeSeed, onResult: (msg, meta) => probeEvents.push({ msg, ...meta }) });
+  const probeStats = {};
+  for (const path of Object.keys(probes.byPath)) probeStats[path] = newBucket();
+  for (const event of probeEvents) {
+    const bucket = probeStats[event.path] || (probeStats[event.path] = newBucket());
+    // Some probes return a small synthetic message (for example a refusal or a
+    // stored count) that did not come from Brain.respond. Only wrapped replies
+    // are real answers; synthetic probe summaries count as non-answers.
+    const info = event.msg && typeof event.msg === 'object' ? msgInfo.get(event.msg) : null;
+    addToBucket(bucket, info || { answered: false, input: event.input });
+  }
+
+  function overallOf(stats) {
+    const total = newBucket();
+    for (const bucket of Object.values(stats)) {
+      total.calls += bucket.calls;
+      total.answered += bucket.answered;
+      total.nonAnswered += bucket.nonAnswered;
+      total.engineNeural += bucket.engineNeural;
+      total.engineSingleCandidate += bucket.engineSingleCandidate;
+      for (const route of ROUTES) total.byRoute[route] += bucket.byRoute[route] || 0;
+      total.scoreRows.push(...bucket.scoreRows);
+      total.items.push(...bucket.items);
+    }
+    return total;
+  }
+  const evalOverall = overallOf(evalStats);
+  const probeOverall = overallOf(probeStats);
+  const allOverall = newBucket();
+  allOverall.calls = evalOverall.calls + probeOverall.calls;
+  allOverall.answered = evalOverall.answered + probeOverall.answered;
+  allOverall.nonAnswered = evalOverall.nonAnswered + probeOverall.nonAnswered;
+  allOverall.engineNeural = evalOverall.engineNeural + probeOverall.engineNeural;
+  allOverall.engineSingleCandidate = evalOverall.engineSingleCandidate + probeOverall.engineSingleCandidate;
+  allOverall.byRoute = Object.fromEntries(ROUTES.map(r => [r, (evalOverall.byRoute[r] || 0) + (probeOverall.byRoute[r] || 0)]));
+  allOverall.scoreRows = evalOverall.scoreRows.concat(probeOverall.scoreRows);
+  allOverall.items = evalOverall.items.concat(probeOverall.items);
+
+  const evalOrder = ['exact taught', 'held-out facts', 'wording base', 'wording split', 'negation', 'tense', 'comparison', 'category', 'quantities', 'percent', 'quantifier', 'estimates', 'conversational', 'layers', 'single reply'];
+  const pct = (n, total) => total ? (100 * n / total).toFixed(1) + '%' : '0.0%';
+  const routeCell = (bucket, route) => String(bucket.byRoute[route] || 0);
+  const tableHeader = '| ' + ['Section', 'Answered', ...ROUTES.map(r => r[0].toUpperCase() + r.slice(1)), 'Engine neural>0', 'No neural work'].join(' | ') + ' |';
+  const tableDivider = '|' + ['---', '---:'].concat(ROUTES.map(() => '---:'), ['---:', '---:']).join('|') + '|';
+  const tableRow = (name, bucket) => '| ' + [name, bucket.answered, ...ROUTES.map(r => routeCell(bucket, r)), bucket.engineNeural, bucket.answered - bucket.engineNeural].join(' | ') + ' |';
+
+  const lines = [];
+  lines.push('# Where answers come from');
+  lines.push('');
+  lines.push(`Generated by \`scripts/route-report.mjs\` with eval seed ${seed}, brain seed ${brainSeed}, split seed ${splitSeed}, test fraction ${testFraction}, and probe seed ${probeSeed}.`);
+  lines.push('It covers the whole offline eval corpus (all 120 facts and all 360 fact questions across exact-taught, held-out and wording splits, plus every separate eval section) and all 91 probes.');
+  lines.push('Each answered reply is assigned to the part that produced it. Counts are answered responses captured while running the eval sections, not the eval case totals: multi-turn sections (conversational and layers) contain several responses per case, and held-out facts has no answered items because the system abstains on all 108 held-out questions. Abstentions, refusals, conflict messages, teaching acknowledgements and pure status notices are excluded. Conversational pickups, corrections, clarification questions and layer-tie questions are counted as answered responses and appear under other; they are deterministic and use no neural scoring.')
+  lines.push('');
+  lines.push('Routes:');
+  lines.push('- **engine**: the learned/neural candidate engine (candidate construction and scoring, not a direct fact lookup, a direct taught-pair recall, a reasoning module or a stored layer).');
+  lines.push('- **fact**: typed fact lookup or a fact candidate selected directly.');
+  lines.push('- **recall**: plain recall of a taught question/answer pair (exact, near or reworded direct match).');
+  lines.push('- **comparison, category, quantity, percent, quantifier, estimate**: the matching deterministic reasoning module.');
+  lines.push('- **layer**: a stored reply layer.');
+  lines.push('- **other**: no route could be assigned.');
+  lines.push('');
+  lines.push('`Engine neural>0` counts engine answers where the chosen candidate had a positive neural alignment score. `No neural work` is `Answered - Engine neural>0`: those answers came from recall, fact lookup, a reasoning module, a stored layer, or an engine answer with zero neural alignment.');
+  lines.push('');
+  lines.push('## Eval sections');
+  lines.push('');
+  lines.push(tableHeader);
+  lines.push(tableDivider);
+  for (const name of evalOrder) if (evalStats[name]) lines.push(tableRow(name, evalStats[name]));
+  lines.push(tableRow('**All eval**', evalOverall));
+  lines.push('');
+  lines.push('## Probe paths');
+  lines.push('');
+  lines.push(tableHeader);
+  lines.push(tableDivider);
+  for (const [path, bucket] of Object.entries(probeStats)) lines.push(tableRow(path, bucket));
+  lines.push(tableRow('**All probes**', probeOverall));
+  lines.push('');
+  lines.push('## Overall route totals');
+  lines.push('');
+  lines.push('| Route | Eval | Probes | Total | Share of all answered |');
+  lines.push('|---|---:|---:|---:|---:|');
+  for (const route of ROUTES) {
+    const e = evalOverall.byRoute[route] || 0;
+    const p = probeOverall.byRoute[route] || 0;
+    lines.push(`| ${route} | ${e} | ${p} | ${e + p} | ${pct(e + p, evalOverall.answered + probeOverall.answered)} |`);
+  }
+  lines.push(`| **All answered** | **${evalOverall.answered}** | **${probeOverall.answered}** | **${evalOverall.answered + probeOverall.answered}** | **100.0%** |`);
+  lines.push('');
+  lines.push('## Engine ranked-candidate scores');
+  lines.push('');
+  lines.push('Only engine-route answers are listed. Ranked means at least two distinct candidates existed, so a runner-up margin exists. A single-candidate answer has no runner-up.');
+  lines.push('');
+  lines.push('| Section | Engine answers | Ranked (2+ candidates) | Single candidate | Mean top score | Median top score | Mean margin | Median margin | Mean margin ratio | Mean chosen neural alignment |');
+  lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+  const scoreRow = (name, bucket) => {
+    const s = summarizeScores(bucket);
+    return '| ' + [name, s.engineAnswers, s.rankedWithRunnerUp, s.singleCandidate, s.meanTopScore ?? 'n/a', s.medianTopScore ?? 'n/a', s.meanMargin ?? 'n/a', s.medianMargin ?? 'n/a', s.meanMarginRatio ?? 'n/a', s.meanEngineNeuralAlignment ?? 'n/a'].join(' | ') + ' |';
+  };
+  for (const name of evalOrder) if (evalStats[name]) lines.push(scoreRow(name, evalStats[name]));
+  lines.push(scoreRow('**All eval**', evalOverall));
+  for (const [path, bucket] of Object.entries(probeStats)) lines.push(scoreRow('probe: ' + path, bucket));
+  lines.push(scoreRow('**All probes**', probeOverall));
+  lines.push('');
+
+  const total = allOverall.answered;
+  const routeTotals = ROUTES.map(route => ({ route, count: allOverall.byRoute[route] || 0 })).filter(x => x.count > 0).sort((a, b) => b.count - a.count);
+  const topRoute = routeTotals[0] || { route: 'none', count: 0 };
+  const engineCount = allOverall.byRoute.engine || 0;
+  const engineNeural = allOverall.engineNeural || 0;
+  const noNeural = total - engineNeural;
+  const engineScore = summarizeScores(allOverall);
+  lines.push('## Plain reading');
+  lines.push('');
+  const otherKinds = {};
+  for (const bucket of [...Object.values(evalStats), ...Object.values(probeStats)]) {
+    for (const item of bucket.items) {
+      if (item.answered && item.route === 'other') otherKinds[item.otherKind || 'unclassified'] = (otherKinds[item.otherKind || 'unclassified'] || 0) + 1;
+    }
+  }
+  const otherBreakdown = Object.entries(otherKinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ');
+  if (otherBreakdown) lines.push(`The other route is made of: ${otherBreakdown}.`);
+  lines.push('');
+  lines.push(`Across ${total} answered items (${evalOverall.answered} in the eval corpus and ${probeOverall.answered} in the probe harness), the largest route is **${topRoute.route}** with ${topRoute.count} answers (${pct(topRoute.count, total)}).`);
+  lines.push(`The learned/neural candidate engine route produced ${engineCount} answers (${pct(engineCount, total)} of all answered items; ${pct(engineCount, evalOverall.answered)} of eval answers, ${pct(probeOverall.byRoute.engine || 0, probeOverall.answered)} of probe answers).`);
+  lines.push(`Of those, ${engineNeural} answers had a positive chosen neural alignment score (${pct(engineNeural, total)} of all answered items). In total, ${noNeural} answers (${pct(noNeural, total)}) were answered without a positive neural contribution.`);
+  if (engineScore.rankedWithRunnerUp > 0) {
+    lines.push(`On engine answers with a ranked runner-up (${engineScore.rankedWithRunnerUp} items), the median top score was ${engineScore.medianTopScore} and the median margin over the runner-up was ${engineScore.medianMargin} (median ratio ${engineScore.medianMarginRatio}).`);
+  }
+  lines.push('');
+  if ((engineNeural / Math.max(1, total)) < 0.25 || topRoute.route !== 'engine') {
+    lines.push('In plain words: the neural part contributes very little. Most answers come from direct fact lookups, plain recall, or deterministic rule modules, and a large share never go through the neural candidate engine at all. The neural scorer acts on a small set of learned candidates; it is not the source of most replies.');
+  } else {
+    lines.push('In plain words: the neural candidate engine is a major route in this run, but it still competes over a small set of learned candidates and learned structures, not general open-ended language.');
+  }
+  lines.push('');
+  lines.push('For a network that competes with GPT or Claude on a phone, this measurement is a caution, not a victory. The system is compact and mostly deterministic: it stores taught pairs and facts, then applies narrow parsers and rule modules. Those rules make it reliable on the watched cases, but they do not show broad language understanding, open-domain reasoning, or the flexible generation that large assistants provide. The honest next step is to measure generalization to unseen wording and unseen tasks before claiming that the neural part can carry a phone assistant.');
+  lines.push('');
+
+  const markdown = lines.join('\n');
+  console.log(markdown);
+
+  if (outPath) writeFileSync(outPath, markdown);
+  if (jsonPath) {
+    const serial = bucket => ({ calls: bucket.calls, answered: bucket.answered, nonAnswered: bucket.nonAnswered, byRoute: bucket.byRoute, engineNeural: bucket.engineNeural, scores: summarizeScores(bucket), items: bucket.items });
+    writeFileSync(jsonPath, JSON.stringify({
+      generatedAt: new Date().toISOString(), seed, brainSeed, splitSeed, testFraction, probeSeed,
+      definitions: { routes: ROUTES, evalOverall: serial(evalOverall), probeOverall: serial(probeOverall), allOverall: serial(allOverall) },
+      eval: Object.fromEntries(Object.entries(evalStats).map(([k, v]) => [k, serial(v)])),
+      probes: Object.fromEntries(Object.entries(probeStats).map(([k, v]) => [k, serial(v)]))
+    }, null, 2));
+  }
+}
+
+main().catch(err => { console.error(err); process.exitCode = 1; });

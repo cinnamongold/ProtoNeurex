@@ -254,7 +254,7 @@ function moduleFor(msg, path) {
 
 // --- probe builders ---------------------------------------------------------
 
-export function runProbes({ seed = 20261221, verbose = false } = {}) {
+export function runProbes({ seed = 20261221, verbose = false, onResult = null } = {}) {
   const w = makeWorld(seed);
   const probes = [];
   const add = (path, id, input, run, extra = {}) => {
@@ -817,6 +817,7 @@ export function runProbes({ seed = 20261221, verbose = false } = {}) {
       out = { input: probe.input, msg: null, verdict: result(false, { severity: 'unclear-wording', why: 'probe threw: ' + error.message }), expected: null };
     }
     const msg = out.msg || null;
+    if (typeof onResult === 'function') onResult(msg, { id: probe.id, path: probe.path, input: out.input || probe.input });
     const verdict = out.verdict || result(false, { severity: 'unclear-wording', why: 'no verdict' });
     const row = {
       id: probe.id, path: probe.path, tags: probe.tags, cause: probe.cause,
@@ -884,19 +885,20 @@ export function renderWeaknessReport(result, { seed = 20261221 } = {}) {
   lines.push('- **facts:location-is-in-not-location** (missed-answer, 1 probe before the fix: `fact-location-is-in`). "The book is in the drawer" now becomes a location fact, so "where is the book?" answers. Color and material statements with "is" keep their own relations. The probe stays and passes.');
   lines.push('- **long-input:filler-hides-question** (missed-answer, 1 probe before the fix: `long-filler-before-question`). A question opener inside a long friendly message is found and answered, and the filler does not become a fact. The probe stays and passes.');
   lines.push('- **quantities:total-answer** (missed-answer, 1 probe before the fix: `quantity-total-count`). "How many apples are in X and Y?" now reaches the existing count-total reasoning instead of the single-subject value path. The probe stays and passes.');
+  lines.push('- **quantifiers:all-property-chain** (missed-answer, 1 probe before the fix: `quantifier-all-property`). An all rule now chains through a plain class property, and category member links join the class path. Some and most still never become all, conflicting class properties are refused, and a member exception stays in charge. The probe stays and passes.');
   lines.push('');
   lines.push('## Top remaining weakness');
   lines.push('');
   if (result.ranked.length) {
     const top = result.ranked[0];
-    const whyLeft = {
-      'quantifiers:all-property-chain': 'An all rule chains through other all rules, but a plain category property ("miri can fly") is stored separately from quantifier rules. Joining those rule stores needs a bigger change, so it is deliberately left.'
-    };
-    lines.push(`**${top.cause}** (${top.kind}, ${top.count} probe${top.count === 1 ? '' : 's'}: ${top.probes.join(', ')}). ${whyLeft[top.cause] || 'This cause is deliberately left for a later piece.'}`);
+    lines.push(`**${top.cause}** (${top.kind}, ${top.count} probe${top.count === 1 ? '' : 's'}: ${top.probes.join(', ')}). This cause is deliberately left for a later piece.`);
     lines.push('');
     const origins = Object.entries(result.originCounts).sort((a, b) => b[1] - a[1]);
     const topOrigins = origins.slice(0, 3).map(([mod, count]) => `${mod} ${count}`).join(', ');
     lines.push(`No broader structural weakness (for example the neural part doing little real work) is claimed here beyond what the probes measured. Reply-route counts: ${topOrigins}.`);
+    lines.push('');
+  } else {
+    lines.push('No probe failure remains in this harness. That means all watched cases pass; it does not prove the system handles every question. See `docs/ROUTES.md` for where answers come from.');
     lines.push('');
   }
   lines.push('## Ranked failures');
@@ -911,9 +913,12 @@ export function renderWeaknessReport(result, { seed = 20261221 } = {}) {
     'facts:action-question-missing': 'Fixed in phase 31; probe keeps watching',
     'facts:yes-no-color-question': 'Fixed in phase 31; probe keeps watching',
     'long-input:filler-hides-question': 'Fixed in phase 31; probe keeps watching',
-    'quantifiers:all-property-chain': 'Needs a bigger change: join quantifier rules with plain category properties',
+    'quantifiers:all-property-chain': 'Fixed in phase 32; probe keeps watching',
     'quantities:total-answer': 'Fixed in phase 31; probe keeps watching'
   };
+  if (!result.ranked.length) {
+    lines.push('| — | — | No probe failure remains in this harness | 0 | — | — |');
+  }
   for (const r of result.ranked) {
     lines.push(`| ${r.rank} | ${r.kind} | \`${r.cause}\` | ${r.count} | ${r.kind} | ${fixable[r.cause] || 'Needs review: see probe rows'} |`);
   }

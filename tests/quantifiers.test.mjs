@@ -313,6 +313,98 @@ test('quantifier facts and rules survive save, reload and backup import', () => 
   assert.throws(() => Brain.fromSave(bad), /invalid/i);
 });
 
+test('all rules chain through a plain class property for a named member and a class', () => {
+  const b = new Brain({ seed: 1 });
+  teach(b, 'all robins are birds');
+  teach(b, 'birds can fly');
+  teach(b, 'miri is a robin');
+  const member = ask(b, 'can miri fly?');
+  assert.equal(member.replyKind, 'quantifier-inference');
+  assert.equal(member.quantifierInference.strength, 'all');
+  assert.equal(member.quantifierInference.certainty, true);
+  assert.equal(member.text, 'miri is a robin\nall robins are birds\nbirds can fly');
+  assert.deepEqual(member.quantifierInference.chain, ['miri is a robin', 'all robins are birds', 'birds can fly']);
+
+  const direct = new Brain({ seed: 1 });
+  teach(direct, 'all zafos are miris');
+  teach(direct, 'miris can fly');
+  const cls = ask(direct, 'can a zafo fly?');
+  assert.equal(cls.quantifierInference.strength, 'all');
+  assert.equal(cls.quantifierInference.certainty, true);
+  assert.match(cls.text, /all zafos are miris/);
+  assert.match(cls.text, /miris can fly/);
+});
+
+test('all rules chain two levels deep through plain class properties and all rules', () => {
+  const b = new Brain({ seed: 1 });
+  teach(b, 'all robins are birds');
+  teach(b, 'all birds are animals');
+  teach(b, 'animals can fly');
+  const plain = ask(b, 'can a robin fly?');
+  assert.equal(plain.replyKind, 'quantifier-inference');
+  assert.equal(plain.quantifierInference.strength, 'all');
+  assert.equal(plain.quantifierInference.certainty, true);
+  assert.ok(plain.text.includes('all robins are birds'));
+  assert.ok(plain.text.includes('all birds are animals'));
+  assert.ok(plain.text.includes('animals can fly'));
+
+  const rules = new Brain({ seed: 1 });
+  teach(rules, 'all robins are birds');
+  teach(rules, 'all birds can fly');
+  teach(rules, 'miri is a robin');
+  const both = ask(rules, 'can miri fly?');
+  assert.equal(both.replyKind, 'quantifier-inference');
+  assert.equal(both.text, 'miri is a robin\nall robins are birds\nall birds can fly');
+});
+
+test('some and most class properties never become an all rule chain', () => {
+  for (const weak of ['some', 'most']) {
+    const b = new Brain({ seed: 1 });
+    teach(b, 'all robins are birds');
+    teach(b, weak + ' birds can fly');
+    teach(b, 'miri is a robin');
+    const msg = ask(b, 'can miri fly?');
+    assert.equal(msg.abstained, true, weak + ' chain abstains');
+    assert.equal(msg.quantifierInference?.strength, undefined, weak + ' never claims a certain strength');
+    assert.equal(b.listFacts().some(f => f.relation === 'quantifier' && f.quantifier === 'all' && f.subject === 'birds'), false);
+  }
+});
+
+test('conflicting class properties are refused with the normal conflict path and member exceptions stay', () => {
+  const a = new Brain({ seed: 1 });
+  teach(a, 'all robins are birds');
+  teach(a, 'all birds can fly');
+  teach(a, 'miri is a robin');
+  const before = clone(a.listFacts());
+  const refused = teach(a, 'birds cannot fly');
+  assert.equal(refused.ok, false);
+  assert.equal(refused.reason, 'quantifier-conflict');
+  assert.match(refused.message, /all birds can fly/i);
+  assert.match(refused.message, /birds cannot fly/i);
+  assert.deepEqual(a.listFacts(), before, 'refused conflict leaves stored facts unchanged');
+  assert.equal(ask(a, 'can miri fly?').quantifierInference.strength, 'all', 'the kept rule still answers');
+
+  const b = new Brain({ seed: 1 });
+  teach(b, 'birds cannot fly');
+  const reverseBefore = clone(b.listFacts());
+  const reverse = teach(b, 'all birds can fly');
+  assert.equal(reverse.ok, false);
+  assert.equal(reverse.reason, 'quantifier-conflict');
+  assert.deepEqual(b.listFacts(), reverseBefore);
+  teach(b, 'all robins are birds');
+  teach(b, 'miri is a robin');
+  assert.equal(ask(b, 'can miri fly?').abstained, true, 'no positive answer from the refused rule');
+
+  const member = new Brain({ seed: 1 });
+  teach(member, 'all robins are birds');
+  teach(member, 'all birds can fly');
+  teach(member, 'miri is a robin');
+  teach(member, 'the robin cannot fly');
+  const own = ask(member, 'can the robin fly?');
+  assert.equal(own.text, 'The robin cannot fly.', 'an explicit member exception is not silently overridden');
+  assert.equal(own.replyKind, 'category-inference');
+});
+
 test('parsers keep statement and question forms apart', () => {
   assert.equal(parseQuantifierStatement('all dogs are animals').quantifier, 'all');
   assert.equal(parseQuantifierStatement('most birds can fly').quantifierForm, 'can');

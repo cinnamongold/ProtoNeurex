@@ -1,6 +1,6 @@
 # Weakness hunt
 
-Probe run: **91 probes**, **90 passed**, **1 failed** (seed 20261221).
+Probe run: **91 probes**, **91 passed**, **0 failed** (seed 20261221).
 Each probe teaches generated facts to a fresh or reloaded brain, computes what a careful person should expect from those facts, and checks meaning (values, units, markers, certainty, refusals and abstentions), never a fixed sentence.
 
 ## Fixed while probing
@@ -13,18 +13,17 @@ Each probe teaches generated facts to a fresh or reloaded brain, computes what a
 - **facts:location-is-in-not-location** (missed-answer, 1 probe before the fix: `fact-location-is-in`). "The book is in the drawer" now becomes a location fact, so "where is the book?" answers. Color and material statements with "is" keep their own relations. The probe stays and passes.
 - **long-input:filler-hides-question** (missed-answer, 1 probe before the fix: `long-filler-before-question`). A question opener inside a long friendly message is found and answered, and the filler does not become a fact. The probe stays and passes.
 - **quantities:total-answer** (missed-answer, 1 probe before the fix: `quantity-total-count`). "How many apples are in X and Y?" now reaches the existing count-total reasoning instead of the single-subject value path. The probe stays and passes.
+- **quantifiers:all-property-chain** (missed-answer, 1 probe before the fix: `quantifier-all-property`). An all rule now chains through a plain class property, and category member links join the class path. Some and most still never become all, conflicting class properties are refused, and a member exception stays in charge. The probe stays and passes.
 
 ## Top remaining weakness
 
-**quantifiers:all-property-chain** (missed-answer, 1 probe: quantifier-all-property). An all rule chains through other all rules, but a plain category property ("miri can fly") is stored separately from quantifier rules. Joining those rule stores needs a bigger change, so it is deliberately left.
-
-No broader structural weakness (for example the neural part doing little real work) is claimed here beyond what the probes measured. Reply-route counts: facts.js 23, quantities.js 10, estimates.js 9.
+No probe failure remains in this harness. That means all watched cases pass; it does not prove the system handles every question. See `docs/ROUTES.md` for where answers come from.
 
 ## Ranked failures
 
 | Rank | Kind | Cause | Probes broken | Severity | Fixable now? |
 |---:|---|---|---:|---|---|
-| 1 | missed-answer | `quantifiers:all-property-chain` | 1 | missed-answer | Needs a bigger change: join quantifier rules with plain category properties |
+| — | — | No probe failure remains in this harness | 0 | — | — |
 
 Name each cause once even when it breaks several probes. A higher severity always outranks a larger count of milder failures.
 
@@ -43,7 +42,7 @@ Name each cause once even when it breaks several probes. A higher severity alway
 | category | 4 | 0 |
 | quantities | 10 | 0 |
 | percent | 7 | 0 |
-| quantifiers | 7 | 1 |
+| quantifiers | 7 | 0 |
 | estimates | 10 | 0 |
 | layers | 3 | 0 |
 | conversational | 3 | 0 |
@@ -55,11 +54,7 @@ Name each cause once even when it breaks several probes. A higher severity alway
 
 ## Failure details
 
-- **quantifier-all-property** (`quantifiers`, missed-answer, brain.js / language.js, reply kind `unsupported-question`)
-  - Input: `can a drali fly?`
-  - Brain said: `The system doesn't know how to respond. Double-tap to teach it`
-  - Expected: a chain or answer that an drali can fly
-  - Why: abstained although the rule supports the answer
+No probe failed.
 
 ## Where replies came from
 
@@ -69,12 +64,12 @@ Counts of probe replies by responsible module or route:
 - quantities.js: 10 (11%)
 - estimates.js: 9 (10%)
 - brain.js: 8 (9%)
-- brain.js / language.js: 8 (9%)
+- brain.js / language.js: 7 (8%)
 - generator.js / language.js: 6 (7%)
 - comparisons.js: 6 (7%)
 - percent.js: 6 (7%)
 - categories.js: 5 (5%)
 - layers.js: 5 (5%)
-- quantifiers.js: 4 (4%)
+- quantifiers.js: 5 (5%)
 - conversational.js: 1 (1%)
 

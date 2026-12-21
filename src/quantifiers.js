@@ -236,6 +236,94 @@ function allReach(facts, fromKey, toKey) {
   return !!isaPath(facts, fromKey, toKey);
 }
 
+// --- plain category properties joined with rules ---------------------------
+// A plain class property is the same kind of universal statement as an
+// explicit all rule for a subclass. Some and most rules never become all;
+// a negative class property never becomes a positive rule.
+
+function plainPropertyFacts(facts) {
+  return (facts || []).filter(f => f && f.relation === 'category-property' && (f.property || f.object));
+}
+
+function plainPropertyKey(fact) {
+  const prop = lower(fact.property || fact.object);
+  const form = fact.form || 'can';
+  if (form === 'can') return verbBase(prop) || singularizeWord(prop);
+  return quantKey(prop);
+}
+
+function plainPropertySubjectKey(fact) {
+  return fact.subjectKey || quantKey(fact.subject);
+}
+
+function plainPropertyPolarity(fact) {
+  return fact.polarity === 'negative' ? 'negative' : 'positive';
+}
+
+function plainRuleFact(fact, question) {
+  const object = fact.property || fact.object;
+  let wording = fact.wording;
+  if (!wording) {
+    const verbText = question.form === 'have' ? ' have ' : question.form === 'verb' ? ' ' + (question.verb || '') + ' ' : ' can ';
+    wording = fact.subject + verbText + object;
+  }
+  return {
+    ...fact,
+    quantifier: 'all', quantifierWord: 'all',
+    quantifierForm: question.form,
+    quantifierVerb: question.form === 'verb' ? (question.verb || null) : null,
+    quantifierPredicateKey: question.predicateKey,
+    quantifierObject: object,
+    wording: lowerFirst(wording)
+  };
+}
+
+function plainMatchesQuestion(fact, question) {
+  const form = fact.form || 'can';
+  if (form !== question.form) return false;
+  if (form === 'can' || form === 'have') return plainPropertyKey(fact) === question.predicateKey;
+  return false;
+}
+
+function propertyRuleShape(fact) {
+  if (!fact) return null;
+  if (fact.relation === 'quantifier') {
+    if (!['can', 'have', 'verb'].includes(fact.quantifierForm)) return null;
+    if (fact.quantifier === 'not-all') return null;
+    const verb = fact.quantifierForm === 'verb' ? (fact.quantifierVerb || '') : '';
+    return {
+      subjectKey: fact.subjectKey || quantKey(fact.subject),
+      form: fact.quantifierForm, verb,
+      predicateKey: fact.quantifierPredicateKey || predicateKeyFor(fact),
+      polarity: fact.quantifier === 'no' ? 'negative' : 'positive'
+    };
+  }
+  if (fact.relation === 'category-property') {
+    const form = fact.form || 'can';
+    return {
+      subjectKey: plainPropertySubjectKey(fact),
+      form, verb: '',
+      predicateKey: plainPropertyKey(fact),
+      polarity: plainPropertyPolarity(fact)
+    };
+  }
+  return null;
+}
+
+export function propertyRuleConflict(facts, candidate) {
+  const candShape = propertyRuleShape(candidate);
+  if (!candShape || !candShape.subjectKey || !candShape.predicateKey) return null;
+  for (const raw of (facts || [])) {
+    if (!raw || raw.recordId === candidate.recordId) continue;
+    if (raw.relation === candidate.relation) continue;
+    const other = propertyRuleShape(raw);
+    if (!other || other.subjectKey !== candShape.subjectKey) continue;
+    if (other.form !== candShape.form || other.verb !== candShape.verb || other.predicateKey !== candShape.predicateKey) continue;
+    if (other.polarity !== candShape.polarity) return { existing: raw };
+  }
+  return null;
+}
+
 // --- conflicts and cycles --------------------------------------------------
 
 function predicateCompatible(a, b) {
@@ -510,8 +598,15 @@ function conclusionFor(question, strengthWord, path, finalFact) {
 }
 
 function propertyInherited(facts, question) {
-  const edges = allIsAEdges(facts);
+  // Chain through both all class links and plain member/category links.
+  const edges = allIsAEdges(facts).concat(categoryIsAEdges(facts));
   if (!edges.length) return null;
+  const plainProps = plainPropertyFacts(facts);
+  const ownPlain = plainProps.filter(f =>
+    plainPropertySubjectKey(f) === question.subjectKey && plainMatchesQuestion(f, question));
+  // A property taught directly on the question subject stays with the category
+  // path, which already handles member overrides and polarity.
+  if (ownPlain.length) return null;
   const adj = new Map();
   for (const e of edges) {
     if (!adj.has(e.fromKey)) adj.set(e.fromKey, []);
@@ -521,15 +616,37 @@ function propertyInherited(facts, question) {
   const seen = new Set([question.subjectKey]);
   while (queue.length) {
     const cur = queue.shift();
-    if (cur.path.length > 0) {
+    if (cur.path.length > 0 && cur.path.some(e => e.kind === 'quantifier')) {
       const matches = directMatches(facts, cur.key, question.form, question.predicateKey, question.verb);
+      const onClass = plainProps.filter(f => plainPropertySubjectKey(f) === cur.key && plainMatchesQuestion(f, question));
+      const posPlain = onClass.filter(f => plainPropertyPolarity(f) === 'positive');
+      const negPlain = onClass.filter(f => plainPropertyPolarity(f) === 'negative');
       if (matches.length) {
         const f = bestFact(matches);
         if (f.quantifier === 'all' || f.quantifier === 'no') {
+          const opposingPlain = f.quantifier === 'no' ? posPlain : negPlain;
+          const conflictingRules = matches.some(m => (m.quantifier === 'all' || m.quantifier === 'no') && m.quantifier !== f.quantifier);
+          if (opposingPlain.length || conflictingRules) return { conflict: true, path: { edges: cur.path } };
           return { fact: f, path: { edges: cur.path } };
         }
         // Weak rules on a superclass do not cover a subclass.
         return { weakAncestor: f, path: { edges: cur.path } };
+      }
+      if (posPlain.length && negPlain.length) return { conflict: true, path: { edges: cur.path } };
+      if (posPlain.length) {
+        // Generic class properties (plural or article class) carry to members;
+        // a definite singular property stays with the category member path.
+        const rules = posPlain.filter(f => (f.subjectStyle || '') !== 'definite');
+        if (rules.length) {
+          const plain = rules[rules.length - 1];
+          return { fact: plainRuleFact(plain, question), path: { edges: cur.path }, plain: true };
+        }
+        return { weakAncestor: posPlain[posPlain.length - 1], path: { edges: cur.path } };
+      }
+      if (negPlain.length) {
+        // A negative class property blocks inheritance of a positive property
+        // above it; it is never turned into a positive answer.
+        return { weakAncestor: negPlain[negPlain.length - 1], path: { edges: cur.path } };
       }
     }
     if (cur.path.length >= 12) continue;
@@ -581,6 +698,10 @@ export function answerQuantifierQuestion(facts, question) {
     const direct = directMatches(allFacts, q.subjectKey, q.form, q.predicateKey, q.verb);
     if (direct.length) {
       const fact = bestFact(direct);
+      const conflicting = direct.some(m => (m.quantifier === 'all' || m.quantifier === 'no') && m.quantifier !== fact.quantifier);
+      if (conflicting && (fact.quantifier === 'all' || fact.quantifier === 'no')) {
+        return { status: 'abstain', reason: 'property-conflict', chain: direct.map(f => f.wording) };
+      }
       const out = answerFromRule(fact, { probability: q.probably });
       if (out.status === 'answer' || out.status === 'abstain') {
         out.recordIds = [...new Set([fact.recordId, ...(out.recordIds || [])].filter(Boolean))];
@@ -588,6 +709,9 @@ export function answerQuantifierQuestion(facts, question) {
       return out;
     }
     const inherited = propertyInherited(allFacts, q);
+    if (inherited && inherited.conflict) {
+      return { status: 'abstain', reason: 'property-conflict', chain: (inherited.path?.edges || []).map(e => e.text) };
+    }
     if (!inherited || inherited.weakAncestor) return { status: 'no-quantifier' };
     const { fact, path } = inherited;
     if (q.probably && (fact.quantifier === 'most' || fact.quantifier === 'some')) {

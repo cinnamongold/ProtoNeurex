@@ -10,7 +10,7 @@ import { LanguageModel } from './language.js';
 import { NeuralNetwork } from './neural.js';
 import { buildCandidates, GENERATOR_DEFAULTS, signature } from './generator.js';
 import { guidanceText } from './guidance.js';
-import { parseQuantifierStatement, parseQuantifierQuestion, answerQuantifierQuestion, quantifierLoop, quantifierConflict, quantifierLoopMessage, quantifierConflictMessage, quantifierRuleCount } from './quantifiers.js';
+import { parseQuantifierStatement, parseQuantifierQuestion, answerQuantifierQuestion, quantifierLoop, quantifierConflict, quantifierLoopMessage, quantifierConflictMessage, quantifierRuleCount, propertyRuleConflict } from './quantifiers.js';
 import { parseEstimateStatement, parseEstimateQuestion, answerEstimateQuestion, estimateConflict, estimateConflictMessage, estimateFactCount } from './estimates.js';
 import { parseGuidance } from './guidance.js';
 import {
@@ -2506,6 +2506,14 @@ export class Brain {
             quantifier: { incoming: { ...candidate }, existing: { ...conflict.existing.fact } }
           };
         }
+        const plainConflict = propertyRuleConflict(this.factEntries, candidate);
+        if (plainConflict) {
+          return {
+            ok: false, reason: 'quantifier-conflict',
+            message: quantifierConflictMessage(candidate, plainConflict),
+            quantifier: { incoming: { ...candidate }, existing: { ...plainConflict.existing } }
+          };
+        }
       }
     }
     if (categoryInference) {
@@ -2527,6 +2535,16 @@ export class Brain {
             ok: false, reason: 'category-conflict',
             message: categoryConflictMessage(candidate, conflict),
             category: { incoming: { ...candidate }, existing: { ...conflict.existing.fact } }
+          };
+        }
+      }
+      if (candidate && candidate.relation === 'category-property' && quantifierReasoning) {
+        const ruleConflict = propertyRuleConflict(this.factEntries, candidate);
+        if (ruleConflict) {
+          return {
+            ok: false, reason: 'quantifier-conflict',
+            message: quantifierConflictMessage(candidate, ruleConflict),
+            quantifier: { incoming: { ...candidate }, existing: { ...ruleConflict.existing } }
           };
         }
       }

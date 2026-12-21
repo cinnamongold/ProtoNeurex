@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'quantifier-property-chain-2026-12-21',
+    date: '2026-12-21',
+    title: 'All rules chain through plain properties',
+    lines: [
+      'An all rule now chains through a plain class property, while some and most still do not become all.',
+      'Conflicting class properties are refused or left undecided instead of picking one.'
+    ]
+  },
+  {
     id: 'question-coverage-2026-12-21',
     date: '2026-12-21',
     title: 'More question forms reach known facts',
