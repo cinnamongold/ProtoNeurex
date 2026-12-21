@@ -7,6 +7,7 @@ import { createSyncClient } from './sync.js';
 import { createFeaturePanel } from './feature-panel.js';
 import { FEATURE_PANEL_ITEMS } from './feature-catalog.js';
 import { historyEntryText } from './history.js';
+import { KNOWLEDGE_BOUNDS } from './knowledge.js';
 import { CHANGELOG, formatChangelogDate, isChangelogUnread, readSeenChangelogId, markChangelogSeen } from './changelog.js';
 import { iconMarkup } from './icons.js';
 
@@ -32,6 +33,10 @@ let debugSeed = null;
 let syncClient = null;
 let featuresPanel = null;
 let historyConfirmId = null;
+let knowledgeTimer = null;
+let knowledgeSelectedId = null;
+let knowledgeKind = 'all';
+let knowledgeWarningsOnly = false;
 const featureNames = new Map(FEATURE_PANEL_ITEMS.map(item => [item.key, item.name]));
 
 // ---------- Guidance editor (live gray highlight, DOM never rebuilt) --------
@@ -691,6 +696,367 @@ $('historyOpenFromMenu').addEventListener('click', openHistory);
 $('historyDialog').addEventListener('close', () => { historyConfirmId = null; });
 $('historyDialog').addEventListener('click', ev => {
   const dialog = $('historyDialog');
+  if (ev.target !== dialog || !dialog.open) return;
+  const rect = dialog.getBoundingClientRect();
+  if (ev.clientX < rect.left || ev.clientX > rect.right || ev.clientY < rect.top || ev.clientY > rect.bottom) dialog.close();
+});
+
+// ---------- Knowledge panel -----------------------------------------------------
+function knowledgeKindIcon(kind) {
+  switch (kind) {
+    case 'taught': return 'pencil';
+    case 'fixed': return 'layers';
+    case 'fact': return 'list';
+    case 'chain': return 'map';
+    case 'conversation': return 'memory';
+    case 'word': return 'book';
+    default: return 'book';
+  }
+}
+
+function knowledgeTimeMeta(item) {
+  const parts = [];
+  if (item.turn != null) parts.push('Turn ' + item.turn);
+  if (item.at) {
+    const time = historyTimeText(item.at);
+    parts.push(time || item.at.slice(0, 10));
+  }
+  return parts.join(' · ');
+}
+
+function makeKnowledgeButton(className, icon, label, title, ariaLabel) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.innerHTML = iconMarkup(icon) + '<span>' + label + '</span>';
+  button.title = title;
+  button.setAttribute('aria-label', ariaLabel);
+  return button;
+}
+
+function renderKnowledgeFilters() {
+  for (const button of document.querySelectorAll('.knowledge-filter[data-kind]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.kind === knowledgeKind));
+  }
+  const warn = $('knowledgeWarnFilter');
+  if (warn) warn.setAttribute('aria-pressed', String(knowledgeWarningsOnly));
+}
+
+function knowledgePinButton(item, pinned) {
+  const button = makeKnowledgeButton(
+    'knowledge-pin', pinned ? 'unpin' : 'pin', pinned ? 'Unpin' : 'Pin',
+    pinned ? 'Unpin this item' : 'Pin this item',
+    pinned ? 'Unpin ' + item.title : 'Pin ' + item.title
+  );
+  button.dataset.knowledgePin = item.id;
+  button.dataset.pinned = String(pinned);
+  button.addEventListener('click', () => doKnowledgePin(item.id));
+  return button;
+}
+
+function renderKnowledgeRow(item, pinnedSet) {
+  const pinned = pinnedSet.has(item.id);
+  const row = document.createElement('article');
+  row.className = 'knowledge-row';
+  row.dataset.itemId = item.id;
+  row.dataset.kind = item.kind;
+  row.dataset.pinned = String(pinned);
+  row.dataset.warning = String(!!item.warning);
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'knowledge-open';
+  open.title = 'Open this learned item';
+  open.setAttribute('aria-label', 'Open ' + item.title);
+  const icon = document.createElement('span');
+  icon.className = 'knowledge-row-icon';
+  icon.innerHTML = iconMarkup(knowledgeKindIcon(item.kind));
+  const main = document.createElement('span');
+  main.className = 'knowledge-row-main';
+  const head = document.createElement('span');
+  head.className = 'knowledge-row-head';
+  const type = document.createElement('span');
+  type.className = 'knowledge-type';
+  type.textContent = item.typeLabel;
+  head.append(type);
+  if (pinned) {
+    const badge = document.createElement('span');
+    badge.className = 'knowledge-badge';
+    badge.textContent = 'Pinned';
+    head.append(badge);
+  }
+  if (item.warning) {
+    const badge = document.createElement('span');
+    badge.className = 'knowledge-badge knowledge-badge-warn';
+    badge.textContent = item.warningReasons[0] || 'Warning';
+    head.append(badge);
+  }
+  const title = document.createElement('span');
+  title.className = 'knowledge-row-title';
+  title.textContent = item.title;
+  const preview = document.createElement('span');
+  preview.className = 'knowledge-row-preview';
+  preview.textContent = item.preview;
+  const meta = document.createElement('span');
+  meta.className = 'knowledge-row-meta';
+  meta.textContent = [item.typeLabel, knowledgeTimeMeta(item)].filter(Boolean).join(' · ');
+  main.append(head, title, preview, meta);
+  open.append(icon, main);
+  open.addEventListener('click', () => openKnowledgeItem(item.id));
+  const actions = document.createElement('div');
+  actions.className = 'knowledge-row-actions';
+  actions.append(knowledgePinButton(item, pinned));
+  row.append(open, actions);
+  return row;
+}
+
+function renderKnowledgeResults(res, query) {
+  const host = $('knowledgeResults');
+  host.replaceChildren();
+  knowledgeSelectedId = null;
+  const summary = $('knowledgeSummary');
+  const pinnedSet = new Set(brain.knowledgePins());
+  summary.textContent = res.total + ' ' + (res.total === 1 ? 'result' : 'results') + ' · ' +
+    pinnedSet.size + ' of ' + res.bounds.maxPins + ' pinned' +
+    (res.shown < res.total ? ' · showing first ' + res.shown : '');
+  if (!res.items.length) {
+    host.textContent = 'No learned items match "' + query + '". Try a shorter word or another filter.';
+    return;
+  }
+  for (const item of res.items) host.append(renderKnowledgeRow(item, pinnedSet));
+}
+
+function renderKnowledgeDetail(item) {
+  const host = $('knowledgeResults');
+  host.replaceChildren();
+  knowledgeSelectedId = item.id;
+  const pinnedSet = new Set(brain.knowledgePins());
+  const pinned = pinnedSet.has(item.id);
+  const detail = document.createElement('div');
+  detail.className = 'knowledge-detail';
+  detail.dataset.itemId = item.id;
+  const back = makeKnowledgeButton('knowledge-back', 'chevron-left', 'Back to results', 'Back to search results', 'Back to search results');
+  back.addEventListener('click', () => {
+    knowledgeSelectedId = null;
+    if ($('knowledgeSearch').value.trim()) runKnowledgeSearch();
+    else resetKnowledgePanel();
+  });
+  const head = document.createElement('div');
+  head.className = 'knowledge-detail-head';
+  const icon = document.createElement('span');
+  icon.className = 'knowledge-row-icon';
+  icon.innerHTML = iconMarkup(knowledgeKindIcon(item.kind));
+  const headMain = document.createElement('div');
+  headMain.className = 'knowledge-row-main';
+  const badges = document.createElement('div');
+  badges.className = 'knowledge-row-head';
+  const type = document.createElement('span');
+  type.className = 'knowledge-type';
+  type.textContent = [item.typeLabel, knowledgeTimeMeta(item)].filter(Boolean).join(' · ');
+  badges.append(type);
+  if (pinned) {
+    const badge = document.createElement('span');
+    badge.className = 'knowledge-badge';
+    badge.textContent = 'Pinned';
+    badges.append(badge);
+  }
+  if (item.warning) {
+    const badge = document.createElement('span');
+    badge.className = 'knowledge-badge knowledge-badge-warn';
+    badge.textContent = 'Warning';
+    badges.append(badge);
+  }
+  const title = document.createElement('div');
+  title.className = 'knowledge-detail-title';
+  title.textContent = item.title;
+  headMain.append(badges, title);
+  head.append(icon, headMain);
+  const actions = document.createElement('div');
+  actions.className = 'knowledge-row-actions';
+  actions.append(back, knowledgePinButton(item, pinned));
+  detail.append(head, actions);
+
+  const addSection = (heading, className, text) => {
+    const section = document.createElement('section');
+    section.className = 'knowledge-section';
+    const h = document.createElement('h3');
+    h.textContent = heading;
+    if (className === 'list') {
+      if (!text.length) return;
+      const ul = document.createElement('ul');
+      ul.className = 'knowledge-list';
+      for (const line of text) {
+        const li = document.createElement('li');
+        li.textContent = line;
+        ul.append(li);
+      }
+      section.append(h, ul);
+    } else {
+      const p = document.createElement('p');
+      p.className = className;
+      p.textContent = text;
+      section.append(h, p);
+    }
+    detail.append(section);
+  };
+  addSection('Learned wording', 'knowledge-full', item.fullText || item.title);
+  if (item.warningReasons.length) addSection('Warnings and conflicts', 'list', item.warningReasons);
+  if (item.builtFrom.length) addSection('Built from', 'list', item.builtFrom);
+  if (item.layers.length) {
+    addSection('Layers', 'list', item.layers.map(layer => '"' + layer.text + '"' + (layer.when ? ' when ' + layer.when : '') + ' (' + layer.source + ')'));
+  }
+  addSection('Why it answers this way', 'knowledge-why', item.why);
+  const historySection = document.createElement('section');
+  historySection.className = 'knowledge-section';
+  const historyHeading = document.createElement('h3');
+  historyHeading.textContent = 'History';
+  historySection.append(historyHeading);
+  if (!item.history.length) {
+    const none = document.createElement('p');
+    none.className = 'muted';
+    none.textContent = 'No learning history entries for this item.';
+    historySection.append(none);
+  } else {
+    for (const entry of item.history) {
+      const row = document.createElement('div');
+      row.className = 'knowledge-history-row';
+      const featureName = entry.kind === 'feature' && entry.reply !== 'features' ? (featureNames.get(entry.reply) || entry.reply) : null;
+      const line = document.createElement('span');
+      line.textContent = historyEntryText(entry, featureName);
+      const meta = document.createElement('small');
+      const time = historyTimeText(entry.at);
+      meta.textContent = (entry.status === 'undone' ? 'Undone' : entry.kind === 'auto' ? 'Automatic' : 'Changed') + ': ' + entry.detail + (time ? ' · ' + time : '');
+      row.append(line, meta);
+      historySection.append(row);
+    }
+  }
+  detail.append(historySection);
+  host.append(detail);
+}
+
+function openKnowledgeItem(itemId) {
+  const item = brain.knowledgeItem(itemId);
+  if (!item) {
+    $('knowledgeInfo').textContent = 'That item is no longer in your learned knowledge.';
+    runKnowledgeSearch();
+    return;
+  }
+  $('knowledgeSummary').textContent = 'Item details · ' + $('knowledgeSummary').textContent.split(' · ')[0];
+  $('knowledgeInfo').textContent = '';
+  renderKnowledgeDetail(item);
+}
+
+function doKnowledgePin(itemId) {
+  const pinned = brain.knowledgePins().includes(itemId);
+  const res = pinned ? brain.unpinKnowledge(itemId) : brain.pinKnowledge(itemId);
+  const info = $('knowledgeInfo');
+  if (!res.ok) {
+    info.textContent = res.message || 'Could not pin that item.';
+    notify(info.textContent);
+    return;
+  }
+  info.textContent = res.message || (pinned ? 'Unpinned.' : 'Pinned.');
+  persist();
+  if (featuresPanel) featuresPanel.paint();
+  if (knowledgeSelectedId) {
+    const item = brain.knowledgeItem(knowledgeSelectedId);
+    if (item) renderKnowledgeDetail(item);
+    else { knowledgeSelectedId = null; runKnowledgeSearch(); }
+  } else {
+    runKnowledgeSearch();
+  }
+}
+
+function runKnowledgeSearch() {
+  const input = $('knowledgeSearch');
+  const clipped = input ? input.value.slice(0, KNOWLEDGE_BOUNDS.maxQueryLength) : '';
+  if (input && input.value !== clipped) input.value = clipped;
+  const query = clipped.replace(/\s+/g, ' ').trim();
+  const host = $('knowledgeResults');
+  const summary = $('knowledgeSummary');
+  const info = $('knowledgeInfo');
+  const dialog = $('knowledgeDialog');
+  knowledgeSelectedId = null;
+  if (!query) {
+    host.replaceChildren();
+    summary.textContent = 'Type to search what the brain learned.';
+    info.textContent = '';
+    delete dialog.dataset.lastSearchMs;
+    return;
+  }
+  const started = performance.now();
+  const res = brain.knowledgeSearch({ query, kind: knowledgeKind, warningOnly: knowledgeWarningsOnly, limit: KNOWLEDGE_BOUNDS.maxResults });
+  const wallMs = performance.now() - started;
+  dialog.dataset.lastSearchMs = wallMs.toFixed(1);
+  dialog.dataset.searchItems = String(res.total || 0);
+  if (!res.ok) {
+    host.replaceChildren();
+    summary.textContent = 'Knowledge search is off.';
+    info.textContent = res.message || 'Turn it on in Features to search.';
+    return;
+  }
+  info.textContent = '';
+  renderKnowledgeResults(res, query);
+}
+
+function resetKnowledgePanel() {
+  if (knowledgeTimer) { clearTimeout(knowledgeTimer); knowledgeTimer = null; }
+  knowledgeSelectedId = null;
+  knowledgeKind = 'all';
+  knowledgeWarningsOnly = false;
+  const input = $('knowledgeSearch');
+  if (input) input.value = '';
+  renderKnowledgeFilters();
+  const host = $('knowledgeResults');
+  if (host) host.replaceChildren();
+  $('knowledgeSummary').textContent = 'Type to search what the brain learned.';
+  $('knowledgeInfo').textContent = '';
+  delete $('knowledgeDialog').dataset.lastSearchMs;
+}
+
+function openKnowledge() {
+  setLearningMenuOpen($('extras'), $('moreButton'), false);
+  resetKnowledgePanel();
+  $('knowledgeDialog').showModal();
+  $('knowledgeSearch').focus();
+}
+$('knowledgeButton').addEventListener('click', openKnowledge);
+$('knowledgeOpenFromMenu').addEventListener('click', openKnowledge);
+for (const button of document.querySelectorAll('.knowledge-filter[data-kind]')) {
+  button.addEventListener('click', () => {
+    if (knowledgeTimer) { clearTimeout(knowledgeTimer); knowledgeTimer = null; }
+    knowledgeKind = button.dataset.kind;
+    renderKnowledgeFilters();
+    if ($('knowledgeSearch').value.trim()) runKnowledgeSearch();
+  });
+}
+$('knowledgeWarnFilter').addEventListener('click', () => {
+  if (knowledgeTimer) { clearTimeout(knowledgeTimer); knowledgeTimer = null; }
+  knowledgeWarningsOnly = !knowledgeWarningsOnly;
+  renderKnowledgeFilters();
+  if ($('knowledgeSearch').value.trim()) runKnowledgeSearch();
+});
+$('knowledgeSearch').addEventListener('input', () => {
+  const input = $('knowledgeSearch');
+  const clipped = input.value.slice(0, KNOWLEDGE_BOUNDS.maxQueryLength);
+  if (input.value !== clipped) input.value = clipped;
+  if (knowledgeTimer) clearTimeout(knowledgeTimer);
+  knowledgeTimer = null;
+  if (!input.value.trim()) {
+    knowledgeSelectedId = null;
+    $('knowledgeResults').replaceChildren();
+    $('knowledgeSummary').textContent = 'Type to search what the brain learned.';
+    $('knowledgeInfo').textContent = '';
+    delete $('knowledgeDialog').dataset.lastSearchMs;
+    return;
+  }
+  knowledgeTimer = setTimeout(() => { knowledgeTimer = null; runKnowledgeSearch(); }, KNOWLEDGE_BOUNDS.debounceMs);
+});
+$('knowledgeDialog').addEventListener('close', () => {
+  if (knowledgeTimer) { clearTimeout(knowledgeTimer); knowledgeTimer = null; }
+  knowledgeSelectedId = null;
+});
+$('knowledgeDialog').addEventListener('click', ev => {
+  const dialog = $('knowledgeDialog');
   if (ev.target !== dialog || !dialog.open) return;
   const rect = dialog.getBoundingClientRect();
   if (ev.clientX < rect.left || ev.clientX > rect.right || ev.clientY < rect.top || ev.clientY > rect.bottom) dialog.close();

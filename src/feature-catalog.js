@@ -77,7 +77,8 @@ export const FEATURE_GROUPS = Object.freeze([
       { key: 'selfSupervisedLearning', number: '38', name: 'Self-supervised learning', description: 'Learns likely neighbouring word pairs from user turns and taught examples and uses them as soft evidence.' },
       { key: 'resourceAwareScheduling', number: '39', name: 'Resource-aware scheduling', description: 'Plans how much work each inference stage may use under a budget and adjusts later plans from outcomes.' },
       { key: 'continualEvaluation', number: '40', name: 'Continual evaluation', description: 'Makes automatic checkpoints, re-runs small tasks to check for regressions and can roll back a harmful update.' },
-      { key: 'historyUndo', number: '55', name: 'History and undo', description: 'Keeps a short list of learning actions and lets you undo the newest safe action.' }
+      { key: 'historyUndo', number: '55', name: 'History and undo', description: 'Keeps a short list of learning actions and lets you undo the newest safe action.' },
+      { key: 'knowledgeSearch', number: '56', name: 'Knowledge search', description: 'Searches learned pairs, facts, chains, words and chat turns, and pins a few items for quick reach.' }
     ]
   },
   {
@@ -237,6 +238,11 @@ export function featureReadout(brain, key) {
   if (key === 'historyUndo') {
     const summary = brain.historySummary ? brain.historySummary() : { entryCount: 0 };
     return (brain.settings.features.historyUndo ? 'on' : 'off') + ' · ' + (summary.entryCount || 0) + ' ' + ((summary.entryCount || 0) === 1 ? 'entry' : 'entries');
+  }
+  if (key === 'knowledgeSearch') {
+    const summary = brain.knowledgeSummary ? brain.knowledgeSummary() : { pinnedCount: 0 };
+    const count = summary.pinnedCount || 0;
+    return (brain.settings.features.knowledgeSearch ? 'on' : 'off') + ' · ' + count + ' pinned';
   }
   return brain.settings.features[key] ? 'on' : 'off';
 }

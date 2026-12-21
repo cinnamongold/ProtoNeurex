@@ -86,6 +86,10 @@ import {
   HISTORY_BOUNDS, HISTORY_KINDS, emptyHistoryState, sanitizeHistoryState, undoDiff, applyUndoPatch, snapshotHash
 } from './history.js';
 import {
+  KNOWLEDGE_BOUNDS, emptyKnowledgeState, sanitizeKnowledgeState, isKnowledgePinId,
+  knowledgeItem as findKnowledgeItem, searchKnowledge as runKnowledgeSearch, normalizeKnowledgeQuery
+} from './knowledge.js';
+import {
   SYSTEM_NOTICE_TEXT, CONVERSATION_BOUNDS, emptyConversationState, restoreConversationState,
   observeOwnerMessage, summarizeConversation, composeOwnerReply, canonicalReplyKind, noteKindNotice,
   normalizeWithLearnedForms, teachReplyKind as teachConversationReplyKind, replyKindWording,
@@ -231,6 +235,7 @@ export class Brain {
     this.historyState = emptyHistoryState();
     this._historyDepth = 0;
     this._historySuppress = false;
+    this.knowledgeState = emptyKnowledgeState();
   }
 
   // --- feature 24: information-seeking behavior ----------------------------
@@ -1342,7 +1347,7 @@ export class Brain {
 
   // --- feature 40: continual evaluation and rollback ----------------------
   _continualLearningPayload() {
-    const snap = JSON.parse(JSON.stringify(this.snapshot({ includeHistory: false })));
+    const snap = JSON.parse(JSON.stringify(this.snapshot({ includeHistory: false, includeKnowledge: false })));
     delete snap.continualEvaluation;
     return snap;
   }
@@ -1528,7 +1533,7 @@ export class Brain {
     const savedDiagnostics = this.lastDiagnostics;
     const restored = Brain.fromSave(JSON.parse(JSON.stringify(cp.payload)));
     for (const key of Object.keys(restored)) {
-      if (key === 'continualState' || key === 'lastDiagnostics' || key === '_continualBusy' || key === 'historyState') continue;
+      if (key === 'continualState' || key === 'lastDiagnostics' || key === '_continualBusy' || key === 'historyState' || key === 'knowledgeState') continue;
       this[key] = restored[key];
     }
     this.continualState = state;
@@ -2410,7 +2415,7 @@ export class Brain {
     if (record) {
       this._historyCommit(before, {
         kind: 'feature', input: '', reply: name,
-        detail: (name === 'historyUndo' ? 'history and undo' : name) + ' ' + (next ? 'on' : 'off'),
+        detail: (name === 'historyUndo' ? 'history and undo' : name === 'knowledgeSearch' ? 'knowledge search' : name) + ' ' + (next ? 'on' : 'off'),
         at: this._now(), turn: this.seq
       });
     }
@@ -5463,7 +5468,62 @@ export class Brain {
   _historyEnabled() { return !!this.settings.features.historyUndo; }
 
   _historyLearningSnapshot() {
-    return this.snapshot({ includeHistory: false });
+    return this.snapshot({ includeHistory: false, includeKnowledge: false });
+  }
+
+  // --- feature 56: knowledge search and bounded pins ----------------------
+  _knowledgeEnabled() { return !!this.settings.features.knowledgeSearch; }
+
+  _knowledgeSnapshot() { return sanitizeKnowledgeState(this.knowledgeState, KNOWLEDGE_BOUNDS); }
+
+  _restoreKnowledge(raw) { this.knowledgeState = sanitizeKnowledgeState(raw, KNOWLEDGE_BOUNDS); }
+
+  knowledgePins() { return this._knowledgeSnapshot().pins.slice(); }
+
+  knowledgeSummary() {
+    const state = this._knowledgeSnapshot();
+    const active = this._knowledgeEnabled();
+    return { mode: active ? 'knowledge' : 'off', active, pinnedCount: state.pins.length, bounds: { ...KNOWLEDGE_BOUNDS } };
+  }
+
+  knowledgeSearch(opts = {}) {
+    if (!this._knowledgeEnabled()) {
+      return {
+        ok: false, reason: 'feature-off', message: 'Knowledge search is off.',
+        query: normalizeKnowledgeQuery(opts?.query), kind: opts?.kind || 'all', warningOnly: !!opts?.warningOnly,
+        total: 0, shown: 0, items: [], pinnedCount: this.knowledgePins().length, bounds: { ...KNOWLEDGE_BOUNDS }, tookMs: 0
+      };
+    }
+    return runKnowledgeSearch(this, opts);
+  }
+
+  knowledgeItem(id) {
+    if (!this._knowledgeEnabled()) return null;
+    return findKnowledgeItem(this, id);
+  }
+
+  pinKnowledge(itemId) {
+    if (!this._knowledgeEnabled()) return { ok: false, reason: 'feature-off', message: 'Knowledge search is off.' };
+    const state = this._knowledgeSnapshot();
+    const id = typeof itemId === 'string' ? itemId : '';
+    if (!isKnowledgePinId(id, KNOWLEDGE_BOUNDS)) return { ok: false, reason: 'invalid-item', message: 'That item cannot be pinned.' };
+    if (state.pins.includes(id)) return { ok: true, pinned: true, already: true, id, count: state.pins.length, message: 'Already pinned.' };
+    if (state.pins.length >= KNOWLEDGE_BOUNDS.maxPins) {
+      return { ok: false, reason: 'pin-limit', message: 'You can pin up to ' + KNOWLEDGE_BOUNDS.maxPins + ' items. Unpin one first.' };
+    }
+    const item = findKnowledgeItem(this, id);
+    if (!item) return { ok: false, reason: 'not-found', message: 'That item is no longer in your learned knowledge.' };
+    this.knowledgeState = { pins: [...state.pins, id] };
+    return { ok: true, pinned: true, id, count: this.knowledgeState.pins.length, message: 'Pinned.' };
+  }
+
+  unpinKnowledge(itemId) {
+    const state = this._knowledgeSnapshot();
+    const id = typeof itemId === 'string' ? itemId : '';
+    const next = state.pins.filter(pin => pin !== id);
+    if (next.length === state.pins.length) return { ok: true, removed: false, id, count: next.length, message: 'That item was not pinned.' };
+    this.knowledgeState = { pins: next };
+    return { ok: true, removed: true, id, count: next.length, message: 'Unpinned.' };
   }
 
   _historySnapshot() { return sanitizeHistoryState(this.historyState, HISTORY_BOUNDS, { clonePatches: false }); }
@@ -5574,7 +5634,7 @@ export class Brain {
     if (!target) return { ok: false, reason: 'not-found', message: 'That history entry no longer exists.' };
     target.status = 'undone';
     delete target.undo;
-    const restoredSave = { ...restoredLearning, history: hist };
+    const restoredSave = { ...restoredLearning, history: hist, knowledge: this._knowledgeSnapshot() };
     let restoredBrain;
     try {
       restoredBrain = Brain.fromSave(JSON.parse(JSON.stringify(restoredSave)));
@@ -5585,7 +5645,7 @@ export class Brain {
     const savedDepth = this._historyDepth;
     const savedSuppress = this._historySuppress;
     for (const key of Object.keys(restoredBrain)) {
-      if (key === 'lastDiagnostics' || key === '_historyDepth' || key === '_historySuppress') continue;
+      if (key === 'lastDiagnostics' || key === '_historyDepth' || key === '_historySuppress' || key === 'knowledgeState') continue;
       this[key] = restoredBrain[key];
     }
     this.lastDiagnostics = savedDiagnostics;
@@ -5597,7 +5657,7 @@ export class Brain {
   }
 
   // --- persistence --------------------------------------------------------
-  snapshot({ includeHistory = true } = {}) {
+  snapshot({ includeHistory = true, includeKnowledge = true } = {}) {
     if (this._lastRebuildStamp !== this._storeStamp()) this.rebuild();
     return {
       format: SAVE_FORMAT,
@@ -5630,6 +5690,7 @@ export class Brain {
       layers: this.layerSnapshot(),
       selfCheck: this._selfCheckSnapshot(),
       ...(includeHistory ? { history: this._historySnapshot() } : {}),
+      ...(includeKnowledge ? { knowledge: this._knowledgeSnapshot() } : {}),
       migration: this.migration ? { ...this.migration } : { steps: [], migrated: false }
     };
   }
@@ -5687,6 +5748,7 @@ export class Brain {
     brain._restoreLayers(save.layers);
     brain._restoreSelfCheck(save.selfCheck);
     brain._restoreHistory(save.history);
+    brain._restoreKnowledge(save.knowledge);
     brain.migration = save.migration || { steps: [], migrated: false };
     return brain;
   }
@@ -5735,6 +5797,7 @@ export class Brain {
       continualEvaluation: this.continualEvaluationSummary(),
       neurochemistry: this.chemistrySummary(),
       history: this.historySummary(),
+      knowledge: this.knowledgeSummary(),
       layers: this.layerSummary(),
       sources: this.language.sourceSummary ? this.language.sourceSummary() : null,
       temporal: this.language.temporalSummary ? this.language.temporalSummary() : null,

@@ -203,6 +203,31 @@ with plain rows, icon buttons, a Confirm undo step and no phone overflow at 390.
 Tests are in `tests/features-41-history-undo.test.mjs`; screenshots are
 `docs/audit-screenshots/65-history-*.png`.
 
+## Phase 42: knowledge search and pins
+
+Phase 42 adds the 56th flag `knowledgeSearch` (default on) and a Knowledge panel
+in the header and learning menu next to History, Features and Lab. Search covers
+taught pairs, fixed replies and their layers, facts with lineage, comparison and
+category chains, chat turns, and learned or category words. It matches visible
+wording the user typed, never internal keys, and shows the type, turn or time
+and a short preview. Filters cover the six kinds and a warning/conflict filter.
+Opening an item shows full learned wording, what it was built from, layers, a
+plain why explanation and the matching Phase 41 history entries. Pins are
+bounded at 8, sort matching results first, unpin in one tap, survive save,
+reload, import and undo, and never change answers. Bounds live in
+`src/knowledge.js` (`KNOWLEDGE_BOUNDS`) and are shared by the producer, save
+validator and restorer. The panel does no work on open or during normal replies:
+search runs lazily after a 140 ms typing debounce with the query capped at 80
+characters. Tests are in `tests/features-42-knowledge-search.test.mjs` (6, full
+suite 639/639). Full offline eval and engine-alone eval JSON are identical to
+Phase 41 ignoring `generatedAt`; probes are 91/91 and stress is 13/13 with the
+same 0.6417 to 1.0 curve. Phone profile answer time stayed within noise (median
+242.95 ms after vs 262.37 ms before over 8 alternating runs). On the 390x844
+browser phone profile with 4x CPU throttle, panel open took 12.6 ms with no
+search work and the first search took 201.1 ms including the 140 ms debounce
+(213.7 ms combined); a broad query took 202.5 ms. Screenshots are
+`docs/audit-screenshots/66-knowledge-*.png`.
+
 ## Next
 
 Features 01–40 plus the owner-extra chemistry layer are delivered, documented, committed locally

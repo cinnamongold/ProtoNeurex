@@ -1,6 +1,6 @@
 # Engine experiment log
 
-This file records Phase 41 and earlier engine phases. Newest attempts are
+This file records Phase 42 and earlier engine phases. Newest attempts are
 first. Every measurement is engine-alone (the candidate engine is the only
 decider; no fact lookup, reasoning modules, stored layers or direct recall
 forcing) unless it says full system. Reproduce with
@@ -8,6 +8,80 @@ forcing) unless it says full system. Reproduce with
 recall calibration is `--calibrate`, the abstention calibration is
 `--calibrate-abstention`, route counts are `node scripts/route-report.mjs`,
 and route flips are `node scripts/route-flip-audit.mjs`.
+
+## Phase 42 result (kept): learned knowledge search and bounded pins
+
+Date: 2026-12-21.
+
+What changed:
+
+- Knowledge search (`src/knowledge.js`, `src/brain.js`): `KNOWLEDGE_BOUNDS`
+  fixes the limits at 8 pins, 120-character pin ids, 80-character query, 40
+  results, 120-character preview, 2,000-character item text, 12 built-from
+  entries, 2,000 items, 600 word items and a 140 ms typing debounce. Lazy
+  `buildKnowledgeItems` and `searchKnowledge` cover six kinds: taught pairs,
+  fixed replies with layers, facts with lineage, comparison and category
+  chains, conversation turns and learned or category words. Matching uses only
+  user-visible wording, never internal keys; a word matches only its own word.
+  Each result shows its kind, turn or time, a short preview and optional
+  warnings: corrections, conflicting replies for the same input, withdrawn
+  records, conflicting or negative facts, unsure or corrected chat replies,
+  unfamiliar words and undone-related words. Empty queries build nothing.
+- Item detail (`src/knowledge.js`, `src/ui.js`): opening a result shows full
+  learned wording, what it was built from, layers, warnings, a plain why
+  explanation and the matching Phase 41 history entries, with Back to results
+  and Pin or Unpin buttons.
+- Pins (`src/knowledge.js`, `src/brain.js`, `src/persistence.js`): up to 8
+  bounded safe ids live in optional top-level `knowledge = { pins: [] }`.
+  Pinned items sort matched results to the top, unpin in one tap, survive
+  save, reload, import and undo, and are refused with `pin-limit` or
+  `feature-off`. Pins are excluded from history and continual-evaluation
+  snapshot payloads and never change answers: all reply paths ignore them.
+  `sanitizeKnowledgeState` and `validateKnowledgeState` share the same bounds
+  as `pinKnowledge` and `Brain.fromSave`; old saves without `knowledge` load.
+- Feature and UI (`src/features.js`, `src/feature-catalog.js`, `index.html`,
+  `src/ui.js`, `src/styles.css`): flag 56 `knowledgeSearch` defaults on, sits in
+  Self-learning and control with readout `on · N pinned` or `off · N pinned`.
+  The Knowledge panel sits in the header and learning menu beside History,
+  Features and Lab. It runs no work on open or during normal replies, debounces
+  typing at 140 ms, clips input to 80 characters, and has kind filters plus a
+  Warnings and conflicts toggle. All buttons use readable icons and 40px touch
+  targets. Desktop 1280x800 and phone 390x844 show no horizontal overflow.
+  Changelog and docs updated.
+
+Tests added in `tests/features-42-knowledge-search.test.mjs` (6, all fail before
+the change):
+
+- `phase 42 search finds taught, fixed, fact, chain, conversation and word items by visible text only`
+- `phase 42 filters narrow by kind and the warning/conflict filter works`
+- `phase 42 pin, reload, unpin round trip, bounds and clear refusal`
+- `phase 42 answers and eval outputs are unaffected with pins present`
+- `phase 42 fuzz: pins and searches mixed into learning stay valid and bounded`
+- `phase 42 knowledge panel is lazy, debounced, bounded and wired with readable icons`
+
+Verification: full suite **639/639** (633 existing plus 6 new); full offline
+eval JSON is identical to the Phase 41 baseline ignoring `generatedAt`, with
+every count and every correct/wrong answer unchanged; engine-alone eval JSON
+is identical to the Phase 41 baseline ignoring `generatedAt`; probes **91/91**
+with JSON identical to Phase 41; stress curve **0.6417 to 1.0** with **13/13**
+break scenarios. Phone profile (`scripts/phone-speed.mjs`, 390x844 profile, 4x
+CPU throttle estimate, offline loaded state 1,976,251 bytes with 98
+experiences and 60 mixed questions, 8 alternating runs of the Phase 41 archive
+and the work tree): before median **262.37 ms** (run range 226.54-289.19), p95
+median 436.55 ms, worst median 1039.41 ms; after median **242.95 ms** (run range
+218.48-317.68), p95 median 420.98 ms, worst median 941.32 ms. The -7.4% median
+moved within run-to-run noise and no timing gate is claimed. Snapshot bytes
+moved 1,976,545 to 1,976,592 (+47 bytes for the empty pins field). Browser
+phone profile (390x844, real 4x CPU throttle, loaded 98-experience 1,976,251
+byte state): opening the panel took **12.6 ms** and did no search work (0 rows,
+no search timing recorded); the first search for `water` took **201.1 ms**
+including the 140 ms debounce, search and render, **213.7 ms** combined with the
+panel open. A broad query `the` matched 165 items, showed the capped 40 rows and
+took **202.5 ms** after typing, **215.6 ms** combined with open. Both stayed at
+zero horizontal overflow. Preview screenshots `66-knowledge-*` show results
+with a pinned item first, warnings and conflicts filter, fixed reply details
+with layers and history, feature row 56, and the mobile results, detail and
+feature row at 1280x800 and 390x844. Kept.
 
 ## Phase 41 result (kept): bounded learning history and safe exact undo
 

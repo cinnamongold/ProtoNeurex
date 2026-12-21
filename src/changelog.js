@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'engine-knowledge-search-2026-12-21',
+    date: '2026-12-21',
+    title: 'Search what the brain learned and pin useful items',
+    lines: [
+      'The Knowledge panel searches taught pairs, fixed replies, facts, chains, words and chat turns, with kind and warning filters.',
+      'Up to 8 items can be pinned for quick reach, survive save, reload and import, and never change answers.'
+    ]
+  },
+  {
     id: 'engine-history-undo-2026-12-21',
     date: '2026-12-21',
     title: 'See what changed the brain and undo the last safe action',

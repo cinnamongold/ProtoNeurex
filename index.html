@@ -33,6 +33,11 @@
     <symbol id="i-lab" viewBox="0 0 24 24"><path d="M9 4h6M10 4v5l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V4"/><path d="M7.5 15h9"/></symbol>
     <symbol id="i-history" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.4"/><path d="M4 4v4.4h4.4"/><path d="M12 7.5V12l3 2"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h9a6 6 0 0 1 6 6v1"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C10 4.8 7.5 4.2 4 4.5v13c3.5-.3 6 .3 8 2 2-1.7 4.5-2.3 8-2v-13c-3.5-.3-6 .3-8 2z"/><path d="M12 6.5v13"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 15v6"/></symbol>
+    <symbol id="i-unpin" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 15v6"/><path d="M4 4l16 16"/></symbol>
+    <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.2v.3"/></symbol>
   </defs>
 </svg>
 <main id="app">
@@ -42,6 +47,7 @@
       <button class="round bar-btn" id="accountButton" type="button" aria-label="Account and sync" title="Account and sync"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-account"></use></svg><span class="btn-label">Account</span></button>
       <button class="round bar-btn" id="mapButton" type="button" aria-label="Neuron map" title="Show or hide the neuron map"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-map"></use></svg><span class="btn-label">Map</span></button>
       <button class="round bar-btn" id="memoryButton" type="button" aria-label="Memory browser" title="Open the memory browser"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-memory"></use></svg><span class="btn-label">Memory</span></button>
+      <button class="round bar-btn" id="knowledgeButton" type="button" aria-label="Knowledge" title="Search learned knowledge and pins"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-book"></use></svg><span class="btn-label">Knowledge</span></button>
       <button class="round bar-btn" id="historyButton" type="button" aria-label="History" title="Open learning history and undo"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-history"></use></svg><span class="btn-label">History</span></button>
       <button class="round bar-btn" id="featuresButton" type="button" aria-label="Features" title="Open the Features panel"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-features"></use></svg><span class="btn-label">Features</span></button>
       <button class="round bar-btn" id="settingsButton" type="button" aria-label="Settings" title="Open settings and What's new"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-settings"></use></svg><span class="btn-label">Settings</span><span id="settingsUnreadDot" class="unread-dot" hidden aria-hidden="true"></span></button>
@@ -72,6 +78,7 @@
     <div id="extras" class="menu" hidden>
       <button id="teachOpen" type="button" title="Teach the brain an example"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-pencil"></use></svg><span>Teach an example</span></button>
       <button id="seedOpen" type="button" title="Learn from a list of examples"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-list"></use></svg><span>Response seeds</span></button>
+      <button id="knowledgeOpenFromMenu" type="button" title="Search learned knowledge and pins"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-book"></use></svg><span>Knowledge</span></button>
       <button id="historyOpenFromMenu" type="button" title="Open learning history and undo"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-history"></use></svg><span>History</span></button>
       <button id="labOpenFromMenu" type="button" title="Open Advanced Lab"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-lab"></use></svg><span>Advanced Lab</span></button>
     </div>
@@ -153,6 +160,26 @@
     <p class="muted history-summary" id="historySummary" role="status"></p>
     <div id="historyList" class="history-list"></div>
     <p class="muted" id="historyInfo" role="status"></p>
+  </div>
+</dialog>
+
+<dialog id="knowledgeDialog" class="sheet knowledge-sheet" aria-label="Knowledge">
+  <div class="sheet-inner">
+    <div class="sheet-title"><h2>Knowledge</h2><button type="button" class="close-btn" data-close="knowledgeDialog" aria-label="Close Knowledge" title="Close Knowledge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg><span class="btn-label">Close</span></button></div>
+    <label class="field" for="knowledgeSearch">Search learned knowledge<input id="knowledgeSearch" type="search" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Type a word or phrase" aria-label="Search learned knowledge"></label>
+    <div class="knowledge-filters" role="group" aria-label="Filter learned knowledge">
+      <button type="button" class="knowledge-filter" data-kind="all" aria-pressed="true" title="Show every kind"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-search"></use></svg><span>All</span></button>
+      <button type="button" class="knowledge-filter" data-kind="taught" aria-pressed="false" title="Show taught pairs only"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-pencil"></use></svg><span>Taught</span></button>
+      <button type="button" class="knowledge-filter" data-kind="fixed" aria-pressed="false" title="Show fixed replies and layers only"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-layers"></use></svg><span>Fixed</span></button>
+      <button type="button" class="knowledge-filter" data-kind="fact" aria-pressed="false" title="Show facts only"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-list"></use></svg><span>Fact</span></button>
+      <button type="button" class="knowledge-filter" data-kind="chain" aria-pressed="false" title="Show chains only"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-map"></use></svg><span>Chain</span></button>
+      <button type="button" class="knowledge-filter" data-kind="conversation" aria-pressed="false" title="Show conversation turns only"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-memory"></use></svg><span>Conversation</span></button>
+      <button type="button" class="knowledge-filter" data-kind="word" aria-pressed="false" title="Show words and category words only"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-book"></use></svg><span>Word</span></button>
+      <button type="button" id="knowledgeWarnFilter" class="knowledge-filter knowledge-warn-filter" aria-pressed="false" title="Show only items with a warning or conflict"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-warning"></use></svg><span>Warnings and conflicts</span></button>
+    </div>
+    <p class="muted knowledge-summary" id="knowledgeSummary" role="status">Type to search what the brain learned.</p>
+    <div id="knowledgeResults" class="knowledge-results"></div>
+    <p class="muted" id="knowledgeInfo" role="status"></p>
   </div>
 </dialog>
 

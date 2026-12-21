@@ -36,6 +36,29 @@ later-learning refusal, cap/round-trip/bounds/sanitizer, auto/guidance/feature/
 import/restore entries and mixed fuzz with undo; screenshots are
 `docs/audit-screenshots/65-history-*.png`.
 
+Phase 42 adds the 56th runtime flag `knowledgeSearch` (row 56 in Self-learning and
+control, default on, live readout `on · N pinned` or `off · N pinned`). The
+Knowledge panel sits in the header and learning menu beside History, Features
+and Lab. It searches visible learned text only: taught pairs, fixed replies with
+their layers, facts with lineage, comparison and category chains, chat turns and
+learned or category words. Filters cover taught, fixed, fact, chain,
+conversation and word, plus a warning/conflict filter for corrections, withdrawn
+items, conflicting replies or facts, unsure replies and unfamiliar words. Opening
+an item shows its full learned wording, what it was built from, layers, a plain
+why explanation and its Phase 41 history entries. Up to 8 items can be pinned;
+pins sort matching results to the top, unpin in one tap, survive save, reload,
+export/import and undo, and never change answers. `src/knowledge.js` defines
+`KNOWLEDGE_BOUNDS` (8 pins, 120-character pin ids, 80-character query, 40 results,
+120-character preview, capped item text) and shares the pin bounds across the
+producer (`pinKnowledge`), validator (`validateKnowledgeState`, called by
+`validateSave`) and restorer (`Brain.fromSave`), with `sanitizeKnowledgeState`
+clamping dirty state. The panel builds nothing on open or during normal replies;
+the first search runs after the 140 ms typing debounce, and the handled query is
+capped. Tests in `tests/features-42-knowledge-search.test.mjs` (6) cover search,
+filters and warnings, pin round trip and bounds, unchanged answers, lazy UI
+wiring and mixed fuzz with pins and searches; screenshots are
+`docs/audit-screenshots/66-knowledge-*.png`.
+
 Machine-readable numbers: `docs/features.phase15.json` (produced by
 `node scripts/features-study.mjs docs/features.phase15.json`) is the current phase 15 behavioural
 pass output; the status table ablation values below use it. Phase 15 closes fact-matching and

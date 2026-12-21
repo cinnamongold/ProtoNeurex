@@ -57,7 +57,8 @@ export const FEATURE_KEYS = Object.freeze([
   'whyanswers',
   'selfcheck',
   'neurochemistry',
-  'historyUndo'
+  'historyUndo',
+  'knowledgeSearch'
 ]);
 
 export const FEATURE_DEFAULTS = Object.freeze({
@@ -115,7 +116,8 @@ export const FEATURE_DEFAULTS = Object.freeze({
   whyanswers: true,
   selfcheck: true,
   neurochemistry: true,
-  historyUndo: true
+  historyUndo: true,
+  knowledgeSearch: true
 });
 
 export function normalizeFeatureFlags(raw) {

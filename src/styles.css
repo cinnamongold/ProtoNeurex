@@ -171,6 +171,48 @@ input[type=text],input[type=email],input[type=search],#seedText,.g-input{width:1
 .layer-row b{font-weight:600;font-size:14px;overflow-wrap:anywhere}
 .layer-row[data-current="true"]{border-color:#7fd6c288;background:#20302d}
 
+/* Knowledge panel: lazy search, filters, details and bounded pins. */
+.knowledge-sheet{width:min(calc(100vw - 16px),680px)}
+.knowledge-filters{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;min-width:0}
+.knowledge-filter{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:40px;padding:6px 10px;border-radius:999px;font-size:12px;flex:0 0 auto;max-width:100%;white-space:normal;text-align:left}
+.knowledge-filter .icon{width:15px;height:15px}
+.knowledge-filter[aria-pressed="true"]{background:#2f4a44;border-color:#7fd6c288;color:#d9fff6}
+.knowledge-warn-filter[aria-pressed="true"]{background:#4a3a2f;border-color:#e5b77f88;color:#ffe2bd}
+.knowledge-summary{margin:2px 2px 8px}
+.knowledge-results{display:grid;gap:8px;min-width:0}
+.knowledge-row{display:flex;flex-direction:column;gap:8px;background:#22222a;border-radius:16px;padding:11px 12px;min-width:0;overflow-wrap:anywhere;border:1px solid transparent}
+.knowledge-row[data-pinned="true"]{border-color:#7fd6c255}
+.knowledge-open{display:flex;align-items:flex-start;gap:8px;width:100%;min-width:0;min-height:40px;padding:0;border:0;background:transparent;color:inherit;text-align:left;flex-direction:row;justify-content:flex-start}
+.knowledge-row-icon{flex:none;color:var(--accent2);margin-top:2px}
+.knowledge-row-icon .icon{width:18px;height:18px}
+.knowledge-row-main{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 auto}
+.knowledge-row-head{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;min-width:0}
+.knowledge-type{font-size:11px;color:var(--accent2);font-weight:600;text-transform:uppercase;letter-spacing:.02em}
+.knowledge-badge{font-size:10px;border-radius:999px;padding:2px 7px;border:1px solid #7fd6c255;color:var(--accent2);overflow-wrap:anywhere}
+.knowledge-badge-warn{color:#ffd7a8;border-color:#e5b77f77}
+.knowledge-row-title{font-size:14px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.knowledge-row-preview{font-size:12px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere}
+.knowledge-row-meta{font-size:11px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere}
+.knowledge-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.knowledge-pin,.knowledge-back{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:40px;padding:6px 12px;border-radius:999px;font-size:13px;flex:0 0 auto}
+.knowledge-pin .icon,.knowledge-back .icon{width:16px;height:16px}
+.knowledge-pin[data-pinned="true"]{background:#2f4a44;border-color:#7fd6c288;color:#d9fff6}
+.knowledge-detail{display:grid;gap:10px;min-width:0}
+.knowledge-detail-head{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.knowledge-detail-title{font-size:16px;font-weight:650;line-height:1.35;overflow-wrap:anywhere;min-width:0}
+.knowledge-section{min-width:0}
+.knowledge-section h3{font-size:12px;color:var(--accent2);margin:0 0 4px;letter-spacing:.02em;text-transform:uppercase}
+.knowledge-full{margin:0;padding:10px 12px;background:#22222a;border-radius:14px;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.knowledge-why{font-size:13px;line-height:1.5;margin:0;color:#e4e2ef;overflow-wrap:anywhere}
+.knowledge-list{margin:0;padding:0;list-style:none;display:grid;gap:5px;min-width:0}
+.knowledge-list li{font-size:12px;line-height:1.45;color:#d5d4e0;overflow-wrap:anywhere;background:#22222a;border-radius:10px;padding:7px 9px}
+.knowledge-history-row{font-size:12px;line-height:1.45;color:#d5d4e0;overflow-wrap:anywhere;background:#22222a;border-radius:10px;padding:7px 9px}
+.knowledge-history-row small{display:block;color:var(--muted);font-size:11px;margin-top:2px;overflow-wrap:anywhere}
+@media(max-width:420px){
+  .knowledge-filter{padding:6px 9px}
+  .knowledge-row{padding:10px}
+}
+
 /* History panel: newest first, plain rows with icon Undo and confirm step. */
 .history-sheet{width:min(calc(100vw - 16px),640px)}
 .history-summary{margin:2px 2px 10px}

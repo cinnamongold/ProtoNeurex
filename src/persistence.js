@@ -13,6 +13,7 @@ import { analyzeCorrection } from './differential.js';
 import { FEATURE_DEFAULTS, normalizeFeatureFlags } from './features.js';
 import { CREDIT_BOUNDS } from './credit.js';
 import { validateHistoryState } from './history.js';
+import { validateKnowledgeState } from './knowledge.js';
 
 export const SAVE_FORMAT = 'PNZNextBrain';
 export const SAVE_VERSION = 4;
@@ -467,6 +468,10 @@ export function validateSave(save) {
   if (save.history !== undefined) {
     const historyError = validateHistoryState(save.history);
     if (historyError) return { ok: false, error: historyError };
+  }
+  if (save.knowledge !== undefined) {
+    const knowledgeError = validateKnowledgeState(save.knowledge);
+    if (knowledgeError) return { ok: false, error: knowledgeError };
   }
   if (!save.settings || typeof save.settings !== 'object') return { ok: false, error: 'Settings are invalid' };
   const modes = ['on', 'off', 'frozen', 'shuffled'];
