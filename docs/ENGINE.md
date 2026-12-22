@@ -1421,3 +1421,11 @@ Numbers:
 - Exact taught: 222/252 -> 239/252 (0 wrong)
 
 Kept. No wrong answers added.
+
+Phase 50b candidate-retrieval diagnosis (2026-12-22):
+- Misses: 50 of 108 held-out facts.
+- Correct fact in candidate set: 0 of 50.
+- Correct fact not in candidate set: 50 of 50.
+- Scored below another fact: 0.
+- Rejected by abstention gate: 50 of 50.
+- Tried broadening relation matching in lookupFactCandidates. Held-out stayed 58/108, so reverted. Candidate subjects do not overlap with held-out subjects, so retrieval cannot add new answers.
