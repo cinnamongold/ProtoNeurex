@@ -629,3 +629,7 @@ never text joined by ` / `. None changes the 120-fact split.
    abstention-first support policy.
 4. Keep the 2-letter exact guard and add new general grammar tests whenever a
    new question shape is supported.
+
+## Phase 46 comparison
+
+Offline eval and engine-alone eval were rerun on the Phase 44 tree and the current tree with the same seeds. Every number matched. See the tables in the commit history for the full side-by-side values. Phase 46 changed dream placement, the phone header, and import handling, not fact learning or engine scoring.

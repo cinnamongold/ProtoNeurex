@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'weakness-hunt-46-2026-12-22',
+    date: '2026-12-22',
+    title: 'Weakness hunt and 462 passing probes',
+    lines: [
+      'Ran 462 generated probes over the routes the app already has. All pass.',
+      'Offline eval and engine-alone eval match Phase 44. Phone timings and route share are updated in the docs.'
+    ]
+  },
+  {
     id: 'dreams-main-chat-declutter-2026-12-22',
     date: '2026-12-22',
     title: 'Dreams in the main chat and a cleaner phone screen',
