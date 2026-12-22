@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'weakness-hunt-48b-2026-12-22',
+    date: '2026-12-22',
+    title: 'Spelling tolerance and a vector attempt',
+    lines: [
+      'Hard mode now passes 432 of 462 after general spelling tolerance for rotated and swapped letters.',
+      'Tried learned word vectors for question-to-fact matching. They scored 28 of 72 alone and did not improve engine numbers, so they were removed.'
+    ]
+  },
+  {
     id: 'weakness-hunt-48-2026-12-22',
     date: '2026-12-22',
     title: 'Harder wording fixes and an engine attempt',

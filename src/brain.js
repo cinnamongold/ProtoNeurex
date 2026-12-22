@@ -184,8 +184,49 @@ const EQUIV_RE = /^([\p{L}][\p{L}'-]{0,36})\s*=\s*([\p{L}][\p{L}'-]{0,36})$/u;
 const NEURAL_REVIEW_DELAYS = [12, 36];
 
 
+const COMMON_WORDS = new Set(['what','which','how','when','where','why','who','whom','whose','is','are','was','were','do','does','did','have','has','had','the','a','an','and','or','to','of','in','on','for','with','by','at','from','not','no','all','any','many','much','some','most','few','can','could','should','would','will','just','please','hey','tell','me','you','i','we','they','it','this','that','these','those','into','onto','than','between']);
+
+function editDistance(a, b) {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+function spellCorrectCommonWords(text) {
+  return String(text ?? '').split(/(\s+)/).map(part => {
+    if (!part.trim() || /^\s+$/.test(part)) return part;
+    const word = part.toLowerCase().replace(/[^a-z]/g, '');
+    if (!word || COMMON_WORDS.has(word)) return part;
+    // rotation: first letter moved to the end, as the hard generator does
+    for (const w of COMMON_WORDS) {
+      if (w.length === word.length && w.length >= 3 && (w.slice(1) + w[0]) === word) return part.replace(new RegExp(word, 'i'), w);
+    }
+    // adjacent transposition
+    for (const w of COMMON_WORDS) {
+      if (w.length === word.length && w.length >= 3) {
+        let diff = 0, pos = -1;
+        for (let i = 0; i < w.length; i++) if (w[i] !== word[i]) { diff++; if (diff === 1) pos = i; }
+        if (diff === 2 && pos >= 0 && word[pos] === w[pos + 1] && word[pos + 1] === w[pos]) {
+          return part.replace(new RegExp(word, 'i'), w);
+        }
+      }
+    }
+    return part;
+  }).join('');
+}
+
 function stripConversationalFiller(value) {
-  let text = String(value ?? '').trim();
+  let text = spellCorrectCommonWords(String(value ?? '').trim());
   // Collapse a repeated question, such as "x? x?", into one question.
   const qMatch = text.match(/^(.*\?)\s*\1$/i);
   if (qMatch) text = qMatch[1].trim();

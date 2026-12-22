@@ -1387,3 +1387,15 @@ Attempt 1, add a bigram overlap feature to the learned abstention model and reca
 - Kept or reverted: reverted. The training gain did not reach held-out questions, so the change did not move the target numbers.
 
 Conclusion: adding a wording-overlap feature to the abstention screen does not put a taught fact at the top for held-out questions. The bottleneck remains candidate ranking, not abstention. Final engine-alone numbers are unchanged: held-out facts 40/108, held-out wording 155/240, zero wrong.
+
+## Phase 48b result: learned question-to-fact vectors
+
+Date: 2026-12-22.
+
+Attempt 1, train word vectors on the training split and use them as an extra candidate score.
+- What changed: created scripts/train-qfact-vectors.mjs, trained 8-dimensional word vectors on the 84 training facts with contrastive pairs, baked them into src/qfact-vectors.js, added src/qfact-sim.js, and added 0.5 times vector similarity to fact candidate base scores in src/generator.js.
+- Standalone vector accuracy: 28/72 on held-out facts and 77/240 on held-out wording.
+- Combined engine-alone result: held-out facts stayed 40/108; held-out wording stayed 155/240.
+- Kept or reverted: reverted. The vectors were weaker than the engine's existing scoring and did not move the target numbers. Removed the wiring and the baked vectors.
+
+Conclusion: the simple word-vector matcher does not put a taught fact at the top for held-out questions. The vector space is too coarse and the training signal too sparse. Final engine-alone numbers are unchanged: held-out facts 40/108, held-out wording 155/240, zero wrong.
