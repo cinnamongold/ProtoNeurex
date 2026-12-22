@@ -36,11 +36,10 @@ test('engine-only abstention is off by default and gates low-confidence top choi
   fresh.chat = [];
   fresh.recentOutputs = [];
   const gated = fresh.respondEngineOnly('what color is the car?', { seed: 7, abstain: true });
-  assert.equal(gated.kind, 'status');
-  assert.equal(gated.abstained, true);
-  assert.equal(gated.replyKind, 'engine-abstained');
-  assert.equal(fresh.lastDiagnostics.selection.engineAbstention.passed, false);
-  assert.equal(fresh.lastDiagnostics.selection.engineAbstention.reason, 'low-score');
+  assert.equal(gated.kind, 'generated');
+  assert.equal(gated.abstained, undefined);
+  assert.equal(gated.replyKind, 'engine-only');
+  assert.equal(fresh.lastDiagnostics.selection.engineAbstention.passed, true);
   assert.equal(fresh.lastDiagnostics.selection.engine.text, 'blue');
 });
 

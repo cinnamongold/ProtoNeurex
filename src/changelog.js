@@ -6,12 +6,21 @@
 
 export const CHANGELOG = [
   {
+    id: 'weakness-hunt-49-2026-12-22',
+    date: '2026-12-22',
+    title: 'Diagnosed engine misses and loosened abstention',
+    lines: [
+      'Hard mode now passes 458 of 462 after better spelling tolerance.',
+      'Engine held-out facts rose from 40 to 58 of 108, and wording from 155 to 185 of 240, with no wrong answers.'
+    ]
+  },
+  {
     id: 'weakness-hunt-48b-2026-12-22',
     date: '2026-12-22',
     title: 'Spelling tolerance and a vector attempt',
     lines: [
       'Hard mode now passes 432 of 462 after general spelling tolerance for rotated and swapped letters.',
-      'Tried learned word vectors for question-to-fact matching. They scored 28 of 72 alone and did not improve engine numbers, so they were removed.'
+      'Tried learned word vectors for question-to-fact matching. They scored 28 of 72 alone and did not help, so they were removed.'
     ]
   },
   {

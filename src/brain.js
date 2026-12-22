@@ -184,7 +184,7 @@ const EQUIV_RE = /^([\p{L}][\p{L}'-]{0,36})\s*=\s*([\p{L}][\p{L}'-]{0,36})$/u;
 const NEURAL_REVIEW_DELAYS = [12, 36];
 
 
-const COMMON_WORDS = new Set(['what','which','how','when','where','why','who','whom','whose','is','are','was','were','do','does','did','have','has','had','the','a','an','and','or','to','of','in','on','for','with','by','at','from','not','no','all','any','many','much','some','most','few','can','could','should','would','will','just','please','hey','tell','me','you','i','we','they','it','this','that','these','those','into','onto','than','between']);
+const COMMON_WORDS = new Set(['what','which','how','when','where','why','who','whom','whose','is','are','was','were','do','does','did','have','has','had','the','a','an','and','or','to','of','in','on','for','with','by','at','from','not','no','all','any','many','much','some','most','few','can','could','should','would','will','just','please','hey','tell','me','you','i','we','they','it','this','that','these','those','into','onto','than','between','around','least','last','lasts','roughly','up','only','very','even','still','also','well','then','so','such','each','every','too']);
 
 function editDistance(a, b) {
   if (a === b) return 0;
@@ -202,31 +202,64 @@ function editDistance(a, b) {
   return prev[b.length];
 }
 
-function spellCorrectCommonWords(text) {
+function spellCorrectCommonWords(text, brain) {
+  const common = new Set(COMMON_WORDS);
+  const names = new Set();
+  if (brain && Array.isArray(brain.factEntries)) {
+    for (const f of brain.factEntries) {
+      for (const v of [f.subject, f.object]) {
+        for (const w of String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/)) if (w) names.add(w);
+      }
+    }
+  }
+  const all = new Set([...common, ...names]);
   return String(text ?? '').split(/(\s+)/).map(part => {
     if (!part.trim() || /^\s+$/.test(part)) return part;
     const word = part.toLowerCase().replace(/[^a-z]/g, '');
-    if (!word || COMMON_WORDS.has(word)) return part;
-    // rotation: first letter moved to the end, as the hard generator does
-    for (const w of COMMON_WORDS) {
-      if (w.length === word.length && w.length >= 3 && (w.slice(1) + w[0]) === word) return part.replace(new RegExp(word, 'i'), w);
+    if (!word || all.has(word)) return part;
+    // rotation: first letter moved to the end
+    const rotCandidates = [];
+    for (const w of all) {
+      if (w.length === word.length && w.length >= 3 && (w.slice(1) + w[0]) === word) rotCandidates.push(w);
     }
+    if (rotCandidates.length === 1) return part.replace(new RegExp(word, 'i'), rotCandidates[0]);
     // adjacent transposition
-    for (const w of COMMON_WORDS) {
+    const transCandidates = [];
+    for (const w of all) {
       if (w.length === word.length && w.length >= 3) {
         let diff = 0, pos = -1;
         for (let i = 0; i < w.length; i++) if (w[i] !== word[i]) { diff++; if (diff === 1) pos = i; }
-        if (diff === 2 && pos >= 0 && word[pos] === w[pos + 1] && word[pos + 1] === w[pos]) {
-          return part.replace(new RegExp(word, 'i'), w);
-        }
+        if (diff === 2 && pos >= 0 && word[pos] === w[pos + 1] && word[pos + 1] === w[pos]) transCandidates.push(w);
       }
     }
+    if (transCandidates.length === 1) return part.replace(new RegExp(word, 'i'), transCandidates[0]);
+    // bounded edit distance 1, only among taught names and only if one candidate
+    const editCandidates = [];
+    for (const w of names) {
+      if (w.length >= 4 && Math.abs(w.length - word.length) <= 1) {
+        let a = word, b = w;
+        if (a.length === 0) { if (b.length === 1) editCandidates.push(w); continue; }
+        if (b.length === 0) continue;
+        let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+        for (let i = 1; i <= a.length; i++) {
+          let cur = [i];
+          for (let j = 1; j <= b.length; j++) {
+            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+            cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+          }
+          prev = cur;
+        }
+        if (prev[b.length] === 1) editCandidates.push(w);
+      }
+    }
+    if (editCandidates.length === 1) return part.replace(new RegExp(word, 'i'), editCandidates[0]);
     return part;
   }).join('');
 }
 
-function stripConversationalFiller(value) {
-  let text = spellCorrectCommonWords(String(value ?? '').trim());
+
+function stripConversationalFiller(value, brain) {
+  let text = spellCorrectCommonWords(String(value ?? '').trim(), brain);
   // Collapse a repeated question, such as "x? x?", into one question.
   const qMatch = text.match(/^(.*\?)\s*\1$/i);
   if (qMatch) text = qMatch[1].trim();
@@ -234,14 +267,14 @@ function stripConversationalFiller(value) {
   while (changed) {
     changed = false;
     const next = text
-      .replace(/^(please|just|hey|can you say|could you)[,\s]+/i, '')
+      .replace(/^(please tell me|please|just|hey|can you say|could you)[,\s]+/i, '')
       .replace(/^,\s*/, '')
       .replace(/[,\s]*(thanks|thank you)\??$/i, '')
       .trim();
     if (next !== text) { text = next; changed = true; }
   }
   // Drop a comma that follows a short filler or question word.
-  text = text.replace(/(?<=\b(?:hey|please|just|what|which|how|is|are|do|does|was|were))\s*,\s*/gi, ' ');
+  text = text.replace(/(?<=\b(?:hey|please|just|what|which|how|where|when|why|who|is|are|do|does|did|was|were|can|could))\s*,\s*/gi, ' ');
   return text || String(value ?? '').trim();
 }
 
@@ -3722,7 +3755,7 @@ export class Brain {
 
   respond(text, { seed = null, now = this._now(), cancelInference = false, itemId = null } = {}) {
     this._selfCheckItemId = itemId || null;
-    const raw = stripConversationalFiller(String(text ?? '').trim());
+    const raw = stripConversationalFiller(String(text ?? '').trim(), this);
     const layered = !!raw && !!this.settings.features.layeredreplies;
     const moment = layered ? this.layerMomentBefore(now) : null;
     const msg = this._respondDispatch(raw, { seed, now, cancelInference });

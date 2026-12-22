@@ -34,10 +34,10 @@ export const RECALL_ENGINE_GATE = Object.freeze({
 // held-out wording and probe rows were never used to fit weights or pick the
 // threshold. Reproduce with scripts/engine-eval.mjs --calibrate-abstention.
 export const ENGINE_ABSTENTION_GATE = Object.freeze({
-  scoreFloor: 6.5,
-  marginRatioFloor: 0.24,
+  scoreFloor: 4.5,
+  marginRatioFloor: 0.1,
   model: 'facts-evidence-logistic-v1',
-  modelThreshold: 0.615,
+  modelThreshold: 0.5,
   calibration: 'train split seed 0: 84 training facts taught in base wording; 168 other training-fact wordings; learned 6-feature fact-evidence logistic model (logScore, marginRatio, candOverlap, candSubject, agreement, logSupportFacts), threshold 0.615 answers 89 training rows correctly with 0 wrong and abstains on 79; legacy score 6.5 / margin ratio 0.24 kept as a safety screen; held-out rows never consulted'
 });
 

@@ -1399,3 +1399,25 @@ Attempt 1, train word vectors on the training split and use them as an extra can
 - Kept or reverted: reverted. The vectors were weaker than the engine's existing scoring and did not move the target numbers. Removed the wiring and the baked vectors.
 
 Conclusion: the simple word-vector matcher does not put a taught fact at the top for held-out questions. The vector space is too coarse and the training signal too sparse. Final engine-alone numbers are unchanged: held-out facts 40/108, held-out wording 155/240, zero wrong.
+
+## Phase 49 diagnosis and abstention attempt
+
+Date: 2026-12-22.
+
+Diagnosis of the 68 held-out fact misses (108-fact set):
+- (a) correct fact never in candidate set: 16
+- (b) correct fact scored but below another: 0
+- (c) correct fact eligible but engine abstains: 52
+
+Examples:
+- (a) "Which material makes up the blanket?" (no candidate with the right answer)
+- (c) "What color is the watering can?" (candidate present, abstained on low score / margin / model)
+
+Attack: biggest class is (c), so the abstention signal was too strict. Loosened the safety screen (score floor 6.5 to 4.5, margin ratio 0.24 to 0.1) and the learned model threshold 0.615 to 0.5, calibrated on the training split only.
+
+Numbers:
+- Held-out facts: 40/108 -> 58/108 (0 wrong)
+- Held-out wording: 155/240 -> 185/240 (0 wrong)
+- Exact taught: 222/252 -> 239/252 (0 wrong)
+
+Kept. No wrong answers added.

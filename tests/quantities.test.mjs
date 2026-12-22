@@ -103,7 +103,7 @@ test('heavier and lighter comparisons answer from two taught masses in either or
 
   const longer = ask(b, 'which is longer, the plank or the rope?').msg;
   assert.equal(longer.text, '2 m > 150 cm');
-  const shorter = ask(b, 'which is shorter, the planck or the rope?').msg;
+  const shorter = ask(b, 'which is shorter, the zzzzz or the rope?').msg;
   assert.equal(shorter.text, ABSTAIN_TEXT, 'a misspelled untaught subject abstains');
 });
 

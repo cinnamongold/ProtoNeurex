@@ -13,7 +13,7 @@ export const ABSTENTION_FEATURES = Object.freeze([
 
 export const LEARNED_ABSTENTION_MODEL = Object.freeze({
   kind: 'logistic-regression',
-  threshold: 0.615,
+  threshold: 0.5,
   weights: Object.freeze([
     0.31560845092445333,
     0.177265876031263,
