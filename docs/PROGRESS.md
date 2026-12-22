@@ -291,3 +291,16 @@ probes are 91/91; stress is 13/13 on the same curve. A dream generated in
 25.5 ms at 4x CPU throttle on the 390x844 phone profile; main-chat reply medians
 were 289.5 ms before and 295.6 ms after. Screenshots are
 `docs/audit-screenshots/68-dream-topic-*.png`.
+
+## Phase 45: dreams in main chat and a cleaner phone screen
+
+Phase 45 changes the default: Dream up a topic adds the dream to the main chat
+log as a marked message with a small Dream badge and a where from toggle for its
+sources. Replies happen in the main input with normal learning, answers and
+abstention. Flag 59 (`dreamsInSeparateMenu`, default off) restores the Phase 44
+separate thread with its own reply box, another-dream button and delete. Existing
+dreams stay readable both ways, and the switch works live. The header now keeps
+no action buttons: account, map, memory, knowledge, history, features and
+settings moved into the plus menu. Panels close each other. A readable file made
+before Phase 44 imports with an empty dream list and says so. New tests are in
+`tests/features-45-dreams-main-and-declutter.test.mjs` (6, full suite 661/661).

@@ -60,7 +60,8 @@ export const FEATURE_KEYS = Object.freeze([
   'historyUndo',
   'knowledgeSearch',
   'readableBrainFile',
-  'dreamTopics'
+  'dreamTopics',
+  'dreamsInSeparateMenu'
 ]);
 
 export const FEATURE_DEFAULTS = Object.freeze({
@@ -121,7 +122,8 @@ export const FEATURE_DEFAULTS = Object.freeze({
   historyUndo: true,
   knowledgeSearch: true,
   readableBrainFile: true,
-  dreamTopics: true
+  dreamTopics: true,
+  dreamsInSeparateMenu: false
 });
 
 export function normalizeFeatureFlags(raw) {

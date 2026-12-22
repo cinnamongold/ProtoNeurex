@@ -81,6 +81,7 @@ export const FEATURE_GROUPS = Object.freeze([
       { key: 'knowledgeSearch', number: '56', name: 'Knowledge search', description: 'Searches learned pairs, facts, chains, words and chat turns, and pins a few items for quick reach.' },
       { key: 'readableBrainFile', number: '57', name: 'Readable brain file', description: 'Exports a small readable .pnz.json file with your taught pairs, facts, words and pins for import, merge or replace.' }
       ,{ key: 'dreamTopics', number: '58', name: 'Dream topics', description: 'Dreams up a playful question from two or three learned pieces, opens its own bounded thread and lists it in Knowledge.' }
+      ,{ key: 'dreamsInSeparateMenu', number: '59', name: 'Dreams in a separate menu', description: 'Keeps each dream in its own thread with its own reply box. Off adds dreams to the main chat instead.' }
     ]
   },
   {
@@ -252,6 +253,9 @@ export function featureReadout(brain, key) {
   if (key === 'dreamTopics') {
     const count = brain.dreamSummary ? brain.dreamSummary().count : 0;
     return (brain.settings.features.dreamTopics !== false ? 'on' : 'off') + ' · ' + count + ' ' + (count === 1 ? 'dream' : 'dreams');
+  }
+  if (key === 'dreamsInSeparateMenu') {
+    return brain.settings.features.dreamsInSeparateMenu ? 'on · separate threads' : 'off · in main chat';
   }
   return brain.settings.features[key] ? 'on' : 'off';
 }

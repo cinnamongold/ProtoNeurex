@@ -2981,25 +2981,34 @@ export class Brain {
     state.nextId++;
     const at = String(now || this._now()).slice(0, DREAM_BOUNDS.maxTimeLength);
     if (!made.ok) {
+      const topicMessage = {
+        id: this._id(), role: 'brain', text: DREAM_NOTICE_TEXT, at, kind: 'status',
+        systemNotice: { kind: 'dream', text: DREAM_NOTICE_TEXT }, dream: true
+      };
       const dream = {
         id, title: '', topic: '', createdAt: at, updatedAt: at, notice: true, sources: [],
-        messages: [{
-          id: this._id(), role: 'brain', text: DREAM_NOTICE_TEXT, at, kind: 'status',
-          systemNotice: { kind: 'dream', text: DREAM_NOTICE_TEXT }, dream: true
-        }]
+        messages: [topicMessage]
       };
       state.dreams.push(dream);
+      if (this.settings.features.dreamsInSeparateMenu !== true) {
+        this._pushChat({ ...topicMessage, dreamId: dream.id, sources: [] });
+      }
       this._notifyDreamsChanged();
       return { ok: false, reason: made.reason || 'no-dream-pattern', message: DREAM_NOTICE_TEXT, topic: '', dream: JSON.parse(JSON.stringify(dream)) };
     }
+    const topicMessage = {
+      id: this._id(), role: 'brain', text: made.topic, at, kind: 'dream-topic', dream: true, dreamTopic: true
+    };
+    const sources = made.sources.map(source => ({ kind: source.kind, label: source.label }));
     const dream = {
       id, title: made.title, topic: made.topic, createdAt: at, updatedAt: at, notice: false,
-      sources: made.sources.map(source => ({ kind: source.kind, label: source.label })),
-      messages: [{
-        id: this._id(), role: 'brain', text: made.topic, at, kind: 'dream-topic', dream: true, dreamTopic: true
-      }]
+      sources,
+      messages: [topicMessage]
     };
     state.dreams.push(dream);
+    if (this.settings.features.dreamsInSeparateMenu !== true) {
+      this._pushChat({ ...topicMessage, dreamId: dream.id, sources: sources.map(s => ({ kind: s.kind, label: s.label })) });
+    }
     this._notifyDreamsChanged();
     return { ok: true, topic: made.topic, title: made.title, message: made.topic, dream: JSON.parse(JSON.stringify(dream)) };
   }
@@ -3058,10 +3067,11 @@ export class Brain {
       dream.topic = made.topic;
       dream.notice = false;
       dream.sources = made.sources.map(source => ({ kind: source.kind, label: source.label }));
-      dream.messages = [{
+      const topicMessage = {
         id: dream.messages[0]?.id || this._id(), role: 'brain', text: made.topic, at, kind: 'dream-topic',
         dream: true, dreamTopic: true
-      }];
+      };
+      dream.messages = [topicMessage];
     }
     dream.updatedAt = at;
     this._notifyDreamsChanged();
@@ -3092,6 +3102,17 @@ export class Brain {
       dream.messages = dreamChat.map(m => ({ ...m, dream: true, dreamId: dream.id }));
       if (dream.messages.length > DREAM_BOUNDS.maxMessagesPerDream) dream.messages.length = DREAM_BOUNDS.maxMessagesPerDream;
       dream.updatedAt = at;
+      for (const dm of dream.messages) {
+        const cm = (this.chat || []).find(m => m?.id === dm.id);
+        if (cm) {
+          cm.text = dm.text;
+          cm.kind = dm.kind;
+          cm.dreamTopic = dm.dreamTopic;
+          cm.systemNotice = dm.systemNotice;
+          if (dm.systemNotice === undefined) delete cm.systemNotice;
+          if (dream.sources) cm.sources = dream.sources.map(s => ({ kind: s.kind, label: s.label }));
+        }
+      }
       this._notifyDreamsChanged();
     }
     return res;
@@ -3105,6 +3126,7 @@ export class Brain {
       return { ok: false, reason: 'confirm-required', message: 'Confirm deleting this dream.', dreamId };
     }
     const [removed] = state.dreams.splice(index, 1);
+    this.chat = (this.chat || []).filter(m => m?.dreamId !== dreamId);
     const pin = 'dream:' + dreamId;
     if (Array.isArray(this.knowledgeState?.pins) && this.knowledgeState.pins.includes(pin)) {
       this.knowledgeState = { ...this.knowledgeState, pins: this.knowledgeState.pins.filter(id => id !== pin) };

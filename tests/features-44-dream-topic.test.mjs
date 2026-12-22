@@ -29,6 +29,7 @@ function learnedBrain(seed = 44) {
   b.teach({ input: 'kora is a bird', replyText: 'kora is a bird', now: T0 });
   b.teach({ input: 'the kora stone is heavier than the veko feather', replyText: 'the kora stone is heavier', now: T0 });
   b.teach({ input: 'the kora stone weighs 12 kg', replyText: '12 kg', now: T0 });
+  b.setFeature('dreamsInSeparateMenu', true);
   return b;
 }
 

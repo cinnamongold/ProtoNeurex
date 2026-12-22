@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'dreams-main-chat-declutter-2026-12-22',
+    date: '2026-12-22',
+    title: 'Dreams in the main chat and a cleaner phone screen',
+    lines: [
+      'Dreams now land in the main chat by default, marked with a Dream badge, with sources behind a where from toggle.',
+      'Settings has Dreams in a separate menu to bring back the old thread. The phone header keeps one menu button and panels open one at a time.'
+    ]
+  },
+  {
     id: 'dream-topics-2026-12-21',
     date: '2026-12-21',
     title: 'Dream up a topic from what the brain learned',

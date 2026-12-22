@@ -226,6 +226,26 @@ function buildMessageElement(msg) {
       div.append(note);
     }
   }
+  if (msg?.dream) {
+    const badge = document.createElement('span');
+    badge.className = 'dream-badge dream-message-badge';
+    badge.innerHTML = iconMarkup('sparkles') + '<span>Dream</span>';
+    div.append(badge);
+  }
+  if (msg?.dream && Array.isArray(msg.sources) && msg.sources.length) {
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'dream-where-from';
+    toggle.textContent = 'where from';
+    toggle.title = 'Show where this dream came from';
+    toggle.setAttribute('aria-label', 'Show where this dream came from');
+    const list = document.createElement('span');
+    list.className = 'dream-sources';
+    list.hidden = true;
+    list.textContent = msg.sources.map(s => (s.kind || '') + ': ' + (s.label || '')).join(' · ');
+    toggle.addEventListener('click', ev => { ev.stopPropagation(); list.hidden = !list.hidden; toggle.textContent = list.hidden ? 'where from' : 'hide sources'; });
+    div.append(toggle, list);
+  }
   const label = messageLabel(msg);
   if (label) {
     const meta = document.createElement('span');
@@ -361,7 +381,19 @@ function renderDreamDialog() {
   $('dreamDeleteConfirm').hidden = true;
 }
 
+function closeOtherPanels(keep) {
+  const ids = ['neuronPanel', 'teachDialog', 'seedDialog', 'fixDialog', 'layersDialog', 'memoryDialog', 'historyDialog', 'knowledgeDialog', 'featuresDialog', 'settingsDialog', 'accountDialog', 'labDialog', 'dreamDialog', 'brainImportDialog', 'changelogDialog'];
+  for (const id of ids) {
+    if (id === keep) continue;
+    const el = document.getElementById(id);
+    if (!el) continue;
+    if (id === 'neuronPanel') { mapOpen = false; el.hidden = true; }
+    else if (typeof el.close === 'function' && el.open) el.close();
+  }
+}
+
 function openDreamThread(dreamId) {
+  closeOtherPanels('dreamDialog');
   activeDreamId = dreamId;
   $('dreamInfo').textContent = '';
   $('dreamReplyInput').value = '';
@@ -379,11 +411,16 @@ function dreamUpAndOpen() {
     return res;
   }
   persist();
-  openDreamThread(res.dream.id);
   $('dreamDialog').dataset.lastDreamMs = tookMs.toFixed(1);
   $('dreamDialog').dataset.dreamCount = String(brain.dreams().length);
-  if (!res.ok && res.message) $('dreamInfo').textContent = res.message;
-  if (res.ok) $('dreamReplyInput').focus();
+  if (brain.settings.features.dreamsInSeparateMenu === true) {
+    openDreamThread(res.dream.id);
+    if (!res.ok && res.message) $('dreamInfo').textContent = res.message;
+    if (res.ok) $('dreamReplyInput').focus();
+  } else {
+    renderChat();
+    if (!res.ok && res.message) notify(res.message);
+  }
   return res;
 }
 
@@ -595,6 +632,8 @@ $('fixSave').addEventListener('click', () => {
 
 // ---------- Teach modal -------------------------------------------------------
 function openTeach() {
+  setLearningMenuOpen($('extras'), $('moreButton'), false);
+  closeOtherPanels('teachDialog');
   $('teachInput').value = '';
   if ($('teachWhen')) $('teachWhen').value = '';
   if ($('teachWhenLine')) $('teachWhenLine').hidden = !brain.settings.features.layeredreplies;
@@ -754,6 +793,7 @@ function renderMemory() {
 }
 
 $('memoryButton').addEventListener('click', () => {
+  closeOtherPanels('memoryDialog');
   $('memoryFilter').value = '';
   renderMemory();
   $('memoryDialog').showModal();
@@ -884,6 +924,7 @@ function renderHistory() {
 
 function openHistory() {
   setLearningMenuOpen($('extras'), $('moreButton'), false);
+  closeOtherPanels('historyDialog');
   historyConfirmId = null;
   renderHistory();
   $('historyDialog').showModal();
@@ -1075,10 +1116,16 @@ function renderKnowledgeDetail(item) {
   if (item.kind === 'dream' && item.dreamId) {
     const openDreamButton = makeKnowledgeButton('knowledge-dream-open', 'sparkles', 'Open dream', 'Open this dream thread', 'Open dream ' + item.title);
     openDreamButton.id = 'knowledge-dream-open';
-    openDreamButton.addEventListener('click', () => {
-      $('knowledgeDialog').close();
-      openDreamThread(item.dreamId);
-    });
+          openDreamButton.addEventListener('click', () => {
+        $('knowledgeDialog').close();
+        if (brain.settings.features.dreamsInSeparateMenu === true) {
+          openDreamThread(item.dreamId);
+        } else {
+          const msg = (brain.chat || []).find(m => m?.dreamId === item.dreamId);
+          const el = msg ? document.querySelector('[data-id="' + msg.id + '"]') : null;
+          if (el) el.scrollIntoView({ block: 'center' });
+        }
+      });
     const deleteDreamButton = makeKnowledgeButton('knowledge-dream-delete', 'trash', 'Delete dream', 'Delete this dream after a confirm', 'Delete dream ' + item.title);
     deleteDreamButton.id = 'knowledge-dream-delete';
     deleteDreamButton.addEventListener('click', () => {
@@ -1257,6 +1304,7 @@ function resetKnowledgePanel() {
 
 function openKnowledge() {
   setLearningMenuOpen($('extras'), $('moreButton'), false);
+  closeOtherPanels('knowledgeDialog');
   resetKnowledgePanel();
   $('knowledgeDialog').showModal();
   $('knowledgeSearch').focus();
@@ -1313,11 +1361,20 @@ $('knowledgeDialog').addEventListener('click', ev => {
 // ---------- Features panel ------------------------------------------------------
 function openFeatures() {
   setLearningMenuOpen($('extras'), $('moreButton'), false);
+  closeOtherPanels('featuresDialog');
   if (!featuresPanel) {
     featuresPanel = createFeaturePanel({
       document, host: $('featuresList'), brain,
       countEl: $('featuresCount'), resetButton: $('featuresReset'),
-      onChange: () => { persist(); syncDreamAction(); if ($('dreamDialog').open) renderDreamDialog(); }
+      onChange: (key) => {
+        persist();
+        syncDreamAction();
+        if (key === 'dreamsInSeparateMenu') {
+          if (!brain.settings.features.dreamsInSeparateMenu && $('dreamDialog').open) $('dreamDialog').close();
+        } else if ($('dreamDialog').open) {
+          renderDreamDialog();
+        }
+      }
     });
   } else {
     featuresPanel.paint();
@@ -1391,12 +1448,19 @@ function syncSettingsControls() {
   $('neuralMode').value = brain.settings.neuralMode;
   $('neuralGain').value = String(brain.settings.neuralGain);
   $('guidanceGain').value = String(brain.settings.guidanceGain);
+  $('dreamsInSeparateMenu').checked = brain.settings.features.dreamsInSeparateMenu === true;
   updateStatus();
 }
-$('settingsButton').addEventListener('click', () => { updateChangelogDot(); syncSettingsControls(); $('backupStatus').textContent = ''; $('settingsDialog').showModal(); });
+$('settingsButton').addEventListener('click', () => { closeOtherPanels('settingsDialog'); updateChangelogDot(); syncSettingsControls(); $('backupStatus').textContent = ''; $('settingsDialog').showModal(); });
 $('neuralMode').addEventListener('change', () => { brain.setNeuralMode($('neuralMode').value); persist(); });
 $('neuralGain').addEventListener('input', () => { brain.setSetting('neuralGain', $('neuralGain').value); persist(); });
 $('guidanceGain').addEventListener('input', () => { brain.setSetting('guidanceGain', $('guidanceGain').value); persist(); });
+$('dreamsInSeparateMenu').addEventListener('change', () => {
+  brain.setFeature('dreamsInSeparateMenu', $('dreamsInSeparateMenu').checked);
+  persist();
+  syncDreamAction();
+  if (!brain.settings.features.dreamsInSeparateMenu && $('dreamDialog').open) $('dreamDialog').close();
+});
 $('saveNow').addEventListener('click', () => {
   const res = storage.save(brain.snapshot(), { force: true });
   $('backupStatus').textContent = capDiagnosticText(res.ok ? 'Saved locally (' + (res.current || 0) + ' development points).' : 'Save failed: ' + (res.error || res.reason));
@@ -1666,6 +1730,7 @@ function renderAccount(stateArg) {
 }
 
 function openAccountDialog() {
+  closeOtherPanels('accountDialog');
   renderAccount();
   $('accountDialog').showModal();
 }
@@ -1748,6 +1813,7 @@ function renderLab() {
 }
 function openLab() {
   setLearningMenuOpen($('extras'), $('moreButton'), false);
+  closeOtherPanels('labDialog');
   renderLab();
   $('labDialog').showModal();
 }

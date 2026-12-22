@@ -48,6 +48,7 @@ const TOP_KEYS = Object.freeze([
   'taught', 'fixed', 'facts', 'categories', 'quantities', 'comparisons', 'chains',
   'layers', 'words', 'pins', 'conversation', 'dreams', 'exactState'
 ]);
+const REQUIRED_TOP_KEYS = Object.freeze(TOP_KEYS.filter(key => key !== 'dreams'));
 
 const SECTION_KEYS = Object.freeze([
   'taught', 'fixed', 'facts', 'categories', 'quantities', 'comparisons', 'chains',
@@ -576,6 +577,7 @@ function validateCounts(counts) {
   const extra = unknownKeys(counts, COUNT_KEYS);
   if (extra.length) return 'Unknown field in counts: ' + extra[0] + '.';
   for (const key of COUNT_KEYS) {
+    if (key === 'dreams' && !(key in counts)) continue;
     if (!(key in counts)) return 'Missing field in counts: ' + key + '.';
     if (!Number.isInteger(counts[key]) || counts[key] < 0) return 'The count for ' + key + ' is invalid.';
   }
@@ -642,7 +644,9 @@ export function parseBrainFile(text) {
     }
     const extra = unknownKeys(file, TOP_KEYS);
     if (extra.length) return fail('unknown-field', 'Unknown field in brain file: ' + extra[0] + '.');
-    for (const key of TOP_KEYS) if (!(key in file)) return fail('missing-field', 'Missing field in brain file: ' + key + '.');
+    for (const key of REQUIRED_TOP_KEYS) if (!(key in file)) return fail('missing-field', 'Missing field in brain file: ' + key + '.');
+    if (!('dreams' in file)) file.dreams = [];
+    if (plain(file.counts) && !('dreams' in file.counts)) file.counts.dreams = 0;
     if (file.schema !== BRAIN_FILE_SCHEMA) {
       return fail('unsupported-schema', 'Unsupported schema version ' + JSON.stringify(file.schema) + '. This app reads schema version ' + BRAIN_FILE_SCHEMA + '.');
     }

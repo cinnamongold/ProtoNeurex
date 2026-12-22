@@ -12,8 +12,8 @@ const srcDir = fileURLToPath(new URL('../src/', import.meta.url));
 const uiSource = readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8');
 
 test('every feature flag is readable outside its definition, defaults on, and survives reload', () => {
-  assert.equal(FEATURE_KEYS.length, 58, '40 features plus negative polarity, transitive comparison, category inference, quantity reasoning, percent reasoning, quantifier reasoning, estimate reasoning, conversational learning, layered replies, time facts, follow-up questions, why explanations, second-path self-check, chemistry, history undo, knowledge search, readable brain file and dream topics');
-  assert.deepEqual(FEATURE_KEYS.filter(key => FEATURE_DEFAULTS[key] !== true), []);
+  assert.equal(FEATURE_KEYS.length, 59, '40 features plus negative polarity, transitive comparison, category inference, quantity reasoning, percent reasoning, quantifier reasoning, estimate reasoning, conversational learning, layered replies, time facts, follow-up questions, why explanations, second-path self-check, chemistry, history undo, knowledge search, readable brain file, dream topics and dreams in a separate menu');
+  assert.deepEqual(FEATURE_KEYS.filter(key => FEATURE_DEFAULTS[key] !== true && key !== 'dreamsInSeparateMenu'), []);
   const files = readdirSync(srcDir).filter(name => name.endsWith('.js') && name !== 'features.js');
   const sources = Object.fromEntries(files.map(name => [name, readFileSync(srcDir + name, 'utf8')]));
   for (const key of FEATURE_KEYS) {
@@ -21,7 +21,8 @@ test('every feature flag is readable outside its definition, defaults on, and su
   }
   const brain = new Brain({ seed: 13 });
   for (const key of FEATURE_KEYS) {
-    assert.equal(brain.settings.features[key], true, key + ' starts on');
+    const startsOn = key !== 'dreamsInSeparateMenu';
+    assert.equal(brain.settings.features[key], startsOn, key + ' starts ' + (startsOn ? 'on' : 'off'));
     brain.setFeature(key, false);
     assert.equal(brain.settings.features[key], false, key + ' turns off in settings');
     assert.equal(brain.language.features[key], false, key + ' turns off in the language model');
