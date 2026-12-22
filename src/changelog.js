@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'weakness-hunt-47-2026-12-22',
+    date: '2026-12-22',
+    title: 'Harder probes and a filler fix',
+    lines: [
+      'Added a hard probe mode that rewords every probe. It found 107 failures, mostly wording the parsers missed.',
+      'Stripping polite filler from input fixed 57 of them. Engine numbers stayed the same, with zero wrong answers.'
+    ]
+  },
+  {
     id: 'weakness-hunt-46-2026-12-22',
     date: '2026-12-22',
     title: 'Weakness hunt and 462 passing probes',

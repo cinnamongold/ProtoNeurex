@@ -183,6 +183,22 @@ const EQUIV_RE = /^([\p{L}][\p{L}'-]{0,36})\s*=\s*([\p{L}][\p{L}'-]{0,36})$/u;
 
 const NEURAL_REVIEW_DELAYS = [12, 36];
 
+
+function stripConversationalFiller(value) {
+  let text = String(value ?? '').trim();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const next = text
+      .replace(/^(please|just|hey|can you say|could you)\s+/i, '')
+      .replace(/^,\s*/, '')
+      .replace(/,?\s*(thanks|thank you)\??$/i, '')
+      .trim();
+    if (next !== text) { text = next; changed = true; }
+  }
+  return text || String(value ?? '').trim();
+}
+
 export class Brain {
   constructor({ seed = 1337, cap = 512, factContrast = false } = {}) {
     this.seed = seed >>> 0;
@@ -3659,10 +3675,10 @@ export class Brain {
 
   respond(text, { seed = null, now = this._now(), cancelInference = false, itemId = null } = {}) {
     this._selfCheckItemId = itemId || null;
-    const raw = String(text ?? '').trim();
+    const raw = stripConversationalFiller(String(text ?? '').trim());
     const layered = !!raw && !!this.settings.features.layeredreplies;
     const moment = layered ? this.layerMomentBefore(now) : null;
-    const msg = this._respondDispatch(text, { seed, now, cancelInference });
+    const msg = this._respondDispatch(raw, { seed, now, cancelInference });
     if (layered && msg) this._applyLayerReply(raw, msg, { now, moment });
     return msg;
   }

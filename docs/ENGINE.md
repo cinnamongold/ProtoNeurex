@@ -1342,3 +1342,31 @@ With the calibrated gate, 83 probe rows were engine-decided: 2 correct, 80
 abstained, 1 wrong, 12/83 passed their probe checks. This is a diagnostic of
 the engine alone; the full system still passes 91/91 probes because its
 deterministic routes are unchanged.
+
+## Phase 47 result: engine generalization attempt
+
+Date: 2026-12-22.
+
+Baseline engine-alone before attempt:
+- Exact taught: 222/252, 0 wrong, 30 abstained.
+- Held-out facts: 40/108, 0 wrong, 68 abstained.
+- Held-out wording: 155/240, 0 wrong, 85 abstained.
+
+Target: held-out facts at least 55/108 and held-out wording at least 175/240, with zero wrong.
+
+Attempt 1, lower the learned abstention threshold from 0.615 to 0.55.
+- What changed: threshold in src/abstention.js and src/generator.js.
+- Result: held-out facts stayed 40/108; held-out wording stayed 155/240.
+- Kept or reverted: reverted. No movement and the calibration says 0.615 is the zero-wrong training point.
+
+Attempt 2, lower the legacy safety screen score floor from 6.5 to 6.0.
+- What changed: ENGINE_ABSTENTION_GATE.scoreFloor in src/generator.js.
+- Result: held-out facts stayed 40/108; held-out wording stayed 155/240.
+- Kept or reverted: reverted. No movement.
+
+Attempt 3, raise abstention weights for candidate overlap, candidate subject overlap and agreement.
+- What changed: weights in src/abstention.js.
+- Result: held-out facts stayed 40/108; held-out wording stayed 155/240.
+- Kept or reverted: reverted. No movement and the change was uncalibrated.
+
+Conclusion: the abstention signal is not the bottleneck for the held-out rows that abstain. The candidate engine does not place a taught fact at the top for those questions, so changing the abstention screen does not answer them. A real improvement needs better candidate scoring or training on richer paraphrases, which is left for a later phase. Final engine-alone numbers are unchanged: held-out facts 40/108, held-out wording 155/240, zero wrong.

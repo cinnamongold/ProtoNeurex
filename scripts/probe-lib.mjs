@@ -254,13 +254,14 @@ function moduleFor(msg, path) {
 
 // --- probe builders ---------------------------------------------------------
 
-export function runProbes({ seed = 20261221, verbose = false, onResult = null } = {}) {
+export function runProbes({ seed = 20261221, verbose = false, onResult = null, inputTransform = null } = {}) {
   const w = makeWorld(seed);
   const probes = [];
   const add = (path, id, input, run, extra = {}) => {
+    const storedInput = inputTransform ? inputTransform(input, seed, id) : input;
     probes.push({
       id, path, tags: extra.tags || [], cause: extra.cause || path + ':unclassified',
-      input, run: () => run()
+      input: storedInput, run: () => run()
     });
   };
   const probeAsk = (path, id, setup, input, check, extra = {}) => {
@@ -273,7 +274,8 @@ export function runProbes({ seed = 20261221, verbose = false, onResult = null } 
           b.fixAnswer({ messageId: m.id, text: row.text, now: row.now });
         } else teach(b, row.input, row.replyText || 'noted', row.extra || {});
       }
-      const msg = ask(b, input, extra);
+      const asked = inputTransform ? inputTransform(input, seed, id) : input;
+      const msg = ask(b, asked, extra);
       return { input, msg, verdict: check(msg, b), expected: extra.expected || null };
     }, extra);
   };

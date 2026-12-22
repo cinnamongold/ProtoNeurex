@@ -1,4 +1,5 @@
 import { runProbes, makeWorld } from './probe-lib.mjs';
+import { harden } from './hard-words.mjs';
 import { Brain } from '../src/brain.js';
 import { BrainStorage, MemoryBackend } from '../src/persistence.js';
 import { exportBrainFile, parseBrainFile, replaceBrainFile } from '../src/brainfile.js';
@@ -130,10 +131,10 @@ function extraProbes(seed) {
   return { rows };
 }
 
-export function runProbe46({ seeds = [20261221, 20261222, 20261223, 20261224, 20261225], verbose = false } = {}) {
+export function runProbe46({ seeds = [20261221, 20261222, 20261223, 20261224, 20261225], verbose = false, hard = false } = {}) {
   const allRows = [];
   for (const seed of seeds) {
-    const r = runProbes({ seed, verbose });
+    const r = runProbes({ seed, verbose, inputTransform: hard ? harden : null });
     for (const rowItem of r.rows) allRows.push({ ...rowItem, id: rowItem.id + '@' + seed });
   }
   const extra = extraProbes(seeds[0]);

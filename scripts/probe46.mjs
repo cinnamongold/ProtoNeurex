@@ -6,15 +6,17 @@ let seeds = [20261221, 20261222, 20261223, 20261224, 20261225];
 let jsonOut = null;
 let mdOut = null;
 let verbose = false;
+let hard = false;
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--seeds') seeds = args[++i].split(',').map(Number);
   else if (args[i] === '--json') jsonOut = args[++i];
   else if (args[i] === '--out') mdOut = args[++i];
   else if (args[i] === '--verbose') verbose = true;
+  else if (args[i] === '--hard') hard = true;
   else throw new Error('unknown argument: ' + args[i]);
 }
 
-const result = runProbe46({ seeds, verbose });
+const result = runProbe46({ seeds, verbose, hard });
 console.log(`Probes: ${result.total} total, ${result.passed} passed, ${result.failed} failed`);
 console.log('By path:');
 for (const [path, row] of Object.entries(result.byPath)) console.log(`  ${path.padEnd(16)} ${row.total - row.failed}/${row.total}`);
