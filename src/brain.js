@@ -186,18 +186,24 @@ const NEURAL_REVIEW_DELAYS = [12, 36];
 
 function stripConversationalFiller(value) {
   let text = String(value ?? '').trim();
+  // Collapse a repeated question, such as "x? x?", into one question.
+  const qMatch = text.match(/^(.*\?)\s*\1$/i);
+  if (qMatch) text = qMatch[1].trim();
   let changed = true;
   while (changed) {
     changed = false;
     const next = text
-      .replace(/^(please|just|hey|can you say|could you)\s+/i, '')
+      .replace(/^(please|just|hey|can you say|could you)[,\s]+/i, '')
       .replace(/^,\s*/, '')
-      .replace(/,?\s*(thanks|thank you)\??$/i, '')
+      .replace(/[,\s]*(thanks|thank you)\??$/i, '')
       .trim();
     if (next !== text) { text = next; changed = true; }
   }
+  // Drop a comma that follows a short filler or question word.
+  text = text.replace(/(?<=\b(?:hey|please|just|what|which|how|is|are|do|does|was|were))\s*,\s*/gi, ' ');
   return text || String(value ?? '').trim();
 }
+
 
 export class Brain {
   constructor({ seed = 1337, cap = 512, factContrast = false } = {}) {

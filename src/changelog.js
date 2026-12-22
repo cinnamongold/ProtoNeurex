@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'weakness-hunt-48-2026-12-22',
+    date: '2026-12-22',
+    title: 'Harder wording fixes and an engine attempt',
+    lines: [
+      'Hard mode now passes 433 of 462 probes after better filler handling and repeated-question cleanup.',
+      'Tried a new wording feature in the engine abstention model. It did not change held-out numbers, so it was reverted.'
+    ]
+  },
+  {
     id: 'weakness-hunt-47-2026-12-22',
     date: '2026-12-22',
     title: 'Harder probes and a filler fix',

@@ -1370,3 +1370,20 @@ Attempt 3, raise abstention weights for candidate overlap, candidate subject ove
 - Kept or reverted: reverted. No movement and the change was uncalibrated.
 
 Conclusion: the abstention signal is not the bottleneck for the held-out rows that abstain. The candidate engine does not place a taught fact at the top for those questions, so changing the abstention screen does not answer them. A real improvement needs better candidate scoring or training on richer paraphrases, which is left for a later phase. Final engine-alone numbers are unchanged: held-out facts 40/108, held-out wording 155/240, zero wrong.
+
+## Phase 48 result: bigram feature attempt
+
+Date: 2026-12-22.
+
+Baseline engine-alone before attempt:
+- Exact taught: 222/252, 0 wrong, 30 abstained.
+- Held-out facts: 40/108, 0 wrong, 68 abstained.
+- Held-out wording: 155/240, 0 wrong, 85 abstained.
+
+Attempt 1, add a bigram overlap feature to the learned abstention model and recalibrate.
+- What changed: added bigramOverlap to evidenceFeatures and ABSTENTION_FEATURES in src/abstention.js, then ran calibrate-abstention.
+- Training correct moved from 89 to 90, with 0 wrong. Threshold became 0.595.
+- Result: held-out facts stayed 40/108; held-out wording stayed 155/240.
+- Kept or reverted: reverted. The training gain did not reach held-out questions, so the change did not move the target numbers.
+
+Conclusion: adding a wording-overlap feature to the abstention screen does not put a taught fact at the top for held-out questions. The bottleneck remains candidate ranking, not abstention. Final engine-alone numbers are unchanged: held-out facts 40/108, held-out wording 155/240, zero wrong.

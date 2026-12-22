@@ -276,7 +276,7 @@ export function runProbes({ seed = 20261221, verbose = false, onResult = null, i
       }
       const asked = inputTransform ? inputTransform(input, seed, id) : input;
       const msg = ask(b, asked, extra);
-      return { input, msg, verdict: check(msg, b), expected: extra.expected || null };
+      return { input: asked, msg, verdict: check(msg, b), expected: extra.expected || null };
     }, extra);
   };
   const N = w.names;
