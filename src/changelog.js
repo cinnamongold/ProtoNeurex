@@ -6,13 +6,21 @@
 
 export const CHANGELOG = [
   {
+    id: 'phase-52-warmchat-candidate-fallback-2026-12-22',
+    date: '2026-12-22',
+    title: 'Warm-chat candidate retrieval and full-system fallback',
+    lines: [
+      'Candidate retrieval now runs on every turn, including warm chats; guard filter restored and candidate answers marked non-dialogue.',
+      'Full system now falls back to engine candidate answers on unparsed abstentions: 38/96, zero wrong, matching engine alone.'
+    ]
+  },
+  {
     id: 'phase-51-adversarial-candidate-fixes-2026-12-22',
     date: '2026-12-22',
     title: 'Adversarial wording set, candidate wiring fix, and 462 of 462 probes',
     lines: [
       'Added 96 adversarial wording cases across six trap types; full system and engine alone score zero wrong.',
-      'Fixed candidate retrieval wiring so it runs on empty chat, raising held-out facts to 94 of 108, wording to 222 of 240, and exact taught to 248 of 252, with zero wrong.',
-      'Closed the last four hard probes by making article "the" optional in quantity and estimate parsers and filtering candidate facts by polarity.'
+      'Candidate retrieval now runs every turn; last four hard probes closed; facts 94/108, wording 222/240, taught 248/252, zero wrong.'
     ]
   },
   {

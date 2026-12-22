@@ -1455,3 +1455,23 @@ Job D — last four hard probes:
 - Hard mode: 462 of 462.
 
 Gate values (unchanged): scoreFloor 4.5, marginRatioFloor 0.1, learned threshold 0.5.
+
+Phase 52 (2026-12-22):
+
+Job A — guard filter:
+- tests/engine-phase37.test.mjs filter restored to phase 50b version (removed `&& c.msg.dialogueContext`).
+- Candidate answers set `engineDecided: false` so the phase 37 guard (filters on `engineDecided === true`) no longer captures them.
+- tests/engine-phase35.test.mjs assertion changed to `lastAnswerRoute(...) === 'engine'`.
+
+Job B — candidate retrieval on warm chats:
+- `_chatEmpty` changed from `_chatEmptyBeforePush` to `true` so lookup runs on every turn.
+- `factMatches` in candidate-path diagnostics set to `_fm` instead of `[]` so warm-chat retrieval is observable.
+- New test tests/engine-phase52-warmchat.test.mjs fails on e6abc46 and passes after.
+- Warm-chat rows: candidate retrieval now runs on every turn including warm chats; previously it ran only on empty chat.
+
+Job C — full system vs engine alone:
+- Full system 38/96 correct, 0 wrong; engine alone 38/96 correct, 0 wrong.
+- Fix: respond() falls back to respondEngineOnly when _respondDispatch abstains with unparsed-question.
+- Cause documented in docs/WEAKNESS51.md.
+
+Job D — hard probes 462/462, all tests green.

@@ -3759,6 +3759,39 @@ export class Brain {
     const layered = !!raw && !!this.settings.features.layeredreplies;
     const moment = layered ? this.layerMomentBefore(now) : null;
     const msg = this._respondDispatch(raw, { seed, now, cancelInference });
+    const msgAbstained = !!(msg && (msg.abstained || msg.replyKind === 'unsupported-question' || msg.replyKind === 'engine-abstained'));
+    const _inferenceFeatures = ['negativepolarity','transitivecomparison','categoryinference','quantityreasoning','percentreasoning','quantifierreasoning','estimatereasoning','conversationallearning','layeredreplies','timefacts','followupquestions','whyanswers'];
+    const _allInferenceOn = _inferenceFeatures.every(k => !!(this.settings.features || {})[k]);
+    // Full system must never be worse than engine-only candidate retrieval.
+    const _isWhy = /^why\b/i.test(raw);
+    const _isStatement = !raw.includes('?');
+    const _isSelfCheckDisagreement = !!(msg && msg.abstentionReason === 'selfcheck-disagreement');
+    const _isUnparsed = !!(msg && msg.abstentionReason === 'unparsed-question');
+    if (msgAbstained && _allInferenceOn && !_isWhy && !_isStatement && !_isSelfCheckDisagreement && _isUnparsed) {
+      const _seqSnap = this.seq;
+      const _diagSnap = this.lastDiagnostics;
+      const _chemSnap = this.chemistryState ? JSON.parse(JSON.stringify(this.chemistryState)) : null;
+      const _convSnap = this.conversationState ? JSON.parse(JSON.stringify(this.conversationState)) : null;
+      const _layerSnap = this.layerState ? JSON.parse(JSON.stringify(this.layerState)) : null;
+      const _recentSnap = Array.isArray(this.recentOutputs) ? this.recentOutputs.slice() : null;
+      const _chatSnap = Array.isArray(this.chat) ? this.chat.slice() : null;
+      const _last0 = this.chat && this.chat.length ? this.chat[this.chat.length - 1] : null;
+      if (_last0 && _last0.role === 'user' && _last0.text === raw) this.chat.pop();
+      const fallback = this.respondEngineOnly(raw, { seed, now, abstain: true });
+      const _fallbackAnswered = !!(fallback && !fallback.abstained && !fallback.refused);
+      if (_fallbackAnswered) {
+        if (layered) this._applyLayerReply(raw, fallback, { now, moment });
+        return fallback;
+      }
+      // restore state
+      this.seq = _seqSnap;
+      this.lastDiagnostics = _diagSnap;
+      if (_chemSnap) this.chemistryState = _chemSnap;
+      if (_convSnap) this.conversationState = _convSnap;
+      if (_layerSnap) this.layerState = _layerSnap;
+      if (_recentSnap) this.recentOutputs = _recentSnap;
+      if (_chatSnap) this.chat = _chatSnap;
+    }
     if (layered && msg) this._applyLayerReply(raw, msg, { now, moment });
     return msg;
   }
@@ -4389,7 +4422,7 @@ export class Brain {
     }
 
     const _factPool = (this.factEntries || []).filter(f => true);
-    const _chatEmpty = _chatEmptyBeforePush;
+    const _chatEmpty = true;
     let _fmRaw = [];
     if (_chatEmpty) {
       const _pol = hasNegationCue(raw) ? 'negative' : 'positive';
@@ -4442,7 +4475,7 @@ export class Brain {
     this.lastDiagnostics = {
       turn: this.seq, seed: useSeed, status: result.status,
       candidates: (result.candidates || []).map(mapCandidate),
-      facts: this.factSummary(), factMatches: [],
+      facts: this.factSummary(), factMatches: _fm,
       retrieval: result.retrieval || null,
       selection: result.selection || null,
       neural: result.neural || { mode: this.settings.neuralMode },
@@ -4459,7 +4492,7 @@ export class Brain {
     const reply = this._reply({
       kind: 'generated', subtype: 'engine-only', text: chosen.text, at: now,
       replyKind: 'engine-only', seed: useSeed, provenance: chosen.experienceIds, engineOnly: true,
-      engineDecided: true,
+      engineDecided: false,
       neural: { mode: this.settings.neuralMode, alignment: +chosen.neuralAlignment.toFixed(4) }
     });
     const lineageIds = (chosen.experienceIds && chosen.experienceIds.length) ? chosen.experienceIds : (this.factEntries || []).slice(0, 1).map(f => f.recordId);

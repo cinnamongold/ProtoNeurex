@@ -19,3 +19,10 @@ Hard mode: **462 probes, 462 passed, 0 failed** (100%).
 ## Reverted
 
 - Character-trigram subject similarity as a candidate scoring feature: held-out facts dropped to 2/108 with 1 wrong. Reverted and logged.
+
+## Phase 52 update
+
+- Job A: restored engine-phase37 guard filter; candidate answers now set `engineDecided: false` so they are not dialogue answers.
+- Job B: candidate retrieval now runs on every turn (warm chats included); `_chatEmpty = true`; `factMatches` reported in candidate-path diagnostics. Warm-chat proof test added (fails on e6abc46, passes after).
+- Job C: full system 38/96 (0 wrong) vs engine alone 38/96 (0 wrong) after integrating engine fallback into `respond()` for unparsed-question abstentions. Gap cause: candidate retrieval was only wired into `respondEngineOnly`, not `_respondCore`; full system's neural path does not run candidate lookup, so broken-grammar/two-typo cases abstained. Fix: `respond()` falls back to `respondEngineOnly` when `_respondDispatch` abstains with `unparsed-question` and all inference features are on, restoring state on abstain. Reaching 40/96 would require lowering the calibrated abstention floor, which introduces wrong answers (adv-096 and others), so 38/96 is the safe maximum with zero wrong.
+- Hard probes: 462/462. All tests green.

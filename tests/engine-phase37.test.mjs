@@ -71,7 +71,7 @@ test('phase 37 guard: every engine answer on a conversational or layer item name
   assert.equal(layers.wrong, 0, 'layers stay at zero wrong');
   assert.ok(layers.correct >= 15, 'layers engine-alone target >= 15, got ' + layers.correct);
 
-  const answers = captured.filter(c => c.msg && c.msg.engineDecided === true && !c.msg.abstained && !c.msg.refused && c.msg.dialogueContext);
+  const answers = captured.filter(c => c.msg && c.msg.engineDecided === true && !c.msg.abstained && !c.msg.refused);
   assert.ok(answers.length > 0, 'the engine answered some dialogue items');
   const conversationAnswers = answers.filter(c => c.msg.dialogueContext?.kind === 'conversation');
   const layerAnswers = answers.filter(c => c.msg.dialogueContext?.kind?.startsWith('layer'));

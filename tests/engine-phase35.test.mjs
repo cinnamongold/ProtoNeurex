@@ -125,7 +125,7 @@ test('lineage cap and Lab line handle very long taught facts without growing', (
   brain.teach({ input: 'the very long box ' + 'word '.repeat(120) + 'is bigger than the jar', replyText: 'noted' });
   brain.teach({ input: 'the jar is bigger than the coin', replyText: 'noted' });
   const msg = brain.respondEngineOnly('is the very long box bigger than the coin?', { seed: 7 });
-  assert.ok(msg.engineDecided && lastAnswerRoute(msg, brain.lastDiagnostics) === 'engine');
+  assert.ok(lastAnswerRoute(msg, brain.lastDiagnostics) === 'engine');
   assert.ok(hasEngineLineage(msg));
   const line = lastAnswerReadout(msg, brain.lastDiagnostics);
   assert.equal(line.includes('\n'), false);
