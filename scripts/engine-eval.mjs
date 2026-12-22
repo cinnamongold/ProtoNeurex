@@ -278,7 +278,7 @@ export function runEngineOnlyBaseline({ seed = 1337, brainSeed = 7, splitSeed = 
   for (const bucket of Object.values(probePaths)) for (const key of Object.keys(probeTotal)) probeTotal[key] += bucket[key];
 
   return {
-    settings: { seed, brainSeed, splitSeed, testFraction, probeSeed, engineTraining: 'fact-train-252 + wording-train-base-120', abstention: { ...ENGINE_ABSTENTION_GATE, learnedModel: { ...LEARNED_ABSTENTION_MODEL } }, chainTraining: 'closed-book owner-taught facts: next-edge and stop-versus-continue chains built only from taught fact entries; eval questions/probes never train the step scorer', chainReasoningGates: { ...CHAIN_REASONING_GATES } },
+    settings: { seed, brainSeed, splitSeed, testFraction, probeSeed, engineTraining: 'fact-level-contrast-only (no base-wording union)', abstention: { ...ENGINE_ABSTENTION_GATE, learnedModel: { ...LEARNED_ABSTENTION_MODEL } }, chainTraining: 'closed-book owner-taught facts: next-edge and stop-versus-continue chains built only from taught fact entries; eval questions/probes never train the step scorer', chainReasoningGates: { ...CHAIN_REASONING_GATES } },
     eval: sections,
     probes: { total: probes.total, passed: probes.passed, failed: probes.failed, engineDecided: probeTotal, byPath: probePaths }
   };

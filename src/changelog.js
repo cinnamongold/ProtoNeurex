@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'phase-53-benchmark-fix-2026-12-22',
+    date: '2026-12-22',
+    title: 'Fixed the held-out benchmark and re-baselined',
+    lines: [
+      'Stopped teaching test-fact wordings before scoring held-out; honest baseline is 1/108 unseen facts with 3 wrong.',
+      'New names: recall, unfamiliar wording, unseen facts, reasoning from learned facts; old figure labelled legacy.'
+    ]
+  },
+  {
     id: 'phase-52-warmchat-candidate-fallback-2026-12-22',
     date: '2026-12-22',
     title: 'Warm-chat candidate retrieval and full-system fallback',

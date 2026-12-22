@@ -633,3 +633,14 @@ never text joined by ` / `. None changes the 120-fact split.
 ## Phase 46 comparison
 
 Offline eval and engine-alone eval were rerun on the Phase 44 tree and the current tree with the same seeds. Every number matched. See the tables in the commit history for the full side-by-side values. Phase 46 changed dream placement, the phone header, and import handling, not fact learning or engine scoring.
+
+## Phase 53 measurement names
+
+| Number name | What it teaches first | What it measures |
+|---|---|---|
+| recall | exact taught wording | the exact taught wording asked back |
+| unfamiliar wording | base wording of a fact | other wordings of that fact, base never a test row |
+| unseen facts | train facts only | questions about facts never taught in any wording |
+| reasoning from learned facts | learned facts | comparison, category, quantities, percent, quantifier, estimates |
+
+The old "held-out facts" figure (94/108, 41/108, 1/108) taught base wordings of all 120 facts including test facts. That number is now labelled legacy only.

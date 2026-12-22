@@ -1663,17 +1663,8 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
   for (const row of trainQuestions) {
     brain.teach({ input: row.text, replyText: row.fact.answer });
   }
-  // Optional engine-only training union: add the wording-split training
-  // portion (each fact's base wording). The full-system eval leaves this off.
-  // Base wordings already taught in the fact training split are skipped so the
-  // union has 288 unique fact-reply examples.
-  if (engineTraining) {
-    const taughtInputs = new Set(trainQuestions.map(row => normalize(row.text)));
-    for (const fact of corpus.facts) {
-      const base = fact.questions.find(q => q.kind === 'base');
-      if (base && !taughtInputs.has(normalize(base.text))) brain.teach({ input: base.text, replyText: fact.answer });
-    }
-  }
+  // Engine-only fact-level contrast: only the neural gain changes. No base
+  // wording union is added, so held-out facts stay truly held out.
   const baseSnapshot = JSON.parse(JSON.stringify(brain.snapshot()));
 
   const askSnapshot = (snapshot, text, expected) => {

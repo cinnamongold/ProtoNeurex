@@ -5,11 +5,8 @@ const corpus = loadCorpus();
 const { train, test } = splitFacts(corpus.facts, { testFraction: 0.3, seed: 0 });
 const brain = new Brain({ seed: 1337, factContrast: true });
 for (const fact of train) for (const q of fact.questions) brain.teach({ input: q.text, replyText: fact.answer });
+// Do not teach test-fact wordings: held-out must stay held out.
 const taughtInputs = new Set(train.flatMap(f => f.questions.map(q => normalize(q.text))));
-for (const fact of corpus.facts) {
-  const base = fact.questions.find(q => q.kind === 'base');
-  if (base && !taughtInputs.has(normalize(base.text))) brain.teach({ input: base.text, replyText: fact.answer });
-}
 const snapshot = JSON.parse(JSON.stringify(brain.snapshot()));
 const testQuestions = test.flatMap(fact => fact.questions.map(q => ({ fact, ...q })));
 

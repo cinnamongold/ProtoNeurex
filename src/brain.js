@@ -4422,16 +4422,13 @@ export class Brain {
     }
 
     const _factPool = (this.factEntries || []).filter(f => true);
-    const _chatEmpty = true;
-    let _fmRaw = [];
-    if (_chatEmpty) {
-      const _pol = hasNegationCue(raw) ? 'negative' : 'positive';
-      const _exact = lookupFacts(_factPool, raw, { polarity: _pol });
-      const _cand = lookupFactCandidates(_factPool, raw, { polarity: _pol });
-      const seen = new Set();
-      for (const m of _exact) { if (seen.has(m.recordId)) continue; seen.add(m.recordId); _fmRaw.push(m); }
-      for (const m of _cand) { if ((m.score || 0) < 0.5) continue; if (seen.has(m.recordId)) continue; seen.add(m.recordId); _fmRaw.push(m); }
-    }
+    const _pol = hasNegationCue(raw) ? 'negative' : 'positive';
+    const _exact = lookupFacts(_factPool, raw, { polarity: _pol });
+    const _cand = lookupFactCandidates(_factPool, raw, { polarity: _pol });
+    const seen = new Set();
+    const _fmRaw = [];
+    for (const m of _exact) { if (seen.has(m.recordId)) continue; seen.add(m.recordId); _fmRaw.push(m); }
+    for (const m of _cand) { if ((m.score || 0) < 0.5) continue; if (seen.has(m.recordId)) continue; seen.add(m.recordId); _fmRaw.push(m); }
     const _fm = this._filterFactMatches ? this._filterFactMatches(raw, _fmRaw) : _fmRaw;
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
