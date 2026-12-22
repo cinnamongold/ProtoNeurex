@@ -63,7 +63,7 @@ import {
   chemistryTick, chemistryNeuralReward, summarizeChemistry
 } from './chemistry.js';
 import {
-  collectFacts, lookupFacts, extractQuestionQueries, isQuestionLike, contentTokens,
+  collectFacts, lookupFacts, lookupFactCandidates, extractQuestionQueries, isQuestionLike, contentTokens,
   extractFactFromPair, extractFactFromStatement, factPolarity, factConflictMessage, lookupNegativeFacts,
   hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey, parseYesNoFactQuestion, embeddedQuestionText
 } from './facts.js';
@@ -236,7 +236,7 @@ function spellCorrectCommonWords(text, brain) {
     // bounded edit distance 1, only among taught names and only if one candidate
     const editCandidates = [];
     for (const w of names) {
-      if (w.length >= 4 && Math.abs(w.length - word.length) <= 1) {
+      if (w.length >= 4 && Math.abs(w.length - word.length) <= 1 && w[0] === word[0]) {
         let a = word, b = w;
         if (a.length === 0) { if (b.length === 1) editCandidates.push(w); continue; }
         if (b.length === 0) continue;
@@ -4353,14 +4353,57 @@ export class Brain {
     if (tenseReply) return tenseReply;
     const dialogueFact = this._engineDialogueFactReply(raw, { now, useSeed, priorTurns });
     if (dialogueFact) return dialogueFact;
+    if (hasNegationCue(raw)) return this._engineDialogueAbstain(now, { noticeKind: 'negation' });
+    const _tenseCue = learnedTense(raw, SIGNAL_MODELS);
+    if (_tenseCue.kind && _tenseCue.score >= SIGNAL_MODELS.tenseThreshold) return this._engineDialogueAbstain(now, { noticeKind: 'tense' });
     const chainResult = runChainReasoning(raw, { facts: this.factEntries, fullSystem: false });
     if (chainResult && this.settings.features[CHAIN_ROUTE_FEATURE[chainResult.route]]) return this._chainReply(chainResult, raw, { seed: useSeed, now, engineOnly: true });
+    const quantityOn = !!this.settings.features.quantityreasoning;
+    if (quantityOn && !/%/.test(raw) && !/percent/i.test(raw)) {
+      const quantityQuestion = parseQuantityQuestion(raw);
+      if (quantityQuestion) {
+        const inferred = answerQuantityQuestion(this.factEntries, quantityQuestion);
+        if (inferred && inferred.status === 'answer') {
+          const quantityInference = { type: quantityQuestion.type, inferred: true, answer: inferred.answer || inferred.text, values: inferred.values || [], ...(inferred.working ? { working: inferred.working } : {}), ...(inferred.converted ? { converted: inferred.converted } : {}), ...(inferred.difference ? { difference: inferred.difference } : {}), ...(inferred.total ? { total: inferred.total } : {}), query: quantityQuestion.wording };
+          const message = this._reply({ kind: 'generated', subtype: 'quantity-inference', text: inferred.text, at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: inferred.recordIds || [], quantityInference, engineOnly: true });
+          this._attachEngineLineage(message, inferred.recordIds || [], '');
+          this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'ok', candidates: [], facts: this.factSummary(), factMatches: [], quantityInference, engineOnly: true };
+          return message;
+        }
+        if (inferred && inferred.status === 'refuse') {
+          const quantityInference = { type: quantityQuestion.type, refused: true, reason: inferred.reason, query: quantityQuestion.wording };
+          const message = this._reply({ kind: 'status', at: now, replyKind: 'quantity-refusal', rejected: true, quantityInference, engineOnly: true });
+          message.refused = true; message.replyKindCanonical = 'refused';
+          const worded = this._applyConversationKind(message);
+          this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'refused', statusText: worded.text, candidates: [], facts: this.factSummary(), factMatches: [], quantityInference, abstention: { abstain: false, reason: inferred.reason || 'quantity-refusal', support: null, queries: [] }, engineOnly: true };
+          return worded;
+        }
+        if (inferred && inferred.reason && inferred.reason !== 'no-quantity-data') {
+          const message = this._reply({ kind: 'status', at: now, replyKind: 'unsupported-question', abstained: true, factQuery: null, abstentionReason: inferred.reason || 'quantity-abstain', engineOnly: true });
+          const worded = this._applyConversationKind(message);
+          this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'abstained', statusText: worded.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: inferred.reason || 'quantity-abstain', support: null, queries: [] }, engineOnly: true };
+          return worded;
+        }
+      }
+    }
+
+    const _factPool = (this.factEntries || []).filter(f => true);
+    const _chatEmpty = !Array.isArray(this.chat) || this.chat.length === 0;
+    let _fmRaw = [];
+    if (_chatEmpty) {
+      const _exact = lookupFacts(_factPool, raw);
+      const _cand = lookupFactCandidates(_factPool, raw);
+      const seen = new Set();
+      for (const m of _exact) { if (seen.has(m.recordId)) continue; seen.add(m.recordId); _fmRaw.push(m); }
+      for (const m of _cand) { if ((m.score || 0) < 0.5) continue; if (seen.has(m.recordId)) continue; seen.add(m.recordId); _fmRaw.push(m); }
+    }
+    const _fm = this._filterFactMatches ? this._filterFactMatches(raw, _fmRaw) : _fmRaw;
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser,
       seed: useSeed, recentOutputs: this.recentOutputs,
       neuralMode: this.settings.neuralMode,
-      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, factMatches: [], engineOnly: true }
+      options: { neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain, factMatches: _fm, engineOnly: true }
     });
     const engine = result.selection?.engine || null;
     const gateMargin = engine ? (engine.marginRatio ?? 1) : 0;
@@ -4665,7 +4708,7 @@ export class Brain {
       }
     }
     const quantityOn = !!this.settings.features.quantityreasoning;
-    if (quantityOn) {
+    if (quantityOn && !/%/.test(raw)) {
       const quantityQuestion = parseQuantityQuestion(raw);
       if (quantityQuestion) {
         const inferred = answerQuantityQuestion(this.factEntries, quantityQuestion);

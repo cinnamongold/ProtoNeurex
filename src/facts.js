@@ -1072,6 +1072,7 @@ function resolveQueryToken(token, vocab) {
   let shortBest = null;
   let shortTie = false;
   for (const candidate of vocab) {
+    if (!candidate || !token || candidate[0] !== token[0]) continue;
     const limit = maxSpellingDistance(token, candidate);
     if (limit > 0) {
       const dist = spellingDistance(token, candidate);
@@ -1219,4 +1220,92 @@ export function isQuestionLike(text) {
   if (!t) return false;
   if (/\?\s*$/.test(String(text || '').trim())) return true;
   return /^(?:what|which|where|when|who|whom|whose|why|how|is|are|was|were|do|does|did|can|could|would|should|will|has|have)\b/i.test(t);
+}
+
+// Candidate fact index: a broader, IDF-weighted finder used by the candidate
+// engine. It indexes each taught fact by its subject and object word forms and
+// by learned content words weighted so words that appear in few facts count
+// more. A reworded or slightly misspelled subject still pulls its fact into
+// the candidate set. It never reads held-out data; it only ranks facts already
+// in the supplied list.
+export function lookupFactCandidates(facts, text, { polarity = null, max = 4 } = {}) {
+  if (hasNegationCue(text)) return [];
+  const queries = extractQuestionQueries(text);
+  if (!queries.length) return [];
+  const factList = Array.isArray(facts) ? facts : [];
+  const N = Math.max(1, factList.length);
+  const df = new Map();
+  for (const f of factList) {
+    if (!f) continue;
+    const words = new Set([
+      ...contentTokens(f.subject || ''),
+      ...contentTokens(f.object || ''),
+      ...contentTokens(f.wording || '')
+    ]);
+    for (const w of words) df.set(w, (df.get(w) || 0) + 1);
+  }
+  const idf = w => Math.log((N + 1) / ((df.get(w) || 0) + 1)) + 1;
+  const out = [];
+  const seen = new Set();
+  for (const query of queries) {
+    const sameRel = factList.filter(f => f && f.relation === query.relation
+      && (polarity === null || factPolarity(f) === polarity)
+      && (!query.verb || !f.verb || f.verb === query.verb));
+    if (!sameRel.length) continue;
+    const qTokens = [...new Set(contentTokens(query.subject || ''))];
+    if (!qTokens.length) continue;
+    const scored = [];
+    for (const f of sameRel) {
+      const fTokens = new Set([
+        ...contentTokens(f.subject || ''),
+        ...contentTokens(f.object || '')
+      ]);
+      let score = 0;
+      let matched = 0;
+      const matchedTokens = [];
+      for (const qt of qTokens) {
+        let best = 0;
+        let bestToken = null;
+        for (const ft of fTokens) {
+          const limit = maxSpellingDistance(qt, ft);
+          const close = limit > 0
+            ? spellingDistance(qt, ft) <= limit
+            : spellingDistance(qt, ft) <= 1 && (qt.length === ft.length || Math.abs(qt.length - ft.length) === 1);
+          if (close) {
+            const w = idf(ft);
+            if (w > best) { best = w; bestToken = ft; }
+          }
+        }
+        if (bestToken) {
+          score += best;
+          matched += 1;
+          matchedTokens.push(bestToken);
+        }
+      }
+      const qWeight = qTokens.reduce((s, t) => s + idf(t), 0) || 1;
+      let norm = score / qWeight;
+      const ctx = contentTokens(query.context || '');
+      if (ctx.length && ctx.some(t => contentTokens(f.object || '').includes(t))) {
+        norm = Math.min(1, norm + 0.1);
+      }
+      if (matched > 0) scored.push({ f, norm, matchedTokens });
+    }
+    if (!scored.length) continue;
+    const top = Math.max(...scored.map(s => s.norm));
+    const chosen = scored.filter(s => s.norm >= Math.max(0.3, top - 0.15));
+    for (const { f, norm, matchedTokens } of chosen.slice(0, max)) {
+      const key = (f.recordId || '') + '|' + query.relation + '|' + (f.object || '');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        ...f,
+        queryPattern: 'candidate-index',
+        querySubject: query.subject,
+        queryTokens: matchedTokens,
+        score: norm
+      });
+    }
+  }
+  out.sort((a, b) => (b.score || 0) - (a.score || 0) || String(a.recordId || '').localeCompare(String(b.recordId || '')));
+  return out.slice(0, max * 2);
 }

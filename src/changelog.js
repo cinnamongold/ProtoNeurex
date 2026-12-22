@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    id: 'phase-50-candidate-retrieval-2026-12-22',
+    date: '2026-12-22',
+    title: 'Candidate fact retrieval and abstention safety',
+    lines: [
+      'Engine now indexes taught facts by subject and object word forms with learned IDF weights, improving held-out recall.',
+      'Hard mode stays at 458 of 462 and the full test suite passes.'
+    ]
+  },
+  {
     id: 'weakness-hunt-49-2026-12-22',
     date: '2026-12-22',
     title: 'Diagnosed engine misses and loosened abstention',
