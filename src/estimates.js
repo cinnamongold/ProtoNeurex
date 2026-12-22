@@ -633,7 +633,7 @@ export function parseEstimateQuestion(text) {
   }
 
   // Total and difference questions.
-  if ((m = /^what is the difference(?: in (weight|mass|length|volume|time|duration))? between (.+?) and (.+)$/i.exec(wording))) {
+  if ((m = /^what is (?:the )?difference(?: in (weight|mass|length|volume|time|duration))? between (.+?) and (.+)$/i.exec(wording))) {
     const cue = m[1] ? lower(m[1]) : null;
     const family = cue === 'weight' || cue === 'mass' ? 'mass' : (cue === 'time' ? 'duration' : cue);
     return { type: 'difference', family, subjects: [m[2], m[3]], wording };
@@ -653,7 +653,7 @@ export function parseEstimateQuestion(text) {
   if ((m = /^what is (.+?)\s+minus\s+(.+)$/i.exec(wording))) {
     return { type: 'difference', family: null, subjects: [m[1], m[2]], wording };
   }
-  if ((m = /^what is the (?:total|combined) (?:weight|mass) of (.+?) and (.+)$/i.exec(wording))) {
+  if ((m = /^what is (?:the )?(?:total|combined) (?:weight|mass) of (.+?) and (.+)$/i.exec(wording))) {
     return { type: 'total', family: 'mass', subjects: [m[1], m[2]], wording };
   }
   if ((m = /^what is the (?:total|combined) length of (.+?) and (.+)$/i.exec(wording))) {

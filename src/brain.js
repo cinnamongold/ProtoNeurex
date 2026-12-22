@@ -4293,6 +4293,7 @@ export class Brain {
     const prevPrevUser = priorUsers[1] || '';
     const priorTurns = recentUserTexts(this.chat, 8);
     const priorUserTurns = this.chat.filter(m => m?.role === 'user').length;
+    const _chatEmptyBeforePush = !Array.isArray(this.chat) || this.chat.length === 0;
     const moment = momentFrom({ now, prevText: priorUser, userTurns: priorUserTurns });
     const conversationOn = !!this.settings.features.conversationallearning;
     if (conversationOn) {
@@ -4388,11 +4389,12 @@ export class Brain {
     }
 
     const _factPool = (this.factEntries || []).filter(f => true);
-    const _chatEmpty = !Array.isArray(this.chat) || this.chat.length === 0;
+    const _chatEmpty = _chatEmptyBeforePush;
     let _fmRaw = [];
     if (_chatEmpty) {
-      const _exact = lookupFacts(_factPool, raw);
-      const _cand = lookupFactCandidates(_factPool, raw);
+      const _pol = hasNegationCue(raw) ? 'negative' : 'positive';
+      const _exact = lookupFacts(_factPool, raw, { polarity: _pol });
+      const _cand = lookupFactCandidates(_factPool, raw, { polarity: _pol });
       const seen = new Set();
       for (const m of _exact) { if (seen.has(m.recordId)) continue; seen.add(m.recordId); _fmRaw.push(m); }
       for (const m of _cand) { if ((m.score || 0) < 0.5) continue; if (seen.has(m.recordId)) continue; seen.add(m.recordId); _fmRaw.push(m); }

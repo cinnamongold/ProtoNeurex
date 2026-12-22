@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    id: 'phase-51-adversarial-candidate-fixes-2026-12-22',
+    date: '2026-12-22',
+    title: 'Adversarial wording set, candidate wiring fix, and 462 of 462 probes',
+    lines: [
+      'Added 96 adversarial wording cases across six trap types; full system and engine alone score zero wrong.',
+      'Fixed candidate retrieval wiring so it runs on empty chat, raising held-out facts to 94 of 108, wording to 222 of 240, and exact taught to 248 of 252, with zero wrong.',
+      'Closed the last four hard probes by making article "the" optional in quantity and estimate parsers and filtering candidate facts by polarity.'
+    ]
+  },
+  {
     id: 'phase-50-candidate-retrieval-2026-12-22',
     date: '2026-12-22',
     title: 'Candidate fact retrieval and abstention safety',

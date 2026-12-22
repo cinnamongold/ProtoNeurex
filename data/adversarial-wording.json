@@ -1,0 +1,676 @@
+{
+  "cases": [
+    {
+      "id": "adv-001",
+      "type": "broken-grammar",
+      "question": "The watering can what is is?",
+      "expected": "blue",
+      "baseFactId": "garden-01"
+    },
+    {
+      "id": "adv-002",
+      "type": "broken-grammar",
+      "question": "The garden bench what is is?",
+      "expected": "wood",
+      "baseFactId": "garden-02"
+    },
+    {
+      "id": "adv-003",
+      "type": "broken-grammar",
+      "question": "The shed stands north of the pond what is is?",
+      "expected": "north",
+      "baseFactId": "garden-03"
+    },
+    {
+      "id": "adv-004",
+      "type": "broken-grammar",
+      "question": "There what is is?",
+      "expected": "six",
+      "baseFactId": "garden-04"
+    },
+    {
+      "id": "adv-005",
+      "type": "broken-grammar",
+      "question": "The roses by the fence what is is?",
+      "expected": "red",
+      "baseFactId": "garden-05"
+    },
+    {
+      "id": "adv-006",
+      "type": "broken-grammar",
+      "question": "The old well what is is?",
+      "expected": "round",
+      "baseFactId": "garden-06"
+    },
+    {
+      "id": "adv-007",
+      "type": "broken-grammar",
+      "question": "The gardener wakes in the morning what is is?",
+      "expected": "morning",
+      "baseFactId": "garden-07"
+    },
+    {
+      "id": "adv-008",
+      "type": "broken-grammar",
+      "question": "The wheelbarrow what is is?",
+      "expected": "shed",
+      "baseFactId": "garden-08"
+    },
+    {
+      "id": "adv-009",
+      "type": "broken-grammar",
+      "question": "The small tree bears yellow fruit what is is?",
+      "expected": "yellow",
+      "baseFactId": "garden-09"
+    },
+    {
+      "id": "adv-010",
+      "type": "broken-grammar",
+      "question": "The garden gate what is is?",
+      "expected": "silver",
+      "baseFactId": "garden-10"
+    },
+    {
+      "id": "adv-011",
+      "type": "broken-grammar",
+      "question": "The kettle on the stove what is is?",
+      "expected": "copper",
+      "baseFactId": "kitchen-01"
+    },
+    {
+      "id": "adv-012",
+      "type": "broken-grammar",
+      "question": "The red mug what is is?",
+      "expected": "cupboard",
+      "baseFactId": "kitchen-02"
+    },
+    {
+      "id": "adv-013",
+      "type": "broken-grammar",
+      "question": "The soup pot what is is?",
+      "expected": "eight",
+      "baseFactId": "kitchen-03"
+    },
+    {
+      "id": "adv-014",
+      "type": "broken-grammar",
+      "question": "The kitchen table what is is?",
+      "expected": "stone",
+      "baseFactId": "kitchen-04"
+    },
+    {
+      "id": "adv-015",
+      "type": "broken-grammar",
+      "question": "The oven door what is is?",
+      "expected": "glass",
+      "baseFactId": "kitchen-05"
+    },
+    {
+      "id": "adv-016",
+      "type": "broken-grammar",
+      "question": "The blue bowl what is is?",
+      "expected": "blue",
+      "baseFactId": "kitchen-06"
+    },
+    {
+      "id": "adv-017",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "garden-06"
+    },
+    {
+      "id": "adv-018",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "garden-07"
+    },
+    {
+      "id": "adv-019",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "garden-08"
+    },
+    {
+      "id": "adv-020",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "garden-09"
+    },
+    {
+      "id": "adv-021",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "garden-10"
+    },
+    {
+      "id": "adv-022",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "kitchen-01"
+    },
+    {
+      "id": "adv-023",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "kitchen-02"
+    },
+    {
+      "id": "adv-024",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "kitchen-03"
+    },
+    {
+      "id": "adv-025",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "kitchen-04"
+    },
+    {
+      "id": "adv-026",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "kitchen-05"
+    },
+    {
+      "id": "adv-027",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "kitchen-06"
+    },
+    {
+      "id": "adv-028",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "kitchen-07"
+    },
+    {
+      "id": "adv-029",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "kitchen-08"
+    },
+    {
+      "id": "adv-030",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "kitchen-09"
+    },
+    {
+      "id": "adv-031",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "kitchen-10"
+    },
+    {
+      "id": "adv-032",
+      "type": "missing-subject",
+      "question": "what is it made of?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "town-01"
+    },
+    {
+      "id": "adv-033",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, what color is the lock on the garden gate?",
+      "expected": "silver",
+      "baseFactId": "garden-10"
+    },
+    {
+      "id": "adv-034",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, what color is the kettle on the stove?",
+      "expected": "copper",
+      "baseFactId": "kitchen-01"
+    },
+    {
+      "id": "adv-035",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, where is the red mug?",
+      "expected": "cupboard",
+      "baseFactId": "kitchen-02"
+    },
+    {
+      "id": "adv-036",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, how many cups does the soup pot hold?",
+      "expected": "eight",
+      "baseFactId": "kitchen-03"
+    },
+    {
+      "id": "adv-037",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, what is the kitchen table made of?",
+      "expected": "stone",
+      "baseFactId": "kitchen-04"
+    },
+    {
+      "id": "adv-038",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, what is the oven door made of?",
+      "expected": "glass",
+      "baseFactId": "kitchen-05"
+    },
+    {
+      "id": "adv-039",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, what color is the bowl that holds apples?",
+      "expected": "blue",
+      "baseFactId": "kitchen-06"
+    },
+    {
+      "id": "adv-040",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, when does the baker start work?",
+      "expected": "noon",
+      "baseFactId": "kitchen-07"
+    },
+    {
+      "id": "adv-041",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, what color is the cloth by the sink?",
+      "expected": "white",
+      "baseFactId": "kitchen-08"
+    },
+    {
+      "id": "adv-042",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, where is the sharp knife?",
+      "expected": "board",
+      "baseFactId": "kitchen-09"
+    },
+    {
+      "id": "adv-043",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, what is the spoon made of?",
+      "expected": "wood",
+      "baseFactId": "kitchen-10"
+    },
+    {
+      "id": "adv-044",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, what time does the market open?",
+      "expected": "seven",
+      "baseFactId": "town-01"
+    },
+    {
+      "id": "adv-045",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, where is the town library?",
+      "expected": "harbor",
+      "baseFactId": "town-02"
+    },
+    {
+      "id": "adv-046",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, what color is the bread at the bakery?",
+      "expected": "brown",
+      "baseFactId": "town-03"
+    },
+    {
+      "id": "adv-047",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, what shape is the station clock?",
+      "expected": "round",
+      "baseFactId": "town-04"
+    },
+    {
+      "id": "adv-048",
+      "type": "heavy-filler",
+      "question": "well actually to be honest before I ask, what is the bridge made of?",
+      "expected": "stone",
+      "baseFactId": "town-05"
+    },
+    {
+      "id": "adv-049",
+      "type": "distractor-subject",
+      "question": "Is The kitchen table glass?",
+      "expected": "stone",
+      "baseFactId": "kitchen-04"
+    },
+    {
+      "id": "adv-050",
+      "type": "distractor-subject",
+      "question": "Is The oven door blue?",
+      "expected": "glass",
+      "baseFactId": "kitchen-05"
+    },
+    {
+      "id": "adv-051",
+      "type": "distractor-subject",
+      "question": "Is The blue bowl noon?",
+      "expected": "blue",
+      "baseFactId": "kitchen-06"
+    },
+    {
+      "id": "adv-052",
+      "type": "distractor-subject",
+      "question": "Is The baker starts work at noon white?",
+      "expected": "noon",
+      "baseFactId": "kitchen-07"
+    },
+    {
+      "id": "adv-053",
+      "type": "distractor-subject",
+      "question": "Is The white cloth hangs by the sink board?",
+      "expected": "white",
+      "baseFactId": "kitchen-08"
+    },
+    {
+      "id": "adv-054",
+      "type": "distractor-subject",
+      "question": "Is The sharp knife lies on the board wood?",
+      "expected": "board",
+      "baseFactId": "kitchen-09"
+    },
+    {
+      "id": "adv-055",
+      "type": "distractor-subject",
+      "question": "Is The cook stirs the soup with a wooden spoon seven?",
+      "expected": "wood",
+      "baseFactId": "kitchen-10"
+    },
+    {
+      "id": "adv-056",
+      "type": "distractor-subject",
+      "question": "Is The market opens at seven harbor?",
+      "expected": "seven",
+      "baseFactId": "town-01"
+    },
+    {
+      "id": "adv-057",
+      "type": "distractor-subject",
+      "question": "Is The town library brown?",
+      "expected": "harbor",
+      "baseFactId": "town-02"
+    },
+    {
+      "id": "adv-058",
+      "type": "distractor-subject",
+      "question": "Is The bakery sells brown bread round?",
+      "expected": "brown",
+      "baseFactId": "town-03"
+    },
+    {
+      "id": "adv-059",
+      "type": "distractor-subject",
+      "question": "Is The station clock stone?",
+      "expected": "round",
+      "baseFactId": "town-04"
+    },
+    {
+      "id": "adv-060",
+      "type": "distractor-subject",
+      "question": "Is The stone bridge crosses the river school?",
+      "expected": "stone",
+      "baseFactId": "town-05"
+    },
+    {
+      "id": "adv-061",
+      "type": "distractor-subject",
+      "question": "Is The flower shop morning?",
+      "expected": "school",
+      "baseFactId": "town-06"
+    },
+    {
+      "id": "adv-062",
+      "type": "distractor-subject",
+      "question": "Is The museum opens in the morning green?",
+      "expected": "morning",
+      "baseFactId": "town-07"
+    },
+    {
+      "id": "adv-063",
+      "type": "distractor-subject",
+      "question": "Is The town hall park gate?",
+      "expected": "green",
+      "baseFactId": "town-08"
+    },
+    {
+      "id": "adv-064",
+      "type": "distractor-subject",
+      "question": "Is The bus stop Toma?",
+      "expected": "park gate",
+      "baseFactId": "town-09"
+    },
+    {
+      "id": "adv-065",
+      "type": "negation-flip",
+      "question": "Is it not true that The white cloth hangs by the sink is white?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "kitchen-08"
+    },
+    {
+      "id": "adv-066",
+      "type": "negation-flip",
+      "question": "Is it not true that The sharp knife lies on the board is board?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "kitchen-09"
+    },
+    {
+      "id": "adv-067",
+      "type": "negation-flip",
+      "question": "Is it not true that The cook stirs the soup with a wooden spoon is wood?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "kitchen-10"
+    },
+    {
+      "id": "adv-068",
+      "type": "negation-flip",
+      "question": "Is it not true that The market opens at seven is seven?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "town-01"
+    },
+    {
+      "id": "adv-069",
+      "type": "negation-flip",
+      "question": "Is it not true that The town library is harbor?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "town-02"
+    },
+    {
+      "id": "adv-070",
+      "type": "negation-flip",
+      "question": "Is it not true that The bakery sells brown bread is brown?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "town-03"
+    },
+    {
+      "id": "adv-071",
+      "type": "negation-flip",
+      "question": "Is it not true that The station clock is round?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "town-04"
+    },
+    {
+      "id": "adv-072",
+      "type": "negation-flip",
+      "question": "Is it not true that The stone bridge crosses the river is stone?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "town-05"
+    },
+    {
+      "id": "adv-073",
+      "type": "negation-flip",
+      "question": "Is it not true that The flower shop is school?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "town-06"
+    },
+    {
+      "id": "adv-074",
+      "type": "negation-flip",
+      "question": "Is it not true that The museum opens in the morning is morning?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "town-07"
+    },
+    {
+      "id": "adv-075",
+      "type": "negation-flip",
+      "question": "Is it not true that The town hall is green?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "town-08"
+    },
+    {
+      "id": "adv-076",
+      "type": "negation-flip",
+      "question": "Is it not true that The bus stop is park gate?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "town-09"
+    },
+    {
+      "id": "adv-077",
+      "type": "negation-flip",
+      "question": "Is it not true that The old clock belongs to Toma is Toma?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "town-10"
+    },
+    {
+      "id": "adv-078",
+      "type": "negation-flip",
+      "question": "Is it not true that The sky at dusk is orange?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "weather-01"
+    },
+    {
+      "id": "adv-079",
+      "type": "negation-flip",
+      "question": "Is it not true that Snow falls in winter is winter?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "weather-02"
+    },
+    {
+      "id": "adv-080",
+      "type": "negation-flip",
+      "question": "Is it not true that The wind today comes from the west is west?",
+      "expected": "__ABSTAIN__",
+      "baseFactId": "weather-03"
+    },
+    {
+      "id": "adv-081",
+      "type": "two-typos",
+      "question": "Weare is the town library?",
+      "expected": "harbor",
+      "baseFactId": "town-02"
+    },
+    {
+      "id": "adv-082",
+      "type": "two-typos",
+      "question": "Waat color is the bread at the bakery?",
+      "expected": "brown",
+      "baseFactId": "town-03"
+    },
+    {
+      "id": "adv-083",
+      "type": "two-typos",
+      "question": "Waat shape is the station clock?",
+      "expected": "round",
+      "baseFactId": "town-04"
+    },
+    {
+      "id": "adv-084",
+      "type": "two-typos",
+      "question": "Waat is the bridge made of?",
+      "expected": "stone",
+      "baseFactId": "town-05"
+    },
+    {
+      "id": "adv-085",
+      "type": "two-typos",
+      "question": "Weare is the flower shop?",
+      "expected": "school",
+      "baseFactId": "town-06"
+    },
+    {
+      "id": "adv-086",
+      "type": "two-typos",
+      "question": "Wean does the museum open?",
+      "expected": "morning",
+      "baseFactId": "town-07"
+    },
+    {
+      "id": "adv-087",
+      "type": "two-typos",
+      "question": "Waat color is the roof of the town hall?",
+      "expected": "green",
+      "baseFactId": "town-08"
+    },
+    {
+      "id": "adv-088",
+      "type": "two-typos",
+      "question": "Weare is the bus stop?",
+      "expected": "park gate",
+      "baseFactId": "town-09"
+    },
+    {
+      "id": "adv-089",
+      "type": "two-typos",
+      "question": "Who onas the old clock?",
+      "expected": "Toma",
+      "baseFactId": "town-10"
+    },
+    {
+      "id": "adv-090",
+      "type": "two-typos",
+      "question": "Waat color is the sky at dusk?",
+      "expected": "orange",
+      "baseFactId": "weather-01"
+    },
+    {
+      "id": "adv-091",
+      "type": "two-typos",
+      "question": "Wean does snow fall?",
+      "expected": "winter",
+      "baseFactId": "weather-02"
+    },
+    {
+      "id": "adv-092",
+      "type": "two-typos",
+      "question": "Weare does the wind come from today?",
+      "expected": "west",
+      "baseFactId": "weather-03"
+    },
+    {
+      "id": "adv-093",
+      "type": "two-typos",
+      "question": "How lnag does the rain last?",
+      "expected": "three",
+      "baseFactId": "weather-04"
+    },
+    {
+      "id": "adv-094",
+      "type": "two-typos",
+      "question": "Waat is the morning fog like?",
+      "expected": "thick",
+      "baseFactId": "weather-05"
+    },
+    {
+      "id": "adv-095",
+      "type": "two-typos",
+      "question": "Waat color is the bright sun?",
+      "expected": "yellow",
+      "baseFactId": "weather-06"
+    },
+    {
+      "id": "adv-096",
+      "type": "two-typos",
+      "question": "Wean does the storm begin?",
+      "expected": "night",
+      "baseFactId": "weather-07"
+    }
+  ]
+}

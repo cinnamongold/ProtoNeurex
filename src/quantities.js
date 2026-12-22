@@ -446,7 +446,7 @@ export function parseQuantityQuestion(text) {
   }
 
   // Differences and "how many more" questions.
-  if ((m = /^what is the difference(?: in (weight|mass|length|volume))? between (.+?) and (.+)$/i.exec(wording))) {
+  if ((m = /^what is (?:the )?difference(?: in (weight|mass|length|volume))? between (.+?) and (.+)$/i.exec(wording))) {
     const cue = m[1] ? m[1].toLowerCase() : null;
     const family = cue === 'weight' || cue === 'mass' ? 'mass' : (cue || null);
     return { type: 'difference', family, subjects: [m[2], m[3]], wording };
@@ -470,7 +470,7 @@ export function parseQuantityQuestion(text) {
   }
 
   // Totals.
-  if ((m = /^what is the (?:total|combined) (?:weight|mass) of (.+?) and (.+)$/i.exec(wording))) {
+  if ((m = /^what is (?:the )?(?:total|combined) (?:weight|mass) of (.+?) and (.+)$/i.exec(wording))) {
     return { type: 'total', family: 'mass', subjects: [m[1], m[2]], wording };
   }
   if ((m = /^what is the (?:total|combined) length of (.+?) and (.+)$/i.exec(wording))) {

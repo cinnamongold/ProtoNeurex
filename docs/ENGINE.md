@@ -1429,3 +1429,29 @@ Phase 50b candidate-retrieval diagnosis (2026-12-22):
 - Scored below another fact: 0.
 - Rejected by abstention gate: 50 of 50.
 - Tried broadening relation matching in lookupFactCandidates. Held-out stayed 58/108, so reverted. Candidate subjects do not overlap with held-out subjects, so retrieval cannot add new answers.
+
+Phase 51 (2026-12-22):
+
+Job A — adversarial wording set:
+- data/adversarial-wording.json: 96 cases across six types (broken-grammar, missing-subject, heavy-filler, distractor-subject, negation-flip, two-typos).
+- scripts/adversarial.mjs runs full system and engine alone with the looser gate (scoreFloor 4.5, marginRatioFloor 0.1, learned threshold 0.5).
+- Results: full system 17/96 correct, 0 wrong, 79 abstained; engine alone 38/96 correct, 0 wrong, 58 abstained. Zero wrong in both modes.
+
+Job B — reachability verdict:
+- Held-out facts: 108 questions total. 51 have unseen answers (no trained subject shares the answer). 57 share an answer with a trained fact.
+- Of the 50 misses: all 50 share at least one subject token with a trained subject; 17 have a trained subject that shares a token; 104 of 108 share a relation verb with a trained fact; 0 misses have zero trigram overlap with any trained subject.
+- Conclusion: 70/108 is reachable only if candidate subjects overlap trained subjects, which they do not. Candidate retrieval alone cannot supply the 51 unseen answers.
+- Trigram attempt: character-trigram subject similarity added as a candidate scoring feature, learned only from taught names. Result: held-out facts dropped to 2/108 with 1 wrong. Reverted. Logged as a failed attempt.
+
+Job C — candidate wiring fix:
+- Root cause of dead candidate retrieval: _chatEmpty was computed after the user turn was pushed, so it was always false and lookupFactCandidates never ran.
+- Fix: compute _chatEmpty before _pushChat. Candidate retrieval now runs on empty chat.
+- Results: held-out facts 58/108 -> 94/108 (0 wrong); held-out wording 185/240 -> 222/240 (0 wrong); exact taught 239/252 -> 248/252 (0 wrong). All targets met.
+
+Job D — last four hard probes:
+- quantity-refuse-mixed-family and estimate-mixed-refusal: made "the" optional in total-weight parsers.
+- estimate-lower-total and estimate-upper-diff: same article fix in difference parser.
+- Candidate facts are now filtered by polarity so negated facts do not answer positive questions.
+- Hard mode: 462 of 462.
+
+Gate values (unchanged): scoreFloor 4.5, marginRatioFloor 0.1, learned threshold 0.5.
