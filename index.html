@@ -80,10 +80,7 @@
       <button id="settingsButton" type="button" aria-label="Settings" title="Open settings and What's new"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-settings"></use></svg><span>Settings</span><span id="settingsUnreadDot" class="unread-dot" hidden aria-hidden="true"></span></button>
       <button id="teachOpen" type="button" title="Teach the brain an example"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-pencil"></use></svg><span>Teach an example</span></button>
       <button id="seedOpen" type="button" title="Learn from a list of examples"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-list"></use></svg><span>Response seeds</span></button>
-      <button id="knowledgeOpenFromMenu" type="button" title="Search learned knowledge and pins"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-book"></use></svg><span>Knowledge</span></button>
       <button id="dreamOpen" type="button" title="Dream up a topic from learned words and facts" aria-label="Dream up a topic"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-sparkles"></use></svg><span>Dream up a topic</span></button>
-      <button id="historyOpenFromMenu" type="button" title="Open learning history and undo"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-history"></use></svg><span>History</span></button>
-      <button id="labOpenFromMenu" type="button" title="Open Advanced Lab"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-lab"></use></svg><span>Advanced Lab</span></button>
     </div>
     <form id="composerForm">
       <button class="round" id="moreButton" type="button" aria-label="Learning options" aria-expanded="false" title="Open learning options: teach an example, seeds, or Advanced Lab"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg></button>
@@ -265,7 +262,7 @@
       <button id="importBackup" type="button">Import backup (.pnb)</button>
       <input id="backupFile" type="file" accept=".pnb,.json,application/json" hidden>
       <button id="exportDiagnostics" type="button">Export diagnostics (.pnz)</button>
-      <label class="check"><input type="checkbox" id="diagChat"> Include conversation in diagnostics export</label>
+      <label class="check"><input type="checkbox" id="diagChat" checked> Include conversation in diagnostics export</label>
     </div>
     <p class="muted" id="storageLine" role="status"></p>
     <div class="group"><button id="openLab" type="button" title="Open Advanced Lab tools"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-lab"></use></svg><span class="btn-label">Advanced Lab</span><svg class="icon icon-end" aria-hidden="true" focusable="false"><use href="#i-chevron-right"></use></svg></button></div>

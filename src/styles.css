@@ -68,8 +68,8 @@ code{background:#ffffff12;padding:0 4px;border-radius:5px}
 #moreButton{background:#2a2a31;border:0;font-size:20px;flex:0 0 40px}
 #text{flex:1 1 0;width:0;min-width:0;background:transparent;border:0;padding:8px;font-size:17px;outline-offset:-2px}
 .send{background:var(--accent);color:#1d1930;border:0;width:40px;height:40px;min-width:40px;min-height:40px;padding:0;font-weight:700;font-size:18px;flex:0 0 40px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%}
-.menu{position:absolute;bottom:calc(100% + 4px);left:14px;background:#202028;border:1px solid var(--line);border-radius:18px;padding:8px;display:grid;gap:6px;min-width:210px;box-shadow:0 12px 30px #0008;z-index:4}
-.menu button{width:100%;text-align:left;border-radius:12px;display:flex;align-items:center;gap:8px}
+.menu{position:absolute;bottom:calc(100% + 4px);left:14px;background:#202028;border:1px solid var(--line);border-radius:18px;padding:8px;display:grid;gap:6px;min-width:210px;max-height:calc(100dvh - 120px);overflow-y:auto;box-shadow:0 12px 30px #0008;z-index:4}
+.menu button{width:100%;text-align:left;border-radius:12px;display:flex;align-items:center;gap:8px;min-height:40px}
 
 dialog.sheet{position:fixed;inset:auto 0 8px 0;margin:0 auto;width:min(calc(100vw - 16px),640px);max-width:calc(100vw - 16px);max-height:calc(100dvh - 20px);padding:0;border:1px solid #33333d;border-radius:24px;background:#191920;color:var(--fg);overflow-x:hidden}
 dialog.sheet::backdrop{background:#040409a0}

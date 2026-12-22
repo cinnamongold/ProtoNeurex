@@ -930,7 +930,6 @@ function openHistory() {
   $('historyDialog').showModal();
 }
 $('historyButton').addEventListener('click', openHistory);
-$('historyOpenFromMenu').addEventListener('click', openHistory);
 $('historyDialog').addEventListener('close', () => { historyConfirmId = null; });
 $('historyDialog').addEventListener('click', ev => {
   const dialog = $('historyDialog');
@@ -1310,7 +1309,6 @@ function openKnowledge() {
   $('knowledgeSearch').focus();
 }
 $('knowledgeButton').addEventListener('click', openKnowledge);
-$('knowledgeOpenFromMenu').addEventListener('click', openKnowledge);
 for (const button of document.querySelectorAll('.knowledge-filter[data-kind]')) {
   button.addEventListener('click', () => {
     if (knowledgeTimer) { clearTimeout(knowledgeTimer); knowledgeTimer = null; }
@@ -1689,7 +1687,8 @@ $('exportDiagnostics').addEventListener('click', () => {
     chat: brain.chat, includeChat: $('diagChat').checked, tokenizer: brain.tokenizer, experiences: brain.store.all()
   });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  download('protoneuronz-next-' + stamp + '.pnz', serializeDiagnosticsReport(report), 'application/json');
+  const payload = $('diagChat').checked ? JSON.stringify(report, null, 1) : serializeDiagnosticsReport(report);
+  download('protoneuronz-next-' + stamp + '.pnz', payload, 'application/json');
   $('diagChat').checked = false;
   notify('Diagnostics exported');
 });
@@ -1818,7 +1817,6 @@ function openLab() {
   $('labDialog').showModal();
 }
 $('openLab').addEventListener('click', openLab);
-$('labOpenFromMenu').addEventListener('click', openLab);
 $('debugSeed').addEventListener('input', () => {
   const v = $('debugSeed').value.trim();
   debugSeed = v === '' ? null : (Number(v) >>> 0);

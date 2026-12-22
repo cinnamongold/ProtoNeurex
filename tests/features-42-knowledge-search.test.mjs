@@ -399,7 +399,6 @@ test('phase 42 knowledge panel is lazy, debounced, bounded and wired with readab
   assert.equal(featureReadout(flagBrain, 'knowledgeSearch'), 'on · 0 pinned');
 
   assert.ok(html.includes('id="knowledgeButton"'));
-  assert.ok(html.includes('id="knowledgeOpenFromMenu"'));
   assert.ok(html.includes('id="knowledgeDialog"'));
   assert.ok(html.includes('id="knowledgeSearch"'));
   assert.ok(html.includes('id="knowledgeResults"'));
