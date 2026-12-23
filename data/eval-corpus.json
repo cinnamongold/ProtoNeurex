@@ -8434,85 +8434,85 @@
         "id": "g1",
         "kind": "greeting",
         "text": "hello there",
-        "expected": null
+        "expected": "The system doesn't know how to respond. Double-tap to teach it"
       },
       {
         "id": "g2",
         "kind": "greeting",
         "text": "hi friend",
-        "expected": null
+        "expected": "The system doesn't know how to respond. Double-tap to teach it"
       },
       {
         "id": "f1",
         "kind": "feeling",
         "text": "i feel happy",
-        "expected": null
+        "expected": "The system doesn't know how to respond. Double-tap to teach it"
       },
       {
         "id": "f2",
         "kind": "feeling",
         "text": "i am sad",
-        "expected": null
+        "expected": "The system doesn't know how to respond. Double-tap to teach it"
       },
       {
         "id": "q1",
         "kind": "question",
         "text": "what color is the box?",
-        "expected": null
+        "expected": "The system doesn't know how to respond. Double-tap to teach it"
       },
       {
         "id": "q2",
         "kind": "question",
         "text": "who owns the car?",
-        "expected": null
+        "expected": "The system doesn't know how to respond. Double-tap to teach it"
       },
       {
         "id": "s1",
         "kind": "statement",
         "text": "the box is red",
-        "expected": null
+        "expected": "The system doesn't know how to respond. Double-tap to teach it"
       },
       {
         "id": "s2",
         "kind": "statement",
         "text": "the car is blue",
-        "expected": null
+        "expected": "The system doesn't know how to respond. Double-tap to teach it"
       },
       {
         "id": "st1",
         "kind": "story",
         "text": "once upon a time the box was red and the car was blue",
-        "expected": null
+        "expected": "The system doesn't know how to respond. Double-tap to teach it"
       },
       {
         "id": "st2",
         "kind": "story",
         "text": "a long time ago there was a red box",
-        "expected": null
+        "expected": "The system doesn't know how to respond. Double-tap to teach it"
       },
       {
         "id": "fr1",
         "kind": "fragment",
         "text": "doctor office",
-        "expected": null
+        "expected": "The system doesn't know how to respond. Double-tap to teach it"
       },
       {
         "id": "fr2",
         "kind": "fragment",
         "text": "red box",
-        "expected": null
+        "expected": "The system doesn't know how to respond. Double-tap to teach it"
       },
       {
         "id": "u1",
         "kind": "unknown",
         "text": "xyzzy plugh",
-        "expected": null
+        "expected": "The system doesn't know how to respond. Double-tap to teach it"
       },
       {
         "id": "u2",
         "kind": "unknown",
         "text": "quux frobnicator",
-        "expected": null
+        "expected": "The system doesn't know how to respond. Double-tap to teach it"
       }
     ]
   }

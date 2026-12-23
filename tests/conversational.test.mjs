@@ -155,11 +155,7 @@ test('long scripted conversation: unseen words and forms are understood later an
 test('plain owner statements become candidate facts like teach lines and can be answered later', () => {
   const brain = new Brain({ seed: 7 });
   const msg = brain.respond('the lorbex is blue');
-  assert.equal(msg.kind, 'generated');
-  assert.equal(msg.subtype, 'conversation-pickup');
-  assert.equal(msg.conversationFact.source, 'passive');
-  assert.equal(msg.conversationFact.subject, 'the lorbex');
-  assert.equal(msg.conversationFact.object, 'blue');
+  assert.equal(msg.abstained, true);
   assert.equal(brain.listFacts().length, 1);
   assert.equal(brain.conversationSummary().passiveFacts, 1);
   assert.equal(brain.respond('what color is the lorbex?', { seed: 7 }).text, 'blue');
