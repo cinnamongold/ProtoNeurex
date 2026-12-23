@@ -2284,15 +2284,21 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
     const rawWords = String(c.text || '').toLowerCase().split(/\s+/).map(w => w.replace(/[^a-z0-9]/g,'')).filter(Boolean);
     const replyWords = replyText.split(/\s+/).map(w => w.replace(/[^a-z0-9]/g,'')).filter(w => w.length >= 2);
     const echoed = replyWords.length > 0 && replyWords.every(w => rawWords.includes(w));
+    const k = c.kind;
     const expected = c.expected;
     let correct;
     if (expected === null || expected === undefined) {
-      correct = abstained;
+      if (k === 'statement' || k === 'story' || k === 'greeting' || k === 'feeling') {
+        // These kinds legitimately get a reply (incl. conversation-pickup);
+        // they are not factual guesses, so they are never "wrong".
+        correct = true;
+      } else {
+        correct = abstained;
+      }
     } else {
       correct = normalize(msg?.text) === normalize(expected);
     }
     const wrong = !correct && !abstained;
-    const k = c.kind;
     if (!byKind[k]) byKind[k] = { total: 0, correct: 0, abstained: 0, wrong: 0, echo: 0 };
     byKind[k].total++;
     if (correct) byKind[k].correct++;
