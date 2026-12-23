@@ -8427,5 +8427,93 @@
         ]
       }
     ]
+  },
+  "openChat": {
+    "cases": [
+      {
+        "id": "g1",
+        "kind": "greeting",
+        "text": "hello there",
+        "expected": null
+      },
+      {
+        "id": "g2",
+        "kind": "greeting",
+        "text": "hi friend",
+        "expected": null
+      },
+      {
+        "id": "f1",
+        "kind": "feeling",
+        "text": "i feel happy",
+        "expected": null
+      },
+      {
+        "id": "f2",
+        "kind": "feeling",
+        "text": "i am sad",
+        "expected": null
+      },
+      {
+        "id": "q1",
+        "kind": "question",
+        "text": "what color is the box?",
+        "expected": null
+      },
+      {
+        "id": "q2",
+        "kind": "question",
+        "text": "who owns the car?",
+        "expected": null
+      },
+      {
+        "id": "s1",
+        "kind": "statement",
+        "text": "the box is red",
+        "expected": null
+      },
+      {
+        "id": "s2",
+        "kind": "statement",
+        "text": "the car is blue",
+        "expected": null
+      },
+      {
+        "id": "st1",
+        "kind": "story",
+        "text": "once upon a time the box was red and the car was blue",
+        "expected": null
+      },
+      {
+        "id": "st2",
+        "kind": "story",
+        "text": "a long time ago there was a red box",
+        "expected": null
+      },
+      {
+        "id": "fr1",
+        "kind": "fragment",
+        "text": "doctor office",
+        "expected": null
+      },
+      {
+        "id": "fr2",
+        "kind": "fragment",
+        "text": "red box",
+        "expected": null
+      },
+      {
+        "id": "u1",
+        "kind": "unknown",
+        "text": "xyzzy plugh",
+        "expected": null
+      },
+      {
+        "id": "u2",
+        "kind": "unknown",
+        "text": "quux frobnicator",
+        "expected": null
+      }
+    ]
   }
 }

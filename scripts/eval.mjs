@@ -1869,6 +1869,8 @@ export function evaluate({ corpus = loadCorpus(), testFraction = 0.3, seed = 133
     quantifier: evaluateQuantifier(corpus, { seed, brainSeed }),
     estimates: evaluateEstimates(corpus, { seed, brainSeed }),
     conversational: evaluateConversational(corpus, { seed, brainSeed }),
+    openChat: evaluateOpenChat(corpus, { seed, brainSeed }),
+    openChatEngine: evaluateOpenChat(corpus, { seed, brainSeed, engineOnly: true }),
     layers: evaluateLayers(corpus, { seed, brainSeed }),
     time: evaluateTime(corpus, { seed, brainSeed }),
     followups: evaluateFollowups(corpus, { seed, brainSeed }),
@@ -2265,4 +2267,56 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error(`SINGLE-REPLY GUARD FAILED: ${report.singleReply.wrong} reply checks joined or mixed candidate answers`);
     process.exitCode = 1;
   }
+}
+
+export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnly = false } = {}) {
+  const section = corpus?.openChat;
+  if (!section) return null;
+  const kinds = ['greeting','feeling','question','statement','story','fragment','unknown'];
+  const byKind = {};
+  for (const k of kinds) byKind[k] = { total: 0, correct: 0, abstained: 0, wrong: 0, echo: 0 };
+  const rows = [];
+  for (const c of section.cases) {
+    const brain = new Brain({ seed: brainSeed });
+    const msg = engineOnly ? brain.respondEngineOnly(c.text, { seed }) : brain.respond(c.text, { seed });
+    const abstained = !!(msg && (msg.abstained || msg.replyKind === 'unsupported-question' || msg.replyKind === 'engine-abstained' || (msg.text || '').includes(SYSTEM_NOTICE_TEXT)));
+    const replyText = String(msg?.text || '').toLowerCase();
+    const rawWords = String(c.text || '').toLowerCase().split(/\s+/).map(w => w.replace(/[^a-z0-9]/g,'')).filter(Boolean);
+    const replyWords = replyText.split(/\s+/).map(w => w.replace(/[^a-z0-9]/g,'')).filter(w => w.length >= 2);
+    const echoed = replyWords.length > 0 && replyWords.every(w => rawWords.includes(w));
+    const expected = c.expected;
+    let correct;
+    if (expected === null || expected === undefined) {
+      correct = abstained;
+    } else {
+      correct = normalize(msg?.text) === normalize(expected);
+    }
+    const wrong = !correct && !abstained;
+    const k = c.kind;
+    if (!byKind[k]) byKind[k] = { total: 0, correct: 0, abstained: 0, wrong: 0, echo: 0 };
+    byKind[k].total++;
+    if (correct) byKind[k].correct++;
+    if (abstained) byKind[k].abstained++;
+    if (wrong) byKind[k].wrong++;
+    if (echoed) byKind[k].echo++;
+    rows.push({ id: c.id, kind: k, text: c.text, reply: msg?.text, abstained, correct, wrong, echoed });
+  }
+  const total = rows.length;
+  const correct = rows.filter(r => r.correct).length;
+  const abstained = rows.filter(r => r.abstained).length;
+  const wrong = rows.filter(r => r.wrong).length;
+  const echoCount = rows.filter(r => r.echoed).length;
+  for (const k of kinds) {
+    const r = byKind[k];
+    r.echoRate = r.total ? r.echo / r.total : 0;
+    r.accuracy = r.total ? r.correct / r.total : 0;
+  }
+  return {
+    total, correct, abstained, wrong,
+    accuracy: total ? correct / total : 0,
+    echoRate: total ? echoCount / total : 0,
+    echoCount,
+    byKind,
+    rows
+  };
 }
