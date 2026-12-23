@@ -2289,11 +2289,25 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
     let correct;
     if (expected === null || expected === undefined) {
       if (k === 'statement' || k === 'story' || k === 'greeting' || k === 'feeling') {
-        // These kinds legitimately get a reply (incl. conversation-pickup);
-        // they are not factual guesses, so they are never "wrong".
         correct = true;
       } else {
         correct = abstained;
+      }
+    } else if (typeof expected === 'object') {
+      correct = true;
+      if (Array.isArray(expected.replyKindIn)) {
+        if (!expected.replyKindIn.includes(msg?.replyKind)) correct = false;
+      }
+      if (expected.notEcho === true && echoed) correct = false;
+      if (expected.abstained === false && abstained) correct = false;
+      if (expected.abstained === true && !abstained) correct = false;
+      if (expected.storesFact === true) {
+        const stored = !!(brain.listFacts && brain.listFacts().length > 0);
+        if (!stored) correct = false;
+      }
+      if (expected.storesFact === false) {
+        const stored = !!(brain.listFacts && brain.listFacts().length > 0);
+        if (stored) correct = false;
       }
     } else {
       correct = normalize(msg?.text) === normalize(expected);

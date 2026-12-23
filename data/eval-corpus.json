@@ -8434,85 +8434,121 @@
         "id": "g1",
         "kind": "greeting",
         "text": "hello there",
-        "expected": "The system doesn't know how to respond. Double-tap to teach it"
+        "expected": null
       },
       {
         "id": "g2",
         "kind": "greeting",
         "text": "hi friend",
-        "expected": "The system doesn't know how to respond. Double-tap to teach it"
+        "expected": null
       },
       {
         "id": "f1",
         "kind": "feeling",
         "text": "i feel happy",
-        "expected": "The system doesn't know how to respond. Double-tap to teach it"
+        "expected": null
       },
       {
         "id": "f2",
         "kind": "feeling",
         "text": "i am sad",
-        "expected": "The system doesn't know how to respond. Double-tap to teach it"
+        "expected": null
       },
       {
         "id": "q1",
         "kind": "question",
         "text": "what color is the box?",
-        "expected": "The system doesn't know how to respond. Double-tap to teach it"
+        "expected": null
       },
       {
         "id": "q2",
         "kind": "question",
         "text": "who owns the car?",
-        "expected": "The system doesn't know how to respond. Double-tap to teach it"
+        "expected": null
       },
       {
         "id": "s1",
         "kind": "statement",
         "text": "the box is red",
-        "expected": "The system doesn't know how to respond. Double-tap to teach it"
+        "expected": {
+          "replyKindIn": [
+            "acknowledge",
+            "conversation-pickup",
+            "clarified",
+            "answer"
+          ],
+          "notEcho": true,
+          "storesFact": true
+        }
       },
       {
         "id": "s2",
         "kind": "statement",
         "text": "the car is blue",
-        "expected": "The system doesn't know how to respond. Double-tap to teach it"
+        "expected": {
+          "replyKindIn": [
+            "acknowledge",
+            "conversation-pickup",
+            "clarified",
+            "answer"
+          ],
+          "notEcho": true,
+          "storesFact": true
+        }
       },
       {
         "id": "st1",
         "kind": "story",
         "text": "once upon a time the box was red and the car was blue",
-        "expected": "The system doesn't know how to respond. Double-tap to teach it"
+        "expected": {
+          "replyKindIn": [
+            "acknowledge",
+            "conversation-pickup",
+            "clarified",
+            "answer"
+          ],
+          "notEcho": true,
+          "storesFact": true
+        }
       },
       {
         "id": "st2",
         "kind": "story",
         "text": "a long time ago there was a red box",
-        "expected": "The system doesn't know how to respond. Double-tap to teach it"
+        "expected": {
+          "replyKindIn": [
+            "acknowledge",
+            "conversation-pickup",
+            "clarified",
+            "answer"
+          ],
+          "notEcho": true,
+          "storesFact": true
+        }
       },
       {
         "id": "fr1",
         "kind": "fragment",
         "text": "doctor office",
-        "expected": "The system doesn't know how to respond. Double-tap to teach it"
+        "expected": null
       },
       {
         "id": "fr2",
         "kind": "fragment",
         "text": "red box",
-        "expected": "The system doesn't know how to respond. Double-tap to teach it"
+        "expected": null
       },
       {
         "id": "u1",
         "kind": "unknown",
         "text": "xyzzy plugh",
-        "expected": "The system doesn't know how to respond. Double-tap to teach it"
+        "expected": null
       },
       {
         "id": "u2",
         "kind": "unknown",
         "text": "quux frobnicator",
-        "expected": "The system doesn't know how to respond. Double-tap to teach it"
+        "expected": null
       }
     ]
   }

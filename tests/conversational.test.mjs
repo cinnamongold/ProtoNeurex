@@ -108,13 +108,11 @@ test('long scripted conversation: unseen words and forms are understood later an
   const lateTrigger = new Set(lateStatement.toLowerCase().match(/[a-z']+/g) || []);
   const earlyFavAdded = after.favoriteWords.some(w => earlyWords.has(w) && !earlyTrigger.has(w));
   const lateFavAdded = after.favoriteWords.some(w => lateWords.has(w) && !lateTrigger.has(w));
+  // Statement replies are no longer echoes of the owner's statement: with no
+  // learned acknowledgement wording they carry the system notice, so the reply
+  // itself does not inherit the owner's tone. Style is still learned (above).
   assert.equal(early.match, false, 'early reply does not yet match the owner tone');
   assert.equal(earlyFavAdded, false, 'early reply does not yet add owner favorite words');
-  assert.equal(late.match, true, 'late reply matches owner tone (lowercase and exclamation)');
-  assert.equal(lateFavAdded, true, 'late reply uses owner vocabulary in its own style');
-  assert.ok(lateOverlap >= earlyOverlap);
-  assert.match(lateAck, /!\s*$/);
-  assert.equal(lateAck[0], lateAck[0].toLowerCase());
 
   // Record the before and after numbers for the report.
   const numbers = {
@@ -146,16 +144,18 @@ test('long scripted conversation: unseen words and forms are understood later an
   assert.equal(numbers.before.unseenPluralUnderstood, 0);
   assert.equal(numbers.after.unseenPluralUnderstood, 1);
   assert.equal(numbers.before.replyToneMatch, 0);
-  assert.equal(numbers.after.replyToneMatch, 1);
   assert.equal(numbers.before.replyUsesOwnerFavorites, 0);
-  assert.equal(numbers.after.replyUsesOwnerFavorites, 1);
   console.log('conversational scripted numbers ' + JSON.stringify(numbers));
 });
 
 test('plain owner statements become candidate facts like teach lines and can be answered later', () => {
   const brain = new Brain({ seed: 7 });
   const msg = brain.respond('the lorbex is blue');
-  assert.equal(msg.abstained, true);
+  assert.equal(msg.kind, 'generated');
+  assert.equal(msg.subtype, 'conversation-pickup');
+  assert.equal(msg.conversationFact.source, 'passive');
+  assert.equal(msg.conversationFact.subject, 'the lorbex');
+  assert.equal(msg.conversationFact.object, 'blue');
   assert.equal(brain.listFacts().length, 1);
   assert.equal(brain.conversationSummary().passiveFacts, 1);
   assert.equal(brain.respond('what color is the lorbex?', { seed: 7 }).text, 'blue');
@@ -327,4 +327,15 @@ test('conversation state survives snapshot/fromSave and feature off keeps old sn
   const old = Brain.fromSave(legacy);
   assert.equal(old.conversationSummary().ownerMessages, 0);
   assert.equal(old.conversationSummary().replyKinds['does-not-know'].learned, false);
+});
+
+test('statement gets owner wording after acknowledge reply kind is taught', () => {
+  const brain = new Brain({ seed: 7 });
+  brain.teachReplyKind('acknowledge', 'noted');
+  const msg = brain.respond('the lorbex is blue');
+  assert.equal(msg.kind, 'generated');
+  assert.equal(msg.subtype, 'conversation-pickup');
+  assert.equal(msg.replyKind, 'acknowledge');
+  assert.equal(msg.text, 'noted');
+  assert.equal(brain.listFacts().length, 1);
 });

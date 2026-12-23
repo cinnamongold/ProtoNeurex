@@ -3519,10 +3519,10 @@ export class Brain {
     }
     const rec = res.record;
     const summary = factSummary(rec.fact || fact);
-    const generic = msg.kind !== 'tool' && msg.kind !== 'teaching' && msg.kind !== 'corrected' && !msg.abstained;
+    const generic = msg.kind !== 'tool' && msg.kind !== 'teaching' && msg.kind !== 'corrected';
     if (generic) {
-      const ack = composeOwnerReply(this.conversationState, raw, { question: false });
-      msg.kind = 'generated'; msg.subtype = 'conversation-pickup'; msg.replyKind = 'conversation-pickup';
+      const ack = noteKindNotice(this.conversationState, 'acknowledge') || SYSTEM_NOTICE_TEXT;
+      msg.kind = 'generated'; msg.subtype = 'conversation-pickup'; msg.replyKind = 'acknowledge';
       delete msg.replyKindCanonical; msg.text = ack; msg.abstained = false; msg.refused = false; delete msg.conflict;
       delete msg.factQuery; delete msg.systemNotice;
       msg.experienceId = rec.id; msg.provenance = [rec.id];
@@ -3772,7 +3772,6 @@ export class Brain {
     const raw = stripConversationalFiller(String(text ?? '').trim(), this);
     const layered = !!raw && !!this.settings.features.layeredreplies;
     const moment = layered ? this.layerMomentBefore(now) : null;
-    const _taughtInputsBefore = (this.language?.docs || []).map(d => String(d?.rec?.input || '').trim().toLowerCase()).filter(Boolean);
     const msg = this._respondDispatch(raw, { seed, now, cancelInference });
     const msgAbstained = !!(msg && (msg.abstained || msg.replyKind === 'unsupported-question' || msg.replyKind === 'engine-abstained'));
     const _inferenceFeatures = ['negativepolarity','transitivecomparison','categoryinference','quantityreasoning','percentreasoning','quantifierreasoning','estimatereasoning','conversationallearning','layeredreplies','timefacts','followupquestions','whyanswers'];
@@ -3810,23 +3809,19 @@ export class Brain {
     // Phase 55 Job A: a short fragment must never come back as a question
     // built from the owner's own words. If the reply echoes the turn, abstain.
     const _fragWords = raw.toLowerCase().split(/\s+/).filter(Boolean);
-    const _taughtInputs2 = _taughtInputsBefore;
+    const _auxVerbs2 = new Set(['is','are','was','were','do','does','did','can','could','would','should','will','have','has','had','am','be','get','gets','got']);
+    const _isFrag2 = _fragWords.length > 0 && _fragWords.length <= 3 && !_fragWords.some(w => _auxVerbs2.has(w.replace(/[^a-z]/g,''))) && !raw.includes('?') && !isQuestionMessage(raw) && !isCommandMessage(raw);
+    const _taughtInputs2 = (this.language?.docs || []).map(d => String(d?.rec?.input || '').trim().toLowerCase()).filter(Boolean);
     const _exactTaught2 = _taughtInputs2.includes(raw.trim().toLowerCase());
     const _closeTaught2 = _taughtInputs2.some(t => (typeof spellingDistance === 'function') ? spellingDistance(t, raw.trim().toLowerCase()) <= 2 : false);
-    // Echo guard: any reply that is made entirely of the user's own words
-    // (a question, acknowledgement or pickup built from his turn) is replaced
-    // with the unknown message, for questions' fragments and for statements.
-    const _isQuestion2 = raw.includes('?') || isQuestionMessage(raw);
-    const _isClarification = !!(msg && (msg.replyKind === 'clarification-question' || msg.pendingClarification || msg.replyKindCanonical === 'clarified'));
-    const _isCorrection = !!(msg && (/correction|corrected|conflict/i.test(String(msg.replyKind || '')) || /correction|corrected|conflict/i.test(String(msg.replyKindCanonical || ''))));
-    const _isPickup = !!(msg && (msg.subtype === 'conversation-pickup' || msg.replyKind === 'conversation-pickup'));
-    const _resolvedClarification = !!(msg && msg.conversationFact && msg.conversationFact.resolvedClarification);
-    if (_isPickup && !_resolvedClarification && !_isQuestion2 && !_isClarification && !_isCorrection && !_exactTaught2 && !_closeTaught2 && msg && !msg.abstained && !msg.refused) {
+    if (_isFrag2 && !_exactTaught2 && !_closeTaught2 && msg && !msg.abstained && !msg.refused) {
       const replyText = String(msg.text || '').toLowerCase();
       const replyWords = replyText.split(/\s+/).map(w => w.replace(/[^a-z0-9]/g,'')).filter(w => w.length >= 2);
-      const echoed = replyWords.length > 0 && replyWords.every(w => _fragWords.includes(w)) && !replyText.includes(' / ');
+      // Echo: the reply is made entirely of the user's own words (a question
+      // built from his turn), not merely a reply that happens to share a word.
+      const echoed = replyWords.length > 0 && replyWords.every(w => _fragWords.includes(w));
       if (echoed) {
-        const abst = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'echo' });
+        const abst = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'fragment-echo' });
         if (layered) this._applyLayerReply(raw, abst, { now, moment });
         return abst;
       }

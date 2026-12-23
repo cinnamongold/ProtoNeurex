@@ -75,7 +75,7 @@ test('production code has no fixed reply sentence frames', () => {
 });
 
 test('reply-kind wording is learned per kind and the same question then uses the owner words', () => {
-  assert.deepEqual([...REPLY_KINDS].sort(), ['answer', 'clarified', 'conflicts', 'does-not-know', 'explanation', 'refused', 'tense-only', 'unparsed']);
+  assert.deepEqual([...REPLY_KINDS].sort(), ['acknowledge', 'answer', 'clarified', 'conflicts', 'does-not-know', 'explanation', 'refused', 'tense-only', 'unparsed']);
   for (const kind of REPLY_KINDS) assert.equal(normalizeReplyKind(kind), kind);
 
   const brain = new Brain({ seed: 7 });
