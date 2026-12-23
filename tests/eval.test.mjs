@@ -141,6 +141,8 @@ test('evaluate reports brain, baselines and every required breakdown on a held-o
     assert.equal(report.heldOutByKind[kind].echo.total, report.heldOutByKind[kind].total);
   }
   assert.equal(report.heldOutByAnswerAvailability.sharedAnswer.total + report.heldOutByAnswerAvailability.unseenAnswer.total, 6);
+  // Unseen facts must never be answered: abstain every time (Job C).
+  assert.equal(report.heldOutByAnswerAvailability.unseenAnswer.wrong, 0, 'unseen facts must not be guessed');
   assert.equal(report.heldOutHedged.total, 6);
   assert.equal(report.heldOutHedged.hedged + report.heldOutHedged.unhedged, 6);
   assert.equal(typeof report.majorityAnswer, 'string');

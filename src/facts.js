@@ -271,7 +271,7 @@ export function contentTokens(text) {
   return out;
 }
 
-function subjectTokens(text) {
+export function subjectTokens(text) {
   return contentTokens(text).filter(t => !SUBJECT_NOISE.has(t));
 }
 
@@ -1163,7 +1163,11 @@ export function lookupFacts(facts, text, { polarity = null } = {}) {
         const headConflict = strictSubset && qHead && fHead && !headMatches && !contextObjectMatch && !['quantity', 'duration'].includes(query.relation);
         if (headConflict) continue;
         const extras = qCore.filter(t => !fRawSet.has(t) && !fCoreSet.has(t));
-        const extrasOk = !extras.length || contextObjectMatch || (qHead && fHead && headMatches);
+        // An unseen subject (extra tokens not present in any stored fact)
+        // must not attach to a known fact via a shared head noun: that is a
+        // guess. Only an exact subject (no extras) or a reordered context
+        // match may answer.
+        const extrasOk = !extras.length || contextObjectMatch;
         if (!extrasOk) continue;
         regular.push({
           fact, score, fuzzyUsed, contextObjectMatch,

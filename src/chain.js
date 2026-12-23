@@ -1236,3 +1236,42 @@ export function chainTrainingSummary(facts) {
   }
   return null;
 }
+
+// Ownership chain: "who owns the car ana drives" needs two known facts:
+// (1) ana drives a car, (2) someone owns that car. Answer the owner when
+// both links exist; abstain when one link is missing or denied by a later
+// correction.
+export function answerOwnershipChain(queryText, { facts = [] } = {}) {
+  const raw = String(queryText ?? '').trim();
+  const m = /^who owns\s+(.+)$/i.exec(raw);
+  if (!m) return null;
+  const rest = m[1].trim();
+  const words = rest.split(/\s+/);
+  if (words.length < 3) return null;
+  const verb = words[words.length - 1].toLowerCase().replace(/s$/, '');
+  const subject = words[words.length - 2].toLowerCase();
+  const objectPhrase = words.slice(0, -2).join(' ').toLowerCase().replace(/^(the|a|an)\s+/, '').trim();
+  if (!subject || !objectPhrase || !verb) return null;
+  const objTokens = objectPhrase.split(/\s+/).filter(Boolean);
+  const innerOk = (facts || []).some(f => {
+    if (!f) return false;
+    const fSubj = String(f.subject || '').toLowerCase();
+    const fObj = String(f.object || '').toLowerCase();
+    const fRel = String(f.relation || '').toLowerCase();
+    if (!fSubj.includes(subject)) return false;
+    if (!objTokens.every(t => fObj.includes(t) || fSubj.includes(t))) return false;
+    return fRel === verb || fRel === verb + 's' || fRel.includes(verb);
+  });
+  const ownerFacts = (facts || []).filter(f => {
+    if (!f) return false;
+    if (String(f.relation || '').toLowerCase() !== 'owner') return false;
+    const fSubj = String(f.subject || '').toLowerCase();
+    return objTokens.every(t => fSubj.includes(t));
+  });
+  // denied by a later correction: conflicting owners or a negative fact
+  const owners = [...new Set(ownerFacts.map(f => String(f.object || '').trim()).filter(Boolean))];
+  if (ownerFacts.some(f => f.polarity === 'negative' || f.negative)) return { status: 'abstain', reason: 'denied' };
+  if (owners.length !== 1) return innerOk ? { status: 'abstain', reason: 'missing-or-conflict' } : { status: 'abstain', reason: 'missing' };
+  if (!innerOk) return { status: 'abstain', reason: 'missing-link' };
+  return { status: 'answer', text: owners[0], recordIds: ownerFacts.map(f => f.recordId).filter(Boolean) };
+}

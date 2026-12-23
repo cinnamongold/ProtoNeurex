@@ -108,7 +108,7 @@ export function evidenceFeatures(facts, queryText, engine) {
     if (ov > bestAll.overlap || (ov === bestAll.overlap && subjectOverlap > bestAll.subject)) {
       bestAll = { overlap: ov, fact: f, subject: subjectOverlap };
     }
-    if (evidenceNorm(f.object) === candidateNorm) {
+    if (evidenceNorm(f.object) === candidateNorm && subjectOverlap > 0) {
       supportWordings++;
       supportKeys.add(evidenceFactKey(f));
       if (ov > bestCand.overlap || (ov === bestCand.overlap && subjectOverlap > bestCand.subject)) {

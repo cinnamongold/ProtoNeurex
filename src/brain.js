@@ -23,7 +23,7 @@ import {
   generateDreamTopic, dreamTitleFromTopic, SYSTEM_NOTICE_TEXT as DREAM_NOTICE_TEXT
 } from './dreams.js';
 import { FEATURE_KEYS, normalizeFeatureFlags } from './features.js';
-import { runChainReasoning } from './chain.js';
+import { runChainReasoning, answerOwnershipChain } from './chain.js';
 import { learnedAbstentionDecision, LEARNED_ABSTENTION_MODEL } from './abstention.js';
 import {
   SIGNAL_MODELS, recentUserTexts, dialogueFactFeatures, scoreOf,
@@ -64,7 +64,7 @@ import {
 } from './chemistry.js';
 import {
   collectFacts, lookupFacts, lookupFactCandidates, extractQuestionQueries, isQuestionLike, contentTokens,
-  extractFactFromPair, extractFactFromStatement, factPolarity, factConflictMessage, lookupNegativeFacts,
+  extractFactFromPair, extractFactFromStatement, factPolarity, subjectTokens, spellingDistance, factConflictMessage, lookupNegativeFacts,
   hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey, parseYesNoFactQuestion, embeddedQuestionText
 } from './facts.js';
 import {
@@ -2461,8 +2461,22 @@ export class Brain {
       for (const k of contentTokens(doc.rec?.reply || '')) known.add(k);
     }
     return matches.filter(m => {
-      const qTokens = new Set(Array.isArray(m.queryTokens) ? m.queryTokens : contentTokens(m.querySubject || ''));
       const fTokens = new Set(contentTokens(m.subject || ''));
+      // The stored fact's subject must contain every core token of the asked
+      // subject, allowing morphological variants (plural/inflection) of a
+      // stored token. A genuinely new subject word must not attach to a
+      // nearby fact.
+      const askedSubject = m.querySubject || raw || '';
+      const askedCore = subjectTokens(askedSubject);
+      for (const t of askedCore) {
+        if (fTokens.has(t)) continue;
+        let variant = false;
+        for (const ft of fTokens) {
+          if (spellingDistance ? spellingDistance(t, ft) <= 2 : (t.length - ft.length <= 2 && t.startsWith(ft.slice(0, -1)))) { variant = true; break; }
+        }
+        if (!variant && !(known && known.has(t))) return false;
+      }
+      const qTokens = new Set(Array.isArray(m.queryTokens) ? m.queryTokens : contentTokens(m.querySubject || ''));
       for (const t of qTokens) {
         if (fTokens.has(t) || known.has(t)) continue;
         return false;
@@ -4392,6 +4406,17 @@ export class Brain {
     if (_tenseCue.kind && _tenseCue.score >= SIGNAL_MODELS.tenseThreshold) return this._engineDialogueAbstain(now, { noticeKind: 'tense' });
     const chainResult = runChainReasoning(raw, { facts: this.factEntries, fullSystem: false });
     if (chainResult && this.settings.features[CHAIN_ROUTE_FEATURE[chainResult.route]]) return this._chainReply(chainResult, raw, { seed: useSeed, now, engineOnly: true });
+    if (this.settings.features.transitivecomparison) {
+      const ownerChain = answerOwnershipChain(raw, { facts: this.factEntries });
+      if (ownerChain && ownerChain.status === 'answer') {
+        const msg = this._reply({ kind: 'generated', subtype: 'ownership-chain', text: ownerChain.text, at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: ownerChain.recordIds || [], engineOnly: true });
+        this._attachEngineLineage(msg, ownerChain.recordIds || [], '');
+        return msg;
+      }
+      if (ownerChain && ownerChain.status === 'abstain') {
+        return this._engineDialogueAbstain(now, { noticeKind: 'ownership-chain', preserveDiagnostics: true });
+      }
+    }
     const quantityOn = !!this.settings.features.quantityreasoning;
     if (quantityOn && !/%/.test(raw) && !/percent/i.test(raw)) {
       const quantityQuestion = parseQuantityQuestion(raw);
@@ -4430,6 +4455,12 @@ export class Brain {
     for (const m of _exact) { if (seen.has(m.recordId)) continue; seen.add(m.recordId); _fmRaw.push(m); }
     for (const m of _cand) { if ((m.score || 0) < 0.5) continue; if (seen.has(m.recordId)) continue; seen.add(m.recordId); _fmRaw.push(m); }
     const _fm = this._filterFactMatches ? this._filterFactMatches(raw, _fmRaw) : _fmRaw;
+    const _queries = extractQuestionQueries(raw);
+    // A fact question about a subject the brain was never taught must abstain,
+    // even when candidate retrieval found a nearby stored example.
+    if (_queries.length > 0 && _fm.length === 0) {
+      return this._engineDialogueAbstain(now, { noticeKind: 'unseen-fact', preserveDiagnostics: true });
+    }
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
       inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser,
@@ -4666,6 +4697,18 @@ export class Brain {
     const chainCandidate = /\?/.test(raw) ? runChainReasoning(raw, { facts: this.factEntries, fullSystem: true }) : null;
     const chainResult = chainCandidate && this.settings.features[CHAIN_ROUTE_FEATURE[chainCandidate.route]] ? chainCandidate : null;
     if (chainResult) return this._chainReply(chainResult, raw, { seed: Number.isFinite(seed) ? (seed >>> 0) : freshSeed(), now, engineOnly: false });
+    if (this.settings.features.transitivecomparison && /\?/.test(raw)) {
+      const ownerChain = answerOwnershipChain(raw, { facts: this.factEntries });
+      if (ownerChain && ownerChain.status === 'answer') {
+        const msg = this._reply({ kind: 'generated', subtype: 'ownership-chain', text: ownerChain.text, at: now, replyKind: 'ownership-chain', replyKindCanonical: 'answer', provenance: ownerChain.recordIds || [], seed: Number.isFinite(seed) ? (seed >>> 0) : freshSeed() });
+        this._attachEngineLineage(msg, ownerChain.recordIds || [], '');
+        return msg;
+      }
+      if (ownerChain && ownerChain.status === 'abstain') {
+        const message = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'ownership-chain' });
+        return this._applyConversationKind(message);
+      }
+    }
     const percentOn = !!this.settings.features.percentreasoning;
     if (percentOn) {
       const percentQuestion = parsePercentQuestion(raw);
