@@ -2288,8 +2288,11 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
     const expected = c.expected;
     let correct;
     if (expected === null || expected === undefined) {
-      if (k === 'statement' || k === 'story' || k === 'greeting' || k === 'feeling') {
+      if (k === 'greeting' || k === 'feeling') {
         correct = true;
+      } else if (k === 'statement' || k === 'story') {
+        // Scored on real properties below; null means no structured expectation.
+        correct = !abstained && !echoed;
       } else {
         correct = abstained;
       }
@@ -2299,6 +2302,7 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
         if (!expected.replyKindIn.includes(msg?.replyKind)) correct = false;
       }
       if (expected.notEcho === true && echoed) correct = false;
+      if (expected.notSystemNotice === true && (msg?.text || '').includes(SYSTEM_NOTICE_TEXT)) correct = false;
       if (expected.abstained === false && abstained) correct = false;
       if (expected.abstained === true && !abstained) correct = false;
       if (expected.storesFact === true) {

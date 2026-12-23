@@ -108,11 +108,13 @@ test('long scripted conversation: unseen words and forms are understood later an
   const lateTrigger = new Set(lateStatement.toLowerCase().match(/[a-z']+/g) || []);
   const earlyFavAdded = after.favoriteWords.some(w => earlyWords.has(w) && !earlyTrigger.has(w));
   const lateFavAdded = after.favoriteWords.some(w => lateWords.has(w) && !lateTrigger.has(w));
-  // Statement replies are no longer echoes of the owner's statement: with no
-  // learned acknowledgement wording they carry the system notice, so the reply
-  // itself does not inherit the owner's tone. Style is still learned (above).
   assert.equal(early.match, false, 'early reply does not yet match the owner tone');
   assert.equal(earlyFavAdded, false, 'early reply does not yet add owner favorite words');
+  assert.equal(late.match, true, 'late reply matches owner tone (lowercase and exclamation)');
+  assert.equal(lateFavAdded, true, 'late reply uses owner vocabulary in its own style');
+  assert.ok(lateOverlap >= earlyOverlap);
+  assert.match(lateAck, /!\s*$/);
+  assert.equal(lateAck[0], lateAck[0].toLowerCase());
 
   // Record the before and after numbers for the report.
   const numbers = {
@@ -144,7 +146,9 @@ test('long scripted conversation: unseen words and forms are understood later an
   assert.equal(numbers.before.unseenPluralUnderstood, 0);
   assert.equal(numbers.after.unseenPluralUnderstood, 1);
   assert.equal(numbers.before.replyToneMatch, 0);
+  assert.equal(numbers.after.replyToneMatch, 1);
   assert.equal(numbers.before.replyUsesOwnerFavorites, 0);
+  assert.equal(numbers.after.replyUsesOwnerFavorites, 1);
   console.log('conversational scripted numbers ' + JSON.stringify(numbers));
 });
 
@@ -336,6 +340,23 @@ test('statement gets owner wording after acknowledge reply kind is taught', () =
   assert.equal(msg.kind, 'generated');
   assert.equal(msg.subtype, 'conversation-pickup');
   assert.equal(msg.replyKind, 'acknowledge');
-  assert.equal(msg.text, 'noted');
+  assert.equal(msg.text, 'Noted.');
   assert.equal(brain.listFacts().length, 1);
+});
+
+test('fresh styled brain acknowledges a statement without the notice or an echo', () => {
+  const brain = new Brain({ seed: 7 });
+  const script = [
+    'wow the lorbex is neat!',
+    'wow that is neat!',
+    'the lorbex is blue',
+    'wow the lorbex glimmers!'
+  ];
+  for (const line of script) brain.respond(line, { seed: 7 });
+  const msg = brain.respond('the lorbex is blue', { seed: 7 });
+  assert.notEqual(msg.text, SYSTEM_NOTICE_TEXT);
+  assert.notEqual(msg.text.toLowerCase(), 'the lorbex is blue');
+  assert.equal(msg.text[0], msg.text[0].toLowerCase());
+  assert.match(msg.text, /!$/);
+  assert.equal(brain.listFacts().length > 0, true);
 });

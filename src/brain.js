@@ -3521,7 +3521,9 @@ export class Brain {
     const summary = factSummary(rec.fact || fact);
     const generic = msg.kind !== 'tool' && msg.kind !== 'teaching' && msg.kind !== 'corrected';
     if (generic) {
-      const ack = noteKindNotice(this.conversationState, 'acknowledge') || SYSTEM_NOTICE_TEXT;
+      const _ackWording = noteKindNotice(this.conversationState, 'acknowledge');
+      const _ackBase = _ackWording || (this.conversationState?.favoriteWords || [])[0] || '';
+      const ack = composeOwnerReply(this.conversationState, _ackBase, { question: false });
       msg.kind = 'generated'; msg.subtype = 'conversation-pickup'; msg.replyKind = 'acknowledge';
       delete msg.replyKindCanonical; msg.text = ack; msg.abstained = false; msg.refused = false; delete msg.conflict;
       delete msg.factQuery; delete msg.systemNotice;
