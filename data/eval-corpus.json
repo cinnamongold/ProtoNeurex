@@ -8434,25 +8434,65 @@
         "id": "g1",
         "kind": "greeting",
         "text": "hello there",
-        "expected": null
+        "expected": {
+          "replyKindIn": [
+            "insufficient-language",
+            "acknowledge",
+            "answer",
+            "clarified",
+            "conversation-pickup"
+          ],
+          "notEcho": true,
+          "notSystemNotice": true
+        }
       },
       {
         "id": "g2",
         "kind": "greeting",
         "text": "hi friend",
-        "expected": null
+        "expected": {
+          "replyKindIn": [
+            "insufficient-language",
+            "acknowledge",
+            "answer",
+            "clarified",
+            "conversation-pickup"
+          ],
+          "notEcho": true,
+          "notSystemNotice": true
+        }
       },
       {
         "id": "f1",
         "kind": "feeling",
         "text": "i feel happy",
-        "expected": null
+        "expected": {
+          "replyKindIn": [
+            "insufficient-language",
+            "acknowledge",
+            "answer",
+            "clarified",
+            "conversation-pickup"
+          ],
+          "notEcho": true,
+          "notSystemNotice": true
+        }
       },
       {
         "id": "f2",
         "kind": "feeling",
         "text": "i am sad",
-        "expected": null
+        "expected": {
+          "replyKindIn": [
+            "insufficient-language",
+            "acknowledge",
+            "answer",
+            "clarified",
+            "conversation-pickup"
+          ],
+          "notEcho": true,
+          "notSystemNotice": true
+        }
       },
       {
         "id": "q1",

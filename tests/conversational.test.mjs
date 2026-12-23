@@ -360,3 +360,55 @@ test('fresh styled brain acknowledges a statement without the notice or an echo'
   assert.match(msg.text, /!$/);
   assert.equal(brain.listFacts().length > 0, true);
 });
+
+const STOPWORDS = new Set(['the','and','for','are','but','not','you','all','can','had','her','was','one','our','out','has','his','how','its','may','new','now','old','see','two','way','who','boy','did','get','let','put','say','she','too','use','was','with','this','that','from','they','have','been','what','when','were','will','your','about','into','than','them','then','these','some','such','only','over','also','back','after','most','other','which','their','there']);
+
+function tokens(s) { return String(s || '').toLowerCase().match(/[a-z]+/g) || []; }
+
+function replyQuality(reply, statement) {
+  const r = String(reply || '');
+  const letters = r.replace(/[^a-zA-Z]/g, '');
+  if (letters.length < 3) return false;
+  if (r === SYSTEM_NOTICE_TEXT) return false;
+  const stmtWords = tokens(statement).filter(w => w.length >= 3 && !STOPWORDS.has(w));
+  const replyWords = tokens(r).filter(w => w.length >= 3 && !STOPWORDS.has(w));
+  if (replyWords.some(w => stmtWords.includes(w))) return false;
+  return true;
+}
+
+test('d1 fresh brain acknowledges statement with quality reply', () => {
+  const brain = new Brain({ seed: 7 });
+  const msg = brain.respond('the lorbex is blue', { seed: 7 });
+  assert.equal(replyQuality(msg.text, 'the lorbex is blue'), true);
+  assert.equal(msg.replyKind, 'acknowledge');
+  assert.equal(brain.listFacts().length > 0, true);
+});
+
+test('d2 fresh brain greets without notice', () => {
+  const brain = new Brain({ seed: 7 });
+  const msg = brain.respond('hello there', { seed: 7 });
+  assert.equal(replyQuality(msg.text, 'hello there'), true);
+});
+
+test('d3 fresh brain feels without notice', () => {
+  const brain = new Brain({ seed: 7 });
+  const msg = brain.respond('i feel happy', { seed: 7 });
+  assert.equal(replyQuality(msg.text, 'i feel happy'), true);
+});
+
+test('d4 styled brain acknowledges with lowercase and bang', () => {
+  const brain = new Brain({ seed: 7 });
+  const script = ['wow the lorbex is neat!', 'wow that is neat!', 'the lorbex is blue', 'wow the lorbex glimmers!'];
+  for (const line of script) brain.respond(line, { seed: 7 });
+  const msg = brain.respond('the box is red', { seed: 7 });
+  assert.equal(replyQuality(msg.text, 'the box is red'), true);
+  assert.equal(msg.text[0], msg.text[0].toLowerCase());
+  assert.match(msg.text, /!$/);
+});
+
+test('d5 taught acknowledge wording still gives Noted.', () => {
+  const brain = new Brain({ seed: 7 });
+  brain.teachReplyKind('acknowledge', 'noted');
+  const msg = brain.respond('the lorbex is blue', { seed: 7 });
+  assert.equal(msg.text, 'Noted.');
+});

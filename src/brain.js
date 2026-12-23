@@ -3496,6 +3496,32 @@ export class Brain {
     return res;
   }
 
+  _conversationComposeAck(raw) {
+    const _ackWording = noteKindNotice(this.conversationState, 'acknowledge');
+    let _ackBase = _ackWording || '';
+    if (!_ackBase) {
+      const state = this.conversationState;
+      const stmtWords = new Set((raw.toLowerCase().match(/[a-z]+/g) || []).filter(w => w.length >= 3));
+      const samples = (state?.phraseSamples || []).slice().reverse();
+      for (const sm of samples) {
+        const sw = (sm.toLowerCase().match(/[a-z]+/g) || []).filter(w => w.length >= 3);
+        if (sw.length === 0) continue;
+        if (sw.some(w => stmtWords.has(w))) continue;
+        if (sm.trim().length < 3) continue;
+        _ackBase = sm;
+        break;
+      }
+    }
+    if (!_ackBase) {
+      const favs = (this.conversationState?.favoriteWords || []).filter(w => w.length >= 3);
+      if (favs.length) _ackBase = favs.slice(0, 2).join(', ');
+    }
+    if (!_ackBase) {
+      _ackBase = 'what is it';
+    }
+    return composeOwnerReply(this.conversationState, _ackBase, { question: false });
+  }
+
   _conversationLearnPassiveFact(raw, fact, msg, now) {
     const res = this._conversationStoreFact(fact, raw, { now, source: 'passive' });
     if (!res.ok) {
@@ -3521,9 +3547,7 @@ export class Brain {
     const summary = factSummary(rec.fact || fact);
     const generic = msg.kind !== 'tool' && msg.kind !== 'teaching' && msg.kind !== 'corrected';
     if (generic) {
-      const _ackWording = noteKindNotice(this.conversationState, 'acknowledge');
-      const _ackBase = _ackWording || (this.conversationState?.favoriteWords || [])[0] || '';
-      const ack = composeOwnerReply(this.conversationState, _ackBase, { question: false });
+      const ack = this._conversationComposeAck(raw);
       msg.kind = 'generated'; msg.subtype = 'conversation-pickup'; msg.replyKind = 'acknowledge';
       delete msg.replyKindCanonical; msg.text = ack; msg.abstained = false; msg.refused = false; delete msg.conflict;
       delete msg.factQuery; delete msg.systemNotice;
@@ -3643,7 +3667,9 @@ export class Brain {
       const usable = fact && !(fact.relation === 'quantity' && fact.quantityKnown !== true);
       if (usable) this._conversationLearnPassiveFact(raw, fact, msg, now);
     }
-    this._applyConversationKind(msg);
+    const _greetFeel = /\b(hello|hi|hey|thanks|thank|feel|happy|sad|glad|great|good|morning|evening)\b/i.test(raw);
+    const _skipApply = (!isQuestionMessage(raw) && !isCommandMessage(raw) && _greetFeel && msg.kind === 'status' && !msg.conflict && !msg.refused && (msg.text === SYSTEM_NOTICE_TEXT || /doesn't know|No learned language/i.test(msg.text || '')));
+    if (!_skipApply) this._applyConversationKind(msg);
     return msg;
   }
 

@@ -2269,6 +2269,20 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
 }
 
+
+const OPENCHAT_STOPWORDS = new Set(['the','and','for','are','but','not','you','all','can','had','her','was','one','our','out','has','his','how','its','may','new','now','old','see','two','way','who','boy','did','get','let','put','say','she','too','use','was','with','this','that','from','they','have','been','what','when','were','will','your','about','into','than','them','then','these','some','such','only','over','also','back','after','most','other','which','their','there']);
+function openChatTokens(s){ return String(s||'').toLowerCase().match(/[a-z]+/g) || []; }
+export function replyQuality(msg, input) {
+  const r = String(msg?.text || '');
+  const letters = r.replace(/[^a-zA-Z]/g, '');
+  if (letters.length < 3) return false;
+  if (r.includes(SYSTEM_NOTICE_TEXT)) return false;
+  const stmtWords = openChatTokens(input).filter(w => w.length >= 3 && !OPENCHAT_STOPWORDS.has(w));
+  const replyWords = openChatTokens(r).filter(w => w.length >= 3 && !OPENCHAT_STOPWORDS.has(w));
+  if (replyWords.some(w => stmtWords.includes(w))) return false;
+  return true;
+}
+
 export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnly = false } = {}) {
   const section = corpus?.openChat;
   if (!section) return null;
@@ -2291,8 +2305,7 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
       if (k === 'greeting' || k === 'feeling') {
         correct = true;
       } else if (k === 'statement' || k === 'story') {
-        // Scored on real properties below; null means no structured expectation.
-        correct = !abstained && !echoed;
+        correct = !abstained && !echoed && replyQuality(msg, c.text);
       } else {
         correct = abstained;
       }
@@ -2303,6 +2316,7 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
       }
       if (expected.notEcho === true && echoed) correct = false;
       if (expected.notSystemNotice === true && (msg?.text || '').includes(SYSTEM_NOTICE_TEXT)) correct = false;
+      if ((k === 'statement' || k === 'story') && !replyQuality(msg, c.text)) correct = false;
       if (expected.abstained === false && abstained) correct = false;
       if (expected.abstained === true && !abstained) correct = false;
       if (expected.storesFact === true) {
