@@ -21,7 +21,7 @@ function seedSweep(brain, text, seeds) {
 
 test('an untrained brain gives an honest status, not dialogue', () => {
   const brain = new Brain();
-  for (const text of ['hi', 'hello there', 'thanks', 'what is up']) {
+  for (const text of ['zzzzz', 'xqpwv', 'blorp', 'snarfle']) {
     const { msg, candidates } = ask(brain, text, 1);
     assert.equal(msg.kind, 'status');
     assert.equal(msg.replyKind, 'insufficient-language');

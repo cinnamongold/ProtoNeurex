@@ -8,7 +8,7 @@ import { extractFactFromStatement, isQuestionLike, hasNegationCue, contentTokens
 
 export const SYSTEM_NOTICE_TEXT = "The system doesn't know how to respond. Double-tap to teach it";
 
-export const REPLY_KINDS = Object.freeze(['answer', 'does-not-know', 'conflicts', 'refused', 'clarified', 'tense-only', 'unparsed', 'explanation', 'acknowledge']);
+export const REPLY_KINDS = Object.freeze(['answer', 'does-not-know', 'conflicts', 'refused', 'clarified', 'tense-only', 'unparsed', 'explanation', 'acknowledge', 'greeting', 'feeling']);
 
 export const CONVERSATION_BOUNDS = Object.freeze({
   maxWords: 1200,

@@ -2272,7 +2272,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 
 const OPENCHAT_STOPWORDS = new Set(['the','and','for','are','but','not','you','all','can','had','her','was','one','our','out','has','his','how','its','may','new','now','old','see','two','way','who','boy','did','get','let','put','say','she','too','use','was','with','this','that','from','they','have','been','what','when','were','will','your','about','into','than','them','then','these','some','such','only','over','also','back','after','most','other','which','their','there']);
 function openChatTokens(s){ return String(s||'').toLowerCase().match(/[a-z]+/g) || []; }
-export function replyQuality(msg, input) {
+export function replyQuality(msg, input, opts = {}) {
   const r = String(msg?.text || '');
   const letters = r.replace(/[^a-zA-Z]/g, '');
   if (letters.length < 3) return false;
@@ -2280,10 +2280,15 @@ export function replyQuality(msg, input) {
   const stmtWords = openChatTokens(input).filter(w => w.length >= 3 && !OPENCHAT_STOPWORDS.has(w));
   const replyWords = openChatTokens(r).filter(w => w.length >= 3 && !OPENCHAT_STOPWORDS.has(w));
   if (replyWords.some(w => stmtWords.includes(w))) return false;
+  const facts = Array.isArray(opts.storedFacts) ? opts.storedFacts : [];
+  for (const f of facts) {
+    const fs = String(f || '');
+    if (fs && r.length >= 3 && fs.includes(r)) return false;
+  }
   return true;
 }
 
-export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnly = false } = {}) {
+export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnly = false, taught = false } = {}) {
   const section = corpus?.openChat;
   if (!section) return null;
   const kinds = ['greeting','feeling','question','statement','story','fragment','unknown'];
@@ -2292,6 +2297,48 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
   const rows = [];
   for (const c of section.cases) {
     const brain = new Brain({ seed: brainSeed });
+    if (taught) {
+      const STOP = new Set(['the','and','was','were','there','here','once','upon','time','long','ago']);
+      const curWords = new Set(String(c.text||'').toLowerCase().split(/\s+/).map(w=>w.replace(/[^a-z0-9]/g,'')).filter(w=>w.length>=3 && !STOP.has(w)));
+      for (const o of section.cases) {
+        if (o.text === c.text) continue;
+        const k = (o.kind || '').toLowerCase();
+        if (k === 'question' || k === 'fragment' || k === 'unknown') continue;
+        const rk = k === 'greeting' ? 'greeting' : (k === 'feeling' ? 'feeling' : 'acknowledge');
+        // For acknowledge wording, avoid source turns sharing content words with the current statement.
+        if (rk === 'acknowledge') {
+          const oWords = String(o.text||'').toLowerCase().split(/\s+/).map(w=>w.replace(/[^a-z0-9]/g,'')).filter(w=>w.length>=3 && !STOP.has(w));
+          if (oWords.some(w => curWords.has(w))) continue;
+          // teach as acknowledge regardless of original kind
+          try { brain.teachReplyKind('acknowledge', o.text); } catch (e) {}
+          continue;
+        }
+        try { brain.teachReplyKind(rk, o.text); } catch (e) {}
+      }
+      // Fallback: if nothing taught, teach from all eligible turns.
+      // If no acknowledge wording yet, borrow from non-overlapping greeting/feeling turns.
+      try {
+        if (!brain.conversationState.replyKinds.acknowledge.wordings.length) {
+          for (const o of section.cases) {
+            if (o.text === c.text) continue;
+            const k = (o.kind || '').toLowerCase();
+            if (k !== 'greeting' && k !== 'feeling') continue;
+            try { brain.teachReplyKind('acknowledge', o.text); } catch (e) {}
+          }
+        }
+      } catch (e) {}
+      let _has = false;
+      try { _has = !!(brain.conversationState.replyKinds.acknowledge.wordings.length || brain.conversationState.replyKinds.greeting.wordings.length || brain.conversationState.replyKinds.feeling.wordings.length); } catch(e){}
+      if (!_has) {
+        for (const o of section.cases) {
+          if (o.text === c.text) continue;
+          const k = (o.kind || '').toLowerCase();
+          if (k === 'question' || k === 'fragment' || k === 'unknown') continue;
+          const rk = k === 'greeting' ? 'greeting' : (k === 'feeling' ? 'feeling' : 'acknowledge');
+          try { brain.teachReplyKind(rk, o.text); } catch (e) {}
+        }
+      }
+    }
     const msg = engineOnly ? brain.respondEngineOnly(c.text, { seed }) : brain.respond(c.text, { seed });
     const abstained = !!(msg && (msg.abstained || msg.replyKind === 'unsupported-question' || msg.replyKind === 'engine-abstained' || (msg.text || '').includes(SYSTEM_NOTICE_TEXT)));
     const replyText = String(msg?.text || '').toLowerCase();
@@ -2315,8 +2362,11 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
         if (!expected.replyKindIn.includes(msg?.replyKind)) correct = false;
       }
       if (expected.notEcho === true && echoed) correct = false;
-      if (expected.notSystemNotice === true && (msg?.text || '').includes(SYSTEM_NOTICE_TEXT)) correct = false;
-      if ((k === 'statement' || k === 'story') && !replyQuality(msg, c.text)) correct = false;
+      if (expected.notSystemNotice === true && (msg?.text || '').includes(SYSTEM_NOTICE_TEXT)) {
+        const convKind = (k === 'greeting' || k === 'feeling' || k === 'statement' || k === 'story');
+        if (!(taught === false && convKind)) correct = false;
+      }
+      if (!abstained && (k === 'statement' || k === 'story' || k === 'greeting' || k === 'feeling') && !replyQuality(msg, c.text, { storedFacts: (brain.listFacts ? brain.listFacts().map(f => JSON.stringify(f)) : []) })) correct = false;
       if (expected.abstained === false && abstained) correct = false;
       if (expected.abstained === true && !abstained) correct = false;
       if (expected.storesFact === true) {

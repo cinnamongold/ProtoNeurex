@@ -365,7 +365,7 @@ const STOPWORDS = new Set(['the','and','for','are','but','not','you','all','can'
 
 function tokens(s) { return String(s || '').toLowerCase().match(/[a-z]+/g) || []; }
 
-function replyQuality(reply, statement) {
+function replyQuality(reply, statement, opts = {}) {
   const r = String(reply || '');
   const letters = r.replace(/[^a-zA-Z]/g, '');
   if (letters.length < 3) return false;
@@ -373,6 +373,13 @@ function replyQuality(reply, statement) {
   const stmtWords = tokens(statement).filter(w => w.length >= 3 && !STOPWORDS.has(w));
   const replyWords = tokens(r).filter(w => w.length >= 3 && !STOPWORDS.has(w));
   if (replyWords.some(w => stmtWords.includes(w))) return false;
+  const earlier = Array.isArray(opts.earlierTurns) ? opts.earlierTurns : [];
+  if (earlier.some(t => String(t).trim() === r.trim())) return false;
+  const facts = Array.isArray(opts.storedFacts) ? opts.storedFacts : [];
+  for (const f of facts) {
+    const fs = String(f || '');
+    if (fs && r.length >= 3 && fs.includes(r)) return false;
+  }
   return true;
 }
 

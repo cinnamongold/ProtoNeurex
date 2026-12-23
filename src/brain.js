@@ -3497,29 +3497,9 @@ export class Brain {
   }
 
   _conversationComposeAck(raw) {
-    const _ackWording = noteKindNotice(this.conversationState, 'acknowledge');
-    let _ackBase = _ackWording || '';
-    if (!_ackBase) {
-      const state = this.conversationState;
-      const stmtWords = new Set((raw.toLowerCase().match(/[a-z]+/g) || []).filter(w => w.length >= 3));
-      const samples = (state?.phraseSamples || []).slice().reverse();
-      for (const sm of samples) {
-        const sw = (sm.toLowerCase().match(/[a-z]+/g) || []).filter(w => w.length >= 3);
-        if (sw.length === 0) continue;
-        if (sw.some(w => stmtWords.has(w))) continue;
-        if (sm.trim().length < 3) continue;
-        _ackBase = sm;
-        break;
-      }
-    }
-    if (!_ackBase) {
-      const favs = (this.conversationState?.favoriteWords || []).filter(w => w.length >= 3);
-      if (favs.length) _ackBase = favs.slice(0, 2).join(', ');
-    }
-    if (!_ackBase) {
-      _ackBase = 'what is it';
-    }
-    return composeOwnerReply(this.conversationState, _ackBase, { question: false });
+    const wording = noteKindNotice(this.conversationState, 'acknowledge');
+    if (!wording) return null;
+    return composeOwnerReply(this.conversationState, wording, { question: false });
   }
 
   _conversationLearnPassiveFact(raw, fact, msg, now) {
@@ -3548,16 +3528,30 @@ export class Brain {
     const generic = msg.kind !== 'tool' && msg.kind !== 'teaching' && msg.kind !== 'corrected';
     if (generic) {
       const ack = this._conversationComposeAck(raw);
-      msg.kind = 'generated'; msg.subtype = 'conversation-pickup'; msg.replyKind = 'acknowledge';
+      if (ack) {
+        msg.kind = 'generated'; msg.subtype = 'conversation-pickup'; msg.replyKind = 'acknowledge';
       delete msg.replyKindCanonical; msg.text = ack; msg.abstained = false; msg.refused = false; delete msg.conflict;
       delete msg.factQuery; delete msg.systemNotice;
       msg.experienceId = rec.id; msg.provenance = [rec.id];
+      } else {
+        msg.kind = 'status'; msg.text = SYSTEM_NOTICE_TEXT; msg.replyKind = 'acknowledge';
+        msg.abstained = true; delete msg.systemNotice; delete msg.refused; delete msg.conflict;
+        msg.experienceId = rec.id; msg.provenance = [rec.id];
+      }
       msg.conversationFact = { ...summary, recordId: rec.id, source: 'passive' };
-      this.lastDiagnostics = {
-        turn: this.seq, seed: null, status: 'ok', statusText: ack, candidates: [],
-        facts: this.factSummary(), factMatches: [], conversational: { pickup: true, fact: summary }
-      };
-      this._rememberOutput(ack);
+      if (ack) {
+        this.lastDiagnostics = {
+          turn: this.seq, seed: null, status: 'ok', statusText: ack, candidates: [],
+          facts: this.factSummary(), factMatches: [], conversational: { pickup: true, fact: summary }
+        };
+        this._rememberOutput(ack);
+      } else {
+        this.lastDiagnostics = {
+          turn: this.seq, seed: null, status: 'ok', statusText: SYSTEM_NOTICE_TEXT, candidates: [],
+          facts: this.factSummary(), factMatches: [], conversational: { pickup: true, fact: summary }
+        };
+        this._rememberOutput(SYSTEM_NOTICE_TEXT);
+      }
     } else {
       msg.conversationFact = { ...summary, recordId: rec.id, source: 'passive' };
     }
@@ -3789,6 +3783,23 @@ export class Brain {
     if (cancelInference && this.settings.features.resourceAwareScheduling) return this._respondCore(text, { seed, now, cancelInference });
     const pre = this._conversationPreReply(raw, { now });
     if (pre) return pre;
+    // Greeting/feeling turns never fall through to fact retrieval.
+    if (!isQuestionMessage(raw) && !isCommandMessage(raw)) {
+      const _fact = extractFactFromStatement(raw, this.convFactOptions());
+      if (!_fact) {
+        const _isGreet = /^\s*(hi|hello|hey|thanks|thank\s+you|good\s+morning|good\s+evening|greetings)\b/i.test(raw) || /^\s*(hi|hello|hey)\s*$/i.test(raw);
+        const _isFeel = /^\s*i\s+(feel|am|feel\s+like)\b/i.test(raw) || /\bi\s+feel\s+(happy|sad|glad|great|good|bad|ok|okay)\b/i.test(raw);
+        if (_isGreet || _isFeel) {
+          const _kind = _isGreet ? 'greeting' : 'feeling';
+          const _wording = noteKindNotice(this.conversationState, _kind);
+          const _text = _wording ? composeOwnerReply(this.conversationState, _wording, { question: false }) : SYSTEM_NOTICE_TEXT;
+          const _msg = this._reply({ kind: _wording ? 'generated' : 'status', text: _text, at: now, replyKind: _kind, ...(_wording ? {} : { abstained: true }) });
+          this._conversationObserve(raw, now);
+          this._rememberOutput(_text);
+          return _msg;
+        }
+      }
+    }
     const msg = this._respondCore(text, { seed, now, cancelInference });
     if (!msg) return msg;
     this._conversationAfterCore(raw, msg, { now });
@@ -5306,6 +5317,10 @@ export class Brain {
     };
     this.lastDiagnostics.calibrationState = this.calibrationSummary();
     this.lastDiagnostics.inquiryState = this.inquirySummary();
+    if (result.status === 'insufficient-language') {
+      const _w = noteKindNotice(this.conversationState, 'does-not-know');
+      result.statusText = _w || SYSTEM_NOTICE_TEXT;
+    }
     if (result.status !== 'ok' || !result.chosen) {
       return this._reply({ kind: 'status', text: result.statusText, at: now, replyKind: result.status || 'insufficient-language', outcomePrediction, metacognition: result.metacognition || null });
     }

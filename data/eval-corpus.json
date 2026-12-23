@@ -8440,7 +8440,8 @@
             "acknowledge",
             "answer",
             "clarified",
-            "conversation-pickup"
+            "conversation-pickup",
+            "greeting"
           ],
           "notEcho": true,
           "notSystemNotice": true
@@ -8456,7 +8457,8 @@
             "acknowledge",
             "answer",
             "clarified",
-            "conversation-pickup"
+            "conversation-pickup",
+            "greeting"
           ],
           "notEcho": true,
           "notSystemNotice": true
@@ -8472,7 +8474,8 @@
             "acknowledge",
             "answer",
             "clarified",
-            "conversation-pickup"
+            "conversation-pickup",
+            "feeling"
           ],
           "notEcho": true,
           "notSystemNotice": true
@@ -8488,7 +8491,8 @@
             "acknowledge",
             "answer",
             "clarified",
-            "conversation-pickup"
+            "conversation-pickup",
+            "feeling"
           ],
           "notEcho": true,
           "notSystemNotice": true

@@ -75,7 +75,7 @@ test('production code has no fixed reply sentence frames', () => {
 });
 
 test('reply-kind wording is learned per kind and the same question then uses the owner words', () => {
-  assert.deepEqual([...REPLY_KINDS].sort(), ['acknowledge', 'answer', 'clarified', 'conflicts', 'does-not-know', 'explanation', 'refused', 'tense-only', 'unparsed']);
+  assert.deepEqual([...REPLY_KINDS].sort(), ['acknowledge', 'answer', 'clarified', 'conflicts', 'does-not-know', 'explanation', 'feeling', 'greeting', 'refused', 'tense-only', 'unparsed']);
   for (const kind of REPLY_KINDS) assert.equal(normalizeReplyKind(kind), kind);
 
   const brain = new Brain({ seed: 7 });
@@ -108,4 +108,14 @@ test('reply-kind wording is learned per kind and the same question then uses the
   assert.equal(conflict.replyKindCanonical, 'conflicts');
   assert.equal(conflict.text, 'that clashes with my notes');
   assert.equal(conflict.systemNotice, undefined);
+});
+
+
+test('no hardcoded fallback strings reach the user', () => {
+  const files = ['brain.js', 'generator.js', 'conversational.js'];
+  for (const f of files) {
+    const txt = readFileSync(new URL(f, srcDir), 'utf8');
+    assert.ok(!txt.includes('No learned language yet'), f + ' contains forbidden string');
+    assert.ok(!/what is it/i.test(txt), f + ' contains forbidden string');
+  }
 });

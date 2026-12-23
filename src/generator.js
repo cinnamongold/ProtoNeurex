@@ -631,7 +631,7 @@ export function buildCandidates({ language, tokenizer, neural, inputText: rawInp
   if (!language.docs.length) {
     return {
       status: 'insufficient-language',
-      statusText: 'No learned language yet. Teach at least one example so the brain has vocabulary and structure to build a reply.',
+      statusText: 'The system doesn\'t know how to respond. Double-tap to teach it',
       chosen: null, candidates: [], seed, unfamiliar: [],
       retrieval: { broadened: 0, indirect: [], scoredDocs: 0 },
       neural: { mode: neuralMode, energyBefore: neuralCtx.energyBefore, energyAfter: neuralCtx.energyAfter ?? neuralCtx.energyBefore }
