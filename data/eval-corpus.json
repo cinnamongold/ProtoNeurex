@@ -8555,8 +8555,7 @@
           ],
           "notEcho": true,
           "storesFact": true,
-          "notSystemNotice": true,
-          "abstained": false
+          "notSystemNotice": false
         }
       },
       {
