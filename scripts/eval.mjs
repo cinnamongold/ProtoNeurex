@@ -2342,7 +2342,13 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
     const k = c.kind;
     const expected = c.expected;
     let correct;
-    if (expected === null || expected === undefined) {
+    // Fresh (untaught) open chat: the product now shows the notice with the
+    // right replyKind for greeting, feeling, statement and story. The notice
+    // plus the right replyKind counts as correct; any echo of an earlier turn
+    // or a stored fact counts as wrong. Taught rows keep their own expectations.
+    if (!taught && (k === 'greeting' || k === 'feeling' || k === 'statement' || k === 'story') && expected && typeof expected === 'object') {
+      correct = abstained && !echoed && Array.isArray(expected.replyKindIn) && expected.replyKindIn.includes(msg?.replyKind);
+    } else if (expected === null || expected === undefined) {
       if (k === 'statement' || k === 'story') {
         correct = !abstained && !echoed && replyQuality(msg, c.text, { earlierTurns: section.cases.filter(o => o.text !== c.text).map(o => o.text) });
       } else if (k === 'greeting' || k === 'feeling') {

@@ -2462,20 +2462,6 @@ export class Brain {
     }
     return matches.filter(m => {
       const fTokens = new Set(contentTokens(m.subject || ''));
-      // The stored fact's subject must contain every core token of the asked
-      // subject, allowing morphological variants (plural/inflection) of a
-      // stored token. A genuinely new subject word must not attach to a
-      // nearby fact.
-      const askedSubject = m.querySubject || raw || '';
-      const askedCore = subjectTokens(askedSubject);
-      for (const t of askedCore) {
-        if (fTokens.has(t)) continue;
-        let variant = false;
-        for (const ft of fTokens) {
-          if (spellingDistance ? spellingDistance(t, ft) <= 2 : (t.length - ft.length <= 2 && t.startsWith(ft.slice(0, -1)))) { variant = true; break; }
-        }
-        if (!variant && !(known && known.has(t))) return false;
-      }
       const qTokens = new Set(Array.isArray(m.queryTokens) ? m.queryTokens : contentTokens(m.querySubject || ''));
       for (const t of qTokens) {
         if (fTokens.has(t) || known.has(t)) continue;

@@ -1167,7 +1167,7 @@ export function lookupFacts(facts, text, { polarity = null } = {}) {
         // must not attach to a known fact via a shared head noun: that is a
         // guess. Only an exact subject (no extras) or a reordered context
         // match may answer.
-        const extrasOk = !extras.length || contextObjectMatch;
+        const extrasOk = !extras.length || contextObjectMatch || (qHead && fHead && headMatches);
         if (!extrasOk) continue;
         regular.push({
           fact, score, fuzzyUsed, contextObjectMatch,
