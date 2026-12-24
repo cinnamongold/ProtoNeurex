@@ -367,11 +367,6 @@ export function composeOwnerReply(state, text, { question = false, input = '' } 
   if (!base) base = '';
   const style = state?.style || DEFAULT_STYLE;
   const learned = !!(style.learned && state?.ownerMessages >= CONVERSATION_BOUNDS.minStyleTurns);
-  if (!question && learned && state.favoriteWords.length) {
-    const fav = state.favoriteWords[0];
-    const inputWords = new Set((input.toLowerCase().match(WORD_RE) || []));
-    if (fav && !wordTokens(base).includes(fav) && !inputWords.has(fav)) base = fav + (style.capitalization === 'upper' ? ' ' : ', ') + base;
-  }
   if (base) {
     if (learned && style.capitalization === 'lower') base = base.toLowerCase();
     else if (learned && style.capitalization === 'upper') base = base.toUpperCase();

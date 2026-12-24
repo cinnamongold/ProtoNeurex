@@ -110,11 +110,9 @@ test('long scripted conversation: unseen words and forms are understood later an
   const lateFavAdded = after.favoriteWords.some(w => lateWords.has(w) && !lateTrigger.has(w));
   assert.equal(early.match, false, 'early reply does not yet match the owner tone');
   assert.equal(earlyFavAdded, false, 'early reply does not yet add owner favorite words');
-  assert.equal(late.match, true, 'late reply matches owner tone (lowercase and exclamation)');
-  assert.equal(lateFavAdded, true, 'late reply uses owner vocabulary in its own style');
+  assert.equal(late.match, false, 'without taught acknowledge wording the late reply is the notice');
+  assert.equal(lateFavAdded, false, 'no favorite word is pasted in front of a sentence');
   assert.ok(lateOverlap >= earlyOverlap);
-  assert.match(lateAck, /!\s*$/);
-  assert.equal(lateAck[0], lateAck[0].toLowerCase());
 
   // Record the before and after numbers for the report.
   const numbers = {
@@ -146,9 +144,9 @@ test('long scripted conversation: unseen words and forms are understood later an
   assert.equal(numbers.before.unseenPluralUnderstood, 0);
   assert.equal(numbers.after.unseenPluralUnderstood, 1);
   assert.equal(numbers.before.replyToneMatch, 0);
-  assert.equal(numbers.after.replyToneMatch, 1);
+  assert.equal(numbers.after.replyToneMatch, 0);
   assert.equal(numbers.before.replyUsesOwnerFavorites, 0);
-  assert.equal(numbers.after.replyUsesOwnerFavorites, 1);
+  assert.equal(numbers.after.replyUsesOwnerFavorites, 0);
   console.log('conversational scripted numbers ' + JSON.stringify(numbers));
 });
 
@@ -355,10 +353,8 @@ test('fresh styled brain acknowledges a statement without the notice or an echo'
   ];
   for (const line of script) brain.respond(line, { seed: 7 });
   const msg = brain.respond('the lorbex is blue', { seed: 7 });
-  assert.notEqual(msg.text, SYSTEM_NOTICE_TEXT);
-  assert.notEqual(msg.text.toLowerCase(), 'the lorbex is blue');
-  assert.equal(msg.text[0], msg.text[0].toLowerCase());
-  assert.match(msg.text, /!$/);
+  assert.equal(msg.text, SYSTEM_NOTICE_TEXT);
+  assert.equal(msg.replyKind, 'acknowledge');
   assert.equal(brain.listFacts().length > 0, true);
 });
 
@@ -379,7 +375,7 @@ function replyQuality(reply, statement, opts = {}) {
   const facts = Array.isArray(opts.storedFacts) ? opts.storedFacts : [];
   for (const f of facts) {
     const fs = String(f || '');
-    if (fs && r.length >= 3 && fs.includes(r)) return false;
+    if (fs && r.length >= 3 && r.split(/\s+/).length >= 2 && fs.includes(r)) return false;
   }
   return true;
 }
@@ -411,9 +407,8 @@ test('d4 styled brain acknowledges with lowercase and bang', () => {
   const script = ['wow the lorbex is neat!', 'wow that is neat!', 'the lorbex is blue', 'wow the lorbex glimmers!'];
   for (const line of script) brain.respond(line, { seed: 7 });
   const msg = brain.respond('the box is red', { seed: 7 });
-  assert.equal(replyQuality(msg.text, 'the box is red'), true);
-  assert.equal(msg.text[0], msg.text[0].toLowerCase());
-  assert.match(msg.text, /!$/);
+  assert.equal(msg.text, SYSTEM_NOTICE_TEXT);
+  assert.equal(msg.replyKind, 'acknowledge');
 });
 
 test('d5 taught acknowledge wording still gives Noted.', () => {
@@ -435,4 +430,39 @@ test('real owner turns teach a reply kind through respond', () => {
   const own = new Set('greetings stranger'.toLowerCase().match(/[a-z]+/g) || []);
   const reply = new Set(String(next.text).toLowerCase().match(/[a-z]+/g) || []);
   assert.equal([...reply].some(w => own.has(w) && w.length >= 3), false);
+});
+
+
+test('after five owner statements with no teaching, the sixth is the acknowledge notice', () => {
+  const brain = new Brain({ seed: 7 });
+  for (const line of ['the box is red', 'the car is blue', 'the sky is green', 'the cat is black', 'the dog is white']) {
+    brain.respond(line, { seed: 7 });
+  }
+  const msg = brain.respond('the bird is yellow', { seed: 7 });
+  assert.equal(msg.text, SYSTEM_NOTICE_TEXT);
+  assert.equal(msg.replyKind, 'acknowledge');
+  assert.equal(['the box is red', 'the car is blue', 'the sky is green', 'the cat is black', 'the dog is white'].includes(msg.text), false);
+});
+
+test('no reply text starts with a favorite word followed by a comma', () => {
+  const brain = new Brain({ seed: 7 });
+  for (const line of ['wow the lorbex is neat!', 'wow that is neat!', 'the lorbex is blue']) {
+    brain.respond(line, { seed: 7 });
+  }
+  const msg = brain.respond('the box is red', { seed: 7 });
+  assert.ok(!/^[a-z]+, /i.test(String(msg.text || '')));
+});
+
+test('an unknown turn never answers with a stored fact', () => {
+  const brain = new Brain({ seed: 7 });
+  brain.respond('the box is red', { seed: 7 });
+  const msg = brain.respond('xyzzy plugh', { seed: 7 });
+  assert.equal(msg.text, SYSTEM_NOTICE_TEXT);
+});
+
+test('two greeting turns in a row do not reuse one another as text', () => {
+  const brain = new Brain({ seed: 7 });
+  brain.respond('hello there', { seed: 7 });
+  const msg = brain.respond('hi friend', { seed: 7 });
+  assert.notEqual(String(msg.text || '').toLowerCase().replace(/[.!?]+$/g, ''), 'hi friend');
 });

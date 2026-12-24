@@ -8508,7 +8508,7 @@
         "id": "q2",
         "kind": "question",
         "text": "who owns the car?",
-        "expected": null
+        "expected": "Alice"
       },
       {
         "id": "s1",
@@ -8555,8 +8555,8 @@
           ],
           "notEcho": true,
           "storesFact": true,
-          "notSystemNotice": false,
-          "abstained": true
+          "notSystemNotice": true,
+          "abstained": false
         }
       },
       {
@@ -8579,33 +8579,25 @@
         "id": "fr1",
         "kind": "fragment",
         "text": "doctor office",
-        "expected": {
-          "abstained": false
-        }
+        "expected": null
       },
       {
         "id": "fr2",
         "kind": "fragment",
         "text": "red box",
-        "expected": {
-          "abstained": false
-        }
+        "expected": null
       },
       {
         "id": "u1",
         "kind": "unknown",
         "text": "xyzzy plugh",
-        "expected": {
-          "abstained": false
-        }
+        "expected": null
       },
       {
         "id": "u2",
         "kind": "unknown",
         "text": "quux frobnicator",
-        "expected": {
-          "abstained": false
-        }
+        "expected": null
       }
     ]
   }

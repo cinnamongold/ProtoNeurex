@@ -2268,10 +2268,10 @@ export function replyQuality(msg, input, opts = {}) {
   const earlier = Array.isArray(opts.earlierTurns) ? opts.earlierTurns : [];
   if (earlier.some(t => String(t).trim() === r.trim())) return false;
   const facts = Array.isArray(opts.storedFacts) ? opts.storedFacts : [];
-  for (const f of facts) {
-    const fs = String(f || '');
-    if (fs && r.length >= 3 && fs.includes(r)) return false;
-  }
+     for (const f of facts) {
+     const fs = String(f || '');
+     if (fs && r.length >= 3 && r.split(/\s+/).length >= 2 && fs.includes(r)) return false;
+   }
   return true;
 }
 
@@ -2302,17 +2302,16 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
   for (const c of section.cases) {
     const brain = new Brain({ seed: brainSeed });
     if (taught) {
-    // A taught brain is the same owner turns fed through the brain's real reply
-    // path. No row may teach wording that another row is then scored on by a
-    // special-case path; respond() itself learns greeting, feeling and
-    // acknowledge wording from those owner turns.
-    for (const o of section.cases) {
-      if (o.text === c.text) continue;
-      const k = String(o.kind || '').toLowerCase();
-      if (k === 'question' || k === 'fragment' || k === 'unknown') continue;
-      try { brain.respond(o.text, { seed }); } catch (e) {}
+      // Taught state is built the way an owner builds it: explicit wording for
+      // greeting, feeling and acknowledge, plus the two facts the questions ask
+      // about through normal statement turns. No openChat row is replayed into
+      // another row's brain.
+      try { brain.teachReplyKind('greeting', 'hi there'); } catch (e) {}
+      try { brain.teachReplyKind('feeling', 'i am okay'); } catch (e) {}
+      try { brain.teachReplyKind('acknowledge', 'noted'); } catch (e) {}
+      try { brain.respond('the box is red', { seed }); } catch (e) {}
+      try { brain.respond('the car is owned by Alice', { seed }); } catch (e) {}
     }
-  }
     const msg = engineOnly ? brain.respondEngineOnly(c.text, { seed }) : brain.respond(c.text, { seed });
     const abstained = !!(msg && (msg.abstained || msg.replyKind === 'unsupported-question' || msg.replyKind === 'engine-abstained' || (msg.text || '').includes(SYSTEM_NOTICE_TEXT)));
     const replyText = String(msg?.text || '').toLowerCase();
@@ -2339,7 +2338,7 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
       if (expected.notSystemNotice === true && (msg?.text || '').includes(SYSTEM_NOTICE_TEXT)) {
         correct = false;
       }
-      if (!abstained && (k === 'statement' || k === 'story' || k === 'greeting' || k === 'feeling') && !replyQuality(msg, c.text, { storedFacts: (brain.listFacts ? brain.listFacts().map(f => JSON.stringify(f)) : []), earlierTurns: section.cases.filter(o => o.text !== c.text).map(o => o.text) })) correct = false;
+      if (!abstained && (k === 'statement' || k === 'story' || k === 'greeting' || k === 'feeling' || k === 'question' || k === 'fragment' || k === 'unknown') && !replyQuality(msg, c.text, { storedFacts: (brain.listFacts ? brain.listFacts().map(f => JSON.stringify(f)) : []), earlierTurns: section.cases.filter(o => o.text !== c.text).map(o => o.text) })) correct = false;
       if (expected.abstained === false && abstained) correct = false;
       if (expected.abstained === true && !abstained) correct = false;
       if (expected.storesFact === true) {

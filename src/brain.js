@@ -3559,9 +3559,6 @@ export class Brain {
         msg.abstained = true; delete msg.systemNotice; delete msg.refused; delete msg.conflict;
         msg.experienceId = rec.id; msg.provenance = [rec.id];
       }
-      // The current statement joins the acknowledge wording pool for later turns;
-      // it is never used to build this reply.
-      try { this.teachReplyKind('acknowledge', raw); } catch { /* ignore */ }
       msg.conversationFact = { ...summary, recordId: rec.id, source: 'passive' };
       if (ack) {
         this.lastDiagnostics = {
@@ -3832,10 +3829,24 @@ export class Brain {
           this._rememberOutput(_text);
           return _msg;
         }
+
       }
     }
     const msg = this._respondCore(text, { seed, now, cancelInference });
     if (!msg) return msg;
+    // A fragment or unknown turn must never answer with a stored fact or one of
+    // its fragments, even when fact retrieval produced a candidate.
+    const _fragmentLike = !isQuestionMessage(raw) && !isCommandMessage(raw) && !/\b(is|are|was|were|be|am|has|have|had|do|does|did)\b/i.test(raw);
+    if (_fragmentLike && !msg.abstained) {
+      const _facts = this.listFacts ? this.listFacts() : [];
+      const _reply = String(msg.text || '').trim();
+      if (_facts.some(f => String(f.wording || '').toLowerCase().includes(_reply.toLowerCase()) && _reply.length >= 2)) {
+        const _notice = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'insufficient-language', abstained: true });
+        this._conversationAfterCore(raw, _notice, { now });
+        this._rememberOutput(SYSTEM_NOTICE_TEXT);
+        return _notice;
+      }
+    }
     this._conversationAfterCore(raw, msg, { now });
     return msg;
   }
