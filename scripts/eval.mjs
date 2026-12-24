@@ -2301,11 +2301,11 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
   const rows = [];
   const brain = new Brain({ seed: brainSeed });
   if (taught) {
-    // Taught state is built only from real owner turns: explicit wording that an
-    // owner actually taught, plus the statement rows that carry the two facts.
-    try { brain.teachReplyKind('greeting', 'hi there'); } catch (e) {}
-    try { brain.teachReplyKind('feeling', 'i am okay'); } catch (e) {}
-    try { brain.teachReplyKind('acknowledge', 'noted'); } catch (e) {}
+    // Taught state is built only from real owner turns through respond().
+    try { brain.respond('hi there', { seed }); } catch (e) {}
+    try { brain.respond('hello', { seed }); } catch (e) {}
+    try { brain.respond('i am okay', { seed }); } catch (e) {}
+    try { brain.respond('noted', { seed }); } catch (e) {}
     const s1 = section.cases.find(x => x.id === 's1');
     const s2 = section.cases.find(x => x.id === 's2');
     if (s1) try { brain.respond(s1.text, { seed }); } catch (e) {}
@@ -2370,6 +2370,22 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
     const r = byKind[k];
     r.echoRate = r.total ? r.echo / r.total : 0;
     r.accuracy = r.total ? r.correct / r.total : 0;
+  }
+  if (!engineOnly) {
+    console.log(`OPEN CHAT ${taught ? 'TAUGHT' : 'FRESH'} ${correct}/${total}`);
+    for (const r of rows) {
+      console.log(`  ${r.id}: ${JSON.stringify(r.reply)}`);
+      if (r.wrong || r.echoed) {
+        const replyNorm = String(r.reply || '').trim().toLowerCase();
+        for (const o of section.cases) {
+          if (o.id === r.id) continue;
+          const turnNorm = String(o.text || '').trim().toLowerCase();
+          if (turnNorm && (turnNorm === replyNorm || turnNorm.includes(replyNorm))) {
+            console.log(`    bad reply matches earlier row ${o.id}: ${JSON.stringify(o.text)}`);
+          }
+        }
+      }
+    }
   }
   return {
     total, correct, abstained, wrong,
