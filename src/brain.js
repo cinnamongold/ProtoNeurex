@@ -3503,17 +3503,16 @@ export class Brain {
     const list = Array.isArray(st.replyKinds[k].wordings) ? st.replyKinds[k].wordings : [];
     const curWords = new Set((String(raw || '').toLowerCase().match(/[a-z]+/g) || []).filter(w => !FUNCTION_WORDS.has(w) && w.length >= 3));
     const curNorm = String(raw || '').trim().toLowerCase();
-    const previousTurns = new Set((this.chat || []).map(m => String(m?.text || '').trim().toLowerCase()).filter(Boolean));
+    const previousTurns = new Set((this.chat || []).filter(m => m?.role === 'user').map(m => String(m?.text || '').trim().toLowerCase()).filter(Boolean));
     // Use wording learned from an earlier turn of this kind whose content words
     // do not overlap with the current turn. Never use the current turn itself.
     // For non-greeting kinds, also avoid reusing an earlier turn's sentence.
-    const _skipEarlierTurns = false;
     for (let i = list.length - 1; i >= 0; i--) {
       const text = String(list[i]?.text || '').trim();
       if (!text) continue;
       const normText = text.toLowerCase();
       if (normText === curNorm) continue;
-      if (_skipEarlierTurns && previousTurns.has(normText)) continue;
+      if (previousTurns.has(normText)) continue;
       const words = (text.toLowerCase().match(/[a-z]+/g) || []).filter(w => !FUNCTION_WORDS.has(w) && w.length >= 3);
       if (words.some(w => curWords.has(w))) continue;
       st.replyKinds[k].used = Math.min(1000000, (st.replyKinds[k].used || 0) + 1);
@@ -3524,15 +3523,38 @@ export class Brain {
   }
 
   _conversationComposeReplyKind(state, kind, raw) {
-    const wording = this._conversationReplyKindWording(state, kind, raw);
-    if (!wording) return null;
-    // Always use the learned wording as a whole. Never slice it to one word.
-    return composeOwnerReply(state, wording, { question: false, input: raw });
+    const st = state || this.conversationState || emptyConversationState();
+    const wording = this._conversationReplyKindWording(st, kind, raw);
+    if (wording) {
+      // Always use the learned wording as a whole. Never slice it to one word.
+      return composeOwnerReply(st, wording, { question: false, input: raw });
+    }
+    // No usable learned wording: compose a fresh reply in the owner's learned
+    // voice. Style comes from real owner turns; no word is taken from the
+    // current turn and no earlier turn is reused.
+    const style = st.style || {};
+    const learnedStyle = !!(style.learned && (st.ownerMessages || 0) >= CONVERSATION_BOUNDS.minStyleTurns);
+    if (!learnedStyle) return null;
+    const curWords = new Set((String(raw || '').toLowerCase().match(/[a-z]+/g) || []).filter(w => !FUNCTION_WORDS.has(w) && w.length >= 3));
+    const previousTurns = new Set((this.chat || []).filter(m => m?.role === 'user').map(m => String(m?.text || '').trim().toLowerCase()).filter(Boolean));
+    const favorites = Array.isArray(st.favoriteWords) ? st.favoriteWords : [];
+    let base = '';
+    for (const word of favorites) {
+      const candidateWord = String(word || '').trim().toLowerCase();
+      if (!candidateWord || curWords.has(candidateWord)) continue;
+      const candidate = composeOwnerReply(st, candidateWord, { question: false, input: raw });
+      if (previousTurns.has(String(candidate || '').trim().toLowerCase())) continue;
+      base = candidateWord;
+      break;
+    }
+    if (!base) return null;
+    return composeOwnerReply(st, base, { question: false, input: raw });
   }
 
   _conversationComposeAck(raw) {
     const state = this.conversationState || emptyConversationState();
-    return this._conversationComposeReplyKind(state, 'acknowledge', raw);
+    const r = this._conversationComposeReplyKind(state, 'acknowledge', raw);
+    return r;
   }
 
   _conversationLearnPassiveFact(raw, fact, msg, now) {
@@ -3695,16 +3717,7 @@ export class Brain {
       const fact = extractFactFromStatement(raw, this.convFactOptions());
       const usable = fact && !(fact.relation === 'quantity' && fact.quantityKnown !== true);
       if (usable) this._conversationLearnPassiveFact(raw, fact, msg, now);
-      // A short owner turn that is not a stored fact can become acknowledge
-      // wording. Greeting and feeling turns teach their own kinds instead.
-      const _isGreetFeel = /^\s*(hi|hello|hey|thanks|thank\s+you|good\s+morning|good\s+evening|greetings)\b/i.test(raw) || /^\s*(hi|hello|hey)\s*$/i.test(raw) || /^\s*i\s+(feel|am|feel\s+like)\b/i.test(raw);
-      if (!usable && !isQuestionMessage(raw) && !isCommandMessage(raw) && !_isGreetFeel) {
-        const _words = String(raw || '').trim().split(/\s+/).filter(Boolean);
-        const _noticeReply = !!(msg && (msg.abstained || String(msg.text || '').includes(SYSTEM_NOTICE_TEXT)));
-        if (_noticeReply && _words.length > 0 && _words.length <= 4 && String(raw || '').trim().length <= 40) {
-          try { this.teachReplyKind('acknowledge', raw); } catch { /* ignore */ }
-        }
-      }
+      // Acknowledge wording is not learned from the turn being answered.
     }
     const _greetFeel = /\b(hello|hi|hey|thanks|thank|feel|happy|sad|glad|great|good|morning|evening)\b/i.test(raw);
     const _skipApply = (!isQuestionMessage(raw) && !isCommandMessage(raw) && _greetFeel && msg.kind === 'status' && !msg.conflict && !msg.refused && (msg.text === SYSTEM_NOTICE_TEXT || /doesn't know|No learned language/i.test(msg.text || '')));
@@ -3847,9 +3860,7 @@ export class Brain {
           this._conversationPushUser(raw, now);
           const _msg = this._reply({ kind: _wording ? 'generated' : 'status', text: _text, at: now, replyKind: _kind, ...(_wording ? {} : { abstained: true }) });
           this._conversationObserve(raw, now);
-          // The current turn joins the pool for later turns only; it was not
-          // used to build this reply.
-          if (!_wording) { try { this.teachReplyKind(_kind, raw); } catch { /* ignore */ } }
+          // The current turn is not used to build this reply.
           this._rememberOutput(_text);
           return _msg;
         }
@@ -3872,7 +3883,7 @@ export class Brain {
     if (!_learnedReply && !isQuestionMessage(raw) && !isCommandMessage(raw) && !_isFollowupCmd && msg.replyKind !== 'greeting' && msg.replyKind !== 'feeling' && msg.replyKind !== 'acknowledge') {
       if (_replyWords.size === 1 && _facts.some(f => new Set(String(f.wording || '').toLowerCase().match(/[a-z]+/g) || []).has([..._replyWords][0]))) _shouldAbstain = true;
       if (_facts.some(f => { const fw = String(f.wording || '').toLowerCase(); const rw = _reply.toLowerCase(); return fw.includes(rw) && rw.trim().length < fw.trim().length; })) _shouldAbstain = true;
-      if (_previousTurnTexts.some(t => String(t || '').toLowerCase().includes(_reply.toLowerCase()))) _shouldAbstain = true;
+      if (_previousTurnTexts.some(t => String(t || '').trim().toLowerCase().replace(/[.!?]+$/g, '') === _reply.toLowerCase().replace(/[.!?]+$/g, ''))) _shouldAbstain = true;
       if (_facts.length > 0 && !_replyIsWholeFact && msg.replyKind !== 'reuse' && !_facts.some(f => [...new Set(String(f.wording || '').toLowerCase().match(/[a-z]+/g) || [])].some(w => _inputWords.has(w)))) _shouldAbstain = true;
 
     }

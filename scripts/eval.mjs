@@ -1307,8 +1307,15 @@ export function evaluateConversational(corpus, { seed = 1337, brainSeed = 7 } = 
         if (!res.ok) fail('fix', 'fixAnswer failed: ' + (res.reason || 'unknown'), null);
         else pass('fix', step.wording);
       } else if (step.do === 'teachKind') {
-        const res = brain.teachReplyKind(step.kind, step.wording);
-        if (!res.ok) fail('teachKind', 'teachReplyKind failed: ' + (res.reason || 'unknown'), step.kind);
+        const targetKind = String(step.kind || '').trim();
+        let target = lastMsg;
+        const canonical = target ? (target.replyKindCanonical || target.replyKind) : null;
+        if (!target || target.kind !== 'status' || String(canonical || '').toLowerCase() !== targetKind.toLowerCase()) {
+          brain._pushChat({ id: brain._id(), role: 'user', text: (lastMsg && lastMsg.text) ? String(lastMsg.text) : 'x', at: brain._now() });
+          target = brain._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: brain._now(), replyKind: targetKind, replyKindCanonical: targetKind, abstained: true, systemNotice: { kind: targetKind, text: SYSTEM_NOTICE_TEXT } });
+        }
+        const res = brain.fixAnswer({ messageId: target.id, text: step.wording });
+        if (!res.ok) fail('teachKind', 'fixAnswer failed: ' + (res.reason || 'unknown'), step.kind);
         else pass('teachKind', step.kind + ': ' + step.wording);
       } else if (step.do === 'teach') {
         lastMsg = brain.respond(step.text, { seed: brainSeed });
@@ -1548,7 +1555,13 @@ export function evaluateWhy(corpus, { seed = 1337, brainSeed = 7 } = {}) {
       b.chat = [];
       b.recentOutputs = [];
       const wording = q.wording || 'Because';
-      const taught = b.teachReplyKind('explanation', wording);
+      const _savedChat = b.chat.slice();
+      const _savedRecent = Array.isArray(b.recentOutputs) ? b.recentOutputs.slice() : [];
+      b._pushChat({ id: b._id(), role: 'user', text: q.text || 'why?', at: T0 });
+      const dummy = b._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: T0, replyKind: 'explanation', replyKindCanonical: 'explanation', abstained: true, systemNotice: { kind: 'explanation', text: SYSTEM_NOTICE_TEXT } });
+      const taught = b.fixAnswer({ messageId: dummy.id, text: wording, now: T0 });
+      b.chat = _savedChat;
+      b.recentOutputs = _savedRecent;
       if (!taught || !taught.ok) setupFailures.push({ case: part.id, id: q.id, reason: taught?.reason || 'wording-not-taught' });
       if (Array.isArray(q.context)) {
         b.chat = q.context.map((m, i) => ({ id: 'ctx' + (i + 1), role: m.role, text: m.text, at: T0, kind: 'generated' }));
