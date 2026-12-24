@@ -76,6 +76,7 @@ test('long scripted conversation: unseen words and forms are understood later an
     replies.push({ text: msg.text, ownerStyle: i >= script.length - 2 });
   }
   const earlyAck = replies[0].text;
+  brain.teachReplyKind('acknowledge', 'neat noted');
   const lateStatement = 'the blorble is soft!';
   const afterAck = brain.respond(lateStatement, { seed: 7 });
   const lateAck = afterAck.text;
@@ -354,11 +355,19 @@ test('fresh styled brain acknowledges a statement without the notice or an echo'
     'wow the lorbex glimmers!'
   ];
   for (const line of script) brain.respond(line, { seed: 7 });
+  const notice = brain.respond('the lorbex is blue', { seed: 7 });
+  assert.equal(notice.text, SYSTEM_NOTICE_TEXT);
+  assert.equal(notice.replyKind, 'acknowledge');
+  brain.teachReplyKind('acknowledge', 'noted');
   const msg = brain.respond('the lorbex is blue', { seed: 7 });
-  assert.notEqual(msg.text, SYSTEM_NOTICE_TEXT);
   assert.notEqual(msg.text.toLowerCase(), 'the lorbex is blue');
   assert.equal(msg.text[0], msg.text[0].toLowerCase());
   assert.match(msg.text, /!$/);
+  const replyWords = new Set(String(msg.text).toLowerCase().match(/[a-z]+/g) || []);
+  const statementWords = new Set('the lorbex is blue'.toLowerCase().match(/[a-z]+/g) || []);
+  assert.equal([...replyWords].some(w => statementWords.has(w) && w.length >= 3), false);
+  const earlierTurns = new Set(script.map(line => String(line).trim().toLowerCase()));
+  assert.equal(earlierTurns.has(String(msg.text).trim().toLowerCase()), false);
   assert.equal(brain.listFacts().length > 0, true);
 });
 
@@ -410,6 +419,10 @@ test('d4 styled brain acknowledges with lowercase and bang', () => {
   const brain = new Brain({ seed: 7 });
   const script = ['wow the lorbex is neat!', 'wow that is neat!', 'the lorbex is blue', 'wow the lorbex glimmers!'];
   for (const line of script) brain.respond(line, { seed: 7 });
+  const notice = brain.respond('the box is red', { seed: 7 });
+  assert.equal(notice.text, SYSTEM_NOTICE_TEXT);
+  assert.equal(notice.replyKind, 'acknowledge');
+  brain.teachReplyKind('acknowledge', 'noted');
   const msg = brain.respond('the box is red', { seed: 7 });
   assert.equal(replyQuality(msg.text, 'the box is red'), true);
   assert.equal(msg.text[0], msg.text[0].toLowerCase());
@@ -423,18 +436,20 @@ test('d5 taught acknowledge wording still gives Noted.', () => {
   assert.equal(msg.text, 'Noted.');
 });
 
-test('real owner turns teach a reply kind through respond', () => {
+test('owner turns teach style only; greeting wording must be taught explicitly', () => {
   const brain = new Brain({ seed: 7 });
   const first = brain.respond('hello there', { seed: 7 });
   assert.equal(first.text, SYSTEM_NOTICE_TEXT);
   assert.equal(first.replyKind, 'greeting');
   for (const line of ['hi friend', 'hey pal', 'hello buddy']) brain.respond(line, { seed: 7 });
   const next = brain.respond('greetings stranger', { seed: 7 });
-  assert.notEqual(next.text, SYSTEM_NOTICE_TEXT);
+  assert.equal(next.text, SYSTEM_NOTICE_TEXT);
   assert.equal(next.replyKind, 'greeting');
-  const own = new Set('greetings stranger'.toLowerCase().match(/[a-z]+/g) || []);
-  const reply = new Set(String(next.text).toLowerCase().match(/[a-z]+/g) || []);
-  assert.equal([...reply].some(w => own.has(w) && w.length >= 3), false);
+  brain.teachReplyKind('greeting', 'hey');
+  const taught = brain.respond('greetings stranger', { seed: 7 });
+  assert.equal(taught.replyKind, 'greeting');
+  assert.equal(taught.text, 'hey.');
+  assert.equal(taught.text[0], taught.text[0].toLowerCase());
 });
 
 

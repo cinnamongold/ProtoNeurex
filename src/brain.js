@@ -3525,30 +3525,9 @@ export class Brain {
   _conversationComposeReplyKind(state, kind, raw) {
     const st = state || this.conversationState || emptyConversationState();
     const wording = this._conversationReplyKindWording(st, kind, raw);
-    if (wording) {
-      // Always use the learned wording as a whole. Never slice it to one word.
-      return composeOwnerReply(st, wording, { question: false, input: raw });
-    }
-    // No usable learned wording: compose a fresh reply in the owner's learned
-    // voice. Style comes from real owner turns; no word is taken from the
-    // current turn and no earlier turn is reused.
-    const style = st.style || {};
-    const learnedStyle = !!(style.learned && (st.ownerMessages || 0) >= CONVERSATION_BOUNDS.minStyleTurns);
-    if (!learnedStyle) return null;
-    const curWords = new Set((String(raw || '').toLowerCase().match(/[a-z]+/g) || []).filter(w => !FUNCTION_WORDS.has(w) && w.length >= 3));
-    const previousTurns = new Set((this.chat || []).filter(m => m?.role === 'user').map(m => String(m?.text || '').trim().toLowerCase()).filter(Boolean));
-    const favorites = Array.isArray(st.favoriteWords) ? st.favoriteWords : [];
-    let base = '';
-    for (const word of favorites) {
-      const candidateWord = String(word || '').trim().toLowerCase();
-      if (!candidateWord || curWords.has(candidateWord)) continue;
-      const candidate = composeOwnerReply(st, candidateWord, { question: false, input: raw });
-      if (previousTurns.has(String(candidate || '').trim().toLowerCase())) continue;
-      base = candidateWord;
-      break;
-    }
-    if (!base) return null;
-    return composeOwnerReply(st, base, { question: false, input: raw });
+    if (!wording) return null;
+    // Always use the learned wording as a whole. Never slice it to one word.
+    return composeOwnerReply(st, wording, { question: false, input: raw });
   }
 
   _conversationComposeAck(raw) {
@@ -3880,7 +3859,7 @@ export class Brain {
     const _learnedReply = (this.conversationState?.replyKinds && Object.values(this.conversationState.replyKinds).some(k => Array.isArray(k?.wordings) && k.wordings.some(w => String(w?.text || '').trim().toLowerCase().replace(/[.!?]/g, '') === _reply.toLowerCase().replace(/[.!?]/g, ''))));
     let _shouldAbstain = false;
     const _isFollowupCmd = /^(prove|show|explain|demonstrate|tell|describe|justify)\b/i.test(raw);
-    if (!_learnedReply && !isQuestionMessage(raw) && !isCommandMessage(raw) && !_isFollowupCmd && msg.replyKind !== 'greeting' && msg.replyKind !== 'feeling' && msg.replyKind !== 'acknowledge') {
+    if (!_learnedReply && !isQuestionMessage(raw) && !isCommandMessage(raw) && !_isFollowupCmd) {
       if (_replyWords.size === 1 && _facts.some(f => new Set(String(f.wording || '').toLowerCase().match(/[a-z]+/g) || []).has([..._replyWords][0]))) _shouldAbstain = true;
       if (_facts.some(f => { const fw = String(f.wording || '').toLowerCase(); const rw = _reply.toLowerCase(); return fw.includes(rw) && rw.trim().length < fw.trim().length; })) _shouldAbstain = true;
       if (_previousTurnTexts.some(t => String(t || '').trim().toLowerCase().replace(/[.!?]+$/g, '') === _reply.toLowerCase().replace(/[.!?]+$/g, ''))) _shouldAbstain = true;
