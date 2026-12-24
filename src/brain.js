@@ -98,7 +98,7 @@ import {
   observeOwnerMessage, summarizeConversation, composeOwnerReply, canonicalReplyKind, noteKindNotice,
   normalizeWithLearnedForms, teachReplyKind as teachConversationReplyKind, replyKindWording,
   isQuestionMessage, isCommandMessage, detectAmbiguousStatement, detectCorrection, parseCorrectionFact,
-  resolvePendingFact, isCancelMessage, factSummary, normalizeReplyKind
+  resolvePendingFact, isCancelMessage, factSummary, normalizeReplyKind, FUNCTION_WORDS
 } from './conversational.js';
 
 const MAX_CHAT = 150;
@@ -3496,10 +3496,31 @@ export class Brain {
     return res;
   }
 
+  _conversationReplyKindWording(state, kind, raw) {
+    const st = state || this.conversationState || emptyConversationState();
+    const k = normalizeReplyKind(kind);
+    if (!k || !st.replyKinds || !st.replyKinds[k]) return '';
+    const list = Array.isArray(st.replyKinds[k].wordings) ? st.replyKinds[k].wordings : [];
+    const curWords = new Set((String(raw || '').toLowerCase().match(/[a-z]+/g) || []).filter(w => !FUNCTION_WORDS.has(w) && w.length >= 3));
+    // Use wording learned from an earlier turn of this kind whose content words
+    // do not overlap with the current turn. Never use the current turn itself.
+    for (let i = list.length - 1; i >= 0; i--) {
+      const text = String(list[i]?.text || '').trim();
+      if (!text) continue;
+      const words = (text.toLowerCase().match(/[a-z]+/g) || []).filter(w => !FUNCTION_WORDS.has(w) && w.length >= 3);
+      if (words.some(w => curWords.has(w))) continue;
+      st.replyKinds[k].used = Math.min(1000000, (st.replyKinds[k].used || 0) + 1);
+      return text;
+    }
+    st.replyKinds[k].shownNotices = Math.min(1000000, (st.replyKinds[k].shownNotices || 0) + 1);
+    return '';
+  }
+
   _conversationComposeAck(raw) {
-    const wording = noteKindNotice(this.conversationState, 'acknowledge');
+    const state = this.conversationState || emptyConversationState();
+    const wording = this._conversationReplyKindWording(state, 'acknowledge', raw);
     if (!wording) return null;
-    return composeOwnerReply(this.conversationState, wording, { question: false });
+    return composeOwnerReply(state, wording, { question: false, input: raw });
   }
 
   _conversationLearnPassiveFact(raw, fact, msg, now) {
@@ -3538,6 +3559,9 @@ export class Brain {
         msg.abstained = true; delete msg.systemNotice; delete msg.refused; delete msg.conflict;
         msg.experienceId = rec.id; msg.provenance = [rec.id];
       }
+      // The current statement joins the acknowledge wording pool for later turns;
+      // it is never used to build this reply.
+      try { this.teachReplyKind('acknowledge', raw); } catch { /* ignore */ }
       msg.conversationFact = { ...summary, recordId: rec.id, source: 'passive' };
       if (ack) {
         this.lastDiagnostics = {
@@ -3789,12 +3813,22 @@ export class Brain {
       if (!_fact) {
         const _isGreet = /^\s*(hi|hello|hey|thanks|thank\s+you|good\s+morning|good\s+evening|greetings)\b/i.test(raw) || /^\s*(hi|hello|hey)\s*$/i.test(raw);
         const _isFeel = /^\s*i\s+(feel|am|feel\s+like)\b/i.test(raw) || /\bi\s+feel\s+(happy|sad|glad|great|good|bad|ok|okay)\b/i.test(raw);
-        if (_isGreet || _isFeel) {
+        const _canon = typeof this.language?.canonKey === 'function' ? this.language.canonKey(raw) : raw;
+        const _hasLearnedReply = (this.store?.all?.() || []).some(e => {
+          const key = typeof this.language?.canonKey === 'function' ? this.language.canonKey(e?.input || '') : (e?.input || '');
+          return key === _canon || e?.input === raw;
+        });
+        if ((_isGreet || _isFeel) && !_hasLearnedReply) {
           const _kind = _isGreet ? 'greeting' : 'feeling';
-          const _wording = noteKindNotice(this.conversationState, _kind);
-          const _text = _wording ? composeOwnerReply(this.conversationState, _wording, { question: false }) : SYSTEM_NOTICE_TEXT;
+          const _state = this.conversationState || emptyConversationState();
+          const _wording = this._conversationReplyKindWording(_state, _kind, raw);
+          const _text = _wording ? composeOwnerReply(_state, _wording, { question: false, input: raw }) : SYSTEM_NOTICE_TEXT;
+          this._conversationPushUser(raw, now);
           const _msg = this._reply({ kind: _wording ? 'generated' : 'status', text: _text, at: now, replyKind: _kind, ...(_wording ? {} : { abstained: true }) });
           this._conversationObserve(raw, now);
+          // The current turn joins the pool for later turns only; it was not
+          // used to build this reply.
+          try { this.teachReplyKind(_kind, raw); } catch { /* ignore */ }
           this._rememberOutput(_text);
           return _msg;
         }

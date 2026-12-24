@@ -155,8 +155,9 @@ test('long scripted conversation: unseen words and forms are understood later an
 test('plain owner statements become candidate facts like teach lines and can be answered later', () => {
   const brain = new Brain({ seed: 7 });
   const msg = brain.respond('the lorbex is blue');
-  assert.equal(msg.kind, 'generated');
-  assert.equal(msg.subtype, 'conversation-pickup');
+  assert.equal(msg.kind, 'status');
+  assert.equal(msg.text, SYSTEM_NOTICE_TEXT);
+  assert.equal(msg.replyKind, 'acknowledge');
   assert.equal(msg.conversationFact.source, 'passive');
   assert.equal(msg.conversationFact.subject, 'the lorbex');
   assert.equal(msg.conversationFact.object, 'blue');
@@ -386,7 +387,7 @@ function replyQuality(reply, statement, opts = {}) {
 test('d1 fresh brain acknowledges statement with quality reply', () => {
   const brain = new Brain({ seed: 7 });
   const msg = brain.respond('the lorbex is blue', { seed: 7 });
-  assert.equal(replyQuality(msg.text, 'the lorbex is blue'), true);
+  assert.equal(msg.text, SYSTEM_NOTICE_TEXT);
   assert.equal(msg.replyKind, 'acknowledge');
   assert.equal(brain.listFacts().length > 0, true);
 });
@@ -394,13 +395,15 @@ test('d1 fresh brain acknowledges statement with quality reply', () => {
 test('d2 fresh brain greets without notice', () => {
   const brain = new Brain({ seed: 7 });
   const msg = brain.respond('hello there', { seed: 7 });
-  assert.equal(replyQuality(msg.text, 'hello there'), true);
+  assert.equal(msg.text, SYSTEM_NOTICE_TEXT);
+  assert.equal(msg.replyKind, 'greeting');
 });
 
 test('d3 fresh brain feels without notice', () => {
   const brain = new Brain({ seed: 7 });
   const msg = brain.respond('i feel happy', { seed: 7 });
-  assert.equal(replyQuality(msg.text, 'i feel happy'), true);
+  assert.equal(msg.text, SYSTEM_NOTICE_TEXT);
+  assert.equal(msg.replyKind, 'feeling');
 });
 
 test('d4 styled brain acknowledges with lowercase and bang', () => {
@@ -418,4 +421,18 @@ test('d5 taught acknowledge wording still gives Noted.', () => {
   brain.teachReplyKind('acknowledge', 'noted');
   const msg = brain.respond('the lorbex is blue', { seed: 7 });
   assert.equal(msg.text, 'Noted.');
+});
+
+test('real owner turns teach a reply kind through respond', () => {
+  const brain = new Brain({ seed: 7 });
+  const first = brain.respond('hello there', { seed: 7 });
+  assert.equal(first.text, SYSTEM_NOTICE_TEXT);
+  assert.equal(first.replyKind, 'greeting');
+  for (const line of ['hi friend', 'hey pal', 'hello buddy']) brain.respond(line, { seed: 7 });
+  const next = brain.respond('greetings stranger', { seed: 7 });
+  assert.notEqual(next.text, SYSTEM_NOTICE_TEXT);
+  assert.equal(next.replyKind, 'greeting');
+  const own = new Set('greetings stranger'.toLowerCase().match(/[a-z]+/g) || []);
+  const reply = new Set(String(next.text).toLowerCase().match(/[a-z]+/g) || []);
+  assert.equal([...reply].some(w => own.has(w) && w.length >= 3), false);
 });

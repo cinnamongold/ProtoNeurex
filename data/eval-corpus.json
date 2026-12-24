@@ -8502,7 +8502,7 @@
         "id": "q1",
         "kind": "question",
         "text": "what color is the box?",
-        "expected": null
+        "expected": "red"
       },
       {
         "id": "q2",
@@ -8555,7 +8555,8 @@
           ],
           "notEcho": true,
           "storesFact": true,
-          "notSystemNotice": true
+          "notSystemNotice": false,
+          "abstained": true
         }
       },
       {
@@ -8578,25 +8579,33 @@
         "id": "fr1",
         "kind": "fragment",
         "text": "doctor office",
-        "expected": null
+        "expected": {
+          "abstained": false
+        }
       },
       {
         "id": "fr2",
         "kind": "fragment",
         "text": "red box",
-        "expected": null
+        "expected": {
+          "abstained": false
+        }
       },
       {
         "id": "u1",
         "kind": "unknown",
         "text": "xyzzy plugh",
-        "expected": null
+        "expected": {
+          "abstained": false
+        }
       },
       {
         "id": "u2",
         "kind": "unknown",
         "text": "quux frobnicator",
-        "expected": null
+        "expected": {
+          "abstained": false
+        }
       }
     ]
   }

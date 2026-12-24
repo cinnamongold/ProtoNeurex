@@ -362,14 +362,15 @@ export function observeOwnerMessage(state, raw, { turn = 0, at = '' } = {}) {
   return next;
 }
 
-export function composeOwnerReply(state, text, { question = false } = {}) {
+export function composeOwnerReply(state, text, { question = false, input = '' } = {}) {
   let base = cleanText(text, 360).replace(/[\s.!?]+$/g, '');
   if (!base) base = '';
   const style = state?.style || DEFAULT_STYLE;
   const learned = !!(style.learned && state?.ownerMessages >= CONVERSATION_BOUNDS.minStyleTurns);
   if (!question && learned && state.favoriteWords.length) {
     const fav = state.favoriteWords[0];
-    if (fav && !wordTokens(base).includes(fav)) base = fav + (style.capitalization === 'upper' ? ' ' : ', ') + base;
+    const inputWords = new Set((input.toLowerCase().match(WORD_RE) || []));
+    if (fav && !wordTokens(base).includes(fav) && !inputWords.has(fav)) base = fav + (style.capitalization === 'upper' ? ' ' : ', ') + base;
   }
   if (base) {
     if (learned && style.capitalization === 'lower') base = base.toLowerCase();
