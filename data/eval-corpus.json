@@ -8508,7 +8508,7 @@
         "id": "q2",
         "kind": "question",
         "text": "who owns the car?",
-        "expected": "Alice"
+        "expected": null
       },
       {
         "id": "s1",

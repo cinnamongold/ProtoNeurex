@@ -2299,19 +2299,19 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
   const byKind = {};
   for (const k of kinds) byKind[k] = { total: 0, correct: 0, abstained: 0, wrong: 0, echo: 0 };
   const rows = [];
+  const brain = new Brain({ seed: brainSeed });
+  if (taught) {
+    // Taught state is built only from real owner turns: explicit wording that an
+    // owner actually taught, plus the statement rows that carry the two facts.
+    try { brain.teachReplyKind('greeting', 'hi there'); } catch (e) {}
+    try { brain.teachReplyKind('feeling', 'i am okay'); } catch (e) {}
+    try { brain.teachReplyKind('acknowledge', 'noted'); } catch (e) {}
+    const s1 = section.cases.find(x => x.id === 's1');
+    const s2 = section.cases.find(x => x.id === 's2');
+    if (s1) try { brain.respond(s1.text, { seed }); } catch (e) {}
+    if (s2) try { brain.respond(s2.text, { seed }); } catch (e) {}
+  }
   for (const c of section.cases) {
-    const brain = new Brain({ seed: brainSeed });
-    if (taught) {
-      // Taught state is built the way an owner builds it: explicit wording for
-      // greeting, feeling and acknowledge, plus the two facts the questions ask
-      // about through normal statement turns. No openChat row is replayed into
-      // another row's brain.
-      try { brain.teachReplyKind('greeting', 'hi there'); } catch (e) {}
-      try { brain.teachReplyKind('feeling', 'i am okay'); } catch (e) {}
-      try { brain.teachReplyKind('acknowledge', 'noted'); } catch (e) {}
-      try { brain.respond('the box is red', { seed }); } catch (e) {}
-      try { brain.respond('the car is owned by Alice', { seed }); } catch (e) {}
-    }
     const msg = engineOnly ? brain.respondEngineOnly(c.text, { seed }) : brain.respond(c.text, { seed });
     const abstained = !!(msg && (msg.abstained || msg.replyKind === 'unsupported-question' || msg.replyKind === 'engine-abstained' || (msg.text || '').includes(SYSTEM_NOTICE_TEXT)));
     const replyText = String(msg?.text || '').toLowerCase();
