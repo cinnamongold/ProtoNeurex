@@ -471,3 +471,38 @@ test('two greeting turns in a row do not reuse one another as text', () => {
   const msg = brain.respond('hi friend', { seed: 7 });
   assert.notEqual(String(msg.text || '').toLowerCase().replace(/[.!?]+$/g, ''), 'hi friend');
 });
+
+test('no single-word fact fragment is returned', () => {
+  const brain = new Brain({ seed: 7 });
+  brain.respond('the box is red', { seed: 7 });
+  brain.respond('the car is blue', { seed: 7 });
+  const msg = brain.respond('a long time ago there was a red box', { seed: 7 });
+  const reply = String(msg.text || '').trim().toLowerCase().replace(/[.!?]/g, '');
+  assert.notEqual(reply, 'blue');
+  assert.notEqual(reply, 'red');
+});
+
+test('no reply reuses an earlier turn as its whole reply', () => {
+  const brain = new Brain({ seed: 7 });
+  brain.respond('the box is red', { seed: 7 });
+  brain.respond('the car is blue', { seed: 7 });
+  const later = brain.respond('a long time ago there was a red box', { seed: 7 });
+  const reply = String(later.text || '').trim().toLowerCase().replace(/[.!?]/g, '');
+  assert.notEqual(reply, 'blue');
+  assert.notEqual(reply, 'red');
+  assert.notEqual(reply, 'blue red');
+});
+
+test('i am sad never returns feel', () => {
+  const brain = new Brain({ seed: 7 });
+  brain.respond('i feel happy', { seed: 7 });
+  const msg = brain.respond('i am sad', { seed: 7 });
+  assert.notEqual(String(msg.text || '').trim().toLowerCase().replace(/[.!?]/g, ''), 'feel');
+});
+
+test('who owns the car answers the taught fact', () => {
+  const brain = new Brain({ seed: 7 });
+  brain.respond('the car is owned by Alice', { seed: 7 });
+  const msg = brain.respond('who owns the car?', { seed: 7 });
+  assert.equal(String(msg.text || '').toLowerCase().includes('alice'), true);
+});

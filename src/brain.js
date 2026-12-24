@@ -3502,11 +3502,18 @@ export class Brain {
     if (!k || !st.replyKinds || !st.replyKinds[k]) return '';
     const list = Array.isArray(st.replyKinds[k].wordings) ? st.replyKinds[k].wordings : [];
     const curWords = new Set((String(raw || '').toLowerCase().match(/[a-z]+/g) || []).filter(w => !FUNCTION_WORDS.has(w) && w.length >= 3));
+    const curNorm = String(raw || '').trim().toLowerCase();
+    const previousTurns = new Set((this.chat || []).map(m => String(m?.text || '').trim().toLowerCase()).filter(Boolean));
     // Use wording learned from an earlier turn of this kind whose content words
     // do not overlap with the current turn. Never use the current turn itself.
+    // For non-greeting kinds, also avoid reusing an earlier turn's sentence.
+    const _skipEarlierTurns = (k !== 'greeting');
     for (let i = list.length - 1; i >= 0; i--) {
       const text = String(list[i]?.text || '').trim();
       if (!text) continue;
+      const normText = text.toLowerCase();
+      if (normText === curNorm) continue;
+      if (_skipEarlierTurns && previousTurns.has(normText)) continue;
       const words = (text.toLowerCase().match(/[a-z]+/g) || []).filter(w => !FUNCTION_WORDS.has(w) && w.length >= 3);
       if (words.some(w => curWords.has(w))) continue;
       st.replyKinds[k].used = Math.min(1000000, (st.replyKinds[k].used || 0) + 1);
@@ -3519,18 +3526,27 @@ export class Brain {
   _conversationComposeReplyKind(state, kind, raw) {
     const wording = this._conversationReplyKindWording(state, kind, raw);
     if (!wording) return null;
-    // Compose from one word of the learned wording so a reply never copies a
-    // whole earlier owner turn, while keeping the owner's learned style. Prefer
-    // a long enough word so the reply still passes the quality length check.
+    const k = normalizeReplyKind(kind);
+    // Feeling replies must never be a verb sliced from the current or an earlier
+    // turn: use the learned wording as a whole, or abstain when none survives.
+    if (k === 'feeling') {
+      return composeOwnerReply(state, wording, { question: false, input: raw });
+    }
+    const previousTurns = new Set((this.chat || []).map(m => String(m?.text || '').trim().toLowerCase()).filter(Boolean));
+    const isEarlierTurn = previousTurns.has(String(wording || '').trim().toLowerCase());
+    if (!isEarlierTurn) {
+      // Safe to use the learned wording as a whole.
+      return composeOwnerReply(state, wording, { question: false, input: raw });
+    }
+    // Otherwise reduce to one word so the reply does not copy the earlier turn.
     const words = String(wording).toLowerCase().match(/[a-z]+/g) || [];
     const inputWords = new Set(String(raw || '').toLowerCase().match(/[a-z]+/g) || []);
     const contentWords = words.filter(w => !FUNCTION_WORDS.has(w) && w.length >= 3 && !inputWords.has(w));
     const longWords = words.filter(w => w.length >= 3 && !inputWords.has(w));
     const favorite = contentWords.find(w => (state?.favoriteWords || []).includes(w));
-    const seed = favorite || contentWords[0] || longWords.sort((a, b) => b.length - a.length)[0];
+    const seed = favorite || contentWords[0] || longWords.sort((a, b) => b.length - a.length)[0] || words.find(w => !inputWords.has(w));
     if (seed) return composeOwnerReply(state, seed, { question: false, input: raw });
-    // Fall back to the full wording only when no single non-echoing word exists.
-    return composeOwnerReply(state, wording, { question: false, input: raw });
+    return null;
   }
 
   _conversationComposeAck(raw) {
@@ -3860,18 +3876,27 @@ export class Brain {
     const _taughtInputsGuard = (this.language?.docs || []).map(d => String(d?.rec?.input || '').trim().toLowerCase()).filter(Boolean);
     const _exactTaughtGuard = _taughtInputsGuard.includes(raw.trim().toLowerCase());
     const _closeTaughtGuard = _taughtInputsGuard.some(t => (typeof spellingDistance === 'function') ? spellingDistance(t, raw.trim().toLowerCase()) <= 2 : false);
-    if (_fragmentLike && !_isFollowup && !_exactTaughtGuard && !_closeTaughtGuard && !msg.abstained) {
+    const _replyNorm = String(msg.text || '').trim().toLowerCase().replace(/[.!?]/g, '');
+    const _pool = (this.conversationState?.replyKinds?.[normalizeReplyKind(msg.replyKind)]?.wordings) || [];
+    const _isLearnedReply = _pool.some(w => String(w?.text || '').trim().toLowerCase().replace(/[.!?]/g, '') === _replyNorm);
+    const _replyIsWholeFact = (this.listFacts ? this.listFacts() : []).some(f => String(f.wording || '').trim().toLowerCase() === String(msg.text || '').trim().toLowerCase());
+    if (_fragmentLike && !_isFollowup && !_exactTaughtGuard && !_closeTaughtGuard && !msg.abstained && !_isLearnedReply) {
       const _facts = this.listFacts ? this.listFacts() : [];
       const _reply = String(msg.text || '').trim();
       const _tokens = x => new Set(String(x || '').toLowerCase().match(/[a-z]+/g) || []);
       const _replyWords = _tokens(_reply);
       const _inputWords = _tokens(raw);
       const _factWordSets = _facts.map(f => _tokens(f.wording || ''));
+      const _previousTurnTexts = (this.chat || []).filter(m => m?.role === 'user').map(m => String(m?.text || ''));
       let _shouldAbstain = false;
-      // A reply that is a stored-fact fragment or a substring of one fact.
-      if (_facts.some(f => String(f.wording || '').toLowerCase().includes(_reply.toLowerCase()) && _reply.length >= 2)) _shouldAbstain = true;
+      // A single word stolen from a stored fact.
+      if (_replyWords.size === 1 && _facts.some(f => _tokens(f.wording || '').has([..._replyWords][0]))) _shouldAbstain = true;
+      // A reply that is a proper fragment (shorter than) of one stored fact.
+      if (_facts.some(f => { const fw = String(f.wording || '').toLowerCase(); const rw = _reply.toLowerCase(); return fw.includes(rw) && rw.trim().length < fw.trim().length; })) _shouldAbstain = true;
       // A reply assembled from fragments of several stored facts.
       if (_factWordSets.filter(ws => [..._replyWords].some(w => ws.has(w))).length >= 2) _shouldAbstain = true;
+      // A reply that is a substring of an earlier user turn.
+      if (msg.replyKind !== 'greeting' && _previousTurnTexts.some(t => String(t || '').toLowerCase().includes(_reply.toLowerCase()))) _shouldAbstain = true;
       // A reply that shares no content word with the input has no real link.
       if (![..._replyWords].some(w => _inputWords.has(w))) {
         if (_factWordSets.some(ws => [..._replyWords].some(w => ws.has(w)))) _shouldAbstain = true;
@@ -3947,6 +3972,21 @@ export class Brain {
         const abst = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'fragment-echo' });
         if (layered) this._applyLayerReply(raw, abst, { now, moment });
         return abst;
+      }
+    }
+    // A single word stolen from a stored fact is never a valid reply, even
+    // for statement turns that contain aux verbs.
+    if (!isQuestionMessage(raw) && !isCommandMessage(raw) && !msg.abstained && !msg.refused) {
+      const _reply2 = String(msg.text || '').trim();
+      const _rw2 = new Set(_reply2.toLowerCase().match(/[a-z]+/g) || []);
+      const _facts2 = this.listFacts ? this.listFacts() : [];
+      const _pool2 = (this.conversationState?.replyKinds?.[normalizeReplyKind(msg.replyKind)]?.wordings) || [];
+      const _isLearned2 = _pool2.some(w => String(w?.text || '').trim().toLowerCase().replace(/[.!?]/g, '') === _reply2.toLowerCase().replace(/[.!?]/g, ''));
+      if (_rw2.size === 1 && !_isLearned2 && _facts2.some(f => (String(f.wording || '').toLowerCase().match(/[a-z]+/g) || []).includes([..._rw2][0]))) {
+        const _notice2 = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'insufficient-language', abstained: true });
+        this._conversationAfterCore(raw, _notice2, { now });
+        this._rememberOutput(SYSTEM_NOTICE_TEXT);
+        return _notice2;
       }
     }
     if (layered && msg) this._applyLayerReply(raw, msg, { now, moment });
