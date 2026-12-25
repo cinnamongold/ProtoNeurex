@@ -283,6 +283,7 @@ function stripConversationalFiller(value, brain) {
 export class Brain {
   constructor({ seed = 1337, cap = 512, factContrast = false } = {}) {
     this.seed = seed >>> 0;
+    this.lastPerson = null;
     this.created = new Date().toISOString();
     this.tokenizer = new Tokenizer();
     this.store = new ExperienceStore();
@@ -3868,10 +3869,92 @@ export class Brain {
     return msg;
   }
 
+  _updateLastPerson(raw) {
+    const subjects = [...new Set((this.factEntries || []).map(f => f && f.subject).filter(Boolean))];
+    const lowerRaw = String(raw || '').toLowerCase();
+    let last = null; let lastIndex = -1;
+    for (const subj of subjects) {
+      const idx = lowerRaw.lastIndexOf(String(subj).toLowerCase());
+      if (idx > lastIndex) { lastIndex = idx; last = subj; }
+    }
+    if (last) this.lastPerson = last;
+  }
+
+  _normPredicateTokens(s) {
+    return String(s || '').toLowerCase().split(/\s+/).filter(Boolean).map(t => {
+      if (['is', 'are', 'am', 'was', 'were', 'be'].includes(t)) return 'be';
+      return t.endsWith('s') && t.length > 2 ? t.slice(0, -1) : t;
+    });
+  }
+
+  _setOrCountReply(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return null;
+    if (/\b(%|percent|heavier|lighter|more than|less than|how much|roughly|about|not|did|will|was|were|actually)\b/i.test(text)) return null;
+    const isCount = /^how\s+many\s+(?:people|persons|things|items|objects)\b/i.test(text);
+    const isSet = /^(who|which|what)\b/i.test(text) && !isCount;
+    if (!isCount && !isSet) return null;
+    let predicate = text.replace(/\?+\s*$/g, '').trim();
+    predicate = predicate.replace(/^how many\s+(?:people|persons|things|items|objects)?\s*/i, '');
+    predicate = predicate.replace(/^(?:who|which|what)\s+(?:people|persons|things|items|objects)?\s*/i, '');
+    predicate = predicate.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!predicate) return null;
+    const qTokens = this._normPredicateTokens(predicate);
+    if (!qTokens.length) return null;
+    const matches = [];
+    const seen = new Set();
+    const excludedRelations = new Set(['quantity', 'estimate', 'percent-base', 'percent-link', 'percent-change', 'quantifier', 'comparison', 'duration', 'time']);
+    for (const f of (this.factEntries || [])) {
+      if (!f || !f.subject || !f.wording) continue;
+      if (excludedRelations.has(f.relation)) continue;
+      const subject = String(f.subject);
+      const wording = String(f.wording);
+      if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) continue;
+      const factPred = wording.slice(subject.length).trim();
+      const fTokens = this._normPredicateTokens(factPred);
+      if (fTokens.length !== qTokens.length) continue;
+      if (fTokens.slice().sort().join(' ') !== qTokens.slice().sort().join(' ')) continue;
+      if (!seen.has(subject)) { seen.add(subject); matches.push(subject); }
+    }
+    if (isCount) {
+      const n = matches.length;
+      if (n === 0) {
+        const eq = parseEstimateQuestion(text);
+        const inferred = eq ? answerEstimateQuestion(this.factEntries || [], eq) : null;
+        if (inferred && inferred.status === 'answer') return null;
+      }
+      const words = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+      return n < words.length ? words[n] : String(n);
+    }
+    if (!matches.length) return null;
+    return matches.join(' and ');
+  }
+
   _respondDispatch(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
-    const raw = String(text ?? '').trim();
-    if (!raw || !this.settings.features.conversationallearning) return this._respondCore(text, { seed, now, cancelInference });
-    if (cancelInference && this.settings.features.resourceAwareScheduling) return this._respondCore(text, { seed, now, cancelInference });
+    const originalRaw = String(text ?? '').trim();
+    let raw = originalRaw;
+    if (!/\b(she|he|her|him)\b/i.test(raw)) this._updateLastPerson(raw);
+    if (/\b(she|he|her|him)\b/i.test(raw)) {
+      if (!this.lastPerson) {
+        const msg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'no-person-context' });
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: msg.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'no-person-context', support: null, queries: [] } };
+        return msg;
+      }
+      raw = raw.replace(/\b(she|he|her|him)\b/gi, this.lastPerson);
+      return this._respondCore(raw, { seed, now, cancelInference });
+    }
+    const computed = this._setOrCountReply(raw);
+    if (computed != null) {
+      this._conversationPushUser(originalRaw, now);
+      const msg = this._reply({ kind: 'generated', text: computed, at: now, replyKind: 'answer' });
+      this._conversationObserve(originalRaw, now);
+      this._conversationAfterCore(originalRaw, msg, { now });
+      this._rememberOutput(computed);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: computed, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+      return msg;
+    }
+    if (!raw || !this.settings.features.conversationallearning) return this._respondCore(raw, { seed, now, cancelInference });
+    if (cancelInference && this.settings.features.resourceAwareScheduling) return this._respondCore(raw, { seed, now, cancelInference });
     const pre = this._conversationPreReply(raw, { now });
     if (pre) return pre;
     // Greeting/feeling turns never fall through to fact retrieval.
