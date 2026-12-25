@@ -284,6 +284,7 @@ export class Brain {
   constructor({ seed = 1337, cap = 512, factContrast = false } = {}) {
     this.seed = seed >>> 0;
     this.lastPerson = null;
+    this.lastPlace = null;
     this.created = new Date().toISOString();
     this.tokenizer = new Tokenizer();
     this.store = new ExperienceStore();
@@ -3739,6 +3740,13 @@ export class Brain {
   }
 
   _conversationAfterCore(raw, msg, { now }) {
+    if (msg && !msg.abstained) {
+      if (/^where does\b/i.test(String(raw || '')) && msg.text) this.lastPlace = String(msg.text).trim();
+      try {
+        const f = extractFactFromStatement(String(raw || ''), this.convFactOptions());
+        if (f && (f.relation === 'location' || f.relation === 'employer') && f.object) this.lastPlace = f.object;
+      } catch (e) { /* ignore */ }
+    }
     this._conversationObserve(raw, now);
     const state = this.conversationState;
     if (/^teach\s*:/i.test(raw) && msg.kind === 'teaching' && msg.experienceId) {
@@ -3886,6 +3894,24 @@ export class Brain {
     if (last) this.lastPerson = last;
   }
 
+  _genderOf(subject) {
+    const s = String(subject || '').toLowerCase().trim();
+    for (const f of (this.factEntries || [])) {
+      if (!f || String(f.subject || '').toLowerCase().trim() !== s) continue;
+      const obj = String(f.objectKey || f.object || '').toLowerCase().replace(/^(a|an|the)\s+/, '').trim();
+      if (['man', 'boy', 'male', 'guy', 'gentleman'].includes(obj)) return 'male';
+      if (['woman', 'girl', 'female', 'lady'].includes(obj)) return 'female';
+    }
+    return 'unknown';
+  }
+
+  _updateLastPlace(raw) {
+    try {
+      const f = extractFactFromStatement(String(raw || ''), this.convFactOptions());
+      if (f && (f.relation === 'location' || f.relation === 'employer') && f.object) this.lastPlace = f.object;
+    } catch (e) { /* ignore */ }
+  }
+
   _normPredicateTokens(s) {
     return String(s || '').toLowerCase().split(/\s+/).filter(Boolean).map(t => {
       if (['is', 'are', 'am', 'was', 'were', 'be'].includes(t)) return 'be';
@@ -3893,14 +3919,123 @@ export class Brain {
     });
   }
 
+  _yesNoAnswer(text) {
+    const t = String(text || '').replace(/\?+\s*$/g, '').trim();
+    if (!t) return undefined;
+    let m = /^does (.+)$/i.exec(t);
+    if (m) {
+      const words = m[1].trim().split(/\s+/);
+      let chosen = null;
+      for (let k = 1; k < words.length; k++) {
+        const subject = words.slice(0, k).join(' ');
+        const phrase = words.slice(k).join(' ');
+        const parts = phrase.split(/\s+/);
+        const verb = parts[0];
+        const rest = parts.slice(1).join(' ');
+        const verb3 = /s$/i.test(verb) ? verb : verb + 's';
+        const stmt = subject + ' ' + verb3 + (rest ? ' ' + rest : '');
+        const fact = extractFactFromStatement(stmt, this.convFactOptions());
+        if (fact) {
+          chosen = fact;
+          const hasStored = (this.factEntries || []).some(f => f && f.subjectKey === fact.subjectKey && f.relation === fact.relation);
+          if (hasStored) break;
+        }
+      }
+      if (!chosen) return undefined;
+      return this._yesNoFromFact(chosen);
+    }
+    m = /^is (.+)$/i.exec(t);
+    if (m) {
+      const words = m[1].trim().split(/\s+/);
+      let chosen = null;
+      for (let k = words.length - 1; k >= 1; k--) {
+        const subject = words.slice(0, k).join(' ');
+        const value = words.slice(k).join(' ');
+        const stmt = subject + ' is ' + value;
+        const fact = extractFactFromStatement(stmt, this.convFactOptions());
+        if (fact) {
+          chosen = fact;
+          const hasStored = (this.factEntries || []).some(f => f && f.subjectKey === fact.subjectKey && f.relation === fact.relation);
+          if (hasStored) break;
+        }
+      }
+      if (!chosen) return undefined;
+      return this._yesNoFromFact(chosen);
+    }
+    m = /^are (.+)$/i.exec(t);
+    if (m) {
+      const words = m[1].trim().split(/\s+/);
+      let chosen = null;
+      for (let k = words.length - 1; k >= 1; k--) {
+        const subject = words.slice(0, k).join(' ');
+        const value = words.slice(k).join(' ');
+        const stmt = subject + ' are ' + value;
+        const fact = extractFactFromStatement(stmt, this.convFactOptions());
+        if (fact) {
+          chosen = fact;
+          const hasStored = (this.factEntries || []).some(f => f && f.subjectKey === fact.subjectKey && f.relation === fact.relation);
+          if (hasStored) break;
+        }
+      }
+      if (!chosen) return undefined;
+      return this._yesNoFromFact(chosen);
+    }
+    return undefined;
+  }
+
+  _verbPhrase(fact) {
+    const pred = String(fact.wording || '').slice(String(fact.subject || '').length).trim();
+    const obj = String(fact.object || '').trim();
+    if (obj && pred.toLowerCase().endsWith(obj.toLowerCase())) {
+      return pred.slice(0, pred.length - obj.length).trim().toLowerCase();
+    }
+    return pred.toLowerCase();
+  }
+
+  _yesNoFromFact(fact) {
+    if (!fact || fact.relation === 'category' || fact.relation === 'property' || fact.relation === 'comparison') return undefined;
+    const entries = this.factEntries || [];
+    const candidates = entries.filter(f => f && f.subjectKey === fact.subjectKey && f.relation === fact.relation);
+    const cur = candidates.length ? candidates[candidates.length - 1] : null;
+    if (!cur) return null;
+    // Only answer yes/no when the stored fact has the same verb/preposition
+    // structure as the question; otherwise let normal retrieval handle it.
+    if (this._verbPhrase(cur) !== this._verbPhrase(fact)) return undefined;
+    const same = this._normPredicateTokens(String(cur.object || '')).join(' ') === this._normPredicateTokens(String(fact.object || '')).join(' ');
+    return same ? 'yes' : 'no';
+  }
+
   _setOrCountReply(raw) {
     const text = String(raw || '').trim();
     if (!text) return null;
-    if (/\b(%|percent|heavier|lighter|more than|less than|how much|roughly|about|not|did|will|was|were|actually)\b/i.test(text)) return null;
-    const isCount = /^how\s+many\s+(?:people|persons|things|items|objects)\b/i.test(text);
-    const isSet = /^(who|which|what)\b/i.test(text) && !isCount;
+    if (/\b(%|percent|heavier|lighter|more than|less than|how much|roughly|about|did|will|was|were|actually)\b/i.test(text)) return null;
+    // total count of every distinct person known
+    if (/^how many (?:people|persons|things|items|objects) are there\??$/i.test(text)) {
+      const subjects = new Set((this.factEntries || []).map(f => f && f.subject).filter(Boolean));
+      const n = subjects.size;
+      const words = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+      return n < words.length ? words[n] : String(n);
+    }
+    // yes/no computed answers
+    const yn = this._yesNoAnswer(text);
+    if (yn !== undefined) return yn;
+    const negated = /\b(not|n't|doesn't|don't|didn't|do not|does not|did not)\b/i.test(text);
+    let work = text;
+    if (negated) work = work.replace(/\b(doesn't|don't|didn't|does not|do not|did not|not)\b/gi, '').replace(/\s+/g, ' ').trim();
+    // there + else handling
+    let excludeLast = false;
+    if (/\belse\b/i.test(work)) { excludeLast = true; work = work.replace(/\belse\b/gi, '').replace(/\s+/g, ' ').trim(); }
+    if (/\bthere\b/i.test(work)) {
+      if (!this.lastPlace) return null;
+      if (/\blives?\s+there\b/i.test(work)) work = work.replace(/\blives?\s+there\b/gi, 'lives in ' + this.lastPlace);
+      else if (/\bworks?\s+there\b/i.test(work)) work = work.replace(/\bworks?\s+there\b/gi, 'works at ' + this.lastPlace);
+      else work = work.replace(/\bthere\b/gi, this.lastPlace);
+      work = work.replace(/\s+/g, ' ').trim();
+    }
+    const isCount = /^how\s+many\s+(?:people|persons|things|items|objects)\b/i.test(work);
+    const isSet = /^(who|which|what)\b/i.test(work) && !isCount;
     if (!isCount && !isSet) return null;
-    let predicate = text.replace(/\?+\s*$/g, '').trim();
+    let predicate = work.replace(/\?+\s*$/g, '').trim();
     predicate = predicate.replace(/^how many\s+(?:people|persons|things|items|objects)?\s*/i, '');
     predicate = predicate.replace(/^(?:who|which|what)\s+(?:people|persons|things|items|objects)?\s*/i, '');
     predicate = predicate.replace(/\s+/g, ' ').trim().toLowerCase();
@@ -3911,14 +4046,27 @@ export class Brain {
     const seen = new Set();
     const excludedRelations = new Set(['quantity', 'estimate', 'percent-base', 'percent-link', 'percent-change', 'quantifier', 'comparison', 'duration', 'time']);
     const entries = this.factEntries || [];
-    // Only the current fact for a given subject+relation counts. A subject
-    // whose stored fact changed must not still be counted at the old value.
     const currentIdx = new Map();
     entries.forEach((f, i) => {
       if (!f || !f.subject || !f.wording) return;
       if (excludedRelations.has(f.relation)) return;
       currentIdx.set(String(f.subjectKey || '') + '|' + String(f.relation || ''), i);
     });
+    // for negation, find relations that have a matching positive fact
+    let targetRelations = null;
+    if (negated) {
+      targetRelations = new Set();
+      for (const f of entries) {
+        if (!f || !f.subject || !f.wording) continue;
+        if (excludedRelations.has(f.relation)) continue;
+        const subject = String(f.subject);
+        const wording = String(f.wording);
+        if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) continue;
+        const factPred = wording.slice(subject.length).trim();
+        const fTokens = this._normPredicateTokens(factPred);
+        if (fTokens.join(' ') === qTokens.join(' ')) targetRelations.add(f.relation);
+      }
+    }
     for (let i = 0; i < entries.length; i++) {
       const f = entries[i];
       if (!f || !f.subject || !f.wording) continue;
@@ -3930,8 +4078,18 @@ export class Brain {
       const factPred = wording.slice(subject.length).trim();
       const fTokens = this._normPredicateTokens(factPred);
       if (fTokens.length !== qTokens.length) continue;
-      if (fTokens.slice().sort().join(' ') !== qTokens.slice().sort().join(' ')) continue;
+      let ok = false;
+      if (negated) {
+        if (targetRelations && targetRelations.has(f.relation) && fTokens.join(' ') !== qTokens.join(' ')) ok = true;
+      } else {
+        if (fTokens.slice().sort().join(' ') === qTokens.slice().sort().join(' ')) ok = true;
+      }
+      if (!ok) continue;
       if (!seen.has(subject)) { seen.add(subject); matches.push(subject); }
+    }
+    if (excludeLast && this.lastPerson) {
+      const idx = matches.indexOf(this.lastPerson);
+      if (idx >= 0) matches.splice(idx, 1);
     }
     if (isCount) {
       const n = matches.length;
@@ -3950,21 +4108,38 @@ export class Brain {
   _respondDispatch(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
     const originalRaw = String(text ?? '').trim();
     let raw = originalRaw;
-    if (!/\b(she|he|her|him)\b/i.test(raw)) this._updateLastPerson(raw);
+    if (!/\b(she|he|her|him)\b/i.test(raw)) { this._updateLastPerson(raw); this._updateLastPlace(raw); }
     if (/\b(she|he|her|him)\b/i.test(raw)) {
       if (!this.lastPerson) {
         const msg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'no-person-context' });
         this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: msg.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'no-person-context', support: null, queries: [] } };
         return msg;
       }
+      const g = this._genderOf(this.lastPerson);
+      const isHe = /\b(he|him)\b/i.test(raw);
+      const isShe = /\b(she|her)\b/i.test(raw);
+      if (isHe && g !== 'male') {
+        const msg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'gender-mismatch' });
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: msg.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'gender-mismatch', support: null, queries: [] } };
+        return msg;
+      }
+      if (isShe && g === 'male') {
+        const msg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'gender-mismatch' });
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: msg.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'gender-mismatch', support: null, queries: [] } };
+        return msg;
+      }
       raw = raw.replace(/\b(she|he|her|him)\b/gi, this.lastPerson);
-      return this._respondCore(raw, { seed, now, cancelInference });
+      const msg = this._respondCore(raw, { seed, now, cancelInference });
+      if (msg && !msg.abstained && /^where does\b/i.test(raw) && msg.text) this.lastPlace = String(msg.text).trim();
+      return msg;
     }
     const computed = this._setOrCountReply(raw);
     if (computed != null) {
       this._conversationPushUser(originalRaw, now);
       const msg = this._reply({ kind: 'generated', text: computed, at: now, replyKind: 'answer' });
       this._conversationObserve(originalRaw, now);
+      const pm = String(originalRaw || '').match(/\b(?:in|at)\s+([a-z][a-z ]*?)\s*\??$/i);
+      if (pm) this.lastPlace = pm[1].trim();
       this._conversationAfterCore(originalRaw, msg, { now });
       this._rememberOutput(computed);
       this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: computed, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };

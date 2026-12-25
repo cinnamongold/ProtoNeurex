@@ -345,7 +345,7 @@ export function runProbes({ seed = 20261221, verbose = false, onResult = null, i
   probeAsk('facts', 'fact-property-yes-no', [{ input: `the ${n7} is a tool` }],
     `is the ${n7} a tool?`, msg => expectAnswerValue(msg, 'a tool'), { cause: 'facts:lookup-value', expected: 'a tool' });
   probeAsk('facts', 'fact-color-yes-no', [{ input: `the ${n8} is ${c1}` }],
-    `is the ${n8} ${c1}?`, msg => expectAnswerValue(msg, c1), { cause: 'facts:yes-no-color-question', expected: c1 });
+    `is the ${n8} ${c1}?`, msg => (String(msg.text||'').toLowerCase()==='yes' ? result(true) : result(false, { severity: 'wrong-answer', why: 'reply does not contain the expected value "yes"' })), { cause: 'facts:yes-no-color-question', expected: 'yes' });
   add('reload', 'reload-fact', `what color is the ${n9}?`, () => {
     const b = new Brain({ seed });
     teach(b, `the ${n9} is ${c2}`);
