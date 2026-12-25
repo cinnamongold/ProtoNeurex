@@ -4608,6 +4608,163 @@ export class Brain {
         return this._engineDialogueAbstain(now, { noticeKind: 'ownership-chain', preserveDiagnostics: true });
       }
     }
+    const estimateOn = !!this.settings.features.estimatereasoning;
+    if (estimateOn) {
+      const estimateQuestion = parseEstimateQuestion(raw);
+      if (estimateQuestion) {
+        const inferred = answerEstimateQuestion(this.factEntries, estimateQuestion);
+        if (inferred && inferred.status !== 'no-estimate') {
+          if (inferred.status === 'answer') {
+            const estimateInference = {
+              type: inferred.type || estimateQuestion.type, inferred: true,
+              answer: inferred.answer || inferred.text, working: inferred.working || inferred.text,
+              marker: inferred.marker || null, strength: inferred.marker || null,
+              amount: inferred.amount ?? null, values: inferred.values || [],
+              query: estimateQuestion.wording
+            };
+            const message = this._reply({
+              kind: 'generated', subtype: 'estimate-inference', text: inferred.text, at: now,
+              replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
+              estimateInference, engineOnly: true
+            });
+            this._attachEngineLineage(message, inferred.recordIds || [], '');
+            this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'ok', candidates: [], facts: this.factSummary(), factMatches: [], estimateInference, engineOnly: true };
+            return message;
+          }
+          if (inferred.status === 'refuse') {
+            const estimateInference = { type: estimateQuestion.type, refused: true, reason: inferred.reason, query: estimateQuestion.wording };
+            const message = this._reply({ kind: 'status', at: now, replyKind: 'estimate-refusal', rejected: true, estimateInference, engineOnly: true });
+            message.refused = true; message.replyKindCanonical = 'refused';
+            const worded = this._applyConversationKind(message);
+            this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'refused', statusText: worded.text, candidates: [], facts: this.factSummary(), factMatches: [], estimateInference, abstention: { abstain: false, reason: inferred.reason || 'estimate-refusal', support: null, queries: [] }, engineOnly: true };
+            return worded;
+          }
+          const message = this._reply({ kind: 'status', at: now, replyKind: 'unsupported-question', abstained: true, factQuery: null, abstentionReason: inferred?.reason || 'estimate-abstain', engineOnly: true });
+          const worded = this._applyConversationKind(message);
+          this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'abstained', statusText: worded.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: inferred?.reason || 'estimate-abstain', support: null, queries: [] }, engineOnly: true };
+          return worded;
+        }
+      }
+    }
+    const comparisonOn = !!this.settings.features.transitivecomparison;
+    if (comparisonOn) {
+      const comparisonQuestion = parseComparisonQuestion(raw);
+      if (comparisonQuestion) {
+        const inferred = answerComparisonQuestion(this.factEntries, comparisonQuestion);
+        if (inferred && (inferred.status === 'answer' || inferred.status === 'tie')) {
+          const comparisonInference = {
+            type: comparisonQuestion.type, scale: inferred.scale || comparisonQuestion.scale,
+            inferred: true, tie: !!inferred.tie, chain: inferred.chain || [],
+            answer: inferred.answer, query: comparisonQuestion.wording,
+            ...(inferred.winner ? { winner: inferred.winner } : {}),
+            ...(inferred.tied ? { tied: inferred.tied } : {}),
+            ...(inferred.superlative ? { superlative: inferred.superlative } : {}),
+            ...(inferred.positive ? { positive: true } : {}),
+            ...(inferred.negative ? { negative: true } : {})
+          };
+          const message = this._reply({
+            kind: 'generated', subtype: 'comparison-inference', text: inferred.text, at: now,
+            replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
+            comparisonInference, engineOnly: true
+          });
+          this._attachEngineLineage(message, inferred.recordIds || [], '');
+          this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'ok', candidates: [], facts: this.factSummary(), factMatches: [], comparisonInference, engineOnly: true };
+          return message;
+        }
+        if (inferred && inferred.status === 'abstain') {
+          const message = this._reply({ kind: 'status', at: now, replyKind: 'unsupported-question', abstained: true, factQuery: null, abstentionReason: inferred?.reason || 'comparison-abstain', engineOnly: true });
+          const worded = this._applyConversationKind(message);
+          this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'abstained', statusText: worded.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: inferred?.reason || 'comparison-abstain', support: null, queries: [] }, engineOnly: true };
+          return worded;
+        }
+      }
+    }
+    const percentOn = !!this.settings.features.percentreasoning;
+    if (percentOn) {
+      const percentQuestion = parsePercentQuestion(raw);
+      if (percentQuestion) {
+        const inferred = answerPercentQuestion(this.factEntries, percentQuestion);
+        if (inferred && inferred.status !== 'no-percent') {
+          if (inferred.status === 'answer') {
+            const percentInference = {
+              type: percentQuestion.type, inferred: true,
+              answer: inferred.answer || inferred.text,
+              working: inferred.working || inferred.text,
+              values: inferred.values || [],
+              percent: inferred.percent || null,
+              rounded: !!inferred.rounded,
+              ...(inferred.comparison ? { comparison: inferred.comparison } : {}),
+              query: percentQuestion.wording
+            };
+            const message = this._reply({
+              kind: 'generated', subtype: 'percent-inference', text: inferred.text, at: now,
+              replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
+              percentInference, engineOnly: true
+            });
+            this._attachEngineLineage(message, inferred.recordIds || [], '');
+            this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'ok', candidates: [], facts: this.factSummary(), factMatches: [], percentInference, engineOnly: true };
+            return message;
+          }
+          if (inferred.status === 'refuse') {
+            const percentInference = { type: percentQuestion.type, refused: true, reason: inferred.reason, query: percentQuestion.wording };
+            const message = this._reply({ kind: 'status', at: now, replyKind: 'percent-refusal', rejected: true, percentInference, engineOnly: true });
+            message.refused = true; message.replyKindCanonical = 'refused';
+            const worded = this._applyConversationKind(message);
+            this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'refused', statusText: worded.text, candidates: [], facts: this.factSummary(), factMatches: [], percentInference, abstention: { abstain: false, reason: inferred.reason || 'percent-refusal', support: null, queries: [] }, engineOnly: true };
+            return worded;
+          }
+          const message = this._reply({ kind: 'status', at: now, replyKind: 'unsupported-question', abstained: true, factQuery: null, abstentionReason: inferred?.reason || 'percent-abstain', engineOnly: true });
+          const worded = this._applyConversationKind(message);
+          this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'abstained', statusText: worded.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: inferred?.reason || 'percent-abstain', support: null, queries: [] }, engineOnly: true };
+          return worded;
+        }
+      }
+    }
+    const quantifierOn = !!this.settings.features.quantifierreasoning;
+    if (quantifierOn) {
+      const quantifierQuestion = parseQuantifierQuestion(raw);
+      if (quantifierQuestion) {
+        const inferred = answerQuantifierQuestion(this.factEntries, quantifierQuestion);
+        if (inferred && inferred.status === 'answer') {
+          const quantifierInference = {
+            type: quantifierQuestion.type, form: quantifierQuestion.form || 'are',
+            subject: quantifierQuestion.subject, predicate: quantifierQuestion.predicateRaw || quantifierQuestion.object,
+            probably: !!quantifierQuestion.probably, inferred: true,
+            certainty: inferred.certainty !== false, strength: inferred.strength || 'all',
+            chain: inferred.chain || [], answer: inferred.answer || inferred.text,
+            ...(inferred.conclusion ? { conclusion: inferred.conclusion } : {}),
+            query: quantifierQuestion.wording
+          };
+          const message = this._reply({
+            kind: 'generated', subtype: 'quantifier-inference', text: inferred.text, at: now,
+            replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
+            quantifierInference, engineOnly: true
+          });
+          this._attachEngineLineage(message, inferred.recordIds || [], '');
+          this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'ok', candidates: [], facts: this.factSummary(), factMatches: [], quantifierInference, engineOnly: true };
+          return message;
+        }
+        if (inferred && inferred.status === 'abstain') {
+          const quantifierInference = {
+            type: quantifierQuestion.type, form: quantifierQuestion.form || 'are',
+            subject: quantifierQuestion.subject, predicate: quantifierQuestion.predicateRaw || quantifierQuestion.object,
+            probably: !!quantifierQuestion.probably, undecided: true,
+            strength: inferred.strength || 'weak', chain: inferred.chain || [],
+            query: quantifierQuestion.wording
+          };
+          const message = this._reply({
+            kind: 'status', at: now, replyKind: 'quantifier-undecided',
+            abstained: true, factQuery: null,
+            abstentionReason: inferred.reason || 'weak-quantifier',
+            quantifierInference
+          });
+          message.replyKindCanonical = 'does-not-know';
+          const worded = this._applyConversationKind(message);
+          this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'abstained', statusText: worded.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: inferred.reason || 'weak-quantifier', support: null, queries: [] }, engineOnly: true };
+          return worded;
+        }
+      }
+    }
     const quantityOn = !!this.settings.features.quantityreasoning;
     if (quantityOn && !/%/.test(raw) && !/percent/i.test(raw)) {
       const quantityQuestion = parseQuantityQuestion(raw);
