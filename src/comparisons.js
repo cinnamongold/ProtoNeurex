@@ -94,6 +94,26 @@ function formatChain(texts) {
 export function parseComparisonStatement(text) {
   const wording = surface(text);
   if (!wording || /\?\s*$/.test(String(text || '').trim())) return null;
+  const weigh = /^(.+?)\s+weighs?\s+(more|less)\s+than\s+(.+)$/i.exec(wording);
+  if (weigh) {
+    const subject = surface(weigh[1]);
+    const object = surface(weigh[3]);
+    const more = weigh[2].toLowerCase() === 'more';
+    if (subject && object) {
+      return {
+        subject,
+        relation: 'comparison',
+        direction: more ? 'more' : 'less',
+        object,
+        scale: 'mass',
+        altScales: [],
+        comparative: more ? 'heavier' : 'lighter',
+        wording,
+        kind: 'statement',
+        subjectKey: nodeKey(subject)
+      };
+    }
+  }
   const m = /^(.+?)\s+(?:is|are)\s+(?:the\s+)?(.+?)\s+than\s+(.+)$/i.exec(wording);
   if (!m) return null;
   const comparative = lower(m[2]);

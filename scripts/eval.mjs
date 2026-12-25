@@ -2341,7 +2341,7 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
         if (m && m.id) brain.fixAnswer({ messageId: m.id, text: wording });
       } catch (e) {}
     };
-    teachKind('hello there!', 'hi there!');
+    teachKind('hello there!', 'hey nico');
     teachKind('i feel happy', 'glad to hear it');
     teachKind('thanks!', 'noted');
     try { brain.respond('hi there!', { seed }); } catch (e) {}

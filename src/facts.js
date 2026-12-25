@@ -498,6 +498,7 @@ function factFromStatement(text, options = {}) {
     [/^(?:the )?owner of (.+?) is (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
     [/^(.+?)'s owner is (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
     [/^(.+?)'\s*s?\s+(?:job|occupation|profession) is (.+)$/i, m => makeFact(m[1], 'job', m[2], w, 'statement')],
+    [/^(.+?) works as (?:a |an |the )?(.+)$/i, m => makeFact(m[1], 'job', m[2], w, 'statement')],
     [/^(.+?) is (?:in|inside|at|on|near|by|beside|under|outside|next to) (.+)$/i, m => makeFact(m[1], 'location', m[2], w, 'statement')],
     [/^(.+?) (?:is located|is kept|is found|is situated|stands|sits|lives|lies|hides|swims) (?:in|at|on|near|by|beside|under|inside|outside|next to) (.+)$/i, m => makeFact(m[1], 'location', m[2], w, 'statement')],
     [/^(.+?) (?:is|stands|sits|lives|lies|hides|swims) ((?:north|south|east|west|northeast|northwest|southeast|southwest)\b.*)$/i, m => makeFact(m[1], 'location', (DIRECTION_RE.exec(m[2]) || [m[2]])[1], w, 'statement')],
@@ -1032,7 +1033,7 @@ export function collectFacts(recordsOrStore, options = {}) {
 // location, generic property, bounds, estimates, comparisons, category links,
 // counts with different items and percent links stay multi-valued.
 const SINGLE_VALUED_RELATIONS = new Set([
-  'capital', 'color', 'material', 'shape', 'owner', 'name'
+  'capital', 'color', 'material', 'shape', 'name'
 ]);
 
 export function singleValuedFactKey(fact) {
@@ -1348,6 +1349,7 @@ export function resolveTwoHopQuestion(text, facts) {
   // Owner-mediated joins: item -> owner -> (location/job/name).
   const ownerPatterns = [
     [/^where does (?:the )?owner of (.+?) live\??$/i, 'location'],
+    [/^what (?:city|town|place|country|area|room|building) does (?:the )?owner of (.+?) live in\??$/i, 'location'],
     [/^which (?:city|town|place|country|area|room|building) is (?:the )?(.+?)'s owner in\??$/i, 'location'],
     [/^what is the job of (?:the )?(.+?)'s owner\??$/i, 'job'],
     [/^what is the job of (?:the )?owner of (.+?)\??$/i, 'job'],

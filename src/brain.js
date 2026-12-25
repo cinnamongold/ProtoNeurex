@@ -3493,7 +3493,7 @@ export class Brain {
 
   _conversationStoreFact(fact, statement, { now, source = 'passive', old = null } = {}) {
     const state = this.conversationState;
-    if (source !== 'correction' && fact.relation !== 'estimate') {
+    if (source !== 'correction' && fact.relation !== 'estimate' && fact.relation !== 'owner') {
       const incomingKey = contentTokens(fact.object).join(' ').toLowerCase() || String(fact.object || '').trim().toLowerCase();
       const existing = (this.factEntries || []).find(f => {
         if (!f || f.subjectKey !== fact.subjectKey || f.relation !== fact.relation) return false;
@@ -3746,9 +3746,7 @@ export class Brain {
       if (usable) this._conversationLearnPassiveFact(raw, fact, msg, now);
       // Acknowledge wording is not learned from the turn being answered.
     }
-    const _greetFeel = /\b(hello|hi|hey|thanks|thank|feel|happy|sad|glad|great|good|morning|evening)\b/i.test(raw);
-    const _skipApply = (!isQuestionMessage(raw) && !isCommandMessage(raw) && _greetFeel && msg.kind === 'status' && !msg.conflict && !msg.refused && (msg.text === SYSTEM_NOTICE_TEXT || /doesn't know|No learned language/i.test(msg.text || '')));
-    if (!_skipApply) this._applyConversationKind(msg);
+    this._applyConversationKind(msg);
     return msg;
   }
 

@@ -419,6 +419,12 @@ export function canonicalReplyKind(msg) {
     if (msg.refused || /refus/.test(rk)) return 'refused';
     if (msg.tenseOnly || rk === 'present-state-only') return 'tense-only';
     if (msg.pendingClarification || rk === 'clarification-question') return 'clarified';
+    // A turn keeps its own reply kind when it is one of the kinds that can be
+    // taught through a real correction. Only genuinely unknown or unparsed turns
+    // fall back to does-not-know.
+    if (rk === 'greeting' || rk === 'feeling' || rk === 'acknowledge') {
+      return rk;
+    }
     if (msg.abstained || rk === 'unsupported-question' || rk === 'insufficient-language' || rk === 'does-not-know') {
       return (msg.abstentionReason === 'unparsed-question') ? 'unparsed' : 'does-not-know';
     }
