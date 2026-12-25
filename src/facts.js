@@ -1325,3 +1325,86 @@ export function lookupFactCandidates(facts, text, { polarity = null, max = 4 } =
   out.sort((a, b) => (b.score || 0) - (a.score || 0) || String(a.recordId || '').localeCompare(String(b.recordId || '')));
   return out.slice(0, max * 2);
 }
+
+// Two-hop join over taught facts: a question can name an entity through a
+// first fact and ask for a property of the entity found by the second fact.
+// Returns synthetic fact matches (final object) or [] when a link is missing
+// or ambiguous. Never invents a middle entity.
+export function resolveTwoHopQuestion(text, facts) {
+  const raw = surface(text);
+  if (!raw || !isQuestionLike(raw)) return [];
+  const fList = Array.isArray(facts) ? facts : [];
+  function factsFor(rel, subjectStr) {
+    const key = entityKey(subjectStr);
+    return fList.filter(f => f && f.relation === rel && entityKey(f.subject) === key);
+  }
+  function oneFact(rel, subjectStr) {
+    const found = factsFor(rel, subjectStr);
+    return found.length === 1 ? found[0] : null;
+  }
+  const out = [];
+  let m;
+
+  // Owner-mediated joins: item -> owner -> (location/job/name).
+  const ownerPatterns = [
+    [/^where does (?:the )?owner of (.+?) live\??$/i, 'location'],
+    [/^which (?:city|town|place|country|area|room|building) is (?:the )?(.+?)'s owner in\??$/i, 'location'],
+    [/^what is the job of (?:the )?(.+?)'s owner\??$/i, 'job'],
+    [/^what is the job of (?:the )?owner of (.+?)\??$/i, 'job'],
+    [/^what is (?:the )?owner of (?:the )?(.+?) called\??$/i, 'name'],
+    [/^what is (?:the )?(.+?)'s owner called\??$/i, 'name']
+  ];
+  for (const [re, finalRel] of ownerPatterns) {
+    m = re.exec(raw);
+    if (!m) continue;
+    const item = surface(m[1]);
+    const ownerFact = oneFact('owner', item);
+    if (!ownerFact) return [];
+    const intermediate = surface(ownerFact.object);
+    const second = oneFact(finalRel, intermediate);
+    if (!second) return [];
+    if (surface(second.object) === intermediate) return [];
+    out.push({
+      subject: item,
+      relation: finalRel,
+      object: second.object,
+      wording: second.object,
+      kind: 'inferred',
+      subjectKey: entityKey(item),
+      queryPattern: 'two-hop-owner',
+      querySubject: item,
+      queryTokens: [...new Set(contentTokens(item))],
+      score: 1,
+      recordId: 'twohop:' + item + ':' + finalRel
+    });
+    return out;
+  }
+
+  // Location chain: "which country is the mill in?" when mill -> york -> england.
+  m = /^which (?:city|town|place|country|area|room|building|water) is (.+?) in\??$/i.exec(raw);
+  if (m) {
+    const item = surface(m[1]);
+    const direct = oneFact('location', item);
+    if (!direct) return [];
+    const intermediate = surface(direct.object);
+    const second = oneFact('location', intermediate);
+    if (!second) return [];
+    if (surface(second.object) === intermediate) return [];
+    out.push({
+      subject: item,
+      relation: 'location',
+      object: second.object,
+      wording: second.object,
+      kind: 'inferred',
+      subjectKey: entityKey(item),
+      queryPattern: 'two-hop-location',
+      querySubject: item,
+      queryTokens: [...new Set(contentTokens(item))],
+      score: 1,
+      recordId: 'twohop:' + item + ':location'
+    });
+    return out;
+  }
+
+  return [];
+}

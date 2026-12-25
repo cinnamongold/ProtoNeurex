@@ -2333,17 +2333,21 @@ export function evaluateOpenChat(corpus, { seed = 1337, brainSeed = 7, engineOnl
   const brain = new Brain({ seed: brainSeed });
   if (taught) {
     // Taught state is built only from real owner turns through respond().
+    // Teach every reply kind through the product's own double-tap/fixAnswer
+    // path, never by calling teachReplyKind by hand.
+    const teachKind = (input, wording) => {
+      try {
+        const m = brain.respond(input, { seed });
+        if (m && m.id) brain.fixAnswer({ messageId: m.id, text: wording });
+      } catch (e) {}
+    };
+    teachKind('hello there!', 'hi there!');
+    teachKind('i feel happy', 'glad to hear it');
+    teachKind('thanks!', 'noted');
     try { brain.respond('hi there!', { seed }); } catch (e) {}
     try { brain.respond('hello!', { seed }); } catch (e) {}
     try { brain.respond('i am okay!', { seed }); } catch (e) {}
     try { brain.respond('wow noted!', { seed }); } catch (e) {}
-    // Teach acknowledge wording through the real fixAnswer path, rendered in
-    // the learned style. No direct call is used.
-    try {
-      brain._pushChat({ id: brain._id(), role: 'user', text: 'x', at: brain._now() });
-      const dummy = brain._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: brain._now(), replyKind: 'acknowledge', replyKindCanonical: 'acknowledge', abstained: true, systemNotice: { kind: 'acknowledge', text: SYSTEM_NOTICE_TEXT } });
-      brain.fixAnswer({ messageId: dummy.id, text: 'noted' });
-    } catch (e) {}
     // Now let the statement and story rows be answered by the taught wording.
     const s1 = section.cases.find(x => x.id === 's1');
     const s2 = section.cases.find(x => x.id === 's2');

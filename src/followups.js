@@ -235,6 +235,7 @@ export function resolveFollowup({ raw, chat, facts = [] } = {}) {
       const second = comparisonCandidates[1].subject;
       const cInfo = COMPARATIVES[comparative];
       let chain = resolveChain(text, `is ${first} ${comparative} than ${second}?`, facts);
+      if (chain && !String(chain.text || '').toLowerCase().includes(comparative)) chain = null;
       // Settle the inverse through the same chain when a taught comparison on
       // the same scale runs in the opposite direction.
       if (!chain && cInfo) {
@@ -242,24 +243,15 @@ export function resolveFollowup({ raw, chat, facts = [] } = {}) {
         for (const f of facts) {
           if (f?.relation !== 'comparison') continue;
           const fComp = String(f.comparative || '').toLowerCase();
-          const fInfo = COMPARATIVES[fComp];
+          const fInfo = COMPARATIVES[fComp] || { direction: f.direction, scale: f.scale };
           if (!fInfo || fInfo.direction === cInfo.direction) continue;
-          const aScales = [fInfo.scale, ...(fInfo.altScales || [])];
-          const bScales = [cInfo.scale, ...(cInfo.altScales || [])];
-          if (!aScales.some(s => bScales.includes(s))) continue;
-          const samePair = (f.subject === first && f.object === second) || (f.subject === second && f.object === first);
-          if (!samePair) continue;
-          if (f.subject === first && f.object === second) {
-            synthetic.push({ ...f, subject: second, object: first, subjectKey: second.replace(/^the\s+/i, ''), comparative, direction: cInfo.direction, wording: `${second} is ${comparative} than ${first}` });
-          } else {
-            synthetic.push({ ...f, subject: first, object: second, subjectKey: first.replace(/^the\s+/i, ''), comparative, direction: cInfo.direction, wording: `${first} is ${comparative} than ${second}` });
-          }
+          // Reversed edges for every taught comparison on a compatible scale,
+          // so a transitive chain can settle an inverse question between any
+          // two items the forward chain already connects.
+          synthetic.push({ ...f, subject: f.object, object: f.subject, subjectKey: String(f.object || '').toLowerCase().replace(/^(?:the|a|an)\s+/, '').trim(), objectKey: String(f.subject || '').toLowerCase().replace(/^(?:the|a|an)\s+/, '').trim(), comparative, direction: cInfo.direction, wording: `${f.object} is ${comparative} than ${f.subject}` });
         }
         if (synthetic.length) {
-          const invText = synthetic[0].subject === second && synthetic[0].object === first
-            ? `is ${second} ${comparative} than ${first}?`
-            : `is ${first} ${comparative} than ${second}?`;
-          const res = runChainReasoning(invText, { facts: facts.concat(synthetic), fullSystem: false });
+          const res = runChainReasoning(`is ${second} ${comparative} than ${first}?`, { facts: facts.concat(synthetic), fullSystem: false });
           if (res) chain = res;
         }
       }

@@ -65,7 +65,8 @@ import {
 import {
   collectFacts, lookupFacts, lookupFactCandidates, extractQuestionQueries, isQuestionLike, contentTokens,
   extractFactFromPair, extractFactFromStatement, factPolarity, subjectTokens, spellingDistance, factConflictMessage, lookupNegativeFacts,
-  hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey, parseYesNoFactQuestion, embeddedQuestionText
+  hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey, parseYesNoFactQuestion, embeddedQuestionText,
+  resolveTwoHopQuestion
 } from './facts.js';
 import {
   parseComparisonStatement, parseComparisonQuestion, comparisonCycle, comparisonCycleMessage,
@@ -4797,8 +4798,9 @@ export class Brain {
 
     const _factPool = (this.factEntries || []).filter(f => true);
     const _pol = hasNegationCue(raw) ? 'negative' : 'positive';
-    const _exact = lookupFacts(_factPool, raw, { polarity: _pol });
-    const _cand = lookupFactCandidates(_factPool, raw, { polarity: _pol });
+    const _twoHop = resolveTwoHopQuestion(raw, _factPool);
+    const _exact = _twoHop.length ? _twoHop : lookupFacts(_factPool, raw, { polarity: _pol });
+    const _cand = _twoHop.length ? [] : lookupFactCandidates(_factPool, raw, { polarity: _pol });
     const seen = new Set();
     const _fmRaw = [];
     for (const m of _exact) { if (seen.has(m.recordId)) continue; seen.add(m.recordId); _fmRaw.push(m); }
@@ -5391,7 +5393,8 @@ export class Brain {
           }));
         }
       } else {
-        factMatches = this._filterFactMatches(queryText, lookupFacts(factPool, queryText));
+        const twoHop = resolveTwoHopQuestion(queryText, factPool);
+        factMatches = this._filterFactMatches(queryText, twoHop.length ? twoHop : lookupFacts(factPool, queryText));
       }
     }
     if (tenseKind && !factMatches.length && !negativeQuestion) {
