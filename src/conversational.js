@@ -132,7 +132,8 @@ export function restoreConversationState(raw) {
     const entry = { wordings: [], taughtCount: clampInt(src.taughtCount, 0, 1000000), shownNotices: clampInt(src.shownNotices, 0, 1000000), used: clampInt(src.used, 0, 1000000) };
     entry.wordings = (Array.isArray(src.wordings) ? src.wordings : []).filter(isObject).slice(-4).map(w => ({
       text: cleanText(w.text), at: typeof w.at === 'string' ? w.at.slice(0, 80) : '',
-      turn: clampInt(w.turn, 0, 1000000), source: cleanText(w.source, 40) || 'teach'
+      turn: clampInt(w.turn, 0, 1000000), source: cleanText(w.source, 40) || 'teach',
+      input: cleanText(w.input, 240)
     })).filter(w => w.text);
     clean.replyKinds[kind] = entry;
   }
@@ -237,6 +238,7 @@ function refreshForms(state) {
   }
   const knownBase = base => !!words[base] || stems.has(base) || Object.values(plural).includes(base) || Object.values(verb).includes(base);
   const add = (form, base, type) => {
+    if (FUNCTION_WORDS.has(form) || FUNCTION_WORDS.has(base)) return;
     if (form === base || form.length < 3 || base.length < 3) return;
     if (!words[form] || !knownBase(base)) return;
     if (type === 'plural') { plural[form] = base; learned.push({ form, base, type }); }
@@ -448,13 +450,13 @@ export function replyKindWording(state, kind) {
   return Array.isArray(list) && list.length ? list[list.length - 1].text : '';
 }
 
-export function teachReplyKind(state, kind, text, { at = '', turn = 0, source = 'teach' } = {}) {
+export function teachReplyKind(state, kind, text, { at = '', turn = 0, source = 'teach', input = '' } = {}) {
   const k = normalizeReplyKind(kind);
   const wording = cleanText(text, 240);
   if (!k) return { ok: false, reason: 'unknown-reply-kind' };
   if (!wording) return { ok: false, reason: 'empty-wording' };
   const entry = state.replyKinds[k] || (state.replyKinds[k] = { wordings: [], taughtCount: 0, shownNotices: 0, used: 0 });
-  entry.wordings.push({ text: wording, at, turn, source: cleanText(source, 40) || 'teach' });
+  entry.wordings.push({ text: wording, at, turn, source: cleanText(source, 40) || 'teach', input: cleanText(input, 240) });
   if (entry.wordings.length > 4) entry.wordings.shift();
   entry.taughtCount += 1;
   state.events.push({ type: 'reply-kind-taught', turn, at, detail: k + ': ' + wording.slice(0, 70) });
@@ -462,11 +464,24 @@ export function teachReplyKind(state, kind, text, { at = '', turn = 0, source = 
   return { ok: true, kind: k, wording };
 }
 
-export function noteKindNotice(state, kind) {
+export function noteKindNotice(state, kind, raw = '') {
   const k = normalizeReplyKind(kind);
   if (!k) return '';
   if (!state || !state.replyKinds || !state.replyKinds[k]) return '';
-  const wording = replyKindWording(state, k);
+  const list = Array.isArray(state.replyKinds[k].wordings) ? state.replyKinds[k].wordings : [];
+  const curWords = new Set((String(raw || '').toLowerCase().match(/[a-z]+/g) || []).filter(w => !FUNCTION_WORDS.has(w) && w.length >= 3));
+  let wording = '';
+  if (k === 'does-not-know') {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const taughtWords = new Set((String(list[i]?.input || '').toLowerCase().match(/[a-z]+/g) || []).filter(w => !FUNCTION_WORDS.has(w) && w.length >= 3));
+      if (taughtWords.size === 0) continue;
+      if (![...curWords].some(w => taughtWords.has(w))) continue;
+      wording = String(list[i]?.text || '').trim();
+      if (wording) break;
+    }
+  } else {
+    wording = replyKindWording(state, k);
+  }
   if (wording) {
     state.replyKinds[k].used = Math.min(1000000, (state.replyKinds[k].used || 0) + 1);
     return wording;

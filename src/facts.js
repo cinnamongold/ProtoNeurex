@@ -61,9 +61,10 @@ const ACTION_VERB_FORMS = {
   offer: ['offer', 'offers', 'offered', 'offering'],
   serve: ['serve', 'serves', 'served', 'serving'],
   cut: ['cut', 'cuts', 'cutting'],
-  drive: ['drive', 'drives', 'drove', 'driven', 'driving']
+  drive: ['drive', 'drives', 'drove', 'driven', 'driving'],
+  sleep: ['sleep', 'sleeps', 'slept', 'sleeping']
 };
-const ACTION_VERB_BASE = new Map();
+export const ACTION_VERB_BASE = new Map();
 for (const [base, forms] of Object.entries(ACTION_VERB_FORMS)) for (const form of forms) ACTION_VERB_BASE.set(form, base);
 const GENERIC_OBJECT_NOUNS = new Set(['object', 'objects', 'thing', 'things', 'item', 'items', 'one', 'ones', 'entity', 'entities']);
 

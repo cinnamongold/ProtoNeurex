@@ -65,7 +65,7 @@ import {
 import {
   collectFacts, lookupFacts, lookupFactCandidates, extractQuestionQueries, isQuestionLike, contentTokens,
   extractFactFromPair, extractFactFromStatement, factPolarity, subjectTokens, spellingDistance, factConflictMessage, lookupNegativeFacts,
-  hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey, parseYesNoFactQuestion, embeddedQuestionText,
+  hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey, parseYesNoFactQuestion, embeddedQuestionText, ACTION_VERB_BASE,
   resolveTwoHopQuestion
 } from './facts.js';
 import {
@@ -268,7 +268,7 @@ function stripConversationalFiller(value, brain) {
   while (changed) {
     changed = false;
     const next = text
-      .replace(/^(please tell me|please|just|hey|can you say|could you)[,\s]+/i, '')
+      .replace(/^(please tell me|please|just|hey(?=,)|can you say|could you)[,\s]+/i, '')
       .replace(/^,\s*/, '')
       .replace(/[,\s]*(thanks|thank you)\??$/i, '')
       .trim();
@@ -3433,14 +3433,17 @@ export class Brain {
     this._pushChat({ id: this._id(), role: 'user', text: raw, at: now });
   }
 
-  _applyConversationKind(msg) {
+  _applyConversationKind(msg, raw = null) {
     const kind = canonicalReplyKind(msg);
     if (!kind) return msg;
     msg.replyKindCanonical = kind;
+    if (raw == null) raw = this._currentRaw || '';
+    if (!raw) {
+      for (let i = (this.chat || []).length - 1; i >= 0; i--) { if (this.chat[i]?.role === 'user') { raw = this.chat[i].text; break; } }
+    }
     if (kind === 'explanation') {
       if (msg.replyKindWording === true || msg.systemNotice?.kind === 'explanation') return msg;
-      const wording = noteKindNotice(this.conversationState, kind);
-      if (wording) {
+      const wording = noteKindNotice(this.conversationState, kind, raw);      if (wording) {
         const evidence = String(msg.explanation?.evidence || '').split(/\n+/)
           .map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean).join('; ');
         msg.text = evidence ? wording + ' ' + evidence : wording;
@@ -3453,7 +3456,7 @@ export class Brain {
       }
       return msg;
     }
-    const wording = noteKindNotice(this.conversationState, kind);
+    const wording = noteKindNotice(this.conversationState, kind, raw);
     if (wording) {
       msg.text = wording;
       msg.replyKindWording = true;
@@ -3472,7 +3475,9 @@ export class Brain {
 
   _conversationNotice(kind, now, fields = {}) {
     const k = normalizeReplyKind(kind) || 'does-not-know';
-    const wording = noteKindNotice(this.conversationState, k);
+    let raw = this._currentRaw || '';
+    if (!raw) for (let i = (this.chat || []).length - 1; i >= 0; i--) { if (this.chat[i]?.role === 'user') { raw = this.chat[i].text; break; } }
+    const wording = noteKindNotice(this.conversationState, k, raw);
     return this._reply({
       kind: 'status', at: now, replyKind: k, replyKindCanonical: k,
       ...(wording ? { text: wording, replyKindWording: true } : { text: SYSTEM_NOTICE_TEXT, systemNotice: { kind: k, text: SYSTEM_NOTICE_TEXT } }),
@@ -3552,17 +3557,20 @@ export class Brain {
     const curWords = new Set((String(raw || '').toLowerCase().match(/[a-z]+/g) || []).filter(w => !FUNCTION_WORDS.has(w) && w.length >= 3));
     const curNorm = String(raw || '').trim().toLowerCase();
     const previousTurns = new Set((this.chat || []).filter(m => m?.role === 'user').map(m => String(m?.text || '').trim().toLowerCase()).filter(Boolean));
-    // Use wording learned from an earlier turn of this kind whose content words
-    // do not overlap with the current turn. Never use the current turn itself.
-    // For non-greeting kinds, also avoid reusing an earlier turn's sentence.
     for (let i = list.length - 1; i >= 0; i--) {
       const text = String(list[i]?.text || '').trim();
       if (!text) continue;
       const normText = text.toLowerCase();
       if (normText === curNorm) continue;
       if (previousTurns.has(normText)) continue;
-      const words = (text.toLowerCase().match(/[a-z]+/g) || []).filter(w => !FUNCTION_WORDS.has(w) && w.length >= 3);
-      if (words.some(w => curWords.has(w))) continue;
+      // A does-not-know wording is tied to the words of the turn it was
+      // taught on. It may answer only a turn that shares those words, so a
+      // stranger turn abstains instead of receiving a catch-all reply.
+      if (k === 'does-not-know') {
+        const taughtWords = new Set((String(list[i]?.input || '').toLowerCase().match(/[a-z]+/g) || []).filter(w => !FUNCTION_WORDS.has(w) && w.length >= 3));
+        if (taughtWords.size === 0) continue;
+        if (![...curWords].some(w => taughtWords.has(w))) continue;
+      }
       st.replyKinds[k].used = Math.min(1000000, (st.replyKinds[k].used || 0) + 1);
       return text;
     }
@@ -3746,7 +3754,7 @@ export class Brain {
       if (usable) this._conversationLearnPassiveFact(raw, fact, msg, now);
       // Acknowledge wording is not learned from the turn being answered.
     }
-    this._applyConversationKind(msg);
+    this._applyConversationKind(msg, raw);
     return msg;
   }
 
@@ -3870,16 +3878,17 @@ export class Brain {
     if (!isQuestionMessage(raw) && !isCommandMessage(raw)) {
       const _fact = extractFactFromStatement(raw, this.convFactOptions());
       if (!_fact) {
-        const _isGreet = /^\s*(hi|hello|hey|good\s+morning|good\s+evening|greetings)\b/i.test(raw) || /^\s*(hi|hello|hey)\s*$/i.test(raw);
-        const _isAck = /^\s*(thanks|thank\s+you|ok|okay|got\s+it|noted)\b/i.test(raw);
+        const _isGreet = /^\s*(hi|hello|hey|howdy|greetings|good\s+(morning|evening|afternoon))\b/i.test(raw);
+        const _isAck = /^\s*(thanks|thank\s+you|ok|okay|got\s+it|noted|cheers)\b/i.test(raw);
         const _isFeel = /^\s*i\s+(feel|am|feel\s+like)\b/i.test(raw) || /\bi\s+feel\s+(happy|sad|glad|great|good|bad|ok|okay)\b/i.test(raw);
+        const _isStatement = !_isGreet && !_isAck && !_isFeel && !isQuestionMessage(raw) && !isCommandMessage(raw) && String(raw || '').split(/\s+/).some(tok => ACTION_VERB_BASE.has(String(tok).toLowerCase().replace(/[^a-z]/g, '')));
         const _canon = typeof this.language?.canonKey === 'function' ? this.language.canonKey(raw) : raw;
         const _hasLearnedReply = (this.store?.all?.() || []).some(e => {
           const key = typeof this.language?.canonKey === 'function' ? this.language.canonKey(e?.input || '') : (e?.input || '');
           return key === _canon || e?.input === raw;
         });
         if ((_isGreet || _isFeel || _isAck) && !_hasLearnedReply) {
-          const _kind = _isGreet ? 'greeting' : (_isAck ? 'acknowledge' : 'feeling');
+          const _kind = _isGreet ? 'greeting' : (_isAck ? 'acknowledge' : (_isFeel ? 'feeling' : (_isStatement ? 'acknowledge' : 'acknowledge')));
           const _state = this.conversationState || emptyConversationState();
           const _text = this._conversationComposeReplyKind(_state, _kind, raw) || SYSTEM_NOTICE_TEXT;
           const _wording = _text !== SYSTEM_NOTICE_TEXT;
@@ -3926,6 +3935,7 @@ export class Brain {
   respond(text, { seed = null, now = this._now(), cancelInference = false, itemId = null } = {}) {
     this._selfCheckItemId = itemId || null;
     const raw = stripConversationalFiller(String(text ?? '').trim(), this);
+    this._currentRaw = raw;
     const layered = !!raw && !!this.settings.features.layeredreplies;
     const moment = layered ? this.layerMomentBefore(now) : null;
     const msg = this._respondDispatch(raw, { seed, now, cancelInference });
@@ -3970,7 +3980,9 @@ export class Brain {
     const _taughtInputs2 = (this.language?.docs || []).map(d => String(d?.rec?.input || '').trim().toLowerCase()).filter(Boolean);
     const _exactTaught2 = _taughtInputs2.includes(raw.trim().toLowerCase());
     const _closeTaught2 = _taughtInputs2.some(t => (typeof spellingDistance === 'function') ? spellingDistance(t, raw.trim().toLowerCase()) <= 2 : false);
-    if (_isFrag2 && !_exactTaught2 && !_closeTaught2 && msg && !msg.abstained && !msg.refused) {
+    const _replyKindPool2 = (this.conversationState?.replyKinds?.[normalizeReplyKind(msg?.replyKind)]?.wordings) || [];
+    const _isReplyKindLearned2 = _replyKindPool2.some(w => String(w?.text || '').trim().toLowerCase().replace(/[.!?]/g, '') === String(msg?.text || '').trim().toLowerCase().replace(/[.!?]/g, ''));
+    if (_isFrag2 && !_exactTaught2 && !_closeTaught2 && !_isReplyKindLearned2 && msg && !msg.abstained && !msg.refused) {
       const replyText = String(msg.text || '').toLowerCase();
       const replyWords = replyText.split(/\s+/).map(w => w.replace(/[^a-z0-9]/g,'')).filter(w => w.length >= 2);
       // Echo: the reply is made entirely of the user's own words (a question
@@ -6052,7 +6064,9 @@ export class Brain {
     if (msg.role !== 'brain') return { ok: false, reason: 'not-a-reply' };
     if (this.settings.features.conversationallearning && (msg.kind === 'status' || msg.systemNotice) && canonicalReplyKind(msg)) {
       const kind = canonicalReplyKind(msg);
-      const taught = teachConversationReplyKind(this.conversationState, kind, text, { at: now, turn: this.seq, source: 'fixAnswer' });
+      let prompt = '';
+      for (let i = index - 1; i >= 0; i--) { if (this.chat[i]?.role === 'user') { prompt = this.chat[i].text; break; } }
+      const taught = teachConversationReplyKind(this.conversationState, kind, text, { at: now, turn: this.seq, source: 'fixAnswer', input: prompt });
       if (!taught.ok) return { ok: false, reason: taught.reason || 'empty-dialogue' };
       msg.text = taught.wording;
       msg.replyKindCanonical = kind;

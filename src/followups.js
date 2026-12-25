@@ -228,12 +228,52 @@ export function resolveFollowup({ raw, chat, facts = [] } = {}) {
   // comparison chain instead of being treated as an unresolved follow-up.
   const bareComparison = /^(?:which|what)(?:\s+(?:one|item|object|thing))?\s+is\s+(?:the\s+)?(bigger|larger|smaller|heavier|lighter|taller|shorter|older|younger|faster|slower)\??$/i.exec(text);
   if (bareComparison && !aboutPhrase && !hasPronoun) {
-    const comparisonCandidates = collectCandidates(prior, subjects);
+    const comparative = bareComparison[1].toLowerCase();
+    const cInfo = COMPARATIVES[comparative];
+    const scales = cInfo ? [cInfo.scale, ...(cInfo.altScales || [])] : [];
+    // Use the two ends of the comparison chain, not just the two most recent
+    // subjects, so a chain of three or more items names its extremes.
+    const relevantSubjects = subjects.filter(subj => (subj.facts || []).some(f => f && f.relation === 'comparison' && scales.includes(f.scale)));
+    const heavyNodes = new Set();
+    const lightNodes = new Set();
+    const outgoing = new Map();
+    const incoming = new Map();
+    const nodeLabel = new Map();
+    for (const f of facts || []) {
+      if (!f || f.relation !== 'comparison' || !scales.includes(f.scale)) continue;
+      const more = f.direction === 'more';
+      const heavy = more ? f.subject : f.object;
+      const light = more ? f.object : f.subject;
+      const heavyKey = entityKey(heavy);
+      const lightKey = entityKey(light);
+      if (!heavyKey || !lightKey || heavyKey === lightKey) continue;
+      heavyNodes.add(heavyKey); lightNodes.add(lightKey);
+      if (!nodeLabel.has(heavyKey)) nodeLabel.set(heavyKey, heavy);
+      if (!nodeLabel.has(lightKey)) nodeLabel.set(lightKey, light);
+      if (!outgoing.has(heavyKey)) outgoing.set(heavyKey, new Set());
+      if (!incoming.has(lightKey)) incoming.set(lightKey, new Set());
+      outgoing.get(heavyKey).add(lightKey);
+      incoming.get(lightKey).add(heavyKey);
+      if (!incoming.has(heavyKey)) incoming.set(heavyKey, new Set());
+      if (!outgoing.has(lightKey)) outgoing.set(lightKey, new Set());
+    }
+    const allNodes = new Set([...heavyNodes, ...lightNodes]);
+    const heaviest = [...allNodes].filter(k => !(incoming.get(k) || new Set()).size);
+    const lightest = [...allNodes].filter(k => !(outgoing.get(k) || new Set()).size);
+    let comparisonCandidates = [];
+    if (heaviest.length === 1 && lightest.length === 1 && heaviest[0] !== lightest[0]) {
+      const heavyLabel = nodeLabel.get(heaviest[0]);
+      const lightLabel = nodeLabel.get(lightest[0]);
+      if (heavyLabel && lightLabel) {
+        comparisonCandidates = [{ subject: heavyLabel, subjectKey: heaviest[0] }, { subject: lightLabel, subjectKey: lightest[0] }];
+      }
+    }
+    if (comparisonCandidates.length < 2) {
+      comparisonCandidates = collectCandidates(prior, subjects);
+    }
     if (comparisonCandidates.length >= 2) {
-      const comparative = bareComparison[1].toLowerCase();
       const first = comparisonCandidates[0].subject;
       const second = comparisonCandidates[1].subject;
-      const cInfo = COMPARATIVES[comparative];
       let chain = resolveChain(text, `is ${first} ${comparative} than ${second}?`, facts);
       if (chain && !String(chain.text || '').toLowerCase().includes(comparative)) chain = null;
       // Settle the inverse through the same chain when a taught comparison on
