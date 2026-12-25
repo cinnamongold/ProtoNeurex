@@ -25,6 +25,7 @@ test('an untrained brain gives an honest status, not dialogue', () => {
     const { msg, candidates } = ask(brain, text, 1);
     assert.equal(msg.kind, 'status');
     if (text === 'what is up') assert.equal(msg.replyKind, 'insufficient-language');
+    else if (text === 'thanks') assert.equal(msg.replyKind, 'acknowledge');
     else assert.equal(msg.replyKind, 'greeting');
     assert.equal(candidates.length, 0);
     assert.ok(msg.text.length > 0);

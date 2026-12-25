@@ -497,7 +497,7 @@ function factFromStatement(text, options = {}) {
     [/^(.+?) is owned by (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
     [/^(?:the )?owner of (.+?) is (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
     [/^(.+?)'s owner is (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
-    [/^(.+?)'s (?:job|occupation|profession) is (.+)$/i, m => makeFact(m[1], 'job', m[2], w, 'statement')],
+    [/^(.+?)'\s*s?\s+(?:job|occupation|profession) is (.+)$/i, m => makeFact(m[1], 'job', m[2], w, 'statement')],
     [/^(.+?) is (?:in|inside|at|on|near|by|beside|under|outside|next to) (.+)$/i, m => makeFact(m[1], 'location', m[2], w, 'statement')],
     [/^(.+?) (?:is located|is kept|is found|is situated|stands|sits|lives|lies|hides|swims) (?:in|at|on|near|by|beside|under|inside|outside|next to) (.+)$/i, m => makeFact(m[1], 'location', m[2], w, 'statement')],
     [/^(.+?) (?:is|stands|sits|lives|lies|hides|swims) ((?:north|south|east|west|northeast|northwest|southeast|southwest)\b.*)$/i, m => makeFact(m[1], 'location', (DIRECTION_RE.exec(m[2]) || [m[2]])[1], w, 'statement')],
@@ -693,10 +693,12 @@ export function extractQuestionQueries(text) {
   // owner
   if ((m = /^who owns (.+)$/i.exec(core))) addQuery(out, m[1], 'owner', 'owner-who-owns');
   if ((m = /^who does (.+?) belong to$/i.exec(core))) addQuery(out, m[1], 'owner', 'owner-belong');
+  if ((m = /^(.+?) belong(?:s)? to (?:who|whom)\??$/i.exec(core))) addQuery(out, m[1], 'owner', 'owner-belongs-to-who');
   if ((m = /^whose (.+?) (?:is|are) (.+)$/i.exec(core))) addQuery(out, m[1], 'owner', 'owner-whose');
 
   // job
-  if ((m = /^what is (.+?)'s (?:job|occupation|profession)$/i.exec(core))) addQuery(out, m[1], 'job', 'job-possessive');
+  if ((m = /^(.+?)'\s*s?\s+(?:job|occupation|profession) is (?:what|which)\??$/i.exec(core))) addQuery(out, m[1], 'job', 'job-possessive-is-what');
+  if ((m = /^what is (.+?)'\s*s?\s+(?:job|occupation|profession)$/i.exec(core))) addQuery(out, m[1], 'job', 'job-possessive');
   if ((m = /^what (?:job|occupation|profession) does (.+) have$/i.exec(core))) addQuery(out, m[1], 'job', 'job-have');
   if ((m = /^what does (.+) do for a living$/i.exec(core))) addQuery(out, m[1], 'job', 'job-living');
 

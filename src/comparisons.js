@@ -3,7 +3,7 @@
 // and one scale (for example size or mass). No numeric values and no other
 // relation types are inferred.
 
-const COMPARATIVES = {
+export const COMPARATIVES = {
   bigger: { scale: 'size', direction: 'more' },
   larger: { scale: 'size', direction: 'more' },
   greater: { scale: 'size', direction: 'more' },

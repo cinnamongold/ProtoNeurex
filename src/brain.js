@@ -3871,15 +3871,16 @@ export class Brain {
     if (!isQuestionMessage(raw) && !isCommandMessage(raw)) {
       const _fact = extractFactFromStatement(raw, this.convFactOptions());
       if (!_fact) {
-        const _isGreet = /^\s*(hi|hello|hey|thanks|thank\s+you|good\s+morning|good\s+evening|greetings)\b/i.test(raw) || /^\s*(hi|hello|hey)\s*$/i.test(raw);
+        const _isGreet = /^\s*(hi|hello|hey|good\s+morning|good\s+evening|greetings)\b/i.test(raw) || /^\s*(hi|hello|hey)\s*$/i.test(raw);
+        const _isAck = /^\s*(thanks|thank\s+you|ok|okay|got\s+it|noted)\b/i.test(raw);
         const _isFeel = /^\s*i\s+(feel|am|feel\s+like)\b/i.test(raw) || /\bi\s+feel\s+(happy|sad|glad|great|good|bad|ok|okay)\b/i.test(raw);
         const _canon = typeof this.language?.canonKey === 'function' ? this.language.canonKey(raw) : raw;
         const _hasLearnedReply = (this.store?.all?.() || []).some(e => {
           const key = typeof this.language?.canonKey === 'function' ? this.language.canonKey(e?.input || '') : (e?.input || '');
           return key === _canon || e?.input === raw;
         });
-        if ((_isGreet || _isFeel) && !_hasLearnedReply) {
-          const _kind = _isGreet ? 'greeting' : 'feeling';
+        if ((_isGreet || _isFeel || _isAck) && !_hasLearnedReply) {
+          const _kind = _isGreet ? 'greeting' : (_isAck ? 'acknowledge' : 'feeling');
           const _state = this.conversationState || emptyConversationState();
           const _text = this._conversationComposeReplyKind(_state, _kind, raw) || SYSTEM_NOTICE_TEXT;
           const _wording = _text !== SYSTEM_NOTICE_TEXT;

@@ -4,6 +4,7 @@
 // taught-fact chain; unresolved references abstain instead of guessing.
 
 import { runChainReasoning } from './chain.js';
+import { COMPARATIVES } from './comparisons.js';
 import { entityKey } from './facts.js';
 
 const DETERMINERS = new Set(['the', 'a', 'an', 'my', 'your', 'his', 'her', 'our', 'their', 'its', 'this', 'that', 'these', 'those', 'some', 'any']);
@@ -232,8 +233,36 @@ export function resolveFollowup({ raw, chat, facts = [] } = {}) {
       const comparative = bareComparison[1].toLowerCase();
       const first = comparisonCandidates[0].subject;
       const second = comparisonCandidates[1].subject;
-      const constructed = `is ${first} ${comparative} than ${second}?`;
-      const chain = resolveChain(text, constructed, facts);
+      const cInfo = COMPARATIVES[comparative];
+      let chain = resolveChain(text, `is ${first} ${comparative} than ${second}?`, facts);
+      // Settle the inverse through the same chain when a taught comparison on
+      // the same scale runs in the opposite direction.
+      if (!chain && cInfo) {
+        const synthetic = [];
+        for (const f of facts) {
+          if (f?.relation !== 'comparison') continue;
+          const fComp = String(f.comparative || '').toLowerCase();
+          const fInfo = COMPARATIVES[fComp];
+          if (!fInfo || fInfo.direction === cInfo.direction) continue;
+          const aScales = [fInfo.scale, ...(fInfo.altScales || [])];
+          const bScales = [cInfo.scale, ...(cInfo.altScales || [])];
+          if (!aScales.some(s => bScales.includes(s))) continue;
+          const samePair = (f.subject === first && f.object === second) || (f.subject === second && f.object === first);
+          if (!samePair) continue;
+          if (f.subject === first && f.object === second) {
+            synthetic.push({ ...f, subject: second, object: first, subjectKey: second.replace(/^the\s+/i, ''), comparative, direction: cInfo.direction, wording: `${second} is ${comparative} than ${first}` });
+          } else {
+            synthetic.push({ ...f, subject: first, object: second, subjectKey: first.replace(/^the\s+/i, ''), comparative, direction: cInfo.direction, wording: `${first} is ${comparative} than ${second}` });
+          }
+        }
+        if (synthetic.length) {
+          const invText = synthetic[0].subject === second && synthetic[0].object === first
+            ? `is ${second} ${comparative} than ${first}?`
+            : `is ${first} ${comparative} than ${second}?`;
+          const res = runChainReasoning(invText, { facts: facts.concat(synthetic), fullSystem: false });
+          if (res) chain = res;
+        }
+      }
       if (chain) {
         return {
           answered: true, text: chain.text,
