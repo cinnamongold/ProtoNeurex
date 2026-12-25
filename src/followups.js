@@ -4,6 +4,7 @@
 // taught-fact chain; unresolved references abstain instead of guessing.
 
 import { runChainReasoning } from './chain.js';
+import { entityKey } from './facts.js';
 
 const DETERMINERS = new Set(['the', 'a', 'an', 'my', 'your', 'his', 'her', 'our', 'their', 'its', 'this', 'that', 'these', 'those', 'some', 'any']);
 const FUNCTION_WORDS = new Set([
@@ -75,6 +76,17 @@ function buildSubjectIndex(facts) {
       map.set(f.subjectKey, { subjectKey: f.subjectKey, subject: f.subject, words: contentTokens(f.subject), facts: [] });
     }
     map.get(f.subjectKey).facts.push(f);
+    // Comparison facts relate two items; treat the object as a known subject too
+    // so follow-up questions can refer to either side of the comparison.
+    if (f.relation === 'comparison' && f.object) {
+      const objectKey = f.objectKey || entityKey(f.object);
+      if (objectKey) {
+        if (!map.has(objectKey)) {
+          map.set(objectKey, { subjectKey: objectKey, subject: f.object, words: contentTokens(f.object), facts: [] });
+        }
+        map.get(objectKey).facts.push(f);
+      }
+    }
   }
   return [...map.values()];
 }
@@ -209,6 +221,36 @@ export function resolveFollowup({ raw, chat, facts = [] } = {}) {
     aboutPhrase = bareAnd;
   }
   const hasPronoun = PRONOUN_RE.test(working);
+
+  // A bare comparison question with no named items ("which is bigger?") can
+  // reuse the two subjects from recent turns and settle them through the
+  // comparison chain instead of being treated as an unresolved follow-up.
+  const bareComparison = /^(?:which|what)(?:\s+(?:one|item|object|thing))?\s+is\s+(?:the\s+)?(bigger|larger|smaller|heavier|lighter|taller|shorter|older|younger|faster|slower)\??$/i.exec(text);
+  if (bareComparison && !aboutPhrase && !hasPronoun) {
+    const comparisonCandidates = collectCandidates(prior, subjects);
+    if (comparisonCandidates.length >= 2) {
+      const comparative = bareComparison[1].toLowerCase();
+      const first = comparisonCandidates[0].subject;
+      const second = comparisonCandidates[1].subject;
+      const constructed = `is ${first} ${comparative} than ${second}?`;
+      const chain = resolveChain(text, constructed, facts);
+      if (chain) {
+        return {
+          answered: true, text: chain.text,
+          factId: chain.factIds?.[0] || null, factIds: [...new Set(chain.factIds || [])],
+          resolvedSubject: first, relation: 'comparison', pronoun: null,
+          subjectCarry: false, propertyCarry: false,
+          sourceFactId: null, priorTurn: comparisonCandidates[0].turn,
+          priorText: prior.find(t => t.role === 'user' && t.turn === comparisonCandidates[0].turn)?.text || '',
+          chain: { route: chain.route, answer: chain.text }
+        };
+      }
+    }
+    if (comparisonCandidates.length >= 2) {
+      return { abstain: true, reason: 'no-comparison-chain' };
+    }
+  }
+
   if (!aboutPhrase && !hasPronoun) return null;
 
   const lastRelevant = pickLastRelevantTurn(prior, subjects);

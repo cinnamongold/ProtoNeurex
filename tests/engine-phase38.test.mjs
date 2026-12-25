@@ -224,7 +224,7 @@ test('lineage stays one line and capped for long time and follow-up evidence', (
   assert.ok(msg.engineLineage.text.includes('turn 1'));
 });
 
-test('part C fixture: a taught antonym pairing answers the reverse comparative while the untaught case still abstains', () => {
+test('part C fixture: comparisons.js answers the untaught reverse comparative, and a taught antonym pairing also closes it', () => {
   const b = new Brain({ seed: 1 });
   teachMany(b, ['the boulder is taller than the pillar', 'the pillar is taller than the bench']);
   const before = runChainReasoning('is the bench shorter than the boulder?', { facts: b.factEntries });

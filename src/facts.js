@@ -60,7 +60,8 @@ const ACTION_VERB_FORMS = {
   produce: ['produce', 'produces', 'produced', 'producing'],
   offer: ['offer', 'offers', 'offered', 'offering'],
   serve: ['serve', 'serves', 'served', 'serving'],
-  cut: ['cut', 'cuts', 'cutting']
+  cut: ['cut', 'cuts', 'cutting'],
+  drive: ['drive', 'drives', 'drove', 'driven', 'driving']
 };
 const ACTION_VERB_BASE = new Map();
 for (const [base, forms] of Object.entries(ACTION_VERB_FORMS)) for (const form of forms) ACTION_VERB_BASE.set(form, base);
@@ -140,6 +141,7 @@ function factClause(fact) {
     case 'capital': return neg ? 'the capital of ' + s + ' is not ' + o : 'the capital of ' + s + ' is ' + o;
     case 'name': return neg ? s + ' is not called ' + o : s + ' is called ' + o;
     case 'owner': return neg ? s + ' does not belong to ' + o : s + ' belongs to ' + o;
+    case 'job': return neg ? s + "'s job is not " + o : s + "'s job is " + o;
     case 'location': {
       const direction = DIRECTION_RE.test(o);
       if (neg) return s + ' is not ' + (direction ? o : 'in ' + o);
@@ -222,7 +224,7 @@ const HEAD_BREAK = new Set([
 
 export const FACT_RELATIONS = Object.freeze([
   'capital', 'color', 'material', 'shape', 'location', 'time', 'quantity',
-  'duration', 'owner', 'name', 'property', 'topic', 'origin', 'action', 'comparison',
+  'duration', 'owner', 'name', 'property', 'topic', 'origin', 'action', 'job', 'comparison',
   'category', 'category-property', 'percent-base', 'percent-link', 'percent-change', 'quantifier', 'estimate'
 ]);
 
@@ -490,9 +492,12 @@ function factFromStatement(text, options = {}) {
     [/^(.+?)'s shape is (.+)$/i, m => makeFact(m[1], 'shape', m[2], w, 'statement')],
     [/^(.+?) is (.+?) in shape$/i, m => makeFact(m[1], 'shape', m[2], w, 'statement')],
     [/^(.+?) belongs to (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
+    [/^(.+?) owns (.+)$/i, m => makeFact(m[2], 'owner', m[1], w, 'statement')],
+    [/^(.+?) drives (.+)$/i, m => { const f = makeFact(m[1], 'action', m[2].replace(/^(?:a|an|the)\s+/i, ''), w, 'statement'); if (f) f.verb = 'drive'; return f; }],
     [/^(.+?) is owned by (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
     [/^(?:the )?owner of (.+?) is (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
     [/^(.+?)'s owner is (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
+    [/^(.+?)'s (?:job|occupation|profession) is (.+)$/i, m => makeFact(m[1], 'job', m[2], w, 'statement')],
     [/^(.+?) is (?:in|inside|at|on|near|by|beside|under|outside|next to) (.+)$/i, m => makeFact(m[1], 'location', m[2], w, 'statement')],
     [/^(.+?) (?:is located|is kept|is found|is situated|stands|sits|lives|lies|hides|swims) (?:in|at|on|near|by|beside|under|inside|outside|next to) (.+)$/i, m => makeFact(m[1], 'location', m[2], w, 'statement')],
     [/^(.+?) (?:is|stands|sits|lives|lies|hides|swims) ((?:north|south|east|west|northeast|northwest|southeast|southwest)\b.*)$/i, m => makeFact(m[1], 'location', (DIRECTION_RE.exec(m[2]) || [m[2]])[1], w, 'statement')],
@@ -690,6 +695,11 @@ export function extractQuestionQueries(text) {
   if ((m = /^who does (.+?) belong to$/i.exec(core))) addQuery(out, m[1], 'owner', 'owner-belong');
   if ((m = /^whose (.+?) (?:is|are) (.+)$/i.exec(core))) addQuery(out, m[1], 'owner', 'owner-whose');
 
+  // job
+  if ((m = /^what is (.+?)'s (?:job|occupation|profession)$/i.exec(core))) addQuery(out, m[1], 'job', 'job-possessive');
+  if ((m = /^what (?:job|occupation|profession) does (.+) have$/i.exec(core))) addQuery(out, m[1], 'job', 'job-have');
+  if ((m = /^what does (.+) do for a living$/i.exec(core))) addQuery(out, m[1], 'job', 'job-living');
+
   // name
   if ((m = /^which (.+?) (?:has|have) (?:that|this) name$/i.exec(core))) addQuery(out, m[1], 'name', 'name-has-that');
   if ((m = /^what (?:is|are) (.+?) called$/i.exec(core))) addQuery(out, m[1], 'name', 'name-called');
@@ -704,11 +714,11 @@ export function extractQuestionQueries(text) {
 
   // action questions: "what/which X does Y <verb>" and buying/selling forms
   if ((m = /^which (.+?) (?:can|could|do|does) (?:you|one|we|they) (?:buy|get|find|sell|eat|order|purchase) (?:at|in|from|on) (.+)$/i.exec(core))) addQuery(out, m[2], 'action', 'action-buy-at');
-  if ((m = /^what (?:does|do|did) (.+?)\s+(sell|cut|make|grow|produce|offer|serve|use|buy|carry|wear|play|eat)\b.*$/i.exec(core))) {
+  if ((m = /^what (?:does|do|did) (.+?)\s+(sell|cut|make|grow|produce|offer|serve|use|buy|carry|wear|play|eat|drive)\b.*$/i.exec(core))) {
     addQuery(out, m[1], 'action', 'action-does');
     if (out.length) out[out.length - 1].verb = lower(m[2]);
   }
-  if ((m = /^which [a-z]+ (?:does|do|did) (.+?)\s+(sell|cut|make|grow|produce|offer|serve|use|buy|carry|wear|play|eat)\b.*$/i.exec(core))) {
+  if ((m = /^which [a-z]+ (?:does|do|did) (.+?)\s+(sell|cut|make|grow|produce|offer|serve|use|buy|carry|wear|play|eat|drive)\b.*$/i.exec(core))) {
     addQuery(out, m[1], 'action', 'action-which-does');
     if (out.length) out[out.length - 1].verb = lower(m[2]);
   }
