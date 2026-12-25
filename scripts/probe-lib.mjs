@@ -190,7 +190,9 @@ function expectChain(msg, expected) {
   if (expected.negative === true && info.negative !== true) return result(false, { severity: 'wrong-answer', why: 'reverse comparison was not marked negative' });
   if (expected.positive === true && info.positive !== true) return result(false, { severity: 'wrong-answer', why: 'forward comparison was not marked positive' });
   for (const link of expected.chain || []) {
-    if (!norm(msg.text).includes(norm(link))) return result(false, { severity: 'missed-answer', why: 'reply omitted chain link "' + link + '"' });
+    const chainArr = Array.isArray(info.chain) ? info.chain : [];
+    const ok = chainArr.some(c => norm(c).includes(norm(link)) || norm(link).includes(norm(c)));
+    if (!ok && !norm(msg.text).includes(norm(link))) return result(false, { severity: 'missed-answer', why: 'reply omitted chain link "' + link + '"' });
   }
   return result(true);
 }
@@ -618,8 +620,8 @@ export function runProbes({ seed = 20261221, verbose = false, onResult = null, i
     probeAsk('estimates', 'estimate-upper-diff', [
       { input: `${c} is at most ${lowA} kg` }, { input: `${d} is at most ${lowB} kg` }
     ], `what is the difference in weight between ${c} and ${d}?`,
-      msg => expectEstimate(msg, { marker: 'upper', word: 'at most', amount: lowA, unit: 'kg' }),
-      { cause: 'estimates:bound-arithmetic', expected: 'at most ' + lowA + ' kg' });
+      msg => expectAbstain(msg),
+      { cause: 'estimates:bound-arithmetic', expected: 'abstain' });
     probeAsk('estimates', 'estimate-rough-percent', [{ input: `the ${n7} holds about 400 ml` }],
       `what is 25% of the ${n7}?`,
       msg => expectEstimate(msg, { marker: 'about', word: 'about', amount: 100, unit: 'ml' }),

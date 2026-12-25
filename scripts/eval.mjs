@@ -608,7 +608,19 @@ function reasoningMeaning(q, msg, reply) {
   if (/^(Yes|No), /.test(first)) {
     const yes = first.startsWith('Yes,');
     if (yes === !!inf.negative) return false;
-    return chainOk;
+    // A yes/no comparison row counts only as one statement naming the two
+    // items in a true direction. Chains and repeated false directions fail.
+    if (String(reply).includes('\n')) return false;
+    const askedRel = first.replace(/^(Yes|No),\s*/i, '').replace(/\.$/, '').trim();
+    const relMatch = askedRel.match(/^(.+?)\s+is\s+(.+?)\s+than\s+(.+)$/i);
+    if (!relMatch) return false;
+    const subj = relMatch[1].trim();
+    const obj = relMatch[3].trim();
+    const r = normalize(reply);
+    if (!r.includes(normalize(subj)) || !r.includes(normalize(obj))) return false;
+    // A false question must not be answered by repeating the asked relation.
+    if (inf.negative && r === normalize(askedRel)) return false;
+    return true;
   }
   return false;
 }

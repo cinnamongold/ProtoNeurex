@@ -6489,7 +6489,7 @@
             "id": "q-est-7",
             "kind": "bound-difference",
             "text": "what is the difference in weight between the crate and the parcel?",
-            "expected": "at most 10 kg - at most 4 kg = at most 10 kg"
+            "expected": "The system doesn't know how to respond. Double-tap to teach it"
           },
           {
             "id": "q-est-8",
@@ -8148,12 +8148,12 @@
           {
             "id": "sc-cmp-q3",
             "text": "is the box bigger than the coin?",
-            "expected": "the box is bigger than the jar\nthe jar is bigger than the coin"
+            "expected": "the box is bigger than the coin"
           },
           {
             "id": "sc-cmp-q4",
             "text": "is the box bigger than the spoon?",
-            "expected": "the box is bigger than the jar\nthe jar is bigger than the coin\nthe coin is bigger than the spoon"
+            "expected": "the box is bigger than the spoon"
           },
           {
             "id": "sc-cmp-q5",

@@ -326,7 +326,10 @@ export function answerComparisonQuestion(facts, question) {
       const forward = findPathInGraph(graph, forwardFrom, forwardTo);
       if (forward && forward.edges.length) {
         const chainTexts = pathTexts(forward.edges);
-        const answer = chainTexts.join('\n');
+        const comp = String(forward.edges[0].fact.comparative || question.comparative || '').trim();
+        const leftLabel = graph.nodes.get(forwardFrom) || question.subject;
+        const rightLabel = graph.nodes.get(forwardTo) || question.object;
+        const answer = lowerFirst(leftLabel) + ' is ' + comp + ' than ' + lowerFirst(rightLabel);
         return {
           status: 'answer', text: answer, answer, positive: true,
           chain: chainTexts, chainText: formatChain(chainTexts), scale, inferred: true,
@@ -336,7 +339,10 @@ export function answerComparisonQuestion(facts, question) {
       const reverse = findPathInGraph(graph, forwardTo, forwardFrom);
       if (reverse && reverse.edges.length) {
         const chainTexts = pathTexts(reverse.edges);
-        const answer = chainTexts.join('\n');
+        const comp = String(reverse.edges[0].fact.comparative || question.comparative || '').trim();
+        const leftLabel = graph.nodes.get(forwardTo) || question.object;
+        const rightLabel = graph.nodes.get(forwardFrom) || question.subject;
+        const answer = lowerFirst(leftLabel) + ' is ' + comp + ' than ' + lowerFirst(rightLabel);
         return {
           status: 'answer', text: answer, answer,
           chain: chainTexts, chainText: formatChain(chainTexts), scale, inferred: true, negative: true,

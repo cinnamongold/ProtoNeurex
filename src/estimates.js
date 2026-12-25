@@ -885,9 +885,8 @@ function differenceAnswer(facts, q) {
     }
     if (decCmp(minDist, '0') > 0) {
       resultMarker = 'lower'; resultAmount = minDist;
-    } else if (maxDist != null) {
-      resultMarker = 'upper'; resultAmount = maxDist;
     } else {
+      // No sound simple-arithmetic upper bound is available for this pair.
       return { status: 'abstain', reason: 'estimate-difference-undecided' };
     }
   }

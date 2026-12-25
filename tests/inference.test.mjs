@@ -46,12 +46,12 @@ test('two-step and three-step chains answer correctly with the chain shown and l
   const b = sizeChain();
   assert.equal(b.comparisonSummary().chainsReady, 6, '4 ordered items give 6 comparable pairs');
   const two = ask(b, 'is the box bigger than the coin?').msg;
-  assert.equal(two.text, 'the box is bigger than the jar\nthe jar is bigger than the coin');
+  assert.equal(two.text, 'the box is bigger than the coin');
   assert.equal(two.comparisonInference.chain.length, 2);
   assert.equal(two.replyKind, 'comparison-inference');
 
   const three = ask(b, 'is the box bigger than the spoon?').msg;
-  assert.equal(three.text, 'the box is bigger than the jar\nthe jar is bigger than the coin\nthe coin is bigger than the spoon');
+  assert.equal(three.text, 'the box is bigger than the spoon');
   assert.equal(three.comparisonInference.chain.length, 3);
 
   const biggest = ask(b, 'which is the biggest of the box, the jar and the coin?').msg;
@@ -63,10 +63,10 @@ test('two-step and three-step chains answer correctly with the chain shown and l
 test('the reverse question works with the opposite comparison word', () => {
   const b = sizeChain();
   const reverse2 = ask(b, 'is the coin smaller than the box?').msg;
-  assert.equal(reverse2.text, 'the box is bigger than the jar\nthe jar is bigger than the coin');
+  assert.equal(reverse2.text, 'the box is bigger than the coin');
   assert.equal(reverse2.comparisonInference.inferred, true);
   const reverse3 = ask(b, 'is the spoon smaller than the box?').msg;
-  assert.equal(reverse3.text, 'the box is bigger than the jar\nthe jar is bigger than the coin\nthe coin is bigger than the spoon');
+  assert.equal(reverse3.text, 'the box is bigger than the spoon');
 
   // Teaching the opposite word stores the same scale as the positive word.
   const mixed = new Brain({ seed: 1 });
@@ -78,7 +78,7 @@ test('the reverse question works with the opposite comparison word', () => {
   assert.equal(facts[0].direction, 'more');
   assert.equal(facts[1].direction, 'less');
   assert.equal(ask(mixed, 'is the anvil heavier than the satchel?').msg.text,
-    'the anvil is heavier than the kettlebell\nthe satchel is lighter than the kettlebell');
+    'the anvil is heavier than the satchel');
 });
 
 test('a cycle is refused with a plain message and the stored facts stay unchanged', () => {

@@ -37,7 +37,7 @@ test('chain step and stop scorers train from walks over taught facts only', () =
   assert.ok(result);
   assert.equal(result.route, 'comparison');
   assert.deepEqual(result.factIds, ['exp_1', 'exp_2', 'exp_3']);
-  assert.equal(result.text, 'the box is bigger than the jar\nthe jar is bigger than the coin\nthe coin is bigger than the spoon');
+  assert.equal(result.text, 'the box is bigger than the spoon');
   assert.ok(result.model.paths >= 3);
   assert.ok(result.model.nextExamples > 0 && result.model.stopExamples > 0);
   assert.ok(result.model.nextAccuracy >= 0.99 && result.model.stopAccuracy >= 0.99);
@@ -51,7 +51,7 @@ test('full-system reasoning chain answer has inference fields, lineage and ident
   const brain = new Brain({ seed: 1337 });
   for (const input of ['the box is bigger than the jar', 'the jar is bigger than the coin']) brain.teach({ input, replyText: 'noted' });
   const msg = brain.respond('is the box bigger than the coin?', { seed: 7 });
-  assert.equal(msg.text, 'the box is bigger than the jar\nthe jar is bigger than the coin');
+  assert.equal(msg.text, 'the box is bigger than the coin');
   assert.equal(msg.comparisonInference.inferred, true);
   assert.equal(msg.engineDecided, true);
   assert.equal(lastAnswerRoute(msg, brain.lastDiagnostics), 'engine');

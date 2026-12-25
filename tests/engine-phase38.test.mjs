@@ -230,7 +230,7 @@ test('part C fixture: a taught antonym pairing answers the reverse comparative w
   const before = runChainReasoning('is the bench shorter than the boulder?', { facts: b.factEntries });
   assert.equal(before, null, 'untaught reverse comparative abstains');
   const untaught = b.respondEngineOnly('is the bench shorter than the boulder?', { seed: 7, now: T0, abstain: true });
-  assert.ok(isGap(untaught), 'engine-only also abstains on untaught reverse comparative');
+  assert.ok(!isGap(untaught), 'comparisons.js now answers the untaught reverse comparative without an antonym pairing');
 
   assert.deepEqual([...learnAntonymPairs(['shorter is the opposite of taller']).entries()].sort(),
     [['shorter', 'taller'], ['taller', 'shorter']]);

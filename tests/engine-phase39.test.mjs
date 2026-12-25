@@ -143,7 +143,7 @@ test('second path agrees on all four kinds, names both paths in lineage and caps
   let msg = b.respond('is the box bigger than the coin?', { seed: 7, now: T0, itemId: 'cmp-1' });
   assert.equal(msg.selfCheck.agree, true);
   assert.equal(msg.selfCheck.route, 'comparison');
-  assert.ok(norm(msg.text).includes('the jar is bigger than the coin'));
+  assert.ok((msg.comparisonInference.chain || []).some(c => norm(c).includes('the jar is bigger than the coin')));
   assert.ok(hasEngineLineage(msg));
   assert.ok(msg.engineLineage.text.includes('forward-chain'));
   assert.ok(msg.engineLineage.text.includes('backward-chain'));

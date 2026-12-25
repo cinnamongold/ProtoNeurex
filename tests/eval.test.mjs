@@ -400,8 +400,8 @@ test('repo corpus has a separate estimates section with expected abstentions, re
   const attempts = corpus.estimates.traps.attempts;
   assert.ok(attempts.some(a => a.expectedReason === 'estimate-conflict'), 'conflict attempt listed');
   assert.ok(attempts.some(a => /^allowed-/.test(a.expectedReason)), 'allowed attempts listed');
-  const abstentions = [...caseQuestions, ...corpus.estimates.traps.questions].filter(q => /do not know that yet/i.test(q.expected));
-  assert.equal(abstentions.length, 3, 'expected abstentions are listed');
+  const abstentions = [...caseQuestions, ...corpus.estimates.traps.questions].filter(q => /do not know that yet|doesn.t know how to respond/i.test(q.expected));
+  assert.equal(abstentions.length, 4, 'expected abstentions are listed');
   assert.ok(corpus.estimates.traps.questions.some(q => /^I cannot /.test(q.expected)), 'refusal question listed');
   assert.equal(corpus.facts.length, 120, 'original fact split is unchanged');
   const report = evaluateEstimates(corpus, { seed: 1337, brainSeed: 7 });
@@ -409,7 +409,7 @@ test('repo corpus has a separate estimates section with expected abstentions, re
   assert.equal(report.total, 25);
   assert.equal(report.correct, 25);
   assert.equal(report.wrong, 0);
-  assert.equal(report.abstained, 3);
+  assert.equal(report.abstained, 4);
   assert.equal(report.traps.attempts, attempts.length);
   assert.equal(report.traps.correct, attempts.length);
   assert.equal(report.traps.refused, attempts.filter(a => !/^allowed-/.test(a.expectedReason)).length);

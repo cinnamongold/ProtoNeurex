@@ -98,7 +98,23 @@ function keyMentionIndex(tokens, key) {
     return -1;
   };
   const exact = pass(true);
-  return exact >= 0 ? exact : pass(false);
+  if (exact >= 0) return exact;
+  const fuzzy = pass(false);
+  if (fuzzy >= 0) return fuzzy;
+  // A long taught subject may be mentioned by its leading words only.
+  if (keyTokens.length > tokens.length) {
+    const prefixLen = Math.min(3, tokens.length, keyTokens.length);
+    if (prefixLen >= 1) {
+      for (let i = 0; i < tokens.length; i++) {
+        let ok = true;
+        for (let j = 0; j < prefixLen; j++) {
+          if (!tokens[i + j] || !(tokens[i + j] === keyTokens[j] || stemMatch(tokens[i + j], keyTokens[j]))) { ok = false; break; }
+        }
+        if (ok) return i;
+      }
+    }
+  }
+  return -1;
 }
 
 function sigmoid(z) {
@@ -555,7 +571,9 @@ function answerComparison(queryText, facts) {
     if (forward.ok && forward.chain.length) {
       if (!gateOk('comparison', forward.confidence, forward.margin)) return null;
       const chain = forward.chain.map(e => e.fact.wording);
-      const text = chain.join('\n');
+      const comp = String(forward.chain[0]?.fact?.comparative || bestRel.token || '').trim();
+      const lc = s => String(s || '').charAt(0).toLowerCase() + String(s || '').slice(1);
+      const text = lc(a.display) + ' is ' + comp + ' than ' + lc(b.display);
       return {
         route: 'comparison', text, factIds: forward.chain.map(e => e.id),
         confidence: forward.confidence, margin: forward.margin, model: model.training,
@@ -569,7 +587,9 @@ function answerComparison(queryText, facts) {
     if (reverse.ok && reverse.chain.length) {
       if (!gateOk('comparison', reverse.confidence, reverse.margin)) return null;
       const chain = reverse.chain.map(e => e.fact.wording);
-      const text = chain.join('\n');
+      const comp = String(reverse.chain[0]?.fact?.comparative || bestRel.token || '').trim();
+      const lc = s => String(s || '').charAt(0).toLowerCase() + String(s || '').slice(1);
+      const text = lc(b.display) + ' is ' + comp + ' than ' + lc(a.display);
       return {
         route: 'comparison', text, factIds: reverse.chain.map(e => e.id),
         confidence: reverse.confidence, margin: reverse.margin, model: model.training,
