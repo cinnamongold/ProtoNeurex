@@ -224,7 +224,7 @@ const HEAD_BREAK = new Set([
 ]);
 
 export const FACT_RELATIONS = Object.freeze([
-  'capital', 'color', 'material', 'shape', 'location', 'time', 'quantity',
+  'capital', 'color', 'material', 'shape', 'location', 'employer', 'time', 'quantity',
   'duration', 'owner', 'name', 'property', 'topic', 'origin', 'action', 'job', 'comparison',
   'category', 'category-property', 'percent-base', 'percent-link', 'percent-change', 'quantifier', 'estimate'
 ]);
@@ -500,6 +500,7 @@ function factFromStatement(text, options = {}) {
     [/^(.+?)'s owner is (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
     [/^(.+?)'\s*s?\s+(?:job|occupation|profession) is (.+)$/i, m => makeFact(m[1], 'job', m[2], w, 'statement')],
     [/^(.+?) works as (?:a |an |the )?(.+)$/i, m => makeFact(m[1], 'job', m[2], w, 'statement')],
+    [/^(.+?) works (?:at|for) (.+)$/i, m => makeFact(m[1], 'employer', m[2], w, 'statement')],
     [/^(.+?) is (?:in|inside|at|on|near|by|beside|under|outside|next to) (.+)$/i, m => makeFact(m[1], 'location', m[2], w, 'statement')],
     [/^(.+?) (?:is located|is kept|is found|is situated|stands|sits|lives|lies|hides|swims) (?:in|at|on|near|by|beside|under|inside|outside|next to) (.+)$/i, m => makeFact(m[1], 'location', m[2], w, 'statement')],
     [/^(.+?) (?:is|stands|sits|lives|lies|hides|swims) ((?:north|south|east|west|northeast|northwest|southeast|southwest)\b.*)$/i, m => makeFact(m[1], 'location', (DIRECTION_RE.exec(m[2]) || [m[2]])[1], w, 'statement')],
@@ -703,6 +704,9 @@ export function extractQuestionQueries(text) {
   if ((m = /^what is (.+?)'\s*s?\s+(?:job|occupation|profession)$/i.exec(core))) addQuery(out, m[1], 'job', 'job-possessive');
   if ((m = /^what (?:job|occupation|profession) does (.+) have$/i.exec(core))) addQuery(out, m[1], 'job', 'job-have');
   if ((m = /^what does (.+) do for a living$/i.exec(core))) addQuery(out, m[1], 'job', 'job-living');
+
+  // employer / workplace
+  if ((m = /^where (?:does|do) (.+?) work$/i.exec(core))) addQuery(out, m[1], 'employer', 'employer-where-work');
 
   // name
   if ((m = /^which (.+?) (?:has|have) (?:that|this) name$/i.exec(core))) addQuery(out, m[1], 'name', 'name-has-that');

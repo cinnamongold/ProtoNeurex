@@ -3870,7 +3870,13 @@ export class Brain {
   }
 
   _updateLastPerson(raw) {
-    const subjects = [...new Set((this.factEntries || []).map(f => f && f.subject).filter(Boolean))];
+    const subjects = new Set((this.factEntries || []).map(f => f && f.subject).filter(Boolean));
+    // A plain statement is still a turn about its subject, even though the
+    // fact has not been stored yet when this runs.
+    try {
+      const f = extractFactFromStatement(String(raw || ''), this.convFactOptions());
+      if (f && f.subject) subjects.add(f.subject);
+    } catch (e) { /* ignore */ }
     const lowerRaw = String(raw || '').toLowerCase();
     let last = null; let lastIndex = -1;
     for (const subj of subjects) {
@@ -3904,9 +3910,20 @@ export class Brain {
     const matches = [];
     const seen = new Set();
     const excludedRelations = new Set(['quantity', 'estimate', 'percent-base', 'percent-link', 'percent-change', 'quantifier', 'comparison', 'duration', 'time']);
-    for (const f of (this.factEntries || [])) {
+    const entries = this.factEntries || [];
+    // Only the current fact for a given subject+relation counts. A subject
+    // whose stored fact changed must not still be counted at the old value.
+    const currentIdx = new Map();
+    entries.forEach((f, i) => {
+      if (!f || !f.subject || !f.wording) return;
+      if (excludedRelations.has(f.relation)) return;
+      currentIdx.set(String(f.subjectKey || '') + '|' + String(f.relation || ''), i);
+    });
+    for (let i = 0; i < entries.length; i++) {
+      const f = entries[i];
       if (!f || !f.subject || !f.wording) continue;
       if (excludedRelations.has(f.relation)) continue;
+      if (currentIdx.get(String(f.subjectKey || '') + '|' + String(f.relation || '')) !== i) continue;
       const subject = String(f.subject);
       const wording = String(f.wording);
       if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) continue;
