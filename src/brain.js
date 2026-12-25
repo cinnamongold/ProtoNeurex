@@ -184,7 +184,7 @@ const EQUIV_RE = /^([\p{L}][\p{L}'-]{0,36})\s*=\s*([\p{L}][\p{L}'-]{0,36})$/u;
 const NEURAL_REVIEW_DELAYS = [12, 36];
 
 
-const COMMON_WORDS = new Set(['what','which','how','when','where','why','who','whom','whose','is','are','was','were','do','does','did','have','has','had','the','a','an','and','or','to','of','in','on','for','with','by','at','from','not','no','all','any','many','much','some','most','few','can','could','should','would','will','just','please','hey','tell','me','you','i','we','they','it','this','that','these','those','into','onto','than','between','around','least','last','lasts','roughly','up','only','very','even','still','also','well','then','so','such','each','every','too']);
+const COMMON_WORDS = new Set(['what','which','how','when','where','why','who','whom','whose','is','are','was','were','do','does','did','have','has','had','the','a','an','and','or','to','of','in','on','for','with','by','at','from','not','no','all','any','many','much','some','most','few','can','could','should','would','will','just','please','hey','tell','me','you','i','we','they','it','this','that','these','those','into','onto','than','between','around','least','last','lasts','roughly','up','only','very','even','still','also','well','then','so','such','each','every','too','made','make','makes','making']);
 
 function editDistance(a, b) {
   if (a === b) return 0;
@@ -299,6 +299,7 @@ export class Brain {
     this._neuralTeachCount = 0;
     this._neuralReviewQueue = [];
     this.factEntries = [];
+    this.learnedQuestionPatterns = [];
     this.timeFacts = { facts: [], anchors: [], anchorRank: {}, orderStatements: [], orderAmbiguous: false, statements: 0 };
     this._lastRebuildStamp = null;
     this._wordingFactsCache = null;
@@ -2475,8 +2476,28 @@ export class Brain {
   // fact match or an exact taught pair counts as support. An unparsed question,
   // or a parsed question whose relation has no stored fact support, abstains
   // instead of guessing from a nearby wording or a composed sentence.
+  // Match a question against learned question patterns (stored at teach time).
+  // Returns extra queries (subject + relation) for shapes that were learned.
+  _matchLearnedQuestionPatterns(text) {
+    const out = [];
+    const tokens = String(text || '').toLowerCase().split(/\s+/).filter(Boolean);
+    for (const p of (this.learnedQuestionPatterns || [])) {
+      if (!p || !Array.isArray(p.skeleton) || p.skeleton.length !== tokens.length) continue;
+      let subjectTokens = [];
+      let ok = true;
+      for (let i = 0; i < tokens.length; i++) {
+        if (p.skeleton[i] === null) { subjectTokens.push(tokens[i]); continue; }
+        if (String(p.skeleton[i]).toLowerCase() !== tokens[i]) { ok = false; break; }
+      }
+      if (!ok) continue;
+      const subject = subjectTokens.join(' ');
+      if (subject) out.push({ subject, relation: p.relation, subjectKey: subject, pattern: 'learned-question-pattern' });
+    }
+    return out;
+  }
+
   _questionSupport(raw, result, factMatches, { negativeQuestion = false } = {}) {
-    const queries = extractQuestionQueries(raw);
+    const queries = [...extractQuestionQueries(raw), ...this._matchLearnedQuestionPatterns(raw)];
     if (!isQuestionLike(raw)) return { abstain: false, reason: 'not-question', support: 'dialogue', queries };
     if (negativeQuestion && !(Array.isArray(factMatches) && factMatches.length)) {
       return { abstain: true, reason: 'negative-question-no-negative-fact', support: null, queries };
@@ -2489,7 +2510,31 @@ export class Brain {
     }
     const candidates = result && result.status === 'ok' ? (result.candidates || []) : [];
     const exactDirect = candidates.some(c => c.directMatch?.tier === 'exact');
-    const rewordedDirect = candidates.some(c => c.directMatch?.tier === 'reworded');
+    const askedSubjectForMatch = (Array.isArray(queries) && queries.length && queries[0].subject) ? queries[0].subject : raw;
+    const askedCoreSet = new Set(subjectTokens(askedSubjectForMatch || ''));
+    const rewordedDirect = candidates.some(c => {
+      if (c.directMatch?.tier !== 'reworded') return false;
+      // A reworded direct match may only answer when its stored (taught)
+      // subject contains every core token of the asked subject. An unseen
+      // subject (extra or differing words) must not borrow a nearby taught
+      // answer.
+      if (askedCoreSet.size === 0) return true;
+      let taughtInput = '';
+      const docId = (c.directMatch?.docIds || [])[0];
+      const doc = docId ? (this.language.docs || []).find(d => d.rec?.id === docId || d.id === docId) : null;
+      if (doc) taughtInput = doc.rec?.input || '';
+      const factCore = new Set(subjectTokens(taughtInput || c.fact?.subject || ''));
+      if (factCore.size === 0) return true;
+      for (const t of askedCoreSet) {
+        if (factCore.has(t)) continue;
+        let variant = false;
+        for (const ft of factCore) {
+          if (typeof spellingDistance === 'function' ? spellingDistance(t, ft) <= 2 : (t.length >= ft.length && t.startsWith(ft.slice(0, -1)) && t.length - ft.length <= 2)) { variant = true; break; }
+        }
+        if (!variant) return false;
+      }
+      return true;
+    });
     if (!queries.length) {
       if (exactDirect) return { abstain: false, reason: 'direct-taught-pair', support: 'direct', queries };
       if (rewordedDirect) return { abstain: false, reason: 'reworded-taught-pair', support: 'direct', queries };
@@ -2954,6 +2999,22 @@ export class Brain {
     else this.rebuild();
     this.factEntries = collectFacts(this.store, { negativePolarity, transitiveComparison, categoryInference, quantityReasoning, percentReasoning, quantifierReasoning, estimateReasoning, timeFacts });
     this._refreshTimeFacts();
+    // Learn a question pattern from this taught question: its function-word
+    // skeleton (with the subject tokens replaced by a slot) becomes a reusable
+    // pattern for the same relation, so a later question with the same shape
+    // but different words matches a stored fact.
+    try {
+      const qs = extractQuestionQueries(input);
+      for (const q of (qs || [])) {
+        const tokens = String(input || '').toLowerCase().split(/\s+/).filter(Boolean);
+        const subjTokens = new Set(String(q.subject || '').toLowerCase().split(/\s+/).filter(Boolean));
+        const skeleton = tokens.map(t => subjTokens.has(t.replace(/[^a-z0-9]/g,'')) ? null : t);
+        if (!this.learnedQuestionPatterns.some(p => p.relation === q.relation && JSON.stringify(p.skeleton) === JSON.stringify(skeleton))) {
+          this.learnedQuestionPatterns.push({ skeleton, relation: q.relation, subjectSlot: skeleton.map((t,i) => t === null ? i : -1).filter(i => i >= 0) });
+        }
+      }
+    } catch (e) { /* ignore */ }
+
     let chemistryEncoding = null, chemistryOutcome = null;
     if (chemistryOn) {
       chemistryEncoding = this._applyChemistryEncoding({ novelty: chemistryNovelty, source: res.deduped ? 'confirmation' : 'teach', turn: this.seq, at: now });

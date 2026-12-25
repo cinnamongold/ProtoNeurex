@@ -1247,7 +1247,10 @@ export function answerOwnershipChain(queryText, { facts = [] } = {}) {
   if (!m) return null;
   const rest = m[1].trim();
   const words = rest.split(/\s+/);
-  if (words.length < 3) return null;
+  // A direct owner question ("who owns X?") has no inner subject/verb, so it
+  // is handled by the normal fact path. Only chain questions (object + subject
+  // + verb) reach this logic.
+  if (words.length < 4) return null;
   const verb = words[words.length - 1].toLowerCase().replace(/s$/, '');
   const subject = words[words.length - 2].toLowerCase();
   const objectPhrase = words.slice(0, -2).join(' ').toLowerCase().replace(/^(the|a|an)\s+/, '').trim();

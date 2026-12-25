@@ -2051,6 +2051,12 @@ export function printReport(report) {
   console.log(`Facts: ${report.factCount} (${report.split.trainFacts} train / ${report.split.testFacts} held out); questions: ${report.questionCount} (${report.split.trainQuestions} taught / ${report.split.testQuestions} held out)`);
   console.log(`Majority training answer: "${report.majorityAnswer}"`);
   console.log('');
+  console.log('FOUR BUCKETS (held-out capability)');
+  console.log(`  taught wording (must answer)            ${report.wordingSplit.taught.brain.correct}/${report.wordingSplit.taught.brain.total}  ${pct(report.wordingSplit.taught.brain.accuracy)}  wrong ${report.wordingSplit.taught.brain.wrong}`);
+  console.log(`  unfamiliar wording (answer or abstain)  ${report.wordingSplit.heldOut.brain.correct}/${report.wordingSplit.heldOut.brain.total}  ${pct(report.wordingSplit.heldOut.brain.accuracy)}  wrong ${report.wordingSplit.heldOut.brain.wrong}`);
+  console.log(`  unseen facts (must abstain; legacy 58/108) ${report.heldOut.brain.correct}/${report.heldOut.brain.total}  ${pct(report.heldOut.brain.accuracy)}  wrong ${report.heldOut.brain.wrong}`);
+  if (report.reasoning) console.log(`  reasoning from learned facts            ${report.reasoning.correct}/${report.reasoning.total}  ${pct(report.reasoning.accuracy)}  wrong ${report.reasoning.wrong}`);
+  console.log('');
   console.log('HELD-OUT FACTS');
   console.log(`  brain    ${report.heldOut.brain.correct}/${report.heldOut.brain.total}  ${pct(report.heldOut.brain.accuracy)}`);
   console.log(`  majority ${report.heldOut.majority.correct}/${report.heldOut.majority.total}  ${pct(report.heldOut.majority.accuracy)}`);

@@ -670,7 +670,7 @@ export function extractQuestionQueries(text) {
 
   // time
   if ((m = /^(.+?)\s+(?:falls?|happens?|occurs?|takes place)\s+in which ([a-z]+)$/i.exec(core)) && TIME_PERIOD_WORDS.some(t => cueClose(m[2], t.split(' ')[0]))) addQuery(out, m[1], 'time', 'time-falls-in-which');
-  if ((m = /^(?:at )?what time(?: of day)? (?:does|do|is|are) (.+)$/i.exec(core))) addQuery(out, m[1], 'time', 'time-what');
+     if ((m = /^(?:at )?what times?(?: of day)? (?:does|do|is|are) (.+)$/i.exec(core))) addQuery(out, m[1], 'time', 'time-what');
   if ((m = /^(?:at )?which hour (?:does|do|is|are) (.+)$/i.exec(core))) addQuery(out, m[1], 'time', 'time-hour');
   if ((m = /^when (?:does|do|is|are|did|will) (.+)$/i.exec(core))) addQuery(out, m[1], 'time', 'time-when');
   if ((m = /^(?:in|at|on) which (?:season|month|day|year|time|part of the day) (?:does|do|is|are) (.+)$/i.exec(core))) addQuery(out, m[1], 'time', 'time-which-period');
