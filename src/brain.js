@@ -3944,6 +3944,33 @@ export class Brain {
       if (!chosen) return undefined;
       return this._yesNoFromFact(chosen);
     }
+    // Disjunction: "is X A or B?" -> yes if either side holds.
+    const isDisj = /^is\s+(.+)$/i.exec(t);
+    if (isDisj && /\s+or\s+/i.test(isDisj[1])) {
+      const body = isDisj[1];
+      const words = body.split(/\s+/);
+      for (let k = words.length - 1; k >= 1; k--) {
+        const subject = words.slice(0, k).join(' ');
+        const value = words.slice(k).join(' ');
+        if (!/\s+or\s+/i.test(value)) continue;
+        const alts = value.split(/\s+or\s+/i).map(s => s.trim()).filter(Boolean);
+        if (alts.length < 2) continue;
+        const opts = this.convFactOptions();
+        const f0 = extractFactFromStatement(subject + ' is ' + alts[0], opts);
+        if (!f0) continue;
+        let anyYes = false, anyUnknown = false;
+        for (const alt of alts) {
+          const f = extractFactFromStatement(subject + ' is ' + alt, opts);
+          if (!f) { anyUnknown = true; continue; }
+          const r = this._yesNoFromFact(f);
+          if (r === 'yes') anyYes = true;
+          else if (r === null || r === undefined) anyUnknown = true;
+        }
+        if (anyYes) return 'yes';
+        if (anyUnknown) return null;
+        return 'no';
+      }
+    }
     m = /^is (.+)$/i.exec(t);
     if (m) {
       const words = m[1].trim().split(/\s+/);
@@ -4055,6 +4082,7 @@ export class Brain {
       return subjects;
     }
     const sortJoin = (toks) => toks.slice().sort().join(' ');
+    const commonPrefixLength = (a, b) => { let n = 0; const m = Math.min(a.length, b.length); while (n < m && a[n] === b[n]) n++; return n; };
     const qSorted = sortJoin(qTokens);
     const excludedRelations = new Set(['quantity', 'estimate', 'percent-base', 'percent-link', 'percent-change', 'quantifier', 'comparison', 'duration', 'time']);
     const entries = this.factEntries || [];
@@ -4067,17 +4095,24 @@ export class Brain {
     let targetRelations = null;
     if (negated) {
       targetRelations = new Set();
-      for (const f of entries) {
-        if (!f || !f.subject || !f.wording) continue;
-        if (excludedRelations.has(f.relation)) continue;
-        const subject = String(f.subject);
-        const wording = String(f.wording);
-        if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) continue;
-        const factPred = wording.slice(subject.length).trim();
-        const fTokens = this._normPredicateTokens(factPred);
-        if (sortJoin(fTokens) === qSorted) targetRelations.add(f.relation);
+      // Find the relation whose stored predicates share a prefix with the asked predicate.
+      const distinctRels = new Set(entries.filter(f => f && f.subject && f.wording && !excludedRelations.has(f.relation)).map(f => f.relation));
+      let bestRel = null, bestPrefix = 0;
+      for (const rel of distinctRels) {
+        for (const f of entries) {
+          if (!f || f.relation !== rel || !f.subject || !f.wording) continue;
+          if (excludedRelations.has(f.relation)) continue;
+          const subject = String(f.subject);
+          const wording = String(f.wording);
+          if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) continue;
+          const factPred = wording.slice(subject.length).trim();
+          const fTokens = this._normPredicateTokens(factPred);
+          const common = commonPrefixLength(qTokens, fTokens);
+          if (common >= 1 && common > bestPrefix) { bestPrefix = common; bestRel = rel; }
+        }
       }
-      if (!targetRelations || !targetRelations.size) return null;
+      if (!bestRel) return null;
+      targetRelations.add(bestRel);
     }
     const subjects = new Set();
     for (let i = 0; i < entries.length; i++) {
@@ -4099,6 +4134,14 @@ export class Brain {
       }
       if (!ok) continue;
       subjects.add(subject);
+    }
+    if (negated && targetRelations && targetRelations.size) {
+      const tr = [...targetRelations][0];
+      const allSubjects = new Set(entries.filter(f => f && f.subject && !excludedRelations.has(f.relation)).map(f => String(f.subject)));
+      for (const subj of allSubjects) {
+        const hasRel = entries.some(f => f && String(f.subject) === subj && f.relation === tr);
+        if (!hasRel) return null;
+      }
     }
     return subjects;
   }
@@ -4347,6 +4390,21 @@ export class Brain {
       const fallback = this.respondEngineOnly(raw, { seed, now, abstain: true });
       const _fallbackAnswered = !!(fallback && !fallback.abstained && !fallback.refused);
       if (_fallbackAnswered) {
+        if (/^(is|does|do|was|did|were|are|can|has|have)\b/i.test(raw) && !/\b(tell me|what|which|where|who|whom|whose|how|when|why)\b/i.test(raw)) {
+          const t = String(fallback.text || '').trim();
+          const singleToken = t.split(/\s+/).length === 1;
+          const factFragment = singleToken && (this.listFacts() || []).some(f => {
+            const obj = String(f.object || '').trim().toLowerCase();
+            if (obj && obj === t.toLowerCase()) return true;
+            const words = String(f.wording || '').toLowerCase().match(/[a-z]+/g) || [];
+            return words.includes(t.toLowerCase());
+          });
+          if (t !== 'yes' && t !== 'no' && t !== SYSTEM_NOTICE_TEXT && factFragment) {
+            fallback.text = SYSTEM_NOTICE_TEXT;
+            fallback.abstained = true;
+            fallback.replyKind = 'unsupported-question';
+          }
+        }
         if (layered) this._applyLayerReply(raw, fallback, { now, moment });
         return fallback;
       }
@@ -4397,6 +4455,24 @@ export class Brain {
       }
     }
     if (layered && msg) this._applyLayerReply(raw, msg, { now, moment });
+    // Job A: a yes/no-shaped question may not return a stored fact fragment.
+    if (msg && /^(is|does|do|was|did|were|are|can|has|have)\b/i.test(raw) && !/\b(tell me|what|which|where|who|whom|whose|how|when|why)\b/i.test(raw)) {
+      const txt = String(msg.text || '').trim();
+      const allowed = txt === 'yes' || txt === 'no' || txt === SYSTEM_NOTICE_TEXT;
+      const singleToken = txt.split(/\s+/).length === 1;
+      const factFragment = singleToken && (this.listFacts() || []).some(f => {
+        const obj = String(f.object || '').trim().toLowerCase();
+        if (obj && obj === txt.toLowerCase()) return true;
+        const words = String(f.wording || '').toLowerCase().match(/[a-z]+/g) || [];
+        return words.includes(txt.toLowerCase());
+      });
+      if (!allowed && factFragment) {
+        msg.text = SYSTEM_NOTICE_TEXT;
+        msg.abstained = true;
+        msg.replyKind = 'unsupported-question';
+        if (msg.replyKindCanonical) msg.replyKindCanonical = 'unsupported';
+      }
+    }
     return msg;
   }
 
@@ -5273,6 +5349,21 @@ export class Brain {
     });
     const lineageIds = (chosen.experienceIds && chosen.experienceIds.length) ? chosen.experienceIds : (this.factEntries || []).slice(0, 1).map(f => f.recordId);
     this._attachEngineLineage(reply, lineageIds);
+    if (/^(is|does|do|was|did|were|are|can|has|have)\b/i.test(raw) && !/\b(tell me|what|which|where|who|whom|whose|how|when|why)\b/i.test(raw)) {
+      const t = String(reply.text || '').trim();
+      const singleToken = t.split(/\s+/).length === 1;
+      const factFragment = singleToken && (this.listFacts() || []).some(f => {
+        const obj = String(f.object || '').trim().toLowerCase();
+        if (obj && obj === t.toLowerCase()) return true;
+        const words = String(f.wording || '').toLowerCase().match(/[a-z]+/g) || [];
+        return words.includes(t.toLowerCase());
+      });
+      if (t !== 'yes' && t !== 'no' && t !== SYSTEM_NOTICE_TEXT && factFragment) {
+        reply.text = SYSTEM_NOTICE_TEXT;
+        reply.abstained = true;
+        reply.replyKind = 'unsupported-question';
+      }
+    }
     return reply;
   }
 
