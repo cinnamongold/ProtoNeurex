@@ -161,7 +161,7 @@ test('phase 43 merge adds new items, keeps existing wording on a clash and lists
   assert.equal(JSON.stringify(base.snapshot()), baseBefore, 'merge must not mutate the current brain object');
   assert.equal(mb.respond('zumi counts stones', { seed: 1, now: T3 }).text, 'piko stacks pebbles', 'existing wording wins on a direct clash');
   assert.equal(mb.respond('tavi paints walls', { seed: 1, now: T3 }).text, 'vemi colors doors', 'new items are added');
-  assert.match(mb.respond('is luma a fish?', { seed: 1, now: T3 }).text, /luma is a fish/);
+  assert.equal(mb.respond('is luma a fish?', { seed: 1, now: T3 }).text, 'yes');
   assert.equal(merged.summary.clashes.length, 1);
   assert.equal(merged.summary.clashes[0].kind, 'taught pair');
   assert.equal(merged.summary.clashes[0].input, 'zumi counts stones');

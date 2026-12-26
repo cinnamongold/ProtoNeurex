@@ -3922,6 +3922,19 @@ export class Brain {
   _yesNoAnswer(text) {
     const t = String(text || '').replace(/\?+\s*$/g, '').trim();
     if (!t) return undefined;
+    const negCat = /^is\s+(.+?)\s+not\s+(a|an)\s+([a-z][a-z\s-]*?)\s*$/i.exec(t);
+    if (negCat) {
+      const opts = this.convFactOptions();
+      const posFact = extractFactFromStatement(negCat[1].trim() + ' is ' + negCat[2] + ' ' + negCat[3].trim(), opts);
+      if (posFact && posFact.relation === 'category') {
+        const entries = this.factEntries || [];
+        const stored = entries.some(f => f && f.subjectKey === posFact.subjectKey && f.relation === 'category');
+        if (!stored) return null;
+        const qv = this._normPredicateTokens(String(posFact.object || '')).join(' ');
+        const has = entries.some(f => f && f.subjectKey === posFact.subjectKey && f.relation === 'category' && this._normPredicateTokens(String(f.object || '')).join(' ') === qv);
+        return has ? 'no' : 'yes';
+      }
+    }
     let m = /^does (.+)$/i.exec(t);
     if (m) {
       const words = m[1].trim().split(/\s+/);
@@ -3946,18 +3959,24 @@ export class Brain {
     }
     // Disjunction: "is X A or B?" -> yes if either side holds.
     const isDisj = /^is\s+(.+)$/i.exec(t);
-    if (isDisj && /\s+or\s+/i.test(isDisj[1])) {
+    if (isDisj && /\s+or\b/i.test(isDisj[1])) {
       const body = isDisj[1];
       const words = body.split(/\s+/);
+      let found = false;
       for (let k = words.length - 1; k >= 1; k--) {
         const subject = words.slice(0, k).join(' ');
         const value = words.slice(k).join(' ');
-        if (!/\s+or\s+/i.test(value)) continue;
-        const alts = value.split(/\s+or\s+/i).map(s => s.trim()).filter(Boolean);
+        if (!/\s+or\b/i.test(value)) continue;
+        const rawAlts = value.split(/\s+or\b\s*/i).map(s => s.trim());
+        if (rawAlts.some(a => !a)) return null;
+        const alts = rawAlts.filter(Boolean);
         if (alts.length < 2) continue;
+        const normAlts = alts.map(a => this._normPredicateTokens(a).join(' '));
+        if (new Set(normAlts).size !== normAlts.length) return null;
         const opts = this.convFactOptions();
         const f0 = extractFactFromStatement(subject + ' is ' + alts[0], opts);
         if (!f0) continue;
+        found = true;
         let anyYes = false, anyUnknown = false;
         for (const alt of alts) {
           const f = extractFactFromStatement(subject + ' is ' + alt, opts);
@@ -3970,6 +3989,8 @@ export class Brain {
         if (anyUnknown) return null;
         return 'no';
       }
+      // malformed disjunction (missing/duplicate/unknown option) abstains
+      return null;
     }
     m = /^is (.+)$/i.exec(t);
     if (m) {
@@ -4013,14 +4034,15 @@ export class Brain {
   _verbPhrase(fact) {
     const pred = String(fact.wording || '').slice(String(fact.subject || '').length).trim();
     const obj = String(fact.object || '').trim();
+    let vp = pred;
     if (obj && pred.toLowerCase().endsWith(obj.toLowerCase())) {
-      return pred.slice(0, pred.length - obj.length).trim().toLowerCase();
+      vp = pred.slice(0, pred.length - obj.length).trim();
     }
-    return pred.toLowerCase();
+    return vp.toLowerCase().replace(/\bnot\b/g, '').replace(/\s+/g, ' ').trim();
   }
 
   _yesNoFromFact(fact) {
-    if (!fact || fact.relation === 'category' || fact.relation === 'category-property' || fact.relation === 'comparison') return undefined;
+    if (!fact || fact.relation === 'category-property' || fact.relation === 'comparison') return undefined;
     const entries = this.factEntries || [];
     // property: abstain for yes/no-shaped questions with no stored property fact,
     // unless the subject has a quantifier/rule/category handler that must run.
@@ -4035,20 +4057,43 @@ export class Brain {
       if (!stored) return null;
       return undefined;
     }
+    // Category links (article subjects) keep their chain readout. Only
+    // subjects that also have a non-category fact (e.g. a person) get a
+    // yes/no answer; otherwise let category inference handle it.
+    if (fact.relation === 'category') {
+      // Article subjects keep category inference (chains/overrides).
+      if (/^(a|an|the)\s/i.test(String(fact.subject || ''))) return undefined;
+      // Subjects involved in quantifier rules keep inference.
+      const hasQuantifier = entries.some(f => f && f.subjectKey === fact.subjectKey && (f.relation === 'quantifier' || f.relation === 'rule'));
+      if (hasQuantifier) return undefined;
+    }
+    const valueRelations = new Set(['location','owner','employer','category']);
     const candidates = entries.filter(f => f && f.subjectKey === fact.subjectKey && f.relation === fact.relation);
     const cur = candidates.length ? candidates[candidates.length - 1] : null;
     if (!cur) return null;
-    // employer: at/for/in name the same employer
-    if (fact.relation === 'employer') {
+    const qNeg = (fact.polarity === 'negative') || /\bnot\b/i.test(String(fact.wording || ''));
+    // Value relations: answer yes/no from the stored value, honouring negation.
+    const applyValueRelation = valueRelations.has(fact.relation)
+      && !(fact.relation === 'location' && !/\bis\s+(in|on|at|to)\b/i.test(String(fact.wording || '')))
+      && !(fact.relation === 'owner' && !/owned\s+by|\owns\b/i.test(String(fact.wording || '')));
+    if (applyValueRelation) {
       const qv = this._normPredicateTokens(String(fact.object || '')).join(' ');
-      const has = (this.factEntries || []).some(f => f && f.subjectKey === fact.subjectKey && f.relation === 'employer' && this._normPredicateTokens(String(f.object || '')).join(' ') === qv);
+      const has = candidates.some(f => this._normPredicateTokens(String(f.object || '')).join(' ') === qv);
+      // When quantifier rules are in play, let inference handle category
+      // membership instead of forcing a yes/no.
+      if (!has && fact.relation === 'category' && entries.some(f => f && (f.relation === 'quantifier' || f.relation === 'rule'))) {
+        return undefined;
+      }
+      if (qNeg) return has ? 'no' : 'yes';
       return has ? 'yes' : 'no';
     }
     // Only answer yes/no when the stored fact has the same verb/preposition
     // structure as the question; otherwise let normal retrieval handle it.
     if (this._verbPhrase(cur) !== this._verbPhrase(fact)) return undefined;
     const same = this._normPredicateTokens(String(cur.object || '')).join(' ') === this._normPredicateTokens(String(fact.object || '')).join(' ');
-    return same ? 'yes' : 'no';
+    const base = same ? 'yes' : 'no';
+    if (qNeg) return base === 'yes' ? 'no' : 'yes';
+    return base;
   }
 
   _clauseSubjects(clause) {
