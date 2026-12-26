@@ -72,7 +72,7 @@ const GENERIC_OBJECT_NOUNS = new Set(['object', 'objects', 'thing', 'things', 'i
 
 // Normalize common negative contractions so one cue check covers "isn't",
 // "doesn't" and the plain "is not" spelling.
-function normalizeNegationText(text) {
+export function normalizeNegationText(text) {
   const map = {
     "isn't": 'is not', "aren't": 'are not', "wasn't": 'was not', "weren't": 'were not',
     "doesn't": 'does not', "don't": 'do not', "didn't": 'did not', "can't": 'can not',

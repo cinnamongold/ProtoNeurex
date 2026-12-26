@@ -65,7 +65,7 @@ import {
 import {
   collectFacts, lookupFacts, lookupFactCandidates, extractQuestionQueries, isQuestionLike, contentTokens,
   extractFactFromPair, extractFactFromStatement, factPolarity, subjectTokens, spellingDistance, factConflictMessage, lookupNegativeFacts,
-  hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey, parseYesNoFactQuestion, embeddedQuestionText, ACTION_VERB_BASE,
+  hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey, parseYesNoFactQuestion, embeddedQuestionText, ACTION_VERB_BASE, normalizeNegationText,
   resolveTwoHopQuestion, MATERIAL_WORDS, COLOR_WORDS, entityKey
 } from './facts.js';
 import {
@@ -3928,6 +3928,22 @@ export class Brain {
     const _prevMadeOf = this._madeOfNormActive;
     try {
     let t = String(text || '').replace(/\?+\s*$/g, '').trim();
+    // Negative contractions are rhetorical confirmations: treat "isn't X Y?" as
+    // "is X Y?" so a known fact answers yes.
+    t = t.replace(/\bisn't\b/gi, 'is').replace(/\baren't\b/gi, 'are')
+      .replace(/\bwasn't\b/gi, 'was').replace(/\bweren't\b/gi, 'were')
+      .replace(/\bdoesn't\b/gi, 'does').replace(/\bdon't\b/gi, 'do')
+      .replace(/\bdidn't\b/gi, 'did')      .replace(/\bcan't\b/gi, 'can').replace(/\bcannot\b/gi, 'can').replace(/\bwon't\b/gi, 'will');
+    // Employer facts are phrased as "works at", so a contracted location-style
+    // question about them must use that relation.
+    const _empAt = /^is\s+(.+?)\s+at\s+(.+)$/i.exec(t);
+    if (_empAt) {
+      const _es = _empAt[1].trim().toLowerCase();
+      const _eo = _empAt[2].trim().toLowerCase();
+      if ((this.factEntries || []).some(f => f && f.relation === 'employer' && String(f.subject || '').trim().toLowerCase() === _es && String(f.object || '').trim().toLowerCase() === _eo)) {
+        t = 'does ' + _empAt[1].trim() + ' work at ' + _empAt[2].trim();
+      }
+    }
     if (!t) return undefined;
     // Quantity negation: compute the positive answer and invert.
     if (/\bnot\b/i.test(t) && /\b(hold|have|contain|carry|holding|having|containing|carrying)\b/i.test(t) && /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(t)) {
@@ -5690,6 +5706,11 @@ export class Brain {
       || raw.match(/^what does (.+?) work as\??$/i)
       || raw.match(/^what job does (.+?) have\??$/i)
       || raw.match(/^what is (.+?)'s job\??$/i)
+      || raw.match(/^what is (.+?)’s job\??$/i)
+      || raw.match(/^what is (.+?)' job\??$/i)
+      || raw.match(/^what is (.+?)’ job\??$/i)
+      || raw.match(/^what is the job of (.+?)\??$/i)
+      || raw.match(/^(.+?) works as what\??$/i)
       || raw.match(/^what is (.+?) job\??$/i);
     if (_roleMatchEarly) {
       const _subj = _roleMatchEarly[1].trim();
@@ -5702,7 +5723,7 @@ export class Brain {
       }
       }
     }
-    const _whatIsRoleEarly = raw.match(/^what is (.+?)\??$/i);
+    const _whatIsRoleEarly = raw.match(/^what is (.+?)(?:,?\s+.+?\s+or\s+.+?)?\??$/i);
     if (_whatIsRoleEarly) {
       const _subj = _whatIsRoleEarly[1].trim();
       if (!/^(a|an|the)\b/i.test(_subj)) {
@@ -5714,7 +5735,7 @@ export class Brain {
       }
       }
     }
-    const _whoIsRoleEarly = raw.match(/^who (?:is (?:the |a |an )?|works as (?:a |an |the )?)(.+?)\??$/i);
+    const _whoIsRoleEarly = raw.match(/^who (?:is (?:the |a |an )?|works as (?:a |an |the )?)(.+?)(?:,?\s+.+?\s+or\s+.+?)?(?:\s+in the story)?\??$/i);
     if (_whoIsRoleEarly) {
       const _role = _whoIsRoleEarly[1].trim().toLowerCase().replace(/^(the|a|an)\s+/, '');
       const _cf = (this.factEntries || []).find(f => f.relation === 'category' && String(f.object || '').toLowerCase().includes(_role));
@@ -5739,6 +5760,64 @@ export class Brain {
       }
       const _wnotice = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'no-location-match' });
       return this._applyConversationKind(_wnotice);
+    }
+
+    // 56ai Job B: choice questions about ownership and work must name the value.
+    const _whoOwnsChoice = /^who owns (.+?),\s*(.+?)\s+or\s+(.+?)\??$/i.exec(raw);
+    if (_whoOwnsChoice) {
+      const _obj = _whoOwnsChoice[1].trim();
+      const _opts = [_whoOwnsChoice[2].trim().toLowerCase(), _whoOwnsChoice[3].trim().toLowerCase()];
+      const _fact = (this.factEntries || []).find(f => f.relation === 'owner' && String(f.subject || '').trim().toLowerCase() === _obj.toLowerCase());
+      const _stored = _fact ? String(_fact.object || '').trim() : '';
+      if (_stored && _opts.includes(_stored.toLowerCase())) {
+        const _m = this._reply({ kind: 'generated', subtype: 'ownership-choice', text: _stored, at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: [_fact.recordId], engineOnly: true });
+        this._attachEngineLineage(_m, [_fact.recordId], '');
+        return _m;
+      }
+      const _n = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'no-ownership-match' });
+      return this._applyConversationKind(_n);
+    }
+    const _whatOwnsChoice = /^what does (.+?) own,\s*(.+?)\s+or\s+(.+?)\??$/i.exec(raw);
+    if (_whatOwnsChoice) {
+      const _subj = _whatOwnsChoice[1].trim();
+      const _opts = [_whatOwnsChoice[2].trim().toLowerCase(), _whatOwnsChoice[3].trim().toLowerCase()];
+      const _fact = (this.factEntries || []).find(f => f.relation === 'owner' && String(f.object || '').trim().toLowerCase() === _subj.toLowerCase());
+      const _stored = _fact ? String(_fact.subject || '').trim() : '';
+      if (_stored && _opts.includes(_stored.toLowerCase())) {
+        const _m = this._reply({ kind: 'generated', subtype: 'ownership-choice', text: _stored, at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: [_fact.recordId], engineOnly: true });
+        this._attachEngineLineage(_m, [_fact.recordId], '');
+        return _m;
+      }
+      const _n = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'no-ownership-match' });
+      return this._applyConversationKind(_n);
+    }
+    const _whereWorkChoice = /^where does (.+?) work,\s*(.+?)\s+or\s+(.+?)\??$/i.exec(raw);
+    if (_whereWorkChoice) {
+      const _subj = _whereWorkChoice[1].trim();
+      const _opts = [_whereWorkChoice[2].trim().toLowerCase(), _whereWorkChoice[3].trim().toLowerCase()];
+      const _fact = (this.factEntries || []).find(f => f.relation === 'employer' && String(f.subject || '').trim().toLowerCase() === _subj.toLowerCase());
+      const _stored = _fact ? String(_fact.object || '').trim() : '';
+      if (_stored && _opts.includes(_stored.toLowerCase())) {
+        const _m = this._reply({ kind: 'generated', subtype: 'work-choice', text: _stored, at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: [_fact.recordId], engineOnly: true });
+        this._attachEngineLineage(_m, [_fact.recordId], '');
+        return _m;
+      }
+      const _n = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'no-work-match' });
+      return this._applyConversationKind(_n);
+    }
+    const _whoWorksAtChoice = /^who works at (.+?),\s*(.+?)\s+or\s+(.+?)\??$/i.exec(raw);
+    if (_whoWorksAtChoice) {
+      const _place = _whoWorksAtChoice[1].trim();
+      const _opts = [_whoWorksAtChoice[2].trim().toLowerCase(), _whoWorksAtChoice[3].trim().toLowerCase()];
+      const _fact = (this.factEntries || []).find(f => f.relation === 'employer' && String(f.object || '').trim().toLowerCase() === _place.toLowerCase());
+      const _stored = _fact ? String(_fact.subject || '').trim() : '';
+      if (_stored && _opts.includes(_stored.toLowerCase())) {
+        const _m = this._reply({ kind: 'generated', subtype: 'work-choice', text: _stored, at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: [_fact.recordId], engineOnly: true });
+        this._attachEngineLineage(_m, [_fact.recordId], '');
+        return _m;
+      }
+      const _n = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'no-work-match' });
+      return this._applyConversationKind(_n);
     }
 
     const followupReply = this._followupReply(raw, { now, useSeed, engineOnly: false });
