@@ -3920,9 +3920,26 @@ export class Brain {
   }
 
   _yesNoAnswer(text) {
-    const t = String(text || '').replace(/\?+\s*$/g, '').trim();
+    let t = String(text || '').replace(/\?+\s*$/g, '').trim();
     if (!t) return undefined;
-    const negCat = /^is\s+(.+?)\s+not\s+(a|an)\s+([a-z][a-z\s-]*?)\s*$/i.exec(t);
+    // Normalise -ing phrasing to the base yes/no forms.
+    t = t.replace(/^is\s+(.+?)\s+being\s+(a|an)\s+(.+)$/i, 'is $1 $2 $3');
+    t = t.replace(/^is\s+(.+?)\s+living\s+in\s+(.+)$/i, 'is $1 in $2');
+    t = t.replace(/^is\s+(.+?)\s+working\s+at\s+(.+)$/i, 'does $1 work at $2');
+    // Malformed aux questions always abstain (never assert yes/no).
+    const wasQuestion = /\?/.test(String(text || ''));
+    const auxMatch = /^(is|are|does|do|did|was|were)\b/i.exec(t);
+    if (auxMatch && wasQuestion) {
+      if (/\s+or\s*$/i.test(t)) return null;
+      const rest = t.replace(/^(is|are|does|do|did|was|were)\s+/i, '').trim();
+      const toks = rest.split(/\s+/).filter(Boolean);
+      if (toks.length && /^(a|an|the|in|on|at|to|by|of|for)$/i.test(toks[toks.length - 1])) return null;
+      // Subject-only question: "is <thing>?" -> abstain.
+      if (/^(?:(?:the|a|an)\s+)?[a-z][a-z'-]*$/i.test(rest)) return null;
+      // Any remaining -ing verb phrasing is unsupported -> abstain.
+      if (/\b(is|are|does|do|was|were)\s+[a-z]+ing\b/i.test(t)) return null;
+    }
+    const negCat = (!/\s+or\b/i.test(t)) ? /^is\s+(.+?)\s+not\s+(a|an)\s+([a-z][a-z\s-]*?)\s*$/i.exec(t) : null;
     if (negCat) {
       const opts = this.convFactOptions();
       const posFact = extractFactFromStatement(negCat[1].trim() + ' is ' + negCat[2] + ' ' + negCat[3].trim(), opts);
@@ -3963,13 +3980,22 @@ export class Brain {
       const body = isDisj[1];
       const words = body.split(/\s+/);
       let found = false;
-      for (let k = words.length - 1; k >= 1; k--) {
+      for (let k = 1; k < words.length; k++) {
         const subject = words.slice(0, k).join(' ');
         const value = words.slice(k).join(' ');
         if (!/\s+or\b/i.test(value)) continue;
         const rawAlts = value.split(/\s+or\b\s*/i).map(s => s.trim());
         if (rawAlts.some(a => !a)) return null;
-        const alts = rawAlts.filter(Boolean);
+        // Allow elided predicates: "in oslo or turku" -> "in oslo or in turku".
+        const firstToks = rawAlts[0].split(/\s+/).filter(Boolean);
+        const prefix = firstToks.length > 1 ? firstToks.slice(0, -1).join(' ') : '';
+        const alts = rawAlts.filter(Boolean).map((a, i) => {
+          if (i === 0 || !prefix) return a;
+          const toks = a.split(/\s+/).filter(Boolean);
+          if (!toks.length) return a;
+          if (a.toLowerCase().startsWith(firstToks[0].toLowerCase() + ' ')) return a;
+          return prefix + ' ' + a;
+        });
         if (alts.length < 2) continue;
         const normAlts = alts.map(a => this._normPredicateTokens(a).join(' '));
         if (new Set(normAlts).size !== normAlts.length) return null;
