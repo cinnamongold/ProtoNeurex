@@ -3496,7 +3496,7 @@
             "id": "qty-m1",
             "kind": "value",
             "text": "how much does the box weigh?",
-            "expected": "The box weighs 5 kg."
+            "expected": "5 kg"
           },
           {
             "id": "qty-m2",
@@ -3560,7 +3560,7 @@
             "id": "qty-l1",
             "kind": "value",
             "text": "how long is the plank?",
-            "expected": "The plank is 2 m long."
+            "expected": "2 m"
           },
           {
             "id": "qty-l2",
@@ -3624,13 +3624,13 @@
             "id": "qty-v1",
             "kind": "value",
             "text": "how much does the jar hold?",
-            "expected": "The jar holds 3 litres."
+            "expected": "3 litres"
           },
           {
             "id": "qty-v2",
             "kind": "value",
             "text": "how much does the bottle hold?",
-            "expected": "The bottle holds 750 ml."
+            "expected": "750 ml"
           },
           {
             "id": "qty-v3",
@@ -3682,13 +3682,13 @@
             "id": "qty-c1",
             "kind": "value",
             "text": "how many apples are in the bag?",
-            "expected": "The bag has 12 apples."
+            "expected": "12"
           },
           {
             "id": "qty-c2",
             "kind": "value",
             "text": "how many apples does the basket have?",
-            "expected": "The basket has 5 apples."
+            "expected": "5"
           },
           {
             "id": "qty-c3",
@@ -7419,7 +7419,7 @@
           {
             "id": "fu-pronoun-one-quantity-q2",
             "text": "what does it weigh?",
-            "expected": "the box weighs 5 kg"
+            "expected": "5 kg"
           },
           {
             "id": "fu-pronoun-one-quantity-q3",
@@ -8187,12 +8187,12 @@
           {
             "id": "sc-qty-q1",
             "text": "how much does the box weigh?",
-            "expected": "The box weighs 5 kg."
+            "expected": "5 kg"
           },
           {
             "id": "sc-qty-q2",
             "text": "how long is the plank?",
-            "expected": "The plank is 2 m long."
+            "expected": "2 m"
           },
           {
             "id": "sc-qty-q3",

@@ -37,10 +37,10 @@ test('quantity facts parse and answer mass, length, volume and count questions',
   const b = new Brain({ seed: 1 });
   assert.equal(b.settings.features.quantityreasoning, true, 'flag defaults on');
   const cases = [
-    ['the box weighs 5 kg', 'mass', 'kg', '5', 'how much does the box weigh?', 'the box weighs 5 kg.'],
-    ['the plank is 2 m long', 'length', 'm', '2', 'how long is the plank?', 'the plank is 2 m long.'],
-    ['the jar holds 3 litres', 'volume', 'litres', '3', 'how much does the jar hold?', 'the jar holds 3 litres.'],
-    ['the bag has 12 apples', 'count', 'apple', '12', 'how many apples are in the bag?', 'the bag has 12 apples.']
+    ['the box weighs 5 kg', 'mass', 'kg', '5', 'how much does the box weigh?', '5 kg'],
+    ['the plank is 2 m long', 'length', 'm', '2', 'how long is the plank?', '2 m'],
+    ['the jar holds 3 litres', 'volume', 'litres', '3', 'how much does the jar hold?', '3 litres'],
+    ['the bag has 12 apples', 'count', 'apple', '12',  'how many apples are in the bag?', '12']
   ];
   for (const [input, family, unit, amount, question, reply] of cases) {
     const brain = new Brain({ seed: 1 });
@@ -84,8 +84,8 @@ test('exact conversions work inside one family and mixed families refuse', () =>
   assert.equal(ask(s, 'how many g does the box weigh?').msg.text, '5 kg = 5000 g');
   assert.equal(ask(s, 'how many cm long is the plank?').msg.text, '2 m = 200 cm');
   assert.equal(ask(s, 'how long is the rope in m?').msg.text, '150 cm = 1.5 m');
-  assert.equal(ask(s, 'how many litres does the bottle hold?').msg.text, 'the bottle holds 3 litres.');
-  assert.equal(ask(s, 'how many apples in the bag?').msg.text, 'the bag has 12 apples.');
+  assert.equal(ask(s, 'how many litres does the bottle hold?').msg.text, '3 litres');
+  assert.equal(ask(s, 'how many apples in the bag?').msg.text, '12');
   assert.equal(ask(s, 'how many g in 5 kg?').msg.text, '5 kg = 5000 g');
 });
 

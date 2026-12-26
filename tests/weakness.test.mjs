@@ -38,7 +38,7 @@ test('an explicit new value for a single-valued fact replaces the old value and 
   teach(b, 'the bag has 5 apples');
   const counts = b.listFacts().filter(f => f.relation === 'quantity' && f.quantityFamily === 'count');
   assert.equal(counts.length, 1, 'only the new count stays active');
-  assert.match(b.respond('how many apples are in the bag?', { seed: 7 }).text, /5 apples/);
+  assert.match(b.respond('how many apples are in the bag?', { seed: 7 }).text, /5/);
 
   const raw = b.snapshot();
   const restored = Brain.fromSave(clone(raw));

@@ -88,6 +88,6 @@ test('natural count-total wording sums two known subjects and still abstains whe
   assert.equal(total.replyKind, 'quantity-inference');
   assert.match(total.text, /17 apples/);
   assert.match(total.text, /\+/);
-  assert.match(b.respond('how many apples are in the bag?', { seed: 7 }).text, /12 apples/);
+  assert.match(b.respond('how many apples are in the bag?', { seed: 7 }).text, /12/);
   assert.equal(b.respond('how many apples are in the bag and the crate?', { seed: 7 }).text, ABSTAIN_TEXT);
 });

@@ -695,7 +695,8 @@ export function answerQuantityQuestion(facts, question) {
     });
     if (!fact) return { status: 'abstain', reason: 'untaught-quantity' };
     if (!fact.quantityKnown) return { status: 'abstain', reason: 'unknown-quantity' };
-    const text = question.bareWhat ? String(fact.quantityRaw || fact.object || '').trim() : valueAnswer(fact);
+    const _unit = fact.quantityFamily === 'count' ? '' : (' ' + String(fact.quantityUnitLabel || fact.quantityUnit || '').trim());
+    const text = (String(fact.quantityRaw || fact.object || '').trim() + _unit).trim();
     return {
       status: 'answer', text, answer: text, value: fact.object,
       family: fact.quantityFamily, unit: fact.quantityUnit,

@@ -990,7 +990,8 @@ function answerQuantity(queryText, facts) {
   const contentHit = hitCount(contentTokens, factTokens);
   const ratio = contentTokens.length ? contentHit / contentTokens.length : 0;
   if (qTokens.length < 1 || ratio < 0.4) return null;
-  const text = String(row.fact.wording || '').trim() + '.';
+  const _unit = row.fact.quantityFamily === 'count' ? '' : (' ' + String(row.fact.quantityUnitLabel || row.fact.quantityUnit || '').trim());
+  const text = (String(row.fact.quantityRaw || row.fact.quantityValue || row.fact.object || '').trim() + _unit).trim();
   const confidence = Math.min(0.99, 0.5 + ratio * 0.45);
   if (!gateOk('quantity', confidence, 1)) return null;
   return {

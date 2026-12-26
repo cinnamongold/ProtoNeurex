@@ -3923,25 +3923,24 @@ export class Brain {
   }
 
   _yesNoAnswer(text) {
-    const _orig = String(text || '').trim();
-    const _pyn = parseYesNoFactQuestion(_orig);
-    const _explicitMadeOf = /made\s+(?:of|from|out of)/i.test(_orig);
-    const _explicitColorIn = /\bin colou?r\s*$/i.test(_orig);
-    const _isExplicit = _pyn && ((_pyn.pattern === 'yesno-material' && _explicitMadeOf) ||
-      (_pyn.pattern === 'yesno-color' && _explicitColorIn) ||
-      (_pyn.pattern === 'yesno-shape' && /\bshape\s*$/i.test(_orig)));
-    if (_isExplicit) {
-      const _stored = (this.factEntries || []).filter(f => f && f.subjectKey === entityKey(_pyn.subject) && f.relation === _pyn.relation);
-      const _cur = _stored.length ? _stored[_stored.length - 1] : null;
-      if (!_cur) return undefined;
-      const _qv = this._normPredicateTokens(String(_pyn.value)).join(' ');
-      const _has = this._normPredicateTokens(String(_cur.object)).join(' ') === _qv;
-      const _qNeg = hasNegationCue(_orig);
-      if (_qNeg) return _has ? 'no' : 'yes';
-      return _has ? 'yes' : 'no';
-    }
+    const _prevMadeOf = this._madeOfNormActive;
+    try {
     let t = String(text || '').replace(/\?+\s*$/g, '').trim();
     if (!t) return undefined;
+    // Quantity negation: compute the positive answer and invert.
+    if (/\bnot\b/i.test(t) && /\bhold/i.test(t)) {
+      const _posText = t.replace(/\bnot\b/i, '').replace(/\s+/g, ' ').trim();
+      const _pos = this._yesNoAnswer(_posText);
+      if (_pos === 'yes') return 'no';
+      if (_pos === 'no') return 'yes';
+      return _pos;
+    }
+    const _madeOfNorm = /^is\s+.+?\s+made\s+(?:of|from|out of)\s+/i.test(t) || /^are\s+.+?\s+made\s+(?:of|from|out of)\s+/i.test(t);
+    if (_madeOfNorm) this._madeOfNormActive = true;
+    // Normalise made-of phrasing to the short property form so negation and
+    // disjunction are handled by the same path as "is the lamp brass?".
+    t = t.replace(/^is\s+(.+?)\s+made\s+(?:of|from|out of)\s+(.+)$/i, 'is $1 $2');
+    t = t.replace(/^are\s+(.+?)\s+made\s+(?:of|from|out of)\s+(.+)$/i, 'are $1 $2');
     // Normalise -ing phrasing to the base yes/no forms.
     t = t.replace(/^is\s+(.+?)\s+being\s+(a|an|the|at|in|on|by|of)\s+(.+)$/i, 'is $1 $2 $3');
     t = t.replace(/^is\s+(.+?)\s+living\s+in\s+(.+)$/i, 'is $1 in $2');
@@ -4169,6 +4168,9 @@ export class Brain {
       return this._yesNoFromFact(chosen);
     }
     return undefined;
+  } finally {
+    this._madeOfNormActive = _prevMadeOf;
+  }
   }
 
   _verbPhrase(fact) {
@@ -4248,7 +4250,7 @@ export class Brain {
     }
     // Only answer yes/no when the stored fact has the same verb/preposition
     // structure as the question; otherwise let normal retrieval handle it.
-    if (this._verbPhrase(cur) !== this._verbPhrase(fact)) return undefined;
+    if (this._verbPhrase(cur) !== this._verbPhrase(fact) && !(this._madeOfNormActive && fact.relation === 'material' && cur.relation === 'material')) return undefined;
     const same = this._normPredicateTokens(String(cur.object || '')).join(' ') === this._normPredicateTokens(String(fact.object || '')).join(' ');
     const base = same ? 'yes' : 'no';
     if (qNeg) return base === 'yes' ? 'no' : 'yes';

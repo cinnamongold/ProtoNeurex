@@ -254,5 +254,5 @@ test('percent flag off restores the exact older fact extraction and question rou
     assert.notEqual(msg.replyKind, 'percent-refusal', q);
   }
   // Existing quantity answers are untouched while percent is off.
-  assert.equal(ask(b, 'how much does the jar hold?').msg.text, 'the jar holds 400 ml.');
+  assert.equal(ask(b, 'how much does the jar hold?').msg.text, '400 ml');
 });

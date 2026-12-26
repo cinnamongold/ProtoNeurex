@@ -30,7 +30,7 @@ test('phase 56ae job B: quantity digit and word normalization', () => {
     b = new Brain({ seed });
     b.respond('the crate holds 9 stones', { seed });
     assert.equal(b.respond('does the crate hold nine stones?', { seed }).text, 'yes');
-    assert.equal(b.respond('how many stones does the crate hold?', { seed }).text, 'the crate holds 9 stones.');
+    assert.equal(b.respond('how many stones does the crate hold?', { seed }).text, '9');
     b = new Brain({ seed });
     b.respond('the crate holds 9 stones', { seed });
     assert.equal(b.respond('does the crate hold nine?', { seed }).text, 'yes');

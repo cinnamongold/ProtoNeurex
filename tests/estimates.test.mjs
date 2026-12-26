@@ -42,12 +42,12 @@ test('flag 50 lives in Reasoning with a live readout and flag off restores old b
   assert.equal(facts.filter(f => f.subjectKey === 'box').some(f => f.relation === 'quantity'), true, 'exact quantity still works when off');
   assert.equal(ask(off, 'how many came?').abstained, true, 'loose statement does not answer when off');
   assert.equal(ask(off, 'how long is the trip?').abstained, true);
-  assert.equal(ask(off, 'how much does the box weigh?').text, 'the box weighs 5 kg.', 'exact answer unchanged when off');
+  assert.equal(ask(off, 'how much does the box weigh?').text, '5 kg', 'exact answer unchanged when off');
   assert.equal(off.estimateSummary().estimates, 0);
 
   // Exact quantity answers are unchanged when the flag is on.
   teach(b, 'the jar weighs 2 kg');
-  assert.equal(ask(b, 'how much does the jar weigh?').text, 'the jar weighs 2 kg.');
+  assert.equal(ask(b, 'how much does the jar weigh?').text, '2 kg');
   assert.equal(ask(b, 'how much does the jar weigh?').replyKind, 'quantity-inference');
 });
 
