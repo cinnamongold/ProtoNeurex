@@ -66,7 +66,7 @@ import {
   collectFacts, lookupFacts, lookupFactCandidates, extractQuestionQueries, isQuestionLike, contentTokens,
   extractFactFromPair, extractFactFromStatement, factPolarity, subjectTokens, spellingDistance, factConflictMessage, lookupNegativeFacts,
   hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey, parseYesNoFactQuestion, embeddedQuestionText, ACTION_VERB_BASE,
-  resolveTwoHopQuestion
+  resolveTwoHopQuestion, MATERIAL_WORDS, COLOR_WORDS
 } from './facts.js';
 import {
   parseComparisonStatement, parseComparisonQuestion, comparisonCycle, comparisonCycleMessage,
@@ -3759,7 +3759,9 @@ export class Brain {
     }
     if (!isQuestionMessage(raw) && !isCommandMessage(raw) && msg.kind !== 'tool' && msg.kind !== 'teaching') {
       const fact = extractFactFromStatement(raw, this.convFactOptions());
-      const usable = fact && !(fact.relation === 'quantity' && fact.quantityKnown !== true);
+      const _qtyObj = String((fact && fact.object) || '').trim();
+      const _qtyNumeric = /^(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|hundred|thousand)\b/i.test(_qtyObj);
+      const usable = fact && !(fact.relation === 'quantity' && (fact.quantityKnown === false || (fact.quantityKnown === undefined && !_qtyNumeric)));
       if (usable) this._conversationLearnPassiveFact(raw, fact, msg, now);
       // Acknowledge wording is not learned from the turn being answered.
     }
@@ -3952,6 +3954,55 @@ export class Brain {
         return has ? 'no' : 'yes';
       }
     }
+    const doesDisj = /^does\s+(.+)$/i.exec(t);
+    if (doesDisj && /\s+or\b/i.test(doesDisj[1])) {
+      const body = doesDisj[1];
+      const words = body.split(/\s+/);
+      let found = false;
+      for (let k = 1; k < words.length; k++) {
+        const subject = words.slice(0, k).join(' ');
+        const phrase = words.slice(k).join(' ');
+        if (!/\s+or\b/i.test(phrase)) continue;
+        const parts = phrase.split(/\s+/);
+        const verb = parts[0];
+        const rest = parts.slice(1).join(' ');
+        if (!rest) continue;
+        const verb3 = /s$/i.test(verb) ? verb : verb + 's';
+        const rawAlts = rest.split(/\s+or\b\s*/i).map(s => s.trim());
+        if (rawAlts.some(a => !a)) return null;
+        const rawFiltered = rawAlts.filter(Boolean);
+        const tokenLists = rawFiltered.map(a => a.split(/\s+/).filter(Boolean));
+        const maxLen = Math.max(...tokenLists.map(t => t.length));
+        let longestIdx = 0;
+        for (let i = 1; i < tokenLists.length; i++) if (tokenLists[i].length > tokenLists[longestIdx].length) longestIdx = i;
+        const alts = rawFiltered.map((a, i) => {
+          const toks = tokenLists[i];
+          if (toks.length >= maxLen || maxLen <= 1) return a;
+          const longest = tokenLists[longestIdx];
+          const missing = maxLen - toks.length;
+          if (longestIdx === 0) return longest.slice(0, missing).join(' ') + ' ' + a;
+          if (longestIdx === rawFiltered.length - 1) return a + ' ' + longest.slice(longest.length - missing).join(' ');
+          return tokenLists[0].slice(0, missing).join(' ') + ' ' + a;
+        });
+        const opts = this.convFactOptions();
+        const f0 = extractFactFromStatement(subject + ' ' + verb3 + ' ' + alts[0], opts);
+        if (!f0) continue;
+        found = true;
+        let anyYes = false, anyUnknown = false;
+        for (const alt of alts) {
+          const f = extractFactFromStatement(subject + ' ' + verb3 + ' ' + alt, opts);
+          if (!f) { anyUnknown = true; continue; }
+          const r = this._yesNoFromFact(f);
+          if (r === 'yes') anyYes = true;
+          else if (r === null || r === undefined) anyUnknown = true;
+        }
+        if (anyYes) return 'yes';
+        if (anyUnknown) return null;
+        return 'no';
+      }
+      if (found) return null;
+      return null;
+    }
     let m = /^does (.+)$/i.exec(t);
     if (m) {
       const words = m[1].trim().split(/\s+/);
@@ -3987,14 +4038,19 @@ export class Brain {
         const rawAlts = value.split(/\s+or\b\s*/i).map(s => s.trim());
         if (rawAlts.some(a => !a)) return null;
         // Allow elided predicates: "in oslo or turku" -> "in oslo or in turku".
-        const firstToks = rawAlts[0].split(/\s+/).filter(Boolean);
-        const prefix = firstToks.length > 1 ? firstToks.slice(0, -1).join(' ') : '';
-        const alts = rawAlts.filter(Boolean).map((a, i) => {
-          if (i === 0 || !prefix) return a;
-          const toks = a.split(/\s+/).filter(Boolean);
-          if (!toks.length) return a;
-          if (a.toLowerCase().startsWith(firstToks[0].toLowerCase() + ' ')) return a;
-          return prefix + ' ' + a;
+        const rawFiltered = rawAlts.filter(Boolean);
+        const tokenLists = rawFiltered.map(a => a.split(/\s+/).filter(Boolean));
+        const maxLen = Math.max(...tokenLists.map(t => t.length));
+        let longestIdx = 0;
+        for (let i = 1; i < tokenLists.length; i++) if (tokenLists[i].length > tokenLists[longestIdx].length) longestIdx = i;
+        const alts = rawFiltered.map((a, i) => {
+          const toks = tokenLists[i];
+          if (toks.length >= maxLen || maxLen <= 1) return a;
+          const longest = tokenLists[longestIdx];
+          const missing = maxLen - toks.length;
+          if (longestIdx === 0) return longest.slice(0, missing).join(' ') + ' ' + a;
+          if (longestIdx === rawFiltered.length - 1) return a + ' ' + longest.slice(longest.length - missing).join(' ');
+          return tokenLists[0].slice(0, missing).join(' ') + ' ' + a;
         });
         if (alts.length < 2) continue;
         const normAlts = alts.map(a => this._normPredicateTokens(a).join(' '));
@@ -4093,8 +4149,13 @@ export class Brain {
       const hasQuantifier = entries.some(f => f && f.subjectKey === fact.subjectKey && (f.relation === 'quantifier' || f.relation === 'rule'));
       if (hasQuantifier) return undefined;
     }
-    const valueRelations = new Set(['location','owner','employer','category']);
-    const candidates = entries.filter(f => f && f.subjectKey === fact.subjectKey && f.relation === fact.relation);
+    const valueRelations = new Set(['location','owner','employer','category','quantity']);
+    let candidates = entries.filter(f => f && f.subjectKey === fact.subjectKey && f.relation === fact.relation);
+    // Material questions reuse a known color value when that color is also a
+    // material, so closed-world no/notice stays consistent.
+    if (fact.relation === 'material' && candidates.length === 0) {
+      candidates = entries.filter(f => f && f.subjectKey === fact.subjectKey && f.relation === 'color' && MATERIAL_WORDS.has(String(f.object || '').trim().toLowerCase()));
+    }
     const cur = candidates.length ? candidates[candidates.length - 1] : null;
     if (!cur) return null;
     const qNeg = (fact.polarity === 'negative') || /\bnot\b/i.test(String(fact.wording || ''));

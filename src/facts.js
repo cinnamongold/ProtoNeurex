@@ -1446,3 +1446,5 @@ export function resolveTwoHopQuestion(text, facts) {
 
   return [];
 }
+
+export { MATERIAL_WORDS, COLOR_WORDS };
