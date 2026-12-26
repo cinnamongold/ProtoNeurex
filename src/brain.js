@@ -206,11 +206,13 @@ function editDistance(a, b) {
 function spellCorrectCommonWords(text, brain) {
   const common = new Set(COMMON_WORDS);
   const names = new Set();
+  const subjects = new Set();
   if (brain && Array.isArray(brain.factEntries)) {
     for (const f of brain.factEntries) {
       for (const v of [f.subject, f.object]) {
         for (const w of String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/)) if (w) names.add(w);
       }
+      for (const w of String(f.subject || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/)) if (w) subjects.add(w);
     }
   }
   const all = new Set([...common, ...names]);
@@ -236,7 +238,7 @@ function spellCorrectCommonWords(text, brain) {
     if (transCandidates.length === 1) return part.replace(new RegExp(word, 'i'), transCandidates[0]);
     // bounded edit distance 1, only among taught names and only if one candidate
     const editCandidates = [];
-    for (const w of names) {
+    for (const w of subjects) {
       if (w.length >= 4 && Math.abs(w.length - word.length) <= 1 && w[0] === word[0]) {
         let a = word, b = w;
         if (a.length === 0) { if (b.length === 1) editCandidates.push(w); continue; }
@@ -4093,7 +4095,8 @@ export class Brain {
     // Disjunction: "is X A or B?" -> yes if either side holds.
     const isDisj = /^is\s+(.+)$/i.exec(t);
     if (isDisj && /\s+or\b/i.test(isDisj[1])) {
-      const body = isDisj[1];
+      const _disjNegated = /\bnot\b/i.test(isDisj[1]);
+      const body = _disjNegated ? isDisj[1].replace(/\bnot\b/gi, '').replace(/\s+/g, ' ').trim() : isDisj[1];
       const words = body.split(/\s+/);
       let found = false;
       for (let k = 1; k < words.length; k++) {
@@ -4131,6 +4134,10 @@ export class Brain {
           const r = this._yesNoFromFact(f);
           if (r === 'yes') anyYes = true;
           else if (r === null || r === undefined) anyUnknown = true;
+        }
+        if (_disjNegated) {
+          if (anyUnknown) return null;
+          return anyYes ? 'no' : 'yes';
         }
         if (anyYes) return 'yes';
         if (anyUnknown) return null;
@@ -5582,7 +5589,11 @@ export class Brain {
   }
 
   _respondCore(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
-    const raw = String(text ?? '').trim();
+    let raw = String(text ?? '').trim();
+    // 56ah Job B: strip trailing choice options from quantity questions/statements.
+    if (/\b(hold|holds|contain|contains|carry|carries)\b/i.test(raw) && /\bor\b/i.test(raw)) {
+      raw = raw.replace(/,\s*[^?]*?\s+or\s+[^?]*\?$/i, '?').replace(/\s+or\s+\S+\?$/i, '?').replace(/\s+/g, ' ').trim();
+    }
     if (!raw) return null;
     // Feature 39: an explicitly cancelled inference returns before any chat,
     // learning, tokenizer, neural or persisted state mutation.
@@ -5673,8 +5684,6 @@ export class Brain {
     const useSeed = Number.isFinite(seed) ? (seed >>> 0) : freshSeed();
     const timeReply = this._timeFactReply(raw, { now, useSeed, engineOnly: false });
     if (timeReply) return timeReply;
-    const followupReply = this._followupReply(raw, { now, useSeed, engineOnly: false });
-    if (followupReply) return followupReply;
 
     // Role wh: answer with the role value only (or the person for the inverse query).
     const _roleMatchEarly = raw.match(/^what does (.+?) do\??$/i)
@@ -5684,24 +5693,28 @@ export class Brain {
       || raw.match(/^what is (.+?) job\??$/i);
     if (_roleMatchEarly) {
       const _subj = _roleMatchEarly[1].trim();
-      const _cf = (this.factEntries || []).find(f => f.relation === 'category' && String(f.subjectKey || f.subject || '').trim().toLowerCase() === _subj.trim().toLowerCase());
+      if (!/^(a|an|the)\b/i.test(_subj)) {
+      const _cf = (this.factEntries || []).find(f => f.relation === 'category' && String(f.subject || '').trim().toLowerCase() === _subj.trim().toLowerCase());
       if (_cf) {
         const msg = this._reply({ kind: 'generated', subtype: 'role-answer', text: String(_cf.object || '').trim(), at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: [_cf.recordId], engineOnly: true });
         this._attachEngineLineage(msg, [_cf.recordId], '');
         return msg;
+      }
       }
     }
     const _whatIsRoleEarly = raw.match(/^what is (.+?)\??$/i);
     if (_whatIsRoleEarly) {
       const _subj = _whatIsRoleEarly[1].trim();
-      const _cf = (this.factEntries || []).find(f => f.relation === 'category' && String(f.subjectKey || f.subject || '').trim().toLowerCase() === _subj.trim().toLowerCase());
+      if (!/^(a|an|the)\b/i.test(_subj)) {
+      const _cf = (this.factEntries || []).find(f => f.relation === 'category' && String(f.subject || '').trim().toLowerCase() === _subj.trim().toLowerCase());
       if (_cf) {
         const msg = this._reply({ kind: 'generated', subtype: 'role-answer', text: String(_cf.object || '').trim(), at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: [_cf.recordId], engineOnly: true });
         this._attachEngineLineage(msg, [_cf.recordId], '');
         return msg;
       }
+      }
     }
-    const _whoIsRoleEarly = raw.match(/^who is (?:the |a |an )?(.+?)\??$/i);
+    const _whoIsRoleEarly = raw.match(/^who (?:is (?:the |a |an )?|works as (?:a |an |the )?)(.+?)\??$/i);
     if (_whoIsRoleEarly) {
       const _role = _whoIsRoleEarly[1].trim().toLowerCase().replace(/^(the|a|an)\s+/, '');
       const _cf = (this.factEntries || []).find(f => f.relation === 'category' && String(f.object || '').toLowerCase().includes(_role));
@@ -5711,6 +5724,25 @@ export class Brain {
         return msg;
       }
     }
+
+
+    const _whereChoiceMatch = /^where (?:does|do|did|is|are) (.+?) (?:live|reside|stay|located)\s*,?\s*(.+?)\s+or\s+(.+?)\??$/i.exec(raw);
+    if (_whereChoiceMatch) {
+      const _wsubj = _whereChoiceMatch[1].trim();
+      const _wopts = [_whereChoiceMatch[2].trim().toLowerCase(), _whereChoiceMatch[3].trim().toLowerCase()];
+      const _wfact = (this.factEntries || []).find(f => f.relation === 'location' && String(f.subject || '').trim().toLowerCase() === _wsubj.toLowerCase());
+      const _wstored = _wfact ? String(_wfact.object || '').trim() : '';
+      if (_wstored && _wopts.includes(_wstored.toLowerCase())) {
+        const _wmsg = this._reply({ kind: 'generated', subtype: 'location-choice', text: _wstored, at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: [_wfact.recordId], engineOnly: true });
+        this._attachEngineLineage(_wmsg, [_wfact.recordId], '');
+        return _wmsg;
+      }
+      const _wnotice = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'no-location-match' });
+      return this._applyConversationKind(_wnotice);
+    }
+
+    const followupReply = this._followupReply(raw, { now, useSeed, engineOnly: false });
+    if (followupReply) return followupReply;
 
     // 4. Generative reply from learned language.
     this._observeUnfamiliar(raw, priorUser, now);
