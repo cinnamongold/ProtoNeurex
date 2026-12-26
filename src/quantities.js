@@ -207,7 +207,7 @@ export function parseQuantityStatement(text) {
     const unknown = unknownAmountPhrase(m[2]);
     return unknown ? makeQuantityFact(m[1], unknownParsed(unknown.rawAmount, 'length'), 'length', wording) : null;
   }
-  if ((m = /^(.+?)\s+(holds|contains|has|have)\s+(.+)$/i.exec(wording))) {
+  if ((m = /^(.+?)\s+(holds|contains|has|have|carries|carry)\s+(.+)$/i.exec(wording))) {
     const verb = m[2].toLowerCase();
     const parsedMass = parseAmountAndUnit(m[3], { allowed: ['mass'] });
     if (parsedMass) return makeQuantityFact(m[1], parsedMass, 'mass', wording);
@@ -219,7 +219,7 @@ export function parseQuantityStatement(text) {
     if (parsedCount) return makeQuantityFact(m[1], parsedCount, 'count', wording);
     const unknown = unknownAmountPhrase(m[3]);
     if (unknown) {
-      const family = verb === 'holds' || verb === 'contains' ? 'volume' : 'count';
+      const family = (verb === 'holds' || verb === 'contains' || verb === 'carries' || verb === 'carry') ? 'volume' : 'count';
       return makeQuantityFact(m[1], unknownParsed(unknown.rawAmount, family), family, wording);
     }
     return null;
@@ -336,7 +336,7 @@ function parseSubjectPair(text) {
 }
 
 export function parseQuantityQuestion(text) {
-  const wording = surface(text);
+  const wording = surface(text).replace(/\s+(?:now|today|currently|right now)$/i, '').trim();
   if (!wording) return null;
   let m;
 
@@ -426,14 +426,14 @@ export function parseQuantityQuestion(text) {
       return { type: 'value', family: 'count', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subject: m[2], wording };
     }
   }
-  if ((m = /^how many (.+?) (?:does|do) (.+?)\s+(?:have|hold|contain)$/i.exec(wording))) {
+  if ((m = /^how many (.+?) (?:does|do) (.+?)\s+(?:have|hold|contain|carry)$/i.exec(wording))) {
     if (!/^more\b/i.test(m[1]) && !/\bthan\b/i.test(wording)) {
       const item = lower(m[1]);
       return { type: 'value', family: 'count', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subject: m[2], wording };
     }
   }
 
-  if ((m = /^what (?:does|do|is|are) (.+?) (?:hold|contain|have)\??$/i.exec(wording))) {
+  if ((m = /^what (?:does|do|is|are) (.+?) (?:hold|contain|have|carry)\??$/i.exec(wording))) {
     return { type: 'value', family: null, subject: m[1], wording, bareWhat: true };
   }
 

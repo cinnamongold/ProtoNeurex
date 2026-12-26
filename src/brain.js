@@ -3928,7 +3928,7 @@ export class Brain {
     let t = String(text || '').replace(/\?+\s*$/g, '').trim();
     if (!t) return undefined;
     // Quantity negation: compute the positive answer and invert.
-    if (/\bnot\b/i.test(t) && /\bhold/i.test(t)) {
+    if (/\bnot\b/i.test(t) && /\b(hold|have|contain|carry|holding|having|containing|carrying)\b/i.test(t) && /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(t)) {
       const _posText = t.replace(/\bnot\b/i, '').replace(/\s+/g, ' ').trim();
       const _pos = this._yesNoAnswer(_posText);
       if (_pos === 'yes') return 'no';
@@ -3941,6 +3941,14 @@ export class Brain {
     // disjunction are handled by the same path as "is the lamp brass?".
     t = t.replace(/^is\s+(.+?)\s+made\s+(?:of|from|out of)\s+(.+)$/i, 'is $1 $2');
     t = t.replace(/^are\s+(.+?)\s+made\s+(?:of|from|out of)\s+(.+)$/i, 'are $1 $2');
+    // Normalise time-relation phrasing to "is X at Y" so happen/start/scheduled-for share the yes/no path.
+    t = t.replace(/^does\s+(.+?)\s+not\s+(?:happen|start)\s+at\s+(.+)$/i, 'is $1 not at $2');
+    t = t.replace(/^does\s+(.+?)\s+(?:happen|start)\s+at\s+(.+)$/i, 'is $1 at $2');
+    t = t.replace(/^is\s+(.+?)\s+not\s+scheduled\s+for\s+(.+)$/i, 'is $1 not at $2');
+    t = t.replace(/^is\s+(.+?)\s+scheduled\s+for\s+(.+)$/i, 'is $1 at $2');
+    // Normalise role "work as" phrasing to "is X a Y".
+    t = t.replace(/^does\s+(.+?)\s+not\s+work\s+as\s+(?:a|an|the)?\s*(.+)$/i, 'is $1 not a $2');
+    t = t.replace(/^does\s+(.+?)\s+work\s+as\s+(?:a|an|the)?\s*(.+)$/i, 'is $1 a $2');
     // Normalise -ing phrasing to the base yes/no forms.
     t = t.replace(/^is\s+(.+?)\s+being\s+(a|an|the|at|in|on|by|of)\s+(.+)$/i, 'is $1 $2 $3');
     t = t.replace(/^is\s+(.+?)\s+living\s+in\s+(.+)$/i, 'is $1 in $2');
@@ -5667,6 +5675,42 @@ export class Brain {
     if (timeReply) return timeReply;
     const followupReply = this._followupReply(raw, { now, useSeed, engineOnly: false });
     if (followupReply) return followupReply;
+
+    // Role wh: answer with the role value only (or the person for the inverse query).
+    const _roleMatchEarly = raw.match(/^what does (.+?) do\??$/i)
+      || raw.match(/^what does (.+?) work as\??$/i)
+      || raw.match(/^what job does (.+?) have\??$/i)
+      || raw.match(/^what is (.+?)'s job\??$/i)
+      || raw.match(/^what is (.+?) job\??$/i);
+    if (_roleMatchEarly) {
+      const _subj = _roleMatchEarly[1].trim();
+      const _cf = (this.factEntries || []).find(f => f.relation === 'category' && String(f.subjectKey || f.subject || '').trim().toLowerCase() === _subj.trim().toLowerCase());
+      if (_cf) {
+        const msg = this._reply({ kind: 'generated', subtype: 'role-answer', text: String(_cf.object || '').trim(), at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: [_cf.recordId], engineOnly: true });
+        this._attachEngineLineage(msg, [_cf.recordId], '');
+        return msg;
+      }
+    }
+    const _whatIsRoleEarly = raw.match(/^what is (.+?)\??$/i);
+    if (_whatIsRoleEarly) {
+      const _subj = _whatIsRoleEarly[1].trim();
+      const _cf = (this.factEntries || []).find(f => f.relation === 'category' && String(f.subjectKey || f.subject || '').trim().toLowerCase() === _subj.trim().toLowerCase());
+      if (_cf) {
+        const msg = this._reply({ kind: 'generated', subtype: 'role-answer', text: String(_cf.object || '').trim(), at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: [_cf.recordId], engineOnly: true });
+        this._attachEngineLineage(msg, [_cf.recordId], '');
+        return msg;
+      }
+    }
+    const _whoIsRoleEarly = raw.match(/^who is (?:the |a |an )?(.+?)\??$/i);
+    if (_whoIsRoleEarly) {
+      const _role = _whoIsRoleEarly[1].trim().toLowerCase().replace(/^(the|a|an)\s+/, '');
+      const _cf = (this.factEntries || []).find(f => f.relation === 'category' && String(f.object || '').toLowerCase().includes(_role));
+      if (_cf) {
+        const msg = this._reply({ kind: 'generated', subtype: 'role-answer', text: String(_cf.subject || '').trim(), at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: [_cf.recordId], engineOnly: true });
+        this._attachEngineLineage(msg, [_cf.recordId], '');
+        return msg;
+      }
+    }
 
     // 4. Generative reply from learned language.
     this._observeUnfamiliar(raw, priorUser, now);
