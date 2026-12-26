@@ -3500,7 +3500,7 @@ export class Brain {
 
   _conversationStoreFact(fact, statement, { now, source = 'passive', old = null } = {}) {
     const state = this.conversationState;
-    if (source !== 'correction' && fact.relation !== 'estimate' && fact.relation !== 'owner') {
+    if (source !== 'correction' && fact.relation !== 'estimate' && fact.relation !== 'owner' && fact.relation !== 'employer') {
       const incomingKey = contentTokens(fact.object).join(' ').toLowerCase() || String(fact.object || '').trim().toLowerCase();
       const existing = (this.factEntries || []).find(f => {
         if (!f || f.subjectKey !== fact.subjectKey || f.relation !== fact.relation) return false;
@@ -3993,11 +3993,30 @@ export class Brain {
   }
 
   _yesNoFromFact(fact) {
-    if (!fact || fact.relation === 'category' || fact.relation === 'property' || fact.relation === 'category-property' || fact.relation === 'comparison') return undefined;
+    if (!fact || fact.relation === 'category' || fact.relation === 'category-property' || fact.relation === 'comparison') return undefined;
     const entries = this.factEntries || [];
+    // property: abstain for yes/no-shaped questions with no stored property fact,
+    // unless the subject has a quantifier/rule/category handler that must run.
+    if (fact.relation === 'property') {
+      const hasQuantifierLike = entries.some(f => f && f.subjectKey === fact.subjectKey && (f.relation === 'quantifier' || f.relation === 'rule' || f.relation === 'category'));
+      if (hasQuantifierLike) return undefined;
+      const hasPercent = entries.some(f => f && f.subjectKey === fact.subjectKey && String(f.relation || '').includes('percent'));
+      if (hasPercent) return undefined;
+      if (/%/.test(String(fact.wording || ''))) return undefined;
+      if (/more than|less than/i.test(String(fact.wording || ''))) return undefined;
+      const stored = entries.some(f => f && f.subjectKey === fact.subjectKey && f.relation === 'property');
+      if (!stored) return null;
+      return undefined;
+    }
     const candidates = entries.filter(f => f && f.subjectKey === fact.subjectKey && f.relation === fact.relation);
     const cur = candidates.length ? candidates[candidates.length - 1] : null;
     if (!cur) return null;
+    // employer: at/for/in name the same employer
+    if (fact.relation === 'employer') {
+      const qv = this._normPredicateTokens(String(fact.object || '')).join(' ');
+      const has = (this.factEntries || []).some(f => f && f.subjectKey === fact.subjectKey && f.relation === 'employer' && this._normPredicateTokens(String(f.object || '')).join(' ') === qv);
+      return has ? 'yes' : 'no';
+    }
     // Only answer yes/no when the stored fact has the same verb/preposition
     // structure as the question; otherwise let normal retrieval handle it.
     if (this._verbPhrase(cur) !== this._verbPhrase(fact)) return undefined;
@@ -4013,6 +4032,28 @@ export class Brain {
     if (negated) work = work.replace(/\b(doesn't|don't|didn't|does not|do not|did not|not)\b/gi, '').replace(/\s+/g, ' ').trim();
     const qTokens = this._normPredicateTokens(work);
     if (!qTokens.length) return null;
+    const empMatch = /^works?\s+(at|for|in)\s+(.+)$/i.exec(work);
+    if (empMatch) {
+      const queryValue = empMatch[2].trim().toLowerCase();
+      const subjects = new Set();
+      const bySubject = new Map();
+      for (const f of (this.factEntries || [])) {
+        if (!f || f.relation !== 'employer') continue;
+        if (!bySubject.has(f.subject)) bySubject.set(f.subject, new Set());
+        bySubject.get(f.subject).add(String(f.object || '').trim().toLowerCase());
+      }
+      const supported = [...bySubject.values()].some(vals => vals.has(queryValue));
+      if (!supported) return null;
+      for (const [subj, vals] of bySubject) {
+        const hasValue = vals.has(queryValue);
+        if (negated) {
+          if (!hasValue) subjects.add(subj);
+        } else {
+          if (hasValue && vals.size === 1) subjects.add(subj);
+        }
+      }
+      return subjects;
+    }
     const sortJoin = (toks) => toks.slice().sort().join(' ');
     const qSorted = sortJoin(qTokens);
     const excludedRelations = new Set(['quantity', 'estimate', 'percent-base', 'percent-link', 'percent-change', 'quantifier', 'comparison', 'duration', 'time']);
@@ -4130,6 +4171,10 @@ export class Brain {
       const words = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
       return n < words.length ? words[n] : String(n);
     }
+    if (!matches.length && clauses.length > 1) {
+      if (isSet) return null;
+      return 'none';
+    }
     if (!matches.length) return null;
     return matches.join(' and ');
   }
@@ -4193,6 +4238,24 @@ export class Brain {
       this._rememberOutput(computed);
       this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: computed, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
       return msg;
+    }
+    // Employer ambiguity: a subject with two different employers cannot answer where/who/how many.
+    if (/\bwork\b/i.test(raw)) {
+      const subjects = new Set((this.factEntries || []).filter(f => f && f.relation === 'employer').map(f => f.subject));
+      let ambiguous = false;
+      for (const subj of subjects) {
+        if (!raw.toLowerCase().includes(String(subj).toLowerCase())) continue;
+        const vals = new Set((this.factEntries || []).filter(f => f && f.relation === 'employer' && f.subject === subj).map(f => String(f.object || '').trim().toLowerCase()));
+        if (vals.size > 1) { ambiguous = true; break; }
+      }
+      if (ambiguous) {
+        const msg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'employer-ambiguous' });
+        this._conversationPushUser(originalRaw, now);
+        this._conversationObserve(originalRaw, now);
+        this._conversationAfterCore(originalRaw, msg, { now });
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: msg.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'employer-ambiguous', support: null, queries: [] } };
+        return msg;
+      }
     }
     if (!raw || !this.settings.features.conversationallearning) return this._respondCore(raw, { seed, now, cancelInference });
     if (cancelInference && this.settings.features.resourceAwareScheduling) return this._respondCore(raw, { seed, now, cancelInference });
