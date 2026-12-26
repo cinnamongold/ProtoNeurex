@@ -62,7 +62,9 @@ const ACTION_VERB_FORMS = {
   serve: ['serve', 'serves', 'served', 'serving'],
   cut: ['cut', 'cuts', 'cutting'],
   drive: ['drive', 'drives', 'drove', 'driven', 'driving'],
-  sleep: ['sleep', 'sleeps', 'slept', 'sleeping']
+  sleep: ['sleep', 'sleeps', 'slept', 'sleeping'],
+  own: ['own', 'owns', 'owned', 'owning'],
+  work: ['work', 'works', 'worked', 'working']
 };
 export const ACTION_VERB_BASE = new Map();
 for (const [base, forms] of Object.entries(ACTION_VERB_FORMS)) for (const form of forms) ACTION_VERB_BASE.set(form, base);
@@ -501,6 +503,7 @@ function factFromStatement(text, options = {}) {
     [/^(.+?)'\s*s?\s+(?:job|occupation|profession) is (.+)$/i, m => makeFact(m[1], 'job', m[2], w, 'statement')],
     [/^(.+?) works as (?:a |an |the )?(.+)$/i, m => makeFact(m[1], 'job', m[2], w, 'statement')],
     [/^(.+?) works (?:at|for|in) (.+)$/i, m => makeFact(m[1], 'employer', m[2], w, 'statement')],
+    [/^(.+?) is (?:at|in|on) (noon|midnight|morning|afternoon|evening|night|dawn|dusk)$/i, m => makeFact(m[1], 'time', m[2], w, 'statement')],
     [/^(.+?) is (?:in|inside|at|on|near|by|beside|under|outside|next to) (.+)$/i, m => makeFact(m[1], 'location', m[2], w, 'statement')],
     [/^(.+?) (?:is located|is kept|is found|is situated|stands|sits|lives|lies|hides|swims) (?:in|at|on|near|by|beside|under|inside|outside|next to) (.+)$/i, m => makeFact(m[1], 'location', m[2], w, 'statement')],
     [/^(.+?) (?:is|stands|sits|lives|lies|hides|swims) ((?:north|south|east|west|northeast|northwest|southeast|southwest)\b.*)$/i, m => makeFact(m[1], 'location', (DIRECTION_RE.exec(m[2]) || [m[2]])[1], w, 'statement')],
@@ -513,7 +516,7 @@ function factFromStatement(text, options = {}) {
     [/^(.+?) is (.+)$/i, m => {
       const objTokens = contentTokens(m[2]);
       const last = objTokens[objTokens.length - 1] || '';
-      const relation = COLOR_WORDS.has(last) ? 'color' : (MATERIAL_WORDS.has(last) ? 'material' : (SHAPE_WORDS.has(last) ? 'shape' : 'property'));
+      const relation = MATERIAL_WORDS.has(last) ? 'material' : (COLOR_WORDS.has(last) ? 'color' : (SHAPE_WORDS.has(last) ? 'shape' : 'property'));
       return makeFact(m[1], relation, m[2], w, 'statement');
     }]
   ];
@@ -680,7 +683,7 @@ export function extractQuestionQueries(text) {
   if ((m = /^(.+?)\s+(?:falls?|happens?|occurs?|takes place)\s+in which ([a-z]+)$/i.exec(core)) && TIME_PERIOD_WORDS.some(t => cueClose(m[2], t.split(' ')[0]))) addQuery(out, m[1], 'time', 'time-falls-in-which');
      if ((m = /^(?:at )?what times?(?: of day)? (?:does|do|is|are) (.+)$/i.exec(core))) addQuery(out, m[1], 'time', 'time-what');
   if ((m = /^(?:at )?which hour (?:does|do|is|are) (.+)$/i.exec(core))) addQuery(out, m[1], 'time', 'time-hour');
-  if ((m = /^when (?:does|do|is|are|did|will) (.+)$/i.exec(core))) addQuery(out, m[1], 'time', 'time-when');
+  if ((m = /^when (?:does|do|is|are|did|will) (.+?)(?:\s+(?:happen|occurs?|take place))?$/i.exec(core))) addQuery(out, m[1], 'time', 'time-when');
   if ((m = /^(?:in|at|on) which (?:season|month|day|year|time|part of the day) (?:does|do|is|are) (.+)$/i.exec(core))) addQuery(out, m[1], 'time', 'time-which-period');
 
   // duration before quantity ("for what number of hours")
@@ -825,11 +828,12 @@ export function parseYesNoFactQuestion(text) {
     let relation = null;
     let valueCount = 1;
     const last = lower(words[words.length - 1]);
-    if (COLOR_WORDS.has(last)) {
+    if (MATERIAL_WORDS.has(last)) {
+      relation = 'material';
+    } else if (COLOR_WORDS.has(last)) {
       relation = 'color';
       if (words.length >= 3 && /^(?:dark|light)$/i.test(words[words.length - 2])) valueCount = 2;
-    } else if (MATERIAL_WORDS.has(last)) relation = 'material';
-    else if (SHAPE_WORDS.has(last)) relation = 'shape';
+    } else if (SHAPE_WORDS.has(last)) relation = 'shape';
     if (!relation) return null;
     const subject = surface(words.slice(0, words.length - valueCount).join(' '));
     const value = surface(words.slice(words.length - valueCount).join(' '));
@@ -859,7 +863,7 @@ function parseNegativeQuestion(text) {
     const pred = surface(m[2]);
     const tokens = contentTokens(pred);
     const last = tokens[tokens.length - 1] || '';
-    const relation = COLOR_WORDS.has(last) ? 'color' : (MATERIAL_WORDS.has(last) ? 'material' : (SHAPE_WORDS.has(last) ? 'shape' : 'property'));
+    const relation = MATERIAL_WORDS.has(last) ? 'material' : (COLOR_WORDS.has(last) ? 'color' : (SHAPE_WORDS.has(last) ? 'shape' : 'property'));
     return { relation, object: pred, subjectConstraint: GENERIC_OBJECT_NOUNS.has(noun) ? null : noun, pattern: 'negative-predicate' };
   }
   return null;
@@ -1124,7 +1128,11 @@ export function lookupFacts(facts, text, { polarity = null } = {}) {
   const matches = [];
   const seen = new Set();
   for (const query of queries) {
-    const sameRel = (facts || []).filter(f => f && f.relation === query.relation
+    let _rel = query.relation;
+    if (_rel === 'color' && !(facts || []).some(f => f && f.relation === 'color')) {
+      if ((facts || []).some(f => f && f.relation === 'material' && COLOR_WORDS.has(String(f.object || '').trim().toLowerCase()))) _rel = 'material';
+    }
+    const sameRel = (facts || []).filter(f => f && f.relation === _rel
       && (polarity === null || factPolarity(f) === polarity)
       && (!query.verb || !f.verb || f.verb === query.verb));
     if (!sameRel.length) continue;

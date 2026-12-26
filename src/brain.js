@@ -66,7 +66,7 @@ import {
   collectFacts, lookupFacts, lookupFactCandidates, extractQuestionQueries, isQuestionLike, contentTokens,
   extractFactFromPair, extractFactFromStatement, factPolarity, subjectTokens, spellingDistance, factConflictMessage, lookupNegativeFacts,
   hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey, parseYesNoFactQuestion, embeddedQuestionText, ACTION_VERB_BASE,
-  resolveTwoHopQuestion, MATERIAL_WORDS, COLOR_WORDS
+  resolveTwoHopQuestion, MATERIAL_WORDS, COLOR_WORDS, entityKey
 } from './facts.js';
 import {
   parseComparisonStatement, parseComparisonQuestion, comparisonCycle, comparisonCycleMessage,
@@ -77,7 +77,7 @@ import {
   categoryConflict, categoryConflictMessage, answerCategoryQuestion, categoryLinkCount
 } from './categories.js';
 import {
-  parseQuantityQuestion, answerQuantityQuestion, quantityCount
+  parseQuantityQuestion, answerQuantityQuestion, quantityCount, numberWordToDigit
 } from './quantities.js';
 import {
   parsePercentQuestion, answerPercentQuestion, percentFactCount
@@ -2545,6 +2545,7 @@ export class Brain {
     }
     if (rewordedDirect && exactDirect) return { abstain: false, reason: 'direct-taught-pair', support: 'direct', queries };
     const knownRelations = new Set((this.factEntries || []).map(f => f.relation));
+    if ((this.factEntries || []).some(f => f && f.relation === 'material' && COLOR_WORDS.has(String(f.object || '').trim().toLowerCase()))) knownRelations.add('color');
     if (!queries.some(q => knownRelations.has(q.relation))) {
       if (rewordedDirect) return { abstain: false, reason: 'reworded-taught-pair', support: 'direct', queries };
       return { abstain: true, reason: 'parsed-relation-has-no-stored-support', support: null, queries };
@@ -3922,12 +3923,32 @@ export class Brain {
   }
 
   _yesNoAnswer(text) {
+    const _orig = String(text || '').trim();
+    const _pyn = parseYesNoFactQuestion(_orig);
+    const _explicitMadeOf = /made\s+(?:of|from|out of)/i.test(_orig);
+    const _explicitColorIn = /\bin colou?r\s*$/i.test(_orig);
+    const _isExplicit = _pyn && ((_pyn.pattern === 'yesno-material' && _explicitMadeOf) ||
+      (_pyn.pattern === 'yesno-color' && _explicitColorIn) ||
+      (_pyn.pattern === 'yesno-shape' && /\bshape\s*$/i.test(_orig)));
+    if (_isExplicit) {
+      const _stored = (this.factEntries || []).filter(f => f && f.subjectKey === entityKey(_pyn.subject) && f.relation === _pyn.relation);
+      const _cur = _stored.length ? _stored[_stored.length - 1] : null;
+      if (!_cur) return undefined;
+      const _qv = this._normPredicateTokens(String(_pyn.value)).join(' ');
+      const _has = this._normPredicateTokens(String(_cur.object)).join(' ') === _qv;
+      const _qNeg = hasNegationCue(_orig);
+      if (_qNeg) return _has ? 'no' : 'yes';
+      return _has ? 'yes' : 'no';
+    }
     let t = String(text || '').replace(/\?+\s*$/g, '').trim();
     if (!t) return undefined;
     // Normalise -ing phrasing to the base yes/no forms.
-    t = t.replace(/^is\s+(.+?)\s+being\s+(a|an)\s+(.+)$/i, 'is $1 $2 $3');
+    t = t.replace(/^is\s+(.+?)\s+being\s+(a|an|the|at|in|on|by|of)\s+(.+)$/i, 'is $1 $2 $3');
     t = t.replace(/^is\s+(.+?)\s+living\s+in\s+(.+)$/i, 'is $1 in $2');
-    t = t.replace(/^is\s+(.+?)\s+working\s+at\s+(.+)$/i, 'does $1 work at $2');
+    const _prog = /^is\s+(.+?)\s+([a-z]+ing)\s+(.+)$/i.exec(t);
+    if (_prog && ACTION_VERB_BASE.has(_prog[2].toLowerCase())) {
+      t = 'does ' + _prog[1] + ' ' + ACTION_VERB_BASE.get(_prog[2].toLowerCase()) + ' ' + _prog[3];
+    }
     // Malformed aux questions always abstain (never assert yes/no).
     const wasQuestion = /\?/.test(String(text || ''));
     const auxMatch = /^(is|are|does|do|did|was|were)\b/i.exec(t);
@@ -4005,6 +4026,25 @@ export class Brain {
     }
     let m = /^does (.+)$/i.exec(t);
     if (m) {
+      // Bare quantity number: if the subject already has a quantity fact and the
+      // question gives only the number, reuse that fact's noun.
+      const _bareEarly = /^does\s+(.+?)\s+(\w+)\s+(\S+)\s*$/i.exec(t);
+      if (_bareEarly && _bareEarly[3].trim().split(/\s+/).length === 1) {
+        const _subj = _bareEarly[1].trim();
+        const _numPhrase = _bareEarly[3].trim();
+        const _digitCheck = /^(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)$/i.test(_numPhrase);
+        if (_digitCheck) {
+          const _storedQty = (this.factEntries || []).find(f => f && f.relation === 'quantity' && f.subjectKey === entityKey(_subj));
+          if (_storedQty) {
+            const _noun = _storedQty.quantityUnitLabel || _storedQty.quantityItemLabel || _storedQty.quantityItem || '';
+            if (_noun) {
+              const _stmt = _subj + ' holds ' + _numPhrase + ' ' + _noun;
+              const _f = extractFactFromStatement(_stmt, this.convFactOptions());
+              if (_f) return this._yesNoFromFact(_f);
+            }
+          }
+        }
+      }
       const words = m[1].trim().split(/\s+/);
       let chosen = null;
       for (let k = 1; k < words.length; k++) {
@@ -4022,7 +4062,25 @@ export class Brain {
           if (hasStored) break;
         }
       }
-      if (!chosen) return undefined;
+      if (!chosen) {
+        // Bare quantity number: reuse a stored quantity fact for the subject
+        // when the question gives only the number.
+        const _bare = /^does\s+(.+?)\s+(\w+)\s+(.+)$/i.exec(t);
+        if (_bare) {
+          const _subj = _bare[1].trim();
+          const _numPhrase = _bare[3].trim();
+          const _storedQty = (this.factEntries || []).find(f => f && f.relation === 'quantity' && f.subjectKey === entityKey(_subj));
+          if (_storedQty) {
+            const _noun = _storedQty.quantityUnitLabel || _storedQty.quantityItemLabel || _storedQty.quantityItem || '';
+            const _stmt = _numPhrase.split(/\s+/).length === 1 && _noun
+              ? (_subj + ' holds ' + _numPhrase + ' ' + _noun)
+              : (_subj + ' holds ' + _numPhrase);
+            const _f = extractFactFromStatement(_stmt, this.convFactOptions());
+        if (_f) return this._yesNoFromFact(_f);
+          }
+        }
+        return undefined;
+      }
       return this._yesNoFromFact(chosen);
     }
     // Disjunction: "is X A or B?" -> yes if either side holds.
@@ -4156,11 +4214,25 @@ export class Brain {
     if (fact.relation === 'material' && candidates.length === 0) {
       candidates = entries.filter(f => f && f.subjectKey === fact.subjectKey && f.relation === 'color' && MATERIAL_WORDS.has(String(f.object || '').trim().toLowerCase()));
     }
+    if (fact.relation === 'color' && candidates.length === 0 && MATERIAL_WORDS.has(String(fact.object || '').trim().toLowerCase())) {
+      candidates = entries.filter(f => f && f.subjectKey === fact.subjectKey && f.relation === 'material');
+    }
     const cur = candidates.length ? candidates[candidates.length - 1] : null;
     if (!cur) return null;
     const qNeg = (fact.polarity === 'negative') || /\bnot\b/i.test(String(fact.wording || ''));
     // Value relations: answer yes/no from the stored value, honouring negation.
-    const applyValueRelation = valueRelations.has(fact.relation)
+    if (fact.relation === 'quantity') {
+      const _qvCur = cur.quantityValue != null ? String(cur.quantityValue) : String(cur.quantityRaw || cur.object || '').toLowerCase();
+      const _qvFact = fact.quantityValue != null ? String(fact.quantityValue) : String(fact.quantityRaw || fact.object || '').toLowerCase();
+      const _itemCur = String(cur.quantityItem || cur.quantityUnit || cur.quantityUnitLabel || '').toLowerCase().replace(/s$/,'');
+      const _itemFact = String(fact.quantityItem || fact.quantityUnit || fact.quantityUnitLabel || '').toLowerCase().replace(/s$/,'');
+      const _has = (_qvCur === _qvFact) && (_itemCur === _itemFact || !_itemFact);
+      if (qNeg) return _has ? 'no' : 'yes';
+      return _has ? 'yes' : 'no';
+    }
+    const explicitValueRelation = (fact.relation === 'material' || fact.relation === 'color' || fact.relation === 'shape')
+      && /^yesno-/i.test(String(fact?.yesNo?.pattern || fact.pattern || ''));
+    const applyValueRelation = (valueRelations.has(fact.relation) || explicitValueRelation)
       && !(fact.relation === 'location' && !/\bis\s+(in|on|at|to)\b/i.test(String(fact.wording || '')))
       && !(fact.relation === 'owner' && !/owned\s+by|\owns\b/i.test(String(fact.wording || '')));
     if (applyValueRelation) {
@@ -5665,6 +5737,23 @@ export class Brain {
         }
       }
     }
+    const _bareWhatMatch = /^what (?:does|do|is|are) (.+?) (?:hold|contain|have)\??$/i.exec(raw);
+    if (_bareWhatMatch && !!this.settings.features.quantityreasoning) {
+      const _bq = parseQuantityQuestion(raw);
+      if (_bq) {
+        const _bi = answerQuantityQuestion(this.factEntries, _bq);
+        if (_bi && _bi.status === 'answer') {
+          const _bcheck = this._selfCheckRoute('quantity', raw, { answerText: _bi.text, inference: _bi, factIds: _bi.recordIds || [], question: _bq, timeFact: null, now });
+          if (_bcheck.checked && !_bcheck.agree) {
+            return this._selfCheckAbstain('quantity', raw, _bcheck.check, { seed: useSeed, now, engineOnly: false, infField: 'quantityInference', inference: _bi });
+          }
+          const _bmsg = this._reply({ kind: 'generated', subtype: 'quantity-inference', text: _bi.text, at: now, replyKind: 'quantity-inference', replyKindCanonical: 'answer', provenance: _bi.recordIds || [], seed: useSeed, quantityInference: { type: _bq.type, inferred: true, answer: _bi.answer || _bi.text, values: _bi.values || [], query: _bq.wording } });
+          this._attachEngineLineage(_bmsg, _bi.recordIds || [], '');
+          this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'ok', candidates: [], facts: this.factSummary(), factMatches: [], quantityInference: _bmsg.quantityInference };
+          return _bmsg;
+        }
+      }
+    }
     const chainCandidate = /\?/.test(raw) ? runChainReasoning(raw, { facts: this.factEntries, fullSystem: true }) : null;
     const chainResult = chainCandidate && this.settings.features[CHAIN_ROUTE_FEATURE[chainCandidate.route]] ? chainCandidate : null;
     if (chainResult) return this._chainReply(chainResult, raw, { seed: Number.isFinite(seed) ? (seed >>> 0) : freshSeed(), now, engineOnly: false });
@@ -5975,7 +6064,8 @@ export class Brain {
     const questionText = embeddedQuestionText(raw);
     const tenseKind = polarityOn ? detectQuestionTense(questionText) : null;
     let queryText = tenseKind ? toPresentQuestion(questionText) : questionText;
-    if (this.settings.features.conversationallearning && this.conversationState) {
+    const _timeWh = /^(?:when|what time|at what time)\b/i.test(String(queryText || '').trim());
+    if (this.settings.features.conversationallearning && this.conversationState && !_timeWh) {
       queryText = normalizeWithLearnedForms(queryText, this.conversationState);
     }
     const negativeQuestion = polarityOn && isQuestionLike(queryText) && hasNegationCue(queryText);
@@ -6014,7 +6104,8 @@ export class Brain {
         }
       } else {
         const twoHop = resolveTwoHopQuestion(queryText, factPool);
-        factMatches = this._filterFactMatches(queryText, twoHop.length ? twoHop : lookupFacts(factPool, queryText));
+        const _lf2 = twoHop.length ? twoHop : lookupFacts(factPool, queryText);
+        factMatches = this._filterFactMatches(queryText, _lf2);
       }
     }
     if (tenseKind && !factMatches.length && !negativeQuestion) {

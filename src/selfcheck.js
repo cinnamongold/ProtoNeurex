@@ -4,7 +4,7 @@
 // paths: a disagreement is returned for the caller to abstain and log.
 
 import { extractFactFromPair } from './facts.js';
-import { parseAmountAndUnit, parseUnitToken } from './quantities.js';
+import { parseAmountAndUnit, parseUnitToken, numberWordToDigit } from './quantities.js';
 
 export const SELFCHECK_PATH_NAMES = Object.freeze({
   comparison: Object.freeze(['forward-chain', 'backward-chain']),
@@ -134,13 +134,15 @@ function formatRat(value) {
 // --- measurement helpers ----------------------------------------------------
 
 function parseMeasure(text) {
-  const found = [...String(text ?? '').matchAll(/-?\d+(?:\.\d+)?(?:\s+[a-zA-Z]+)?/g)]
+  const found = [...String(text ?? '').matchAll(/-?(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)(?:\s+[a-zA-Z]+)?/gi)]
     .map(m => clean(m[0]));
   if (!found.length) return null;
   const raw = found[found.length - 1];
-  const m = /^(-?\d+(?:\.\d+)?)(?:\s+([a-zA-Z]+))?$/.exec(raw);
+  const m = /^(-?\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)(?:\s+([a-zA-Z]+))?$/i.exec(raw);
   if (!m) return null;
-  return { num: m[1], unit: m[2] ? m[2].toLowerCase() : '', raw };
+  const digit = numberWordToDigit(m[1]);
+  const num = digit !== null ? digit : m[1];
+  return { num, unit: m[2] ? m[2].toLowerCase() : '', raw };
 }
 
 function scaleInfo(measure, expHint = null) {
@@ -347,8 +349,17 @@ export function verifyQuantity({ query, inference, answerText, factIds, question
     }
     const checkMeasure = qMeasure(fact);
     const answerMeasure = parseMeasure(text);
-    if (!checkMeasure || !answerMeasure) return { agree: false, detail: 'value-missing' };
-    return measureEqual(checkMeasure, answerMeasure, checkMeasure.exp) ? { agree: true, detail: 'value-matches-wording' } : { agree: false, detail: 'value-differs' };
+    if (!checkMeasure || !answerMeasure) {
+      if (text && fact && String(fact.quantityRaw || '').trim().toLowerCase() === String(text).trim().toLowerCase()) {
+        return { agree: true, detail: 'value-bare-number' };
+      }
+      return { agree: false, detail: 'value-missing' };
+    }
+    if (!answerMeasure.unit && Number(answerMeasure.num) === Number(checkMeasure.num)) {
+      return { agree: true, detail: 'value-bare-number' };
+    }
+    const _r = measureEqual(checkMeasure, answerMeasure, checkMeasure.exp);
+    return _r ? { agree: true, detail: 'value-matches-wording' } : { agree: false, detail: 'value-differs' };
   }
 
   if (type === 'compare' || type === 'compare-yesno') {

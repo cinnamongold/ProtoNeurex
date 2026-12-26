@@ -7,6 +7,24 @@ export { normalizeDecimal, shiftDecimal } from './exact.js';
 
 const NUMBER_RE = /^\d+(?:\.\d+)?$/;
 
+const NUMBER_WORDS = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
+  thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100
+};
+export function numberWordToDigit(text) {
+  const key = String(text || '').trim().toLowerCase();
+  if (NUMBER_RE.test(key)) return key;
+  if (Object.prototype.hasOwnProperty.call(NUMBER_WORDS, key)) return String(NUMBER_WORDS[key]);
+  return null;
+}
+const DIGIT_WORDS = ['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen','twenty'];
+export function digitToNumberWord(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0 || n > 20) return null;
+  return DIGIT_WORDS[n] || null;
+}
+
 const UNITS = {
   kg: { family: 'mass', unit: 'kg', label: 'kg', exp: 3 },
   kilogram: { family: 'mass', unit: 'kg', label: 'kg', exp: 3 },
@@ -96,8 +114,11 @@ export function parseAmountAndUnit(text, { allowed = null } = {}) {
   const raw = lower(text);
   if (!raw) return null;
   let amountRaw, rest;
-  if (NUMBER_RE.test(raw.split(' ')[0]) && /^\d+(?:\.\d+)?(?:\s+|$)/.test(raw)) {
-    const m = /^(\d+(?:\.\d+)?)\s+(.+)$/.exec(raw);
+  const _firstToken = raw.split(' ')[0];
+  const _digitFromWord = numberWordToDigit(_firstToken);
+  const _numericFirst = NUMBER_RE.test(_firstToken) || _digitFromWord !== null;
+  if (_numericFirst) {
+    const m = /^(\S+)\s+(.+)$/.exec(raw);
     if (!m) return null;
     amountRaw = m[1]; rest = m[2];
   } else {
@@ -105,11 +126,11 @@ export function parseAmountAndUnit(text, { allowed = null } = {}) {
     if (!unknown) return null;
     amountRaw = unknown[1].toLowerCase(); rest = unknown[2];
   }
-  const known = NUMBER_RE.test(amountRaw);
+  const known = _numericFirst;
   const unitInfo = parseUnitToken(rest);
   if (unitInfo) {
     if (allowed && !allowed.includes(unitInfo.family)) return null;
-    const amount = known ? normalizeDecimal(amountRaw) : null;
+    const amount = known ? normalizeDecimal(_digitFromWord || amountRaw) : null;
     return {
       known, amount, rawAmount: amountRaw, unitKey: unitInfo.unit, unitLabel: unitInfo.label,
       family: unitInfo.family, exp: unitInfo.exp, display: amountRaw + ' ' + unitInfo.label,
@@ -121,7 +142,7 @@ export function parseAmountAndUnit(text, { allowed = null } = {}) {
   if (UNITS[rest.split(' ')[0]]) return null;
   const itemKey = singularize(rest.split(' ').pop());
   return {
-    known, amount: known ? normalizeDecimal(amountRaw) : null, rawAmount: amountRaw,
+    known, amount: known ? normalizeDecimal(_digitFromWord || amountRaw) : null, rawAmount: amountRaw,
     unitKey: itemKey, unitLabel: rest, family: 'count', exp: null,
     display: amountRaw + ' ' + rest, itemKey, itemLabel: rest
   };
@@ -412,6 +433,10 @@ export function parseQuantityQuestion(text) {
     }
   }
 
+  if ((m = /^what (?:does|do|is|are) (.+?) (?:hold|contain|have)\??$/i.exec(wording))) {
+    return { type: 'value', family: null, subject: m[1], wording, bareWhat: true };
+  }
+
   // Comparisons.
   if ((m = /^which (?:is|are) (heavier|lighter),?\s*(.+)$/i.exec(wording))) {
     const pair = parseSubjectPair(m[2]);
@@ -670,7 +695,7 @@ export function answerQuantityQuestion(facts, question) {
     });
     if (!fact) return { status: 'abstain', reason: 'untaught-quantity' };
     if (!fact.quantityKnown) return { status: 'abstain', reason: 'unknown-quantity' };
-    const text = valueAnswer(fact);
+    const text = question.bareWhat ? String(fact.quantityRaw || fact.object || '').trim() : valueAnswer(fact);
     return {
       status: 'answer', text, answer: text, value: fact.object,
       family: fact.quantityFamily, unit: fact.quantityUnit,
