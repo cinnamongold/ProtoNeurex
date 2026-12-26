@@ -500,7 +500,7 @@ function factFromStatement(text, options = {}) {
     [/^(.+?)'s owner is (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
     [/^(.+?)'\s*s?\s+(?:job|occupation|profession) is (.+)$/i, m => makeFact(m[1], 'job', m[2], w, 'statement')],
     [/^(.+?) works as (?:a |an |the )?(.+)$/i, m => makeFact(m[1], 'job', m[2], w, 'statement')],
-    [/^(.+?) works (?:at|for) (.+)$/i, m => makeFact(m[1], 'employer', m[2], w, 'statement')],
+    [/^(.+?) works (?:at|for|in) (.+)$/i, m => makeFact(m[1], 'employer', m[2], w, 'statement')],
     [/^(.+?) is (?:in|inside|at|on|near|by|beside|under|outside|next to) (.+)$/i, m => makeFact(m[1], 'location', m[2], w, 'statement')],
     [/^(.+?) (?:is located|is kept|is found|is situated|stands|sits|lives|lies|hides|swims) (?:in|at|on|near|by|beside|under|inside|outside|next to) (.+)$/i, m => makeFact(m[1], 'location', m[2], w, 'statement')],
     [/^(.+?) (?:is|stands|sits|lives|lies|hides|swims) ((?:north|south|east|west|northeast|northwest|southeast|southwest)\b.*)$/i, m => makeFact(m[1], 'location', (DIRECTION_RE.exec(m[2]) || [m[2]])[1], w, 'statement')],
@@ -1352,8 +1352,39 @@ export function resolveTwoHopQuestion(text, facts) {
   let m;
 
   // Owner-mediated joins: item -> owner -> (location/job/name).
+  // "where is the shop owned by the owner of the violin?" uses the shop's
+  // owner, but only when that owner is also the owner of the named item.
+  let mOwned = /^where is (?:the )?(.+?) own\w* by (?:the )?owner of (.+?)\??$/i.exec(raw);
+  if (mOwned) {
+    const item = surface(mOwned[1]);
+    const ownerItem = surface(mOwned[2]);
+    const ownerFact = oneFact('owner', item);
+    const ownerOfOwnerItem = oneFact('owner', ownerItem);
+    if (!ownerFact || !ownerOfOwnerItem) return [];
+    if (entityKey(ownerFact.object) !== entityKey(ownerOfOwnerItem.object)) return [];
+    const intermediate = surface(ownerFact.object);
+    const second = oneFact('location', intermediate);
+    if (!second) return [];
+    if (surface(second.object) === intermediate) return [];
+    out.push({
+      subject: item,
+      relation: 'location',
+      object: second.object,
+      wording: second.object,
+      kind: 'inferred',
+      subjectKey: entityKey(item),
+      queryPattern: 'two-hop-owner',
+      querySubject: item,
+      queryTokens: [...new Set(contentTokens(item))],
+      score: 1,
+      recordId: 'twohop:' + item + ':location'
+    });
+    return out;
+  }
+
   const ownerPatterns = [
     [/^where does (?:the )?owner of (.+?) live\??$/i, 'location'],
+    [/^which (?:city|town|place|country|area|room|building) is (?:the )?owner of (.+?) in\??$/i, 'location'],
     [/^what (?:city|town|place|country|area|room|building) does (?:the )?owner of (.+?) live in\??$/i, 'location'],
     [/^which (?:city|town|place|country|area|room|building) is (?:the )?(.+?)'s owner in\??$/i, 'location'],
     [/^what is the job of (?:the )?(.+?)'s owner\??$/i, 'job'],

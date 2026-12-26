@@ -3993,7 +3993,7 @@ export class Brain {
   }
 
   _yesNoFromFact(fact) {
-    if (!fact || fact.relation === 'category' || fact.relation === 'property' || fact.relation === 'comparison') return undefined;
+    if (!fact || fact.relation === 'category' || fact.relation === 'property' || fact.relation === 'category-property' || fact.relation === 'comparison') return undefined;
     const entries = this.factEntries || [];
     const candidates = entries.filter(f => f && f.subjectKey === fact.subjectKey && f.relation === fact.relation);
     const cur = candidates.length ? candidates[candidates.length - 1] : null;
@@ -4003,6 +4003,63 @@ export class Brain {
     if (this._verbPhrase(cur) !== this._verbPhrase(fact)) return undefined;
     const same = this._normPredicateTokens(String(cur.object || '')).join(' ') === this._normPredicateTokens(String(fact.object || '')).join(' ');
     return same ? 'yes' : 'no';
+  }
+
+  _clauseSubjects(clause) {
+    const c = String(clause || '').trim();
+    if (!c) return null;
+    const negated = /\b(not|n't|doesn't|don't|didn't|do not|does not|did not)\b/i.test(c);
+    let work = c;
+    if (negated) work = work.replace(/\b(doesn't|don't|didn't|does not|do not|did not|not)\b/gi, '').replace(/\s+/g, ' ').trim();
+    const qTokens = this._normPredicateTokens(work);
+    if (!qTokens.length) return null;
+    const sortJoin = (toks) => toks.slice().sort().join(' ');
+    const qSorted = sortJoin(qTokens);
+    const excludedRelations = new Set(['quantity', 'estimate', 'percent-base', 'percent-link', 'percent-change', 'quantifier', 'comparison', 'duration', 'time']);
+    const entries = this.factEntries || [];
+    const currentIdx = new Map();
+    entries.forEach((f, i) => {
+      if (!f || !f.subject || !f.wording) return;
+      if (excludedRelations.has(f.relation)) return;
+      currentIdx.set(String(f.subjectKey || '') + '|' + String(f.relation || ''), i);
+    });
+    let targetRelations = null;
+    if (negated) {
+      targetRelations = new Set();
+      for (const f of entries) {
+        if (!f || !f.subject || !f.wording) continue;
+        if (excludedRelations.has(f.relation)) continue;
+        const subject = String(f.subject);
+        const wording = String(f.wording);
+        if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) continue;
+        const factPred = wording.slice(subject.length).trim();
+        const fTokens = this._normPredicateTokens(factPred);
+        if (sortJoin(fTokens) === qSorted) targetRelations.add(f.relation);
+      }
+      if (!targetRelations || !targetRelations.size) return null;
+    }
+    const subjects = new Set();
+    for (let i = 0; i < entries.length; i++) {
+      const f = entries[i];
+      if (!f || !f.subject || !f.wording) continue;
+      if (excludedRelations.has(f.relation)) continue;
+      if (currentIdx.get(String(f.subjectKey || '') + '|' + String(f.relation || '')) !== i) continue;
+      const subject = String(f.subject);
+      const wording = String(f.wording);
+      if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) continue;
+      const factPred = wording.slice(subject.length).trim();
+      const fTokens = this._normPredicateTokens(factPred);
+      if (fTokens.length !== qTokens.length) continue;
+      let ok = false;
+      if (negated) {
+        if (targetRelations.has(f.relation) && sortJoin(fTokens) !== qSorted) ok = true;
+      } else {
+        if (sortJoin(fTokens) === qSorted) ok = true;
+      }
+      if (!ok) continue;
+      subjects.add(subject);
+    }
+    return subjects;
   }
 
   _setOrCountReply(raw) {
@@ -4019,11 +4076,9 @@ export class Brain {
     // yes/no computed answers
     const yn = this._yesNoAnswer(text);
     if (yn !== undefined) return yn;
-    const negated = /\b(not|n't|doesn't|don't|didn't|do not|does not|did not)\b/i.test(text);
-    let work = text;
-    if (negated) work = work.replace(/\b(doesn't|don't|didn't|does not|do not|did not|not)\b/gi, '').replace(/\s+/g, ' ').trim();
-    // there + else handling
+    // there + else handling on the whole question
     let excludeLast = false;
+    let work = text;
     if (/\belse\b/i.test(work)) { excludeLast = true; work = work.replace(/\belse\b/gi, '').replace(/\s+/g, ' ').trim(); }
     if (/\bthere\b/i.test(work)) {
       if (!this.lastPlace) return null;
@@ -4035,57 +4090,31 @@ export class Brain {
     const isCount = /^how\s+many\s+(?:people|persons|things|items|objects)\b/i.test(work);
     const isSet = /^(who|which|what)\b/i.test(work) && !isCount;
     if (!isCount && !isSet) return null;
-    let predicate = work.replace(/\?+\s*$/g, '').trim();
-    predicate = predicate.replace(/^how many\s+(?:people|persons|things|items|objects)?\s*/i, '');
-    predicate = predicate.replace(/^(?:who|which|what)\s+(?:people|persons|things|items|objects)?\s*/i, '');
-    predicate = predicate.replace(/\s+/g, ' ').trim().toLowerCase();
-    if (!predicate) return null;
-    const qTokens = this._normPredicateTokens(predicate);
-    if (!qTokens.length) return null;
-    const matches = [];
-    const seen = new Set();
-    const excludedRelations = new Set(['quantity', 'estimate', 'percent-base', 'percent-link', 'percent-change', 'quantifier', 'comparison', 'duration', 'time']);
-    const entries = this.factEntries || [];
-    const currentIdx = new Map();
-    entries.forEach((f, i) => {
-      if (!f || !f.subject || !f.wording) return;
-      if (excludedRelations.has(f.relation)) return;
-      currentIdx.set(String(f.subjectKey || '') + '|' + String(f.relation || ''), i);
-    });
-    // for negation, find relations that have a matching positive fact
-    let targetRelations = null;
-    if (negated) {
-      targetRelations = new Set();
-      for (const f of entries) {
-        if (!f || !f.subject || !f.wording) continue;
-        if (excludedRelations.has(f.relation)) continue;
-        const subject = String(f.subject);
-        const wording = String(f.wording);
-        if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) continue;
-        const factPred = wording.slice(subject.length).trim();
-        const fTokens = this._normPredicateTokens(factPred);
-        if (fTokens.join(' ') === qTokens.join(' ')) targetRelations.add(f.relation);
-      }
+    // strip leading quantifier/subject word to get the predicate, possibly a conjunction
+    let core = work.replace(/\?+\s*$/g, '').trim();
+    core = core.replace(/^how many\s+(?:people|persons|things|items|objects)?\s*/i, '');
+    core = core.replace(/^(?:who|which|what)\s+(?:people|persons|things|items|objects)?\s*/i, '');
+    core = core.replace(/\s+/g, ' ').trim();
+    if (!core) return null;
+    const clauses = /\band\b/i.test(core) ? core.split(/\band\b/i).map(s => s.trim()).filter(Boolean) : [core];
+    if (!clauses.length) return null;
+    const clauseSubjectSets = [];
+    for (const cl of clauses) {
+      const set = this._clauseSubjects(cl);
+      if (set === null) return isCount ? 'none' : null;
+      clauseSubjectSets.push(set);
     }
-    for (let i = 0; i < entries.length; i++) {
-      const f = entries[i];
-      if (!f || !f.subject || !f.wording) continue;
-      if (excludedRelations.has(f.relation)) continue;
-      if (currentIdx.get(String(f.subjectKey || '') + '|' + String(f.relation || '')) !== i) continue;
-      const subject = String(f.subject);
-      const wording = String(f.wording);
-      if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) continue;
-      const factPred = wording.slice(subject.length).trim();
-      const fTokens = this._normPredicateTokens(factPred);
-      if (fTokens.length !== qTokens.length) continue;
-      let ok = false;
-      if (negated) {
-        if (targetRelations && targetRelations.has(f.relation) && fTokens.join(' ') !== qTokens.join(' ')) ok = true;
-      } else {
-        if (fTokens.slice().sort().join(' ') === qTokens.slice().sort().join(' ')) ok = true;
-      }
-      if (!ok) continue;
-      if (!seen.has(subject)) { seen.add(subject); matches.push(subject); }
+    let subjects = [...clauseSubjectSets[0]];
+    for (let ci = 1; ci < clauseSubjectSets.length; ci++) {
+      const s = clauseSubjectSets[ci];
+      subjects = subjects.filter(x => s.has(x));
+    }
+    const seen = new Set();
+    const matches = [];
+    for (const sub of subjects) {
+      if (seen.has(sub)) continue;
+      seen.add(sub);
+      matches.push(sub);
     }
     if (excludeLast && this.lastPerson) {
       const idx = matches.indexOf(this.lastPerson);
@@ -4131,6 +4160,26 @@ export class Brain {
       raw = raw.replace(/\b(she|he|her|him)\b/gi, this.lastPerson);
       const msg = this._respondCore(raw, { seed, now, cancelInference });
       if (msg && !msg.abstained && /^where does\b/i.test(raw) && msg.text) this.lastPlace = String(msg.text).trim();
+      return msg;
+    }
+    const yn = this._yesNoAnswer(raw);
+    if (yn !== undefined) {
+      if (yn === null) {
+        const msg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'yes-no-unknown' });
+        this._conversationPushUser(originalRaw, now);
+        this._conversationObserve(originalRaw, now);
+        this._conversationAfterCore(originalRaw, msg, { now });
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: msg.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'yes-no-unknown', support: null, queries: [] } };
+        return msg;
+      }
+      this._conversationPushUser(originalRaw, now);
+      const msg = this._reply({ kind: 'generated', text: yn, at: now, replyKind: 'answer' });
+      this._conversationObserve(originalRaw, now);
+      const pm = String(originalRaw || '').match(/\b(?:in|at)\s+([a-z][a-z ]*?)\s*\??$/i);
+      if (pm) this.lastPlace = pm[1].trim();
+      this._conversationAfterCore(originalRaw, msg, { now });
+      this._rememberOutput(yn);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: yn, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
       return msg;
     }
     const computed = this._setOrCountReply(raw);
