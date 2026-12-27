@@ -122,6 +122,6 @@ test('phase 56ao Job D: when and what time agree', () => {
     const b4 = new Brain({ seed });
     b4.respond('the shop opens at nine tomorrow', { seed });
     b4.chat = []; b4.recentOutputs = [];
-    assert.equal(b4.respond('when does the shop open tomorrow?', { seed }).text, 'the shop opens at nine tomorrow');
+    assert.equal(b4.respond('when does the shop open tomorrow?', { seed }).text, 'nine tomorrow');
   }
 });

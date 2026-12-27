@@ -698,8 +698,22 @@ export function answerTimeQuestion(questionText, timeline) {
     return { abstain: true, reason: 'no-time-match', query };
   }
   const fact = matched[0];
-  const qHasTimeWord = /\b(?:now|today|tomorrow|yesterday|tonight)\b/i.test(questionText) || /\bthis\s+morning\b/i.test(questionText) || /\b(?:at|on|in|during)\s+[a-z]/i.test(questionText);
-  const _replyText = (query.mode === 'current' && !qHasTimeWord) ? String(fact.object || '').trim() : fact.wording;
+  let _mod = null;
+  const _bareM = /\s+(now|today|tomorrow|yesterday|tonight|this\s+morning|in\s+the\s+morning)\s*\??\s*$/i.exec(questionText);
+  if (_bareM) _mod = _bareM[1].toLowerCase().replace(/\s+/g, ' ');
+  else {
+    const _prepM = /\s+(at|on|in|during)\s+([a-z][a-z'-]*(?:\s+the\s+[a-z][a-z'-]*)?)\s*\??\s*$/i.exec(questionText);
+    if (_prepM) _mod = (_prepM[1] + ' ' + _prepM[2]).toLowerCase().replace(/\s+/g, ' ');
+  }
+  const qHasTimeWord = !!_mod;
+  let _replyText;
+  if (query.relation === 'time' && qHasTimeWord) {
+    _replyText = String(fact.object || '').trim() + ' ' + String(_mod).trim();
+  } else if (query.mode === 'current' && !qHasTimeWord) {
+    _replyText = String(fact.object || '').trim();
+  } else {
+    _replyText = fact.wording;
+  }
   return {
     answered: true, text: _replyText, factIds: [fact.recordId], facts: [fact],
     time: { kind: query.mode, anchor: query.anchor || fact.time?.anchor || null, label: fact.time.label },

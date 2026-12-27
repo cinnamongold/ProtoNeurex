@@ -664,8 +664,10 @@ export function verifyTime({ timeFact, answerText, primaryFacts, timeFacts }) {
     String(newest.time?.anchor || '') !== String(timelineFact.time?.anchor || '')) {
     return { agree: false, detail: 'newest-time-fact-differs' };
   }
+  const _combined = normKey(String(newest.object || '') + ' ' + String(newest.time?.label || ''));
   if (clean(answerText) && clean(newest.wording) && normKey(answerText) !== normKey(newest.wording) &&
-    normKey(answerText) !== normKey(timelineFact.wording) && normKey(answerText) !== normKey(newest.object)) {
+    normKey(answerText) !== normKey(timelineFact.wording) && normKey(answerText) !== normKey(newest.object) &&
+    normKey(answerText) !== _combined) {
     return { agree: false, detail: 'time-answer-text-differs' };
   }
   return { agree: true, detail: 'time-match-and-newest-fact-agree' };

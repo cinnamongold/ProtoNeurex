@@ -561,7 +561,7 @@ export function splitTimeModifier(text) {
     }
   }
   // Bare trailing time words: "what color is the car now?" -> modifier "now".
-  const bareM = /\s+(now|today|tomorrow|yesterday|tonight|this\s+morning)\s*\??\s*$/i.exec(raw);
+  const bareM = /\s+(now|today|tomorrow|yesterday|tonight|this\s+morning|in\s+the\s+morning)\s*\??\s*$/i.exec(raw);
   if (bareM) {
     const isTimeValueQ = /\bwhen\b|\bwhat\s+time\b/i.test(raw);
     if (!isTimeValueQ) {
@@ -605,7 +605,7 @@ export function splitTimeModifier(text) {
   return { text: raw, modifier: null };
 }
 
-const BARE_TIME_PHRASES = ['this morning'];
+const BARE_TIME_PHRASES = ['this morning', 'in the morning'];
 const BARE_TIME_SINGLE = new Set(['now', 'today', 'tomorrow', 'yesterday', 'tonight']);
 
 export function stripBareTimeWord(text) {
@@ -1262,23 +1262,28 @@ export function lookupFacts(facts, text, { polarity = null, timeModifier = null 
       && (!query.verb || !f.verb || f.verb === query.verb));
     if (!sameRel.length) continue;
     const qTimeMod = query.timeModifier || timeModifier || null;
+    // Per-subject time handling: a time fact on one subject must not affect
+    // another subject (e.g. colour facts share one relation across subjects).
+    const subjKey = query.subjectKey || null;
+    const subjectRel = (subjKey ? sameRel.filter(f => f.subjectKey === subjKey) : sameRel);
+    const subjectPool = subjectRel.length ? subjectRel : sameRel;
     let matchPool = sameRel;
     if (qTimeMod) {
-      const withMod = sameRel.filter(f => f.timeModifier === qTimeMod);
+      const withMod = subjectPool.filter(f => f.timeModifier === qTimeMod);
       if (withMod.length) matchPool = withMod;
-      else if (sameRel.some(f => f.timeModifier)) matchPool = [];
-    } else if (sameRel.some(f => f.timeModifier)) {
-      const hasPlain = sameRel.some(f => !f.timeModifier);
+      else if (subjectPool.some(f => f.timeModifier)) matchPool = [];
+    } else if (subjectPool.some(f => f.timeModifier)) {
+      const hasPlain = subjectPool.some(f => !f.timeModifier);
       if (hasPlain) {
         // A timeless/plain fact settles the plain question; time-modified facts
         // only answer their own modified questions.
-        matchPool = sameRel.filter(f => !f.timeModifier);
+        matchPool = subjectPool.filter(f => !f.timeModifier);
       } else {
-        const distinct = new Set(sameRel.filter(f => f.timeModifier).map(f => String(f.object || '').trim().toLowerCase()));
+        const distinct = new Set(subjectPool.filter(f => f.timeModifier).map(f => String(f.object || '').trim().toLowerCase()));
         if (distinct.size > 1) matchPool = [];
       }
     }
-    if (!matchPool.length && qTimeMod && sameRel.some(f => f.timeModifier)) continue;
+    if (!matchPool.length && qTimeMod && subjectPool.some(f => f.timeModifier)) continue;
     const vocab = new Set();
     for (const fact of sameRel) for (const t of contentTokens(fact.subject)) vocab.add(t);
     const objectVocab = new Set();
