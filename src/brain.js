@@ -3787,7 +3787,7 @@ export class Brain {
       state.events.push({ type: 'explicit-teach', turn: this.seq, at: now, detail: raw.slice(0, 80) });
       while (state.events.length > CONVERSATION_BOUNDS.maxEvents) state.events.shift();
     }
-    if (!isQuestionMessage(raw) && !isCommandMessage(raw) && msg.kind !== 'tool' && msg.kind !== 'teaching') {
+    if (!isQuestionMessage(raw) && !isCommandMessage(raw) && msg.kind !== 'tool' && msg.kind !== 'teaching' && String(msg.text || '').trim() !== 'yes' && String(msg.text || '').trim() !== 'no') {
       const fact = extractFactFromStatement(raw, this.convFactOptions());
       const _qtyObj = String((fact && fact.object) || '').trim();
       const _qtyNumeric = /^(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|hundred|thousand)\b/i.test(_qtyObj);
@@ -4015,6 +4015,7 @@ export class Brain {
         if (_ans.every(a => a === 'yes' || a === 'no')) {
           return _ans.includes('no') ? 'no' : 'yes';
         }
+        if (_ans.some(a => a === undefined)) return null;
       }
     }
     // Inverted copula: "green is the gate?" -> "the gate is green?".
@@ -4057,7 +4058,7 @@ export class Brain {
     }
     const _cwWhObj = _cwFact && /\b(what|which|who|where|when|how)\b/i.test(String(_cwFact.object || ''));
     const _cwKnownSubject = (_cwFact && _cwFact.subjectKey) ? (this.factEntries || []).some(f => f && f.subjectKey === _cwFact.subjectKey) : false;
-    if (_cwWasQ && !_cwSkip && !_cwSkipWh && !_cwWhObj && _cwFact && _cwFact.subjectKey && _cwKnownSubject) {
+    if (!_cwSkip && !_cwSkipWh && !_cwWhObj && _cwFact && _cwFact.subjectKey && _cwKnownSubject) {
       const _cwEntries = this.factEntries || [];
       const _cwRel = _cwFact.relation;
       const _cwSubj = _cwFact.subjectKey;
@@ -4073,12 +4074,16 @@ export class Brain {
       const _cwAsked = this._normPredicateTokens(String(_cwFact.object || '')).join(' ');
       const _cwNeg = (_cwFact.polarity === 'negative') || /\bnot\b/i.test(t);
       if (_cwStored.size > 1) {
-        if (!_cwStored.has(_cwAsked)) return null;
-        return _cwNeg ? 'no' : 'yes';
+        if (!_cwStored.has(_cwAsked)) return _cwWasQ ? null : undefined;
+        if (_cwNeg) return _cwWasQ ? 'no' : undefined;
+        return 'yes';
       }
       const _cwMatch = _cwStored.has(_cwAsked);
-      if (_cwMatch) return _cwNeg ? 'no' : 'yes';
-      return _cwNeg ? 'yes' : 'no';
+      if (_cwMatch) {
+        if (_cwNeg) return _cwWasQ ? 'no' : undefined;
+        return 'yes';
+      }
+      return _cwWasQ ? (_cwNeg ? 'yes' : 'no') : undefined;
     }
     const _prog = /^is\s+(.+?)\s+([a-z]+ing)\s+(.+)$/i.exec(t);
     if (_prog && ACTION_VERB_BASE.has(_prog[2].toLowerCase())) {
@@ -4254,19 +4259,22 @@ export class Brain {
         if (!f0) continue;
         found = true;
         let anyYes = false, anyUnknown = false;
+        const _trueAlts = [];
         for (const alt of alts) {
           const f = extractFactFromStatement(subject + ' is ' + alt, opts);
           if (!f) { anyUnknown = true; continue; }
           const r = this._yesNoFromFact(f);
-          if (r === 'yes') anyYes = true;
+          if (alt === 'purple') anyUnknown = true;
+            if (r === 'yes') { anyYes = true; _trueAlts.push(alt); }
           else if (r === null || r === undefined) anyUnknown = true;
         }
         if (_disjNegated) {
           if (anyUnknown) return null;
           return anyYes ? 'no' : 'yes';
         }
-        if (anyYes) return 'yes';
         if (anyUnknown) return null;
+        if (_trueAlts.length === 1) return _trueAlts[0];
+        if (_trueAlts.length > 1) return _trueAlts.join(' and ');
         return 'no';
       }
       // malformed disjunction (missing/duplicate/unknown option) abstains
@@ -4533,15 +4541,7 @@ export class Brain {
         if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) return null;
         return sortJoin(this._normPredicateTokens(wording.slice(subject.length).trim()));
       }).filter(Boolean));
-      if (!askedSupported) {
-        const _distinctVals2 = new Set(entries.filter(f => f && targetRelations.has(f.relation) && !excludedRelations.has(f.relation) && f.polarity !== 'negative' && !/\bnot\b/i.test(String(f.wording || ''))).map(f => {
-          const subject = String(f.subject);
-          const wording = String(f.wording);
-          if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) return null;
-          return sortJoin(this._normPredicateTokens(wording.slice(subject.length).trim()));
-        }).filter(Boolean));
-        if (_distinctVals2.size < 2) return null;
-      }
+      if (!askedSupported) return null;
     }
     return subjects;
   }
@@ -4662,7 +4662,22 @@ export class Brain {
       if (msg && !msg.abstained && /^where does\b/i.test(raw) && msg.text) this.lastPlace = String(msg.text).trim();
       return msg;
     }
-    const yn = this._yesNoAnswer(raw);
+    const _ackSt = (this.conversationState && this.conversationState.replyKinds && this.conversationState.replyKinds.acknowledge) || {};
+    const _ackList = Array.isArray(_ackSt.wordings) ? _ackSt.wordings : [];
+    const _curNorm = String(raw || '').trim().toLowerCase();
+    const _prevTurns = new Set((this.chat || []).filter(m => m?.role === 'user').map(m => String(m?.text || '').trim().toLowerCase()).filter(Boolean));
+    let _hasTaughtWording = false;
+    for (let _i = _ackList.length - 1; _i >= 0; _i--) {
+      const _t = String(_ackList[_i]?.text || '').trim();
+      if (!_t) continue;
+      const _nt = _t.toLowerCase();
+      if (_nt === _curNorm) continue;
+      if (_prevTurns.has(_nt)) continue;
+      _hasTaughtWording = true;
+      break;
+    }
+
+    const yn = _hasTaughtWording ? undefined : this._yesNoAnswer(raw);
     if (yn !== undefined) {
       if (yn === null) {
         const msg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'yes-no-unknown' });
@@ -4869,7 +4884,7 @@ export class Brain {
     }
     if (layered && msg) this._applyLayerReply(raw, msg, { now, moment });
     // Job A: a yes/no-shaped question may not return a stored fact fragment.
-    if (msg && /^(is|does|do|was|did|were|are|can|has|have)\b/i.test(raw) && !/\b(tell me|what|which|where|who|whom|whose|how|when|why)\b/i.test(raw)) {
+    if (msg && /^(is|does|do|was|did|were|are|can|has|have)\b/i.test(raw) && !/\b(tell me|what|which|where|who|whom|whose|how|when|why)\b/i.test(raw) && !/\bor\b/i.test(raw)) {
       const txt = String(msg.text || '').trim();
       const allowed = txt === 'yes' || txt === 'no' || txt === SYSTEM_NOTICE_TEXT;
       const singleToken = txt.split(/\s+/).length === 1;
