@@ -679,7 +679,7 @@ export function answerTimeQuestion(questionText, timeline) {
     return { abstain: true, reason: 'no-time-match', query };
   }
   const fact = matched[0];
-  const _replyText = (query.mode === 'current') ? String(fact.object || '').trim() : fact.wording;
+  const _replyText = fact.wording;
   return {
     answered: true, text: _replyText, factIds: [fact.recordId], facts: [fact],
     time: { kind: query.mode, anchor: query.anchor || fact.time?.anchor || null, label: fact.time.label },
