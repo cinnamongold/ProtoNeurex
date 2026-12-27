@@ -31,9 +31,9 @@ test('phase 56af job B: made-of negation and disjunction', () => {
 
     const k = new Brain({ seed });
     k.respond('the kettle is tin', { seed });
-    assert.equal(k.respond('is the kettle made of tin or iron?', { seed }).text, 'yes');
-    assert.equal(k.respond('is the kettle made of iron or tin?', { seed }).text, 'yes');
-    assert.equal(k.respond('is the kettle made of tin or brass?', { seed }).text, 'yes');
+    assert.equal(k.respond('is the kettle made of tin or iron?', { seed }).text, 'tin');
+    assert.equal(k.respond('is the kettle made of iron or tin?', { seed }).text, 'tin');
+    assert.equal(k.respond('is the kettle made of tin or brass?', { seed }).text, 'tin');
     assert.equal(k.respond('is the kettle made of iron or brass?', { seed }).text, 'no');
   }
 });

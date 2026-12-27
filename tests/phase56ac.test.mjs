@@ -79,25 +79,27 @@ test('phase 56ac job B: disjunction covers location, role, ownership and materia
     storyB(b, seed);
     storyA(b, seed);
     // location
-    assert.equal(b.respond('is milan in turku or oslo?', { seed }).text, 'yes');
-    assert.equal(b.respond('is milan in oslo or turku?', { seed }).text, 'yes');
+    assert.equal(b.respond('is milan in turku or oslo?', { seed }).text, 'in turku');
+    assert.equal(b.respond('is milan in oslo or turku?', { seed }).text, 'in turku');
     assert.equal(b.respond('is milan in oslo or hanoi?', { seed }).text, 'no');
     // role
-    assert.equal(b.respond('is ravi a baker or a nurse?', { seed }).text, 'yes');
-    assert.equal(b.respond('is ravi a nurse or a baker?', { seed }).text, 'yes');
+    assert.equal(b.respond('is ravi a baker or a nurse?', { seed }).text, 'a baker');
+    assert.equal(b.respond('is ravi a nurse or a baker?', { seed }).text, 'a baker');
     assert.equal(b.respond('is ravi a nurse or a lawyer?', { seed }).text, 'no');
     // ownership
-    assert.equal(b.respond('is the barn owned by nina or dev?', { seed }).text, 'yes');
-    assert.equal(b.respond('is the barn owned by dev or nina?', { seed }).text, 'yes');
+    assert.equal(b.respond('is the barn owned by nina or dev?', { seed }).text, 'owned by nina');
+    assert.equal(b.respond('is the barn owned by dev or nina?', { seed }).text, 'owned by nina');
     assert.equal(b.respond('is the barn owned by dev or boris?', { seed }).text, 'no');
     // material
-    assert.equal(b.respond('is the kettle tin or plastic?', { seed }).text, 'yes');
-    assert.equal(b.respond('is the kettle plastic or tin?', { seed }).text, 'yes');
+    assert.equal(b.respond('is the kettle tin or plastic?', { seed }).text, 'tin');
+    assert.equal(b.respond('is the kettle plastic or tin?', { seed }).text, 'tin');
     assert.equal(b.respond('is the kettle plastic or wood?', { seed }).text, 'no');
     // colour (regression)
-    assert.equal(b.respond('is the gate green or grey?', { seed }).text, 'yes');
-    assert.equal(b.respond('is the gate grey or green?', { seed }).text, 'yes');
+    assert.equal(b.respond('is the gate green or grey?', { seed }).text, 'green');
+    assert.equal(b.respond('is the gate grey or green?', { seed }).text, 'green');
     assert.equal(b.respond('is the gate red or grey?', { seed }).text, 'no');
+    // untaught side
+    assert.equal(b.respond('is the gate green or purple?', { seed }).text, SYSTEM_NOTICE_TEXT);
   }
 });
 

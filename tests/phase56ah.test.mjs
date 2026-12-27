@@ -44,12 +44,12 @@ test('phase 56ah job C: negated disjunction returns no, plain disjunction return
     const b = new Brain({ seed });
     b.respond('the meeting is at noon', { seed });
     assert.equal(b.respond('is the meeting not at noon or at night?', { seed }).text, 'no');
-    assert.equal(b.respond('is the meeting at noon or at night?', { seed }).text, 'yes');
+    assert.equal(b.respond('is the meeting at noon or at night?', { seed }).text, 'at noon');
 
     const c = new Brain({ seed });
     c.respond('the lamp is brass', { seed });
     assert.equal(c.respond('is the lamp not brass or tin?', { seed }).text, 'no');
-    assert.equal(c.respond('is the lamp brass or tin?', { seed }).text, 'yes');
+    assert.equal(c.respond('is the lamp brass or tin?', { seed }).text, 'brass');
   }
 });
 

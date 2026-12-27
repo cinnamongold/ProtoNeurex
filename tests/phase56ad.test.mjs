@@ -19,12 +19,12 @@ test('phase 56ad job A: -ing disjunction for work, location and role', () => {
     assert.equal(b.respond('is ivo working at acme or nordic?', { seed }).text, 'yes');
     assert.equal(b.respond('is ivo working at acme or berlin?', { seed }).text, 'no');
     // location
-    assert.equal(b.respond('is selma living in oslo or bergen?', { seed }).text, 'yes');
-    assert.equal(b.respond('is selma living in bergen or oslo?', { seed }).text, 'yes');
+    assert.equal(b.respond('is selma living in oslo or bergen?', { seed }).text, 'in bergen');
+    assert.equal(b.respond('is selma living in bergen or oslo?', { seed }).text, 'in bergen');
     assert.equal(b.respond('is selma living in oslo or turku?', { seed }).text, 'no');
     // role
-    assert.equal(b.respond('is hari being a baker or a tailor?', { seed }).text, 'yes');
-    assert.equal(b.respond('is hari being a tailor or a baker?', { seed }).text, 'yes');
+    assert.equal(b.respond('is hari being a baker or a tailor?', { seed }).text, 'a tailor');
+    assert.equal(b.respond('is hari being a tailor or a baker?', { seed }).text, 'a tailor');
     assert.equal(b.respond('is hari being a baker or a nurse?', { seed }).text, 'no');
   }
 });

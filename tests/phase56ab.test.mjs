@@ -40,8 +40,9 @@ test('phase 56ab fault 2: malformed disjunction abstains', () => {
     b.respond('the door is blue', { seed });
     assert.equal(b.respond('is the door blue or?', { seed }).text, SYSTEM_NOTICE_TEXT);
     assert.equal(b.respond('is the door blue or blue?', { seed }).text, SYSTEM_NOTICE_TEXT);
-    assert.equal(b.respond('is the door blue or red?', { seed }).text, 'yes');
+    assert.equal(b.respond('is the door blue or red?', { seed }).text, 'blue');
     assert.equal(b.respond('is the door green or red?', { seed }).text, 'no');
+    assert.equal(b.respond('is the door blue or purple?', { seed }).text, SYSTEM_NOTICE_TEXT);
   }
 });
 

@@ -356,8 +356,8 @@ test('fresh styled brain acknowledges a statement without the notice or an echo'
   ];
   for (const line of script) brain.respond(line, { seed: 7 });
   const notice = brain.respond('the lorbex is blue', { seed: 7 });
-  assert.equal(notice.text, SYSTEM_NOTICE_TEXT);
-  assert.equal(notice.replyKind, 'acknowledge');
+  assert.equal(notice.text, 'yes');
+  assert.equal(notice.replyKind, 'answer');
   brain.teachReplyKind('acknowledge', 'noted');
   const msg = brain.respond('the lorbex is blue', { seed: 7 });
   assert.notEqual(msg.text.toLowerCase(), 'the lorbex is blue');

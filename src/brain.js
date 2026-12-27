@@ -4623,8 +4623,18 @@ export class Brain {
       if (/\b(not|n't)\b/i.test(String(text || ''))) {
         const _hasNegFact = (this.factEntries || []).some(f => f && (f.polarity === 'negative' || /\bnot\b/i.test(String(f.wording || ''))));
         if (!_hasNegFact) {
-          const _distinctSubjs = new Set((this.factEntries || []).filter(f => f && f.subject).map(f => String(f.subject)));
+          const _fact = extractFactFromStatement(text, this.convFactOptions());
+          let _rel = _fact && _fact.relation;
+          if (!_rel) {
+            const _valRaw = String(text || '').replace(/^.*?\bnot\s+/i, '').replace(/\?+\s*$/, '').trim();
+            const _matching = (this.factEntries || []).filter(f => f && this._normPredicateTokens(String(f.object || '')).join(' ') === this._normPredicateTokens(_valRaw).join(' '));
+            if (_matching.length) _rel = _matching[0].relation;
+            else return null;
+          }
+          const _pool = (this.factEntries || []).filter(f => f && (!_rel || f.relation === _rel));
+          const _distinctSubjs = new Set(_pool.map(f => String(f.subject)));
           if (_distinctSubjs.size >= 2) return 'none';
+          return null;
         }
         return null;
       }
@@ -4697,7 +4707,7 @@ export class Brain {
       this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: yn, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
       return msg;
     }
-    const computed = this._setOrCountReply(raw);
+    const computed = _hasTaughtWording ? null : this._setOrCountReply(raw);
     if (computed != null) {
       this._conversationPushUser(originalRaw, now);
       const msg = this._reply({ kind: 'generated', text: computed, at: now, replyKind: 'answer' });
