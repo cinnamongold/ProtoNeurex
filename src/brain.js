@@ -3955,8 +3955,19 @@ export class Brain {
     const _prevMadeOf = this._madeOfNormActive;
     const _prevTimeMod = this._currentQTimeMod;
     try {
-    const _tm = splitTimeModifier(String(text || ''));
+    // Strip trailing bare time words (now/today/...) so yes/no questions on
+    // timeless facts answer yes/no instead of returning the sentence form.
+    let _ynText = String(text || '');
+    const _bareModMatch = /\s+(now|today|tomorrow|yesterday|tonight|this\s+morning)\s*\??\s*$/i.exec(_ynText);
+    let _bareMod = null;
+    if (_bareModMatch) {
+      _bareMod = _bareModMatch[1].toLowerCase().replace(/\s+/g, ' ');
+      _ynText = _ynText.slice(0, _bareModMatch.index).trim();
+      if (/\?/.test(String(text || '')) && !/\?$/.test(_ynText)) _ynText = _ynText + '?';
+    }
+    const _tm = splitTimeModifier(_ynText);
     if (_tm.modifier) this._currentQTimeMod = _tm.modifier;
+    else if (_bareMod) this._currentQTimeMod = _bareMod;
     let t = String(_tm.text || '').replace(/\?+\s*$/g, '').trim();
     // Negative contractions are rhetorical confirmations: treat "isn't X Y?" as
     // "is X Y?" so a known fact answers yes.
@@ -4292,7 +4303,7 @@ export class Brain {
     // Distinct-value abstention for plain (no time modifier) single-valued questions.
     if (!qTimeMod && candidates.length > 1) {
       const distinct = new Set(candidates.map(f => String(f.object || '').trim().toLowerCase()));
-      const singleValueRels = new Set(['color', 'material', 'shape', 'property', 'location', 'owner', 'employer', 'job', 'name', 'capital']);
+      const singleValueRels = new Set(['color', 'material', 'shape', 'property', 'location', 'owner', 'employer', 'job', 'name', 'capital', 'quantity']);
       if (distinct.size > 1 && singleValueRels.has(fact.relation)) candidates = [];
     }
     // Material questions reuse a known color value when that color is also a
@@ -5536,6 +5547,7 @@ export class Brain {
     if (quantityOn && !/%/.test(raw) && !/percent/i.test(raw)) {
       const quantityQuestion = parseQuantityQuestion(raw);
       if (quantityQuestion) {
+        quantityQuestion.timeModifier = this._currentQTimeMod;
         const inferred = answerQuantityQuestion(this.factEntries, quantityQuestion);
         if (inferred && inferred.status === 'answer') {
           const quantityInference = { type: quantityQuestion.type, inferred: true, answer: inferred.answer || inferred.text, values: inferred.values || [], ...(inferred.working ? { working: inferred.working } : {}), ...(inferred.converted ? { converted: inferred.converted } : {}), ...(inferred.difference ? { difference: inferred.difference } : {}), ...(inferred.total ? { total: inferred.total } : {}), query: quantityQuestion.wording };
@@ -5662,8 +5674,22 @@ export class Brain {
   _respondCore(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
     const _originalRaw = String(text ?? '').trim();
     const _rtm = splitTimeModifier(_originalRaw);
+    // Strip trailing bare time words only for questions, so teach statements
+    // such as "say hello now" keep their original wording for layer storage.
+    // Also avoid stripping when doing so would turn a non-category question
+    // into a category question (a property question ending in a bare time word).
+    let _useRtm = isQuestionMessage(_originalRaw);
+    if (_useRtm && _rtm.modifier && _rtm.text !== _originalRaw) {
+      // Don't strip when the result would be too short to be meaningful (e.g.
+      // "what now?" -> "what?").
+      const _strippedWords = String(_rtm.text || '').trim().split(/\s+/).filter(Boolean).length;
+      if (_strippedWords < 2) _useRtm = false;
+      const _origCat = parseCategoryQuestion(_originalRaw);
+      const _strippedCat = parseCategoryQuestion(String(_rtm.text || '').trim());
+      if (_origCat === null && _strippedCat !== null) _useRtm = false;
+    }
     if (_rtm.modifier) this._currentQTimeMod = _rtm.modifier;
-    let raw = String(_rtm.text ?? '').trim();
+    let raw = (_useRtm && _rtm.modifier) ? String(_rtm.text ?? '').trim() : _originalRaw;
     const _origReturn = this._reply;
     // wrap not needed; log at end via try/finally not possible. Instead log result after call impossible here.
 
@@ -5977,6 +6003,7 @@ export class Brain {
     if (_bareWhatMatch && !!this.settings.features.quantityreasoning) {
       const _bq = parseQuantityQuestion(raw);
       if (_bq) {
+        _bq.timeModifier = this._currentQTimeMod;
         const _bi = answerQuantityQuestion(this.factEntries, _bq);
         if (_bi && _bi.status === 'answer') {
           const _bcheck = this._selfCheckRoute('quantity', raw, { answerText: _bi.text, inference: _bi, factIds: _bi.recordIds || [], question: _bq, timeFact: null, now });
@@ -6082,6 +6109,7 @@ export class Brain {
     if (quantityOn && !/%/.test(raw)) {
       const quantityQuestion = parseQuantityQuestion(raw);
       if (quantityQuestion) {
+        quantityQuestion.timeModifier = this._currentQTimeMod;
         const inferred = answerQuantityQuestion(this.factEntries, quantityQuestion);
         if (inferred && inferred.status === 'answer') {
           const quantityInference = {

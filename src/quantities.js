@@ -241,9 +241,30 @@ function quantityFacts(facts) {
   return (facts || []).filter(isQuantityFact);
 }
 
-function findQuantity(qfacts, subject, { family = null, itemKey = null, familyOnly = false } = {}) {
+function findQuantity(qfacts, subject, { family = null, itemKey = null, familyOnly = false, timeModifier = null } = {}) {
   const key = subjectKey(subject);
-  const matches = qfacts.filter(f => f.subjectKey === key);
+  let matches = qfacts.filter(f => f.subjectKey === key);
+  if (!matches.length) return null;
+  // Honour a time modifier the same way colour facts do: a modified question
+  // answers only its own modified fact; a plain question abstains on a
+  // conflicting set of time-modified facts.
+  const tm = timeModifier || null;
+  if (tm) {
+    const withMod = matches.filter(f => f.timeModifier === tm);
+    if (withMod.length) matches = withMod;
+    else if (matches.some(f => f.timeModifier)) matches = [];
+  } else {
+    const modified = matches.filter(f => f.timeModifier);
+    const hasPlain = matches.some(f => !f.timeModifier);
+    if (!hasPlain && modified.length > 1) {
+      const distinct = new Set(modified.map(f => String(f.object || '').trim().toLowerCase()));
+      if (distinct.size > 1) return null;
+    }
+    if (hasPlain) {
+      const plain = matches.filter(f => !f.timeModifier);
+      if (plain.length) matches = plain;
+    }
+  }
   if (!matches.length) return null;
   let pool = matches;
   if (family) pool = matches.filter(f => f.quantityFamily === family);
@@ -668,7 +689,7 @@ export function answerQuantityQuestion(facts, question) {
   const qfacts = quantityFacts(facts);
   if (!qfacts.length) return { status: 'abstain', reason: 'no-quantity-data' };
   if (question.type === 'convert-subject') {
-    const fact = findQuantity(qfacts, question.subject, { family: question.family, familyOnly: true });
+    const fact = findQuantity(qfacts, question.subject, { family: question.family, familyOnly: true, timeModifier: question.timeModifier || null });
     if (!fact) return { status: 'abstain', reason: 'untaught-quantity' };
     if (!fact.quantityKnown) return { status: 'abstain', reason: 'unknown-quantity' };
     if (fact.quantityFamily === question.targetFamily && fact.quantityUnit === question.targetUnit) {
@@ -691,7 +712,8 @@ export function answerQuantityQuestion(facts, question) {
 
   if (question.type === 'value') {
     const fact = findQuantity(qfacts, question.subject, {
-      family: question.family, itemKey: question.itemKey || null, familyOnly: true
+      family: question.family, itemKey: question.itemKey || null, familyOnly: true,
+      timeModifier: question.timeModifier || null
     });
     if (!fact) return { status: 'abstain', reason: 'untaught-quantity' };
     if (!fact.quantityKnown) return { status: 'abstain', reason: 'unknown-quantity' };

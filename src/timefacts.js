@@ -438,6 +438,7 @@ function relationCueFor(text) {
   if (/\bwork\b/.test(t)) return 'employer';
   if (/\bwhere\b|\blocated\b|\bkept\b|\bplaced\b/.test(t)) return 'location';
   if (/\bwhen\b/.test(t)) return 'time';
+  if (/\bwhat\s+time\b/.test(t) || /\bat\s+what\s+time\b/.test(t)) return 'time';
   if (/\bwho owns\b|\bowner\b|\bbelongs\b/.test(t)) return 'owner';
   if (/\bname\b|\bcalled\b/.test(t)) return 'name';
   if (/\bhow heavy\b|\bweight\b|\bweighs?\b|\bmass\b/.test(t)) return 'quantity';

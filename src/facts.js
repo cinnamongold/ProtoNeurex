@@ -560,6 +560,18 @@ export function splitTimeModifier(text) {
       return { text: fm[3].trim(), modifier: (fm[1] + ' ' + fm[2]).toLowerCase() };
     }
   }
+  // Bare trailing time words: "what color is the car now?" -> modifier "now".
+  const bareM = /\s+(now|today|tomorrow|yesterday|tonight|this\s+morning)\s*\??\s*$/i.exec(raw);
+  if (bareM) {
+    const isTimeValueQ = /\bwhen\b|\bwhat\s+time\b/i.test(raw);
+    if (!isTimeValueQ) {
+      const phrase = bareM[1].toLowerCase().replace(/\s+/g, ' ');
+      let stripped = raw.slice(0, bareM.index).trim();
+      if (/\?/.test(raw) && !/\?$/.test(stripped)) stripped = stripped + '?';
+      const strippedWords = stripped.replace(/\?/g, '').trim().split(/\s+/).filter(Boolean).length;
+      if (stripped && stripped !== raw && strippedWords >= 2) return { text: stripped, modifier: phrase };
+    }
+  }
   // Trailing: "what color is the sky at dusk?"
   const tm = /\s+(at|on|in|during)\s+([a-z][a-z'-]*)\s*\??\s*$/i.exec(raw);
   if (tm && isTimeModifierWord(tm[2])) {
@@ -1324,7 +1336,7 @@ export function lookupFacts(facts, text, { polarity = null, timeModifier = null 
         // must not attach to a known fact via a shared head noun: that is a
         // guess. Only an exact subject (no extras) or a reordered context
         // match may answer.
-        const extrasOk = !extras.length || contextObjectMatch || (qHead && fHead && headMatches);
+        const extrasOk = !extras.length || contextObjectMatch || (qHead && fHead && headMatches) || query.relation === 'quantity';
         if (!extrasOk) continue;
         regular.push({
           fact, score, fuzzyUsed, contextObjectMatch,
