@@ -533,22 +533,91 @@ function factFromStatement(text, options = {}) {
 }
 
 // Extract a typed fact from a plain statement such as "the capital of X is Y".
+const TIME_MODIFIER_WORDS = new Set([
+  'now', 'today', 'yesterday', 'tomorrow', 'tonight', 'morning', 'afternoon',
+  'evening', 'night', 'midnight', 'noon', 'dusk', 'dawn', 'lunch', 'day',
+  'week', 'month', 'year', 'hour', 'minute', 'second', 'season', 'spring',
+  'summer', 'autumn', 'fall', 'winter', 'monday', 'tuesday', 'wednesday',
+  'thursday', 'friday', 'saturday', 'sunday'
+]);
+
+export function isTimeModifierWord(w) {
+  return TIME_MODIFIER_WORDS.has(String(w || '').toLowerCase());
+}
+
+export function splitTimeModifier(text) {
+  const raw = String(text ?? '').trim();
+  if (!raw) return { text: raw, modifier: null };
+  // Fronted: "at dusk, what color is the sky?"
+  const fm = /^(at|on|in|during)\s+([a-z][a-z'-]*)\s*,\s*(.+)$/i.exec(raw);
+  if (fm && isTimeModifierWord(fm[2])) {
+    // Keep the time phrase when it is the value being asked about (time relation),
+    // e.g. "At noon, who starts work?"; otherwise strip it as a modifier.
+    const originalQueries = extractQuestionQueries(raw);
+    const isTimeValue = originalQueries.some(q => q.relation === 'time');
+    if (!isTimeValue) {
+      return { text: fm[3].trim(), modifier: (fm[1] + ' ' + fm[2]).toLowerCase() };
+    }
+  }
+  // Trailing: "what color is the sky at dusk?"
+  const tm = /\s+(at|on|in|during)\s+([a-z][a-z'-]*)\s*\??\s*$/i.exec(raw);
+  if (tm && isTimeModifierWord(tm[2])) {
+    const beforePart = raw.slice(0, tm.index).trim().toLowerCase();
+    const VALUE_INDICATORS = new Set(['work', 'works', 'live', 'lives', 'own', 'owns', 'hold', 'holds', 'made', 'contain', 'contains', 'carry', 'carries', 'have', 'has']);
+    for (const w of COLOR_WORDS) VALUE_INDICATORS.add(w);
+    for (const w of MATERIAL_WORDS) VALUE_INDICATORS.add(w);
+    for (const w of SHAPE_WORDS) VALUE_INDICATORS.add(w);
+    for (let i = 0; i <= 30; i++) VALUE_INDICATORS.add(String(i));
+    const hasValueIndicator = beforePart.split(/\s+/).some(w => VALUE_INDICATORS.has(w.replace(/[^a-z0-9]/g, '')));
+    const isWhQuestion = /^(?:what|which|who|whom|whose|where|when|why|how)\b/i.test(raw.trim());
+    const locMatch = /\b(?:in|at|on|to|into|onto)\s+([a-z][a-z'-]*)/i.exec(beforePart);
+    const hasLocationPrep = !!locMatch && !isTimeModifierWord(locMatch[1]);
+    const hasRolePattern = /\bis\s+\S+\s+(?:a|an|the)\s+[a-z]/i.test(beforePart);
+    const strippedWords = beforePart.split(/\s+/).filter(Boolean);
+    const hasEnoughWords = strippedWords.length >= 4;
+    const lastWord = (strippedWords[strippedWords.length - 1] || '').toLowerCase().replace(/[^a-z]/g, '');
+    const TIME_VALUE_WORDS = new Set(['is', 'are', 'was', 'were', 'be', 'am', 'happen', 'happens', 'happened', 'occur', 'occurs', 'occurred', 'start', 'starts', 'started', 'begin', 'begins', 'began', 'end', 'ends', 'ended', 'take', 'takes', 'took', 'scheduled']);
+    const enoughAndNotTimeValue = hasEnoughWords && !TIME_VALUE_WORDS.has(lastWord);
+    if (/\bor\b/i.test(raw)) {
+      return { text: raw, modifier: null };
+    }
+    if (!hasValueIndicator && !isWhQuestion && !hasLocationPrep && !hasRolePattern && !enoughAndNotTimeValue) {
+      return { text: raw, modifier: null };
+    }
+    let stripped = raw.slice(0, tm.index).trim();
+    if (/\?/.test(raw) && !/\?$/.test(stripped)) stripped = stripped + '?';
+    if (!stripped || stripped === raw) return { text: raw, modifier: null };
+    return { text: stripped, modifier: (tm[1] + ' ' + tm[2]).toLowerCase() };
+  }
+  return { text: raw, modifier: null };
+}
+
 export function extractFactFromStatement(text, options = {}) {
   if (/\?\s*$/.test(String(text || '').trim())) return null;
-  const w = surface(text);
+  const rawText = String(text || '').trim();
+  const { text: strippedText, modifier } = splitTimeModifier(rawText);
+  const w = surface(strippedText);
   if (!w) return null;
-  if (options.timeFacts !== false && !parseTimeOrderStatement(w)) {
-    const clauses = extractTemporalClauses(w, {
+  if (options.timeFacts !== false && !parseTimeOrderStatement(rawText)) {
+    const clauses = extractTemporalClauses(rawText, {
       ...options,
       parseBase: baseText => extractFactFromStatement(baseText, { ...options, timeFacts: false })
     });
     if (clauses.length) {
       const temporal = clauses[0].fact;
-      return temporal && FACT_RELATIONS.includes(temporal.relation) ? temporal : null;
+      if (temporal && FACT_RELATIONS.includes(temporal.relation)) {
+        if (modifier) temporal.timeModifier = modifier;
+        return temporal;
+      }
+      return null;
     }
   }
   const fact = factFromStatement(w, options);
-  return fact && FACT_RELATIONS.includes(fact.relation) ? fact : null;
+  if (fact && FACT_RELATIONS.includes(fact.relation)) {
+    if (modifier) fact.timeModifier = modifier;
+    return fact;
+  }
+  return null;
 }
 
 function addQuery(out, subject, relation, pattern) {
@@ -778,7 +847,20 @@ export function extractQuestionQueries(text) {
       if (mm) { addQuery(out, mm[1], relation, 'meta-of'); break; }
     }
   }
-  for (const q of out) q.context = context;
+  for (const q of out) {
+    q.context = context;
+    const { text: ss, modifier: m1 } = splitTimeModifier(q.subject || '');
+    if (m1) { q.subject = ss; q.timeModifier = m1; }
+    if (q.relation !== 'time' && !q.timeModifier && q.context && isTimeModifierWord(String(q.context).trim().replace(/^(at|on|in|during)\s+/i, '')) && /^(at|on|in|during)\s+/i.test(String(q.context).trim())) {
+      q.timeModifier = String(q.context).trim().toLowerCase();
+      q.context = '';
+    }
+    if (!q.timeModifier) {
+      const { text: cs, modifier: m2 } = splitTimeModifier(q.context || '');
+      if (m2) { q.context = cs; q.timeModifier = m2; }
+    }
+    q.subjectKey = entityKey(q.subject);
+  }
   return out;
 }
 
@@ -810,17 +892,18 @@ export function embeddedQuestionText(text, { minWords = 16, maxQuestionWords = 2
 // It supplies the same subject and relation as an ordinary lookup, plus the
 // value the asker proposed so a known different value answers against it.
 export function parseYesNoFactQuestion(text) {
-  const raw = surface(text);
+  const { text: stripped, modifier } = splitTimeModifier(String(text || '').trim());
+  const raw = surface(stripped);
   if (!raw || !isQuestionLike(raw) || hasNegationCue(raw)) return null;
   const core = raw.replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:tell\s+me|say)|do\s+you\s+know|tell\s+me)\s+/i, '').trim();
   let m;
   if ((m = /^(?:is|are)\s+(.+?)\s+made\s+(?:of|from|out of)\s+(.+)$/i.exec(core))) {
     const subject = surface(m[1]);
-    if (subject) return { subject, relation: 'material', value: surface(m[2]), lookupText: `what is ${subject} made of?`, pattern: 'yesno-material' };
+    if (subject) return { subject, relation: 'material', value: surface(m[2]), lookupText: `what is ${subject} made of?`, pattern: 'yesno-material', ...(modifier ? { timeModifier: modifier } : {}) };
   }
   if ((m = /^(?:is|are)\s+(.+?)\s+(.+?)\s+in\s+colou?r$/i.exec(core))) {
     const subject = surface(m[1]);
-    if (subject) return { subject, relation: 'color', value: surface(m[2]), lookupText: `what color is ${subject}?`, pattern: 'yesno-color' };
+    if (subject) return { subject, relation: 'color', value: surface(m[2]), lookupText: `what color is ${subject}?`, pattern: 'yesno-color', ...(modifier ? { timeModifier: modifier } : {}) };
   }
   if ((m = /^(?:is|are)\s+(.+)$/i.exec(core))) {
     const words = surface(m[1]).split(/\s+/).filter(Boolean);
@@ -839,7 +922,7 @@ export function parseYesNoFactQuestion(text) {
     const value = surface(words.slice(words.length - valueCount).join(' '));
     if (!subject || !value) return null;
     const lookupText = relation === 'color' ? `what color is ${subject}?` : (relation === 'shape' ? `what shape is ${subject}?` : `what is ${subject} made of?`);
-    return { subject, relation, value, lookupText, pattern: 'yesno-' + relation };
+    return { subject, relation, value, lookupText, pattern: 'yesno-' + relation, ...(modifier ? { timeModifier: modifier } : {}) };
   }
   return null;
 }
@@ -1028,6 +1111,7 @@ export function collectFacts(recordsOrStore, options = {}) {
         time: { ...fact.time },
         timeKey: fact.time.key || null
       } : {}),
+      ...(fact.timeModifier ? { timeModifier: fact.timeModifier } : {}),
       subjectKey: fact.subjectKey || entityKey(fact.subject),
       support: Math.max(1, Number(rec.support) || 1),
       source: rec.provenance?.origin || 'teach'
@@ -1052,11 +1136,12 @@ export function singleValuedFactKey(fact) {
   if (/^(?:not|never|no)\b/i.test(String(fact.object || '').trim())) return null;
   const subject = fact.subjectKey || entityKey(fact.subject || '');
   const when = fact.time?.key ? '|time:' + fact.time.key : '';
+  const mod = fact.timeModifier ? '|mod:' + fact.timeModifier : '';
   if (fact.relation === 'quantity' && fact.quantityFamily) {
     const item = fact.quantityFamily === 'count' ? (fact.quantityItem || fact.quantityItemLabel || '') : '';
-    return subject + '|quantity|' + fact.quantityFamily + '|' + item + when;
+    return subject + '|quantity|' + fact.quantityFamily + '|' + item + when + mod;
   }
-  if (SINGLE_VALUED_RELATIONS.has(fact.relation)) return subject + '|' + fact.relation + when;
+  if (SINGLE_VALUED_RELATIONS.has(fact.relation)) return subject + '|' + fact.relation + when + mod;
   return null;
 }
 
@@ -1119,7 +1204,7 @@ function resolveQueryToken(token, vocab) {
 // subject agreement; multiple matches with the same subject are kept so the
 // generator can use its normal candidate selection and confidence path.
 // Different subjects that tie are ambiguous and abstain.
-export function lookupFacts(facts, text, { polarity = null } = {}) {
+export function lookupFacts(facts, text, { polarity = null, timeModifier = null } = {}) {
   // A negative question is never treated as its positive form; callers use
   // lookupNegativeFacts to answer from stored negative facts instead.
   if (hasNegationCue(text)) return [];
@@ -1136,6 +1221,20 @@ export function lookupFacts(facts, text, { polarity = null } = {}) {
       && (polarity === null || factPolarity(f) === polarity)
       && (!query.verb || !f.verb || f.verb === query.verb));
     if (!sameRel.length) continue;
+    const qTimeMod = query.timeModifier || timeModifier || null;
+    let matchPool = sameRel;
+    if (qTimeMod) {
+      const withMod = sameRel.filter(f => f.timeModifier === qTimeMod);
+      if (withMod.length) matchPool = withMod;
+      else if (sameRel.some(f => f.timeModifier)) matchPool = [];
+    } else if (sameRel.some(f => f.timeModifier)) {
+      // Plain question over a relation that only has time-modified facts with
+      // distinct values cannot be settled; abstain.
+      const distinct = new Set(sameRel.filter(f => f.timeModifier).map(f => String(f.object || '').trim().toLowerCase()));
+      const hasPlain = sameRel.some(f => !f.timeModifier);
+      if (!hasPlain && distinct.size > 1) matchPool = [];
+    }
+    if (!matchPool.length && qTimeMod && sameRel.some(f => f.timeModifier)) continue;
     const vocab = new Set();
     for (const fact of sameRel) for (const t of contentTokens(fact.subject)) vocab.add(t);
     const objectVocab = new Set();
@@ -1162,7 +1261,7 @@ export function lookupFacts(facts, text, { polarity = null } = {}) {
 
     const regular = [];
     const contextCandidates = [];
-    for (const fact of sameRel) {
+    for (const fact of matchPool) {
       const fRaw = [...new Set(contentTokens(fact.subject))];
       const fRawSet = new Set(fRaw);
       const fCore = subjectTokens(fact.subject);
@@ -1226,6 +1325,11 @@ export function lookupFacts(facts, text, { polarity = null } = {}) {
       // Context-selected reordered forms need one unambiguous subject.
       const distinct = new Set(contextCandidates.map(c => c.fact.subjectKey || entityKey(c.fact.subject)));
       if (distinct.size === 1) chosen = contextCandidates;
+    }
+    if (!qTimeMod && chosen.length) {
+      const distinctObjs = new Set(chosen.map(c => String(c.fact.object || '').trim().toLowerCase()));
+      const singleValueRels = new Set(['capital', 'color', 'material', 'shape', 'property', 'location', 'owner', 'employer', 'job', 'name']);
+      if (distinctObjs.size > 1 && singleValueRels.has(_rel)) continue;
     }
     for (const c of chosen) {
       const fact = c.fact;

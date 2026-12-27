@@ -66,7 +66,7 @@ import {
   collectFacts, lookupFacts, lookupFactCandidates, extractQuestionQueries, isQuestionLike, contentTokens,
   extractFactFromPair, extractFactFromStatement, factPolarity, subjectTokens, spellingDistance, factConflictMessage, lookupNegativeFacts,
   hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey, parseYesNoFactQuestion, embeddedQuestionText, ACTION_VERB_BASE, normalizeNegationText,
-  resolveTwoHopQuestion, MATERIAL_WORDS, COLOR_WORDS, entityKey
+  resolveTwoHopQuestion, MATERIAL_WORDS, COLOR_WORDS, entityKey, splitTimeModifier, isTimeModifierWord
 } from './facts.js';
 import {
   parseComparisonStatement, parseComparisonQuestion, comparisonCycle, comparisonCycleMessage,
@@ -2546,6 +2546,19 @@ export class Brain {
       return { abstain: true, reason: 'unparsed-question', support: null, queries };
     }
     if (rewordedDirect && exactDirect) return { abstain: false, reason: 'direct-taught-pair', support: 'direct', queries };
+    // Abstain when a single-valued relation has multiple distinct values across
+    // different time modifiers and the question names no time.
+    if (!this._currentQTimeMod) {
+      for (const q of queries) {
+        const relFacts = (this.factEntries || []).filter(f => f && f.relation === q.relation);
+        const modified = relFacts.filter(f => f.timeModifier);
+        const distinct = new Set(modified.map(f => String(f.object || '').trim().toLowerCase()));
+        const hasPlain = relFacts.some(f => !f.timeModifier);
+        if (!hasPlain && modified.length > 1 && distinct.size > 1) {
+          return { abstain: true, reason: 'time-modified-conflict', support: null, queries };
+        }
+      }
+    }
     const knownRelations = new Set((this.factEntries || []).map(f => f.relation));
     if ((this.factEntries || []).some(f => f && f.relation === 'material' && COLOR_WORDS.has(String(f.object || '').trim().toLowerCase()))) knownRelations.add('color');
     if (!queries.some(q => knownRelations.has(q.relation))) {
@@ -2987,6 +3000,9 @@ export class Brain {
         if (!old || old.recordId === res.record.id || !old.time) continue;
         if (old.subjectKey !== nf.subjectKey || old.relation !== nf.relation) continue;
         if (old.time.key !== nf.time.key) continue;
+        // Facts at different time modifiers (e.g. Monday vs Wednesday) must
+        // coexist; only replace when the modifier matches (or both are plain).
+        if (old.timeModifier && nf.timeModifier && old.timeModifier !== nf.timeModifier) continue;
         if (factPolarity(old) !== factPolarity(nf)) continue;
         if (String(old.object) === String(nf.object)) continue;
         if (this.store.withdraw(old.recordId, { reason: 'time-fact-changed', now }).ok) replacedOld = true;
@@ -3507,6 +3523,10 @@ export class Brain {
       const incomingKey = contentTokens(fact.object).join(' ').toLowerCase() || String(fact.object || '').trim().toLowerCase();
       const existing = (this.factEntries || []).find(f => {
         if (!f || f.subjectKey !== fact.subjectKey || f.relation !== fact.relation) return false;
+        // Modified facts at different times do not conflict.
+        if (f.timeModifier && fact.timeModifier && f.timeModifier !== fact.timeModifier) return false;
+        // Facts at different time anchors/keys (e.g. now vs Monday) do not conflict.
+        if (f.time?.key && fact.time?.key && f.time.key !== fact.time.key) return false;
         if (factPolarity(f) !== factPolarity(fact)) return true;
         const key = contentTokens(f.object).join(' ').toLowerCase() || String(f.object || '').trim().toLowerCase();
         return key !== incomingKey;
@@ -3926,8 +3946,11 @@ export class Brain {
 
   _yesNoAnswer(text) {
     const _prevMadeOf = this._madeOfNormActive;
+    const _prevTimeMod = this._currentQTimeMod;
     try {
-    let t = String(text || '').replace(/\?+\s*$/g, '').trim();
+    const _tm = splitTimeModifier(String(text || ''));
+    if (_tm.modifier) this._currentQTimeMod = _tm.modifier;
+    let t = String(_tm.text || '').replace(/\?+\s*$/g, '').trim();
     // Negative contractions are rhetorical confirmations: treat "isn't X Y?" as
     // "is X Y?" so a known fact answers yes.
     t = t.replace(/\bisn't\b/gi, 'is').replace(/\baren't\b/gi, 'are')
@@ -3948,7 +3971,9 @@ export class Brain {
     // Quantity negation: compute the positive answer and invert.
     if (/\bnot\b/i.test(t) && /\b(hold|have|contain|carry|holding|having|containing|carrying)\b/i.test(t) && /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(t)) {
       const _posText = t.replace(/\bnot\b/i, '').replace(/\s+/g, ' ').trim();
+      const _savedMod = this._currentQTimeMod;
       const _pos = this._yesNoAnswer(_posText);
+      this._currentQTimeMod = _savedMod;
       if (_pos === 'yes') return 'no';
       if (_pos === 'no') return 'yes';
       return _pos;
@@ -4201,6 +4226,7 @@ export class Brain {
     return undefined;
   } finally {
     this._madeOfNormActive = _prevMadeOf;
+    this._currentQTimeMod = _prevTimeMod;
   }
   }
 
@@ -4217,6 +4243,7 @@ export class Brain {
   _yesNoFromFact(fact) {
     if (!fact || fact.relation === 'category-property' || fact.relation === 'comparison') return undefined;
     const entries = this.factEntries || [];
+    const qTimeMod = this._currentQTimeMod || (fact && fact.timeModifier) || null;
     // property: abstain for yes/no-shaped questions with no stored property fact,
     // unless the subject has a quantifier/rule/category handler that must run.
     if (fact.relation === 'property') {
@@ -4250,6 +4277,17 @@ export class Brain {
     }
     const valueRelations = new Set(['location','owner','employer','category','quantity','property']);
     let candidates = entries.filter(f => f && f.subjectKey === fact.subjectKey && f.relation === fact.relation);
+    if (qTimeMod) {
+      const withMod = candidates.filter(f => f.timeModifier === qTimeMod);
+      if (withMod.length) candidates = withMod;
+      else if (candidates.some(f => f.timeModifier)) candidates = [];
+    }
+    // Distinct-value abstention for plain (no time modifier) single-valued questions.
+    if (!qTimeMod && candidates.length > 1) {
+      const distinct = new Set(candidates.map(f => String(f.object || '').trim().toLowerCase()));
+      const singleValueRels = new Set(['color', 'material', 'shape', 'property', 'location', 'owner', 'employer', 'job', 'name', 'capital']);
+      if (distinct.size > 1 && singleValueRels.has(fact.relation)) candidates = [];
+    }
     // Material questions reuse a known color value when that color is also a
     // material, so closed-world no/notice stays consistent.
     if (fact.relation === 'material' && candidates.length === 0) {
@@ -4392,7 +4430,8 @@ export class Brain {
   }
 
   _setOrCountReply(raw) {
-    const text = String(raw || '').trim();
+    const _rtm = splitTimeModifier(String(raw || '').trim());
+    const text = String(_rtm.text || '').trim();
     if (!text) return null;
     if (/\b(%|percent|heavier|lighter|more than|less than|how much|roughly|about|did|will|was|were|actually)\b/i.test(text)) return null;
     // total count of every distinct person known
@@ -4610,6 +4649,7 @@ export class Brain {
   respond(text, { seed = null, now = this._now(), cancelInference = false, itemId = null } = {}) {
     this._selfCheckItemId = itemId || null;
     const raw = stripConversationalFiller(String(text ?? '').trim(), this);
+    this._currentQTimeMod = null;
     this._currentRaw = raw;
     const layered = !!raw && !!this.settings.features.layeredreplies;
     const moment = layered ? this.layerMomentBefore(now) : null;
@@ -5613,7 +5653,13 @@ export class Brain {
   }
 
   _respondCore(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
-    let raw = String(text ?? '').trim();
+    const _originalRaw = String(text ?? '').trim();
+    const _rtm = splitTimeModifier(_originalRaw);
+    if (_rtm.modifier) this._currentQTimeMod = _rtm.modifier;
+    let raw = String(_rtm.text ?? '').trim();
+    const _origReturn = this._reply;
+    // wrap not needed; log at end via try/finally not possible. Instead log result after call impossible here.
+
     // 56ah Job B: strip trailing choice options from quantity questions/statements.
     if (/\b(hold|holds|contain|contains|carry|carries)\b/i.test(raw) && /\bor\b/i.test(raw)) {
       raw = raw.replace(/,\s*[^?]*?\s+or\s+[^?]*\?$/i, '?').replace(/\s+or\s+\S+\?$/i, '?').replace(/\s+/g, ' ').trim();
@@ -5706,7 +5752,7 @@ export class Brain {
     }
 
     const useSeed = Number.isFinite(seed) ? (seed >>> 0) : freshSeed();
-    const timeReply = this._timeFactReply(raw, { now, useSeed, engineOnly: false });
+    const timeReply = this._timeFactReply(_originalRaw, { now, useSeed, engineOnly: false });
     if (timeReply) return timeReply;
 
     // Role wh: answer with the role value only (or the person for the inverse query).
@@ -6275,7 +6321,7 @@ export class Brain {
         : (this.factEntries || []);
       const yesNo = polarityOn ? parseYesNoFactQuestion(queryText) : null;
       if (yesNo) {
-        const matched = this._filterFactMatches(yesNo.lookupText, lookupFacts(factPool, yesNo.lookupText));
+        const matched = this._filterFactMatches(yesNo.lookupText, lookupFacts(factPool, yesNo.lookupText, { timeModifier: yesNo.timeModifier || this._currentQTimeMod }));
         const values = new Set(matched.map(m => contentTokens(m.object).join(' ') || String(m.object || '').trim().toLowerCase()));
         if (values.size === 1) {
           const asked = new Set(contentTokens(yesNo.value));
@@ -6287,7 +6333,7 @@ export class Brain {
         }
       } else {
         const twoHop = resolveTwoHopQuestion(queryText, factPool);
-        const _lf2 = twoHop.length ? twoHop : lookupFacts(factPool, queryText);
+        const _lf2 = twoHop.length ? twoHop : lookupFacts(factPool, queryText, { timeModifier: this._currentQTimeMod });
         factMatches = this._filterFactMatches(queryText, _lf2);
       }
     }
@@ -6305,7 +6351,7 @@ export class Brain {
     }
     const result = buildCandidates({
       language: this.language, tokenizer: this.tokenizer, neural: this.neural,
-      inputText: raw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
+      inputText: _originalRaw, prevText: priorUser, prevPrevText: prevPrevUser, seed: useSeed, recentOutputs: this.recentOutputs,
       neuralMode: this.settings.neuralMode, entityProfile, wmProfile, replayProfile,
       options: {
         neuralGain: this.settings.neuralGain, guidanceGain: this.settings.guidanceGain,
