@@ -4004,6 +4004,28 @@ export class Brain {
     t = t.replace(/^is\s+(.+?)\s+being\s+(a|an|the|at|in|on|by|of)\s+(.+)$/i, 'is $1 $2 $3');
     t = t.replace(/^is\s+(.+?)\s+living\s+in\s+(.+)$/i, 'is $1 in $2');
     t = t.replace(/^is\s+(.+?)\s+having\s+(.+)$/i, '$1 holds $2');
+    // Strip trailing tag-question markers (", right?", ", correct?") so the
+    // underlying claim is answered normally.
+    t = t.replace(/,\s*(?:right|correct|yes|huh)\s*$/i, '').trim();
+    // Conjunction of claims: answer each part and combine with AND.
+    if (/\?/.test(String(text || '')) && /\band\b/i.test(t) && !/\b(what|which|who|where|when|how)\b/i.test(t)) {
+      const _parts = t.split(/\band\b/i).map(x => x.trim()).filter(Boolean);
+      if (_parts.length >= 2) {
+        const _ans = _parts.map(p => this._yesNoAnswer(p + '?'));
+        if (_ans.every(a => a === 'yes' || a === 'no')) {
+          return _ans.includes('no') ? 'no' : 'yes';
+        }
+      }
+    }
+    // Inverted copula: "green is the gate?" -> "the gate is green?".
+    if (/\?/.test(String(text || '')) && !/\bnot\b/i.test(t)) {
+      const _inv = /^([a-z][a-z\s-]*?)\s+is\s+((?:the|a|an)\s+.+)$/i.exec(t);
+      if (_inv) {
+        const _swapped = _inv[2].trim() + ' is ' + _inv[1].trim();
+        const _r = this._yesNoAnswer(_swapped + '?');
+        if (_r === 'yes' || _r === 'no') return _r;
+      }
+    }
     // Quantity negation: compute the positive answer and invert (question form only).
     if (/\?/.test(String(text || '')) && /\bnot\b/i.test(t) && /\b(holds?|have|has|contain|contains|carry|carries|holding|having|containing|carrying)\b/i.test(t) && /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(t)) {
       const _posText = t.replace(/\bnot\b/i, '').replace(/\s+/g, ' ').trim();
@@ -4020,7 +4042,7 @@ export class Brain {
     // value on a single-valued subject -> no, and an untaught value on a
     // multi-valued subject -> notice (null).
     const _cwWasQ = /\?/.test(String(text || ''));
-    const _cwSkip = /\bmaybe\b/i.test(String(text || '')) || /,/.test(String(text || ''));
+    const _cwSkip = /\bmaybe\b/i.test(String(text || '')) || /,/.test(t);
     const _cwSkipWh = /\b(what|which|who|where|when|how)\b/i.test(String(text || ''));
     const _cwOpts = this.convFactOptions();
     let _cwFact = extractFactFromStatement(t, _cwOpts);
@@ -4443,7 +4465,7 @@ export class Brain {
       targetRelations = new Set();
       // Find the relation whose stored predicates share a prefix with the asked predicate.
       const distinctRels = new Set(entries.filter(f => f && f.subject && f.wording && !excludedRelations.has(f.relation)).map(f => f.relation));
-      let bestRel = null, bestPrefix = 0;
+      let bestRel = null, bestPrefix = 0, bestExact = false;
       for (const rel of distinctRels) {
         for (const f of entries) {
           if (!f || f.relation !== rel || !f.subject || !f.wording) continue;
@@ -4452,9 +4474,13 @@ export class Brain {
           const wording = String(f.wording);
           if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) continue;
           const factPred = wording.slice(subject.length).trim();
-          const fTokens = this._normPredicateTokens(factPred);
+          let fTokens = this._normPredicateTokens(factPred);
+          if (negated) fTokens = fTokens.filter(t => t !== 'not');
           const common = commonPrefixLength(qTokens, fTokens);
-          if (common >= 1 && common > bestPrefix) { bestPrefix = common; bestRel = rel; }
+          const exact = common === qTokens.length && common === fTokens.length && common > 0;
+          if (common >= 1 && (common > bestPrefix || (common === bestPrefix && exact && !bestExact))) {
+            bestPrefix = common; bestRel = rel; bestExact = exact;
+          }
         }
       }
       if (!bestRel) return null;
@@ -4483,11 +4509,7 @@ export class Brain {
     }
     if (negated && targetRelations && targetRelations.size) {
       const tr = [...targetRelations][0];
-      const allSubjects = new Set(entries.filter(f => f && f.subject && !excludedRelations.has(f.relation)).map(f => String(f.subject)));
-      for (const subj of allSubjects) {
-        const hasRel = entries.some(f => f && String(f.subject) === subj && f.relation === tr);
-        if (!hasRel) return null;
-      }
+      const allSubjects = new Set(entries.filter(f => f && f.subject && f.relation === tr && !excludedRelations.has(f.relation)).map(f => String(f.subject)));
       // Asked-value support: the negated predicate must be a value actually
       // taught for at least one subject; otherwise the question is unsupported,
       // unless several distinct values are taught for the relation, in which
@@ -4500,17 +4522,19 @@ export class Brain {
         const wording = String(f.wording);
         if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) return false;
         const factPred = wording.slice(subject.length).trim();
-        const fTokens = this._normPredicateTokens(factPred);
+        let fTokens = this._normPredicateTokens(factPred);
+        if ((f.polarity === 'negative') || /\bnot\b/i.test(factPred)) fTokens = fTokens.filter(t => t !== 'not' && t !== 'never');
+        else fTokens = fTokens; // positive fact
         return fTokens.length === qTokens.length && sortJoin(fTokens) === qSorted;
       });
-      const distinctVals = new Set(entries.filter(f => f && targetRelations.has(f.relation) && !excludedRelations.has(f.relation)).map(f => {
+      const distinctVals = new Set(entries.filter(f => f && targetRelations.has(f.relation) && !excludedRelations.has(f.relation) && f.polarity !== 'negative' && !/\bnot\b/i.test(String(f.wording || ''))).map(f => {
         const subject = String(f.subject);
         const wording = String(f.wording);
         if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) return null;
         return sortJoin(this._normPredicateTokens(wording.slice(subject.length).trim()));
       }).filter(Boolean));
       if (!askedSupported) {
-        const _distinctVals2 = new Set(entries.filter(f => f && targetRelations.has(f.relation) && !excludedRelations.has(f.relation)).map(f => {
+        const _distinctVals2 = new Set(entries.filter(f => f && targetRelations.has(f.relation) && !excludedRelations.has(f.relation) && f.polarity !== 'negative' && !/\bnot\b/i.test(String(f.wording || ''))).map(f => {
           const subject = String(f.subject);
           const wording = String(f.wording);
           if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) return null;
@@ -4606,6 +4630,7 @@ export class Brain {
       }
       return null;
     }
+    if (matches.length >= 3) return matches.slice(0, -1).join(', ') + ' and ' + matches[matches.length - 1];
     return matches.join(' and ');
   }
 

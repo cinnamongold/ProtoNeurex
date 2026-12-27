@@ -59,7 +59,7 @@ test('phase 56aa job B: negation in either half of a conjunction', () => {
     const b = new Brain({ seed });
     ['lena lives in turku','lena works at initech','pia lives in turku','pia works at acme','otto lives in bergen','otto works at acme']
       .forEach(f => b.respond(f, { seed }));
-    assert.equal(b.respond('who does not live in oslo?', { seed }).text, 'lena and pia and otto');
+    assert.equal(b.respond('who does not live in oslo?', { seed }).text, 'lena, pia and otto');
     assert.equal(b.respond('who does not work at acme?', { seed }).text, 'lena');
     assert.equal(b.respond('who does not live in turku and work at acme?', { seed }).text, 'otto');
     assert.equal(b.respond('who does not live in oslo and work at acme?', { seed }).text, 'pia and otto');
