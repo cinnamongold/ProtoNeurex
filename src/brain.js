@@ -185,7 +185,7 @@ const EQUIV_RE = /^([\p{L}][\p{L}'-]{0,36})\s*=\s*([\p{L}][\p{L}'-]{0,36})$/u;
 const NEURAL_REVIEW_DELAYS = [12, 36];
 
 
-const COMMON_WORDS = new Set(['what','which','how','when','where','why','who','whom','whose','is','are','was','were','do','does','did','have','has','had','the','a','an','and','or','to','of','in','on','for','with','by','at','from','not','no','all','any','many','much','some','most','few','can','could','should','would','will','just','please','hey','tell','me','you','i','we','they','it','this','that','these','those','into','onto','than','between','around','least','last','lasts','roughly','up','only','very','even','still','also','well','then','so','such','each','every','too','made','make','makes','making']);
+const COMMON_WORDS = new Set(['what','which','how','when','where','why','who','whom','whose','is','are','was','were','do','does','did','have','has','had','the','a','an','and','or','to','of','in','on','for','with','by','at','from','not','no','all','any','many','much','some','most','few','can','could','should','would','will','just','please','hey','tell','me','you','i','we','they','it','this','that','these','those','into','onto','than','between','around','least','last','lasts','roughly','up','only','very','even','still','also','well','then','so','such','each','every','too','made','make','makes','making','like','part','parts','room','rooms','under','hide','hides','hiding']);
 
 function editDistance(a, b) {
   if (a === b) return 0;
@@ -3940,7 +3940,7 @@ export class Brain {
     if (_empAt) {
       const _es = _empAt[1].trim().toLowerCase();
       const _eo = _empAt[2].trim().toLowerCase();
-      if ((this.factEntries || []).some(f => f && f.relation === 'employer' && String(f.subject || '').trim().toLowerCase() === _es && String(f.object || '').trim().toLowerCase() === _eo)) {
+      if ((this.factEntries || []).some(f => f && f.relation === 'employer' && String(f.subject || '').trim().toLowerCase() === _es)) {
         t = 'does ' + _empAt[1].trim() + ' work at ' + _empAt[2].trim();
       }
     }
@@ -4228,7 +4228,15 @@ export class Brain {
       if (/more than|less than/i.test(String(fact.wording || ''))) return undefined;
       const stored = entries.some(f => f && f.subjectKey === fact.subjectKey && f.relation === 'property');
       if (!stored) return null;
-      return undefined;
+      // Category links and comparisons keep their own handling; do not turn
+      // them into closed-world yes/no answers. Check stored facts, not just
+      // the (possibly malformed) question fact.
+      const storedProps = entries.filter(f => f && f.subjectKey === fact.subjectKey && f.relation === 'property');
+      if (storedProps.some(f => /^(a|an|the)\s/i.test(String(f.object || '')))) return undefined;
+      if (storedProps.some(f => /\bthan\b/i.test(String(f.object || '')))) return undefined;
+      if (/^(a|an|the)\s/i.test(String(fact.object || ''))) return undefined;
+      if (/\bthan\b/i.test(String(fact.object || ''))) return undefined;
+      // Fall through to closed-world value handling below.
     }
     // Category links (article subjects) keep their chain readout. Only
     // subjects that also have a non-category fact (e.g. a person) get a
@@ -4240,7 +4248,7 @@ export class Brain {
       const hasQuantifier = entries.some(f => f && f.subjectKey === fact.subjectKey && (f.relation === 'quantifier' || f.relation === 'rule'));
       if (hasQuantifier) return undefined;
     }
-    const valueRelations = new Set(['location','owner','employer','category','quantity']);
+    const valueRelations = new Set(['location','owner','employer','category','quantity','property']);
     let candidates = entries.filter(f => f && f.subjectKey === fact.subjectKey && f.relation === fact.relation);
     // Material questions reuse a known color value when that color is also a
     // material, so closed-world no/notice stays consistent.
@@ -5747,19 +5755,22 @@ export class Brain {
     }
 
 
-    const _whereChoiceMatch = /^where (?:does|do|did|is|are) (.+?) (?:live|reside|stay|located)\s*,?\s*(.+?)\s+or\s+(.+?)\??$/i.exec(raw);
+    const _whereChoiceMatch = /^where (?:does|do|did|is|are) (.+?) (?:live|reside|stay|located)\b[\s,]*(.+?)\??$/i.exec(raw);
     if (_whereChoiceMatch) {
       const _wsubj = _whereChoiceMatch[1].trim();
-      const _wopts = [_whereChoiceMatch[2].trim().toLowerCase(), _whereChoiceMatch[3].trim().toLowerCase()];
-      const _wfact = (this.factEntries || []).find(f => f.relation === 'location' && String(f.subject || '').trim().toLowerCase() === _wsubj.toLowerCase());
-      const _wstored = _wfact ? String(_wfact.object || '').trim() : '';
-      if (_wstored && _wopts.includes(_wstored.toLowerCase())) {
-        const _wmsg = this._reply({ kind: 'generated', subtype: 'location-choice', text: _wstored, at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: [_wfact.recordId], engineOnly: true });
-        this._attachEngineLineage(_wmsg, [_wfact.recordId], '');
-        return _wmsg;
+      const _woptStr = _whereChoiceMatch[2].trim();
+      const _wopts = _woptStr.split(/\s*(?:,|or)\s*/i).map(x => x.trim().toLowerCase()).filter(Boolean);
+      if (_wopts.length >= 2) {
+        const _wfact = (this.factEntries || []).find(f => f.relation === 'location' && String(f.subject || '').trim().toLowerCase() === _wsubj.toLowerCase());
+        const _wstored = _wfact ? String(_wfact.object || '').trim() : '';
+        if (_wstored && _wopts.includes(_wstored.toLowerCase())) {
+          const _wmsg = this._reply({ kind: 'generated', subtype: 'location-choice', text: _wstored, at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: [_wfact.recordId], engineOnly: true });
+          this._attachEngineLineage(_wmsg, [_wfact.recordId], '');
+          return _wmsg;
+        }
+        const _wnotice = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'no-location-match' });
+        return this._applyConversationKind(_wnotice);
       }
-      const _wnotice = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'no-location-match' });
-      return this._applyConversationKind(_wnotice);
     }
 
     // 56ai Job B: choice questions about ownership and work must name the value.
@@ -5817,6 +5828,21 @@ export class Brain {
         return _m;
       }
       const _n = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'no-work-match' });
+      return this._applyConversationKind(_n);
+    }
+
+    // Plain inverse ownership: "what does X own?" -> the owned object.
+    const _whatOwnsPlain = /^what does (.+?) own\??$/i.exec(raw);
+    if (_whatOwnsPlain) {
+      const _subj = _whatOwnsPlain[1].trim();
+      const _fact = (this.factEntries || []).find(f => f && f.relation === 'owner' && String(f.object || '').trim().toLowerCase() === _subj.toLowerCase());
+      const _stored = _fact ? String(_fact.subject || '').trim() : '';
+      if (_stored) {
+        const _m = this._reply({ kind: 'generated', subtype: 'ownership-inverse', text: _stored, at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: [_fact.recordId], engineOnly: true });
+        this._attachEngineLineage(_m, [_fact.recordId], '');
+        return _m;
+      }
+      const _n = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'no-ownership-match' });
       return this._applyConversationKind(_n);
     }
 
