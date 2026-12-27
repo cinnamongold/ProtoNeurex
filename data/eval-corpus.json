@@ -6993,7 +6993,7 @@
           {
             "id": "time-replace-q3",
             "text": "what color is the car?",
-            "expected": "the car is blue now",
+            "expected": "blue",
             "kind": "now"
           },
           {

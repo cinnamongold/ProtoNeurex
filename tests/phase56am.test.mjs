@@ -35,7 +35,7 @@ test('phase 56am job B: now question sentence form, plain question plain value, 
     b.chat = []; b.recentOutputs = [];
     assert.equal(b.respond('what color is the car now?', { seed }).text, 'the car is blue now', 'now question sentence form');
     b.chat = []; b.recentOutputs = [];
-    assert.equal(b.respond('what color is the car?', { seed }).text, 'the car is blue now', 'plain question on now-fact wording');
+    assert.equal(b.respond('what color is the car?', { seed }).text, 'blue', 'plain question on now-fact plain value');
   }
   // non-matching time phrase -> plain value
   for (const seed of seeds) {

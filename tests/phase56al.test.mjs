@@ -23,21 +23,21 @@ test('phase 56al job A: plain fact and time-modified fact coexist', () => {
 
 test('phase 56al job B: bare time words never pollute values', () => {
   const cases = [
-    ['milan lives in turku now', 'where does milan live?', 'milan lives in turku now', 'where does milan live now?'],
-    ['noor works at acme today', 'where does noor work?', 'acme', 'where does noor work today?'],
+    ['milan lives in turku now', 'where does milan live?', 'turku', 'where does milan live now?', 'milan lives in turku now'],
+    ['noor works at acme today', 'where does noor work?', 'acme', 'where does noor work today?', 'noor works at acme today'],
     ['the shop opens at nine tomorrow', 'when does the shop open?', 'nine', null],
     ['the kettle is tin yesterday', 'what is the kettle made of?', 'tin', null],
     ['the door is red tonight', 'what color is the door?', 'red', null],
   ];
   for (const seed of seeds) {
-    for (const [stmt, q, exp, q2] of cases) {
+    for (const [stmt, q, exp, q2, exp2] of cases) {
       const b = new Brain({ seed });
       b.respond(stmt, { seed });
       b.chat = []; b.recentOutputs = [];
       assert.equal(b.respond(q, { seed }).text, exp, stmt + ' / ' + q);
       if (q2) {
         b.chat = []; b.recentOutputs = [];
-        assert.equal(b.respond(q2, { seed }).text, exp, stmt + ' / ' + q2);
+        assert.equal(b.respond(q2, { seed }).text, exp2 || exp, stmt + ' / ' + q2);
       }
     }
   }
@@ -50,7 +50,7 @@ test('phase 56al job B: this morning in both directions', () => {
     b.chat = []; b.recentOutputs = [];
     assert.equal(b.respond('what color is the door?', { seed }).text, 'red');
     b.chat = []; b.recentOutputs = [];
-    assert.equal(b.respond('what color is the door this morning?', { seed }).text, 'red');
+    assert.equal(b.respond('what color is the door this morning?', { seed }).text, 'the door is red this morning');
   }
 });
 
@@ -61,10 +61,9 @@ test('phase 56al job B: all bare time words in both directions', () => {
       const b = new Brain({ seed });
       b.respond('the door is red ' + w, { seed });
       b.chat = []; b.recentOutputs = [];
-      const expPlain = (w === 'now') ? 'the door is red now' : 'red';
-      assert.equal(b.respond('what color is the door?', { seed }).text, expPlain, w + ' fact');
+      assert.equal(b.respond('what color is the door?', { seed }).text, 'red', w + ' fact');
       b.chat = []; b.recentOutputs = [];
-      assert.equal(b.respond('what color is the door ' + w + '?', { seed }).text, expPlain, w + ' question');
+      assert.equal(b.respond('what color is the door ' + w + '?', { seed }).text, 'the door is red ' + w, w + ' question');
     }
   }
 });

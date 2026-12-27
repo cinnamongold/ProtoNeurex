@@ -111,10 +111,14 @@ function parseSingleClause(text, parseBase) {
       }
     }
   }
-  let nowMarker = false;
+  let bareTimeMarker = null;
   if (!anchor) {
-    const now = /\s+now$/i.exec(working);
-    if (now) { nowMarker = true; working = working.slice(0, now.index).trim(); }
+    let m = /\s+this\s+morning$/i.exec(working);
+    if (m) { bareTimeMarker = 'this morning'; working = working.slice(0, m.index).trim(); }
+    else {
+      m = /\s+(now|today|tomorrow|yesterday|tonight)$/i.exec(working);
+      if (m) { bareTimeMarker = m[1].toLowerCase(); working = working.slice(0, m.index).trim(); }
+    }
   }
 
   let scopeKind = explicitScope;
@@ -164,13 +168,18 @@ function parseSingleClause(text, parseBase) {
     }
   }
   if (!scopeKind) {
-    if (nowMarker) scopeKind = 'now';
-    else if (anchor) scopeKind = 'current';
+    if (bareTimeMarker) {
+      if (bareTimeMarker === 'tomorrow') scopeKind = 'future';
+      else if (bareTimeMarker === 'yesterday') scopeKind = 'past';
+      else scopeKind = 'now';
+    } else if (anchor) scopeKind = 'current';
     else return null;
   }
-  if (nowMarker) {
-    scopeKind = 'now';
-    if (!anchor) { label = 'now'; generic = false; }
+  if (bareTimeMarker) {
+    if (bareTimeMarker === 'tomorrow') scopeKind = 'future';
+    else if (bareTimeMarker === 'yesterday') scopeKind = 'past';
+    else scopeKind = 'now';
+    if (!anchor) { label = bareTimeMarker; generic = false; }
   }
   if (!label) label = scopeKind === 'past' ? 'past' : (scopeKind === 'future' ? 'will be' : 'now');
   if (!subjectHint || !Object.prototype.hasOwnProperty.call({ is: 1, are: 1 }, auxHint)) {
@@ -426,7 +435,9 @@ function relationCueFor(text) {
   if (/\bcolou?r\b/.test(t)) return 'color';
   if (/\bshape\b/.test(t)) return 'shape';
   if (/\bmaterial\b|\bmade (?:of|from)\b/.test(t)) return 'material';
+  if (/\bwork\b/.test(t)) return 'employer';
   if (/\bwhere\b|\blocated\b|\bkept\b|\bplaced\b/.test(t)) return 'location';
+  if (/\bwhen\b/.test(t)) return 'time';
   if (/\bwho owns\b|\bowner\b|\bbelongs\b/.test(t)) return 'owner';
   if (/\bname\b|\bcalled\b/.test(t)) return 'name';
   if (/\bhow heavy\b|\bweight\b|\bweighs?\b|\bmass\b/.test(t)) return 'quantity';
@@ -454,7 +465,7 @@ function matchTimeFacts(facts, query) {
     }
     if (query.mode === 'past') return scope === 'past';
     if (query.mode === 'future') return scope === 'future';
-    if (query.mode === 'current') return scope === 'current' || scope === 'ongoing';
+    if (query.mode === 'current') return scope === 'current' || scope === 'ongoing' || scope === 'future' || scope === 'past';
     return false;
   });
   if (!pool.length) return [];
@@ -504,6 +515,11 @@ function parseTimeQuery(questionText, timeline) {
     }
   }
   if (/\bnow\b/i.test(working)) mode = 'now';
+  else if (/\btoday\b/i.test(working)) mode = 'now';
+  else if (/\btomorrow\b/i.test(working)) mode = 'future';
+  else if (/\byesterday\b/i.test(working)) mode = 'past';
+  else if (/\btonight\b/i.test(working)) mode = 'now';
+  else if (/\bthis\s+morning\b/i.test(working)) mode = 'now';
   const hasWas = /\b(?:was|were)\b/i.test(raw);
   const hasWill = /\bwill\b/i.test(raw);
   const hasPresent = /\b(?:is|are|does|do|has|have)\b/i.test(raw);
@@ -512,6 +528,8 @@ function parseTimeQuery(questionText, timeline) {
   else if (hasPresent) tense = 'present';
   if (anchor) mode = 'anchor';
   else if (mode === 'now') mode = 'current';
+  else if (mode === 'future') { /* keep */ }
+  else if (mode === 'past') { /* keep */ }
   else if (tense === 'past' || /\bused to\b/i.test(raw)) mode = 'past';
   else if (tense === 'future') mode = 'future';
   else if (tense === 'present') mode = 'current';
@@ -679,7 +697,8 @@ export function answerTimeQuestion(questionText, timeline) {
     return { abstain: true, reason: 'no-time-match', query };
   }
   const fact = matched[0];
-  const _replyText = fact.wording;
+  const qHasTimeWord = /\b(?:now|today|tomorrow|yesterday|tonight)\b/i.test(questionText) || /\bthis\s+morning\b/i.test(questionText) || /\b(?:at|on|in|during)\s+[a-z]/i.test(questionText);
+  const _replyText = (query.mode === 'current' && !qHasTimeWord) ? String(fact.object || '').trim() : fact.wording;
   return {
     answered: true, text: _replyText, factIds: [fact.recordId], facts: [fact],
     time: { kind: query.mode, anchor: query.anchor || fact.time?.anchor || null, label: fact.time.label },
