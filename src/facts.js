@@ -561,7 +561,7 @@ export function splitTimeModifier(text) {
     }
   }
   // Bare trailing time words: "what color is the car now?" -> modifier "now".
-  const bareM = /\s+(now|today|tomorrow|yesterday|tonight|this\s+morning|in\s+the\s+morning)\s*\??\s*$/i.exec(raw);
+  const bareM = /\s+(now|today|tomorrow|yesterday|tonight|this\s+morning|in\s+the\s+morning)\s*\??\.?\s*$/i.exec(raw);
   if (bareM) {
     const isTimeValueQ = /\bwhen\b|\bwhat\s+time\b/i.test(raw);
     if (!isTimeValueQ) {
@@ -573,7 +573,7 @@ export function splitTimeModifier(text) {
     }
   }
   // Trailing: "what color is the sky at dusk?"
-  const tm = /\s+(at|on|in|during)\s+([a-z][a-z'-]*)\s*\??\s*$/i.exec(raw);
+  const tm = /\s+(at|on|in|during)\s+([a-z][a-z'-]*)\s*\??\.?\s*$/i.exec(raw);
   if (tm && isTimeModifierWord(tm[2])) {
     const beforePart = raw.slice(0, tm.index).trim().toLowerCase();
     const VALUE_INDICATORS = new Set(['work', 'works', 'live', 'lives', 'own', 'owns', 'hold', 'holds', 'made', 'contain', 'contains', 'carry', 'carries', 'have', 'has']);
@@ -671,9 +671,15 @@ function addQuery(out, subject, relation, pattern) {
 // ordered from most specific to most general; lookup uses relation + subject
 // keys and never edits the wording into a fake taught example.
 export function extractQuestionQueries(text) {
-  const raw = surface(stripBareTimeWord(text));
   const out = [];
-  if (!raw) return out;
+  // Preserve "what kind of X is there in <time>" questions even when the
+  // trailing time phrase is a bare time word that would otherwise be stripped.
+  const _origKindThere = /^what kind of ([a-z]+) (?:is|are) there (?:in|at|on) (.+)$/i.exec(surface(text));
+  if (_origKindThere) {
+    addQuery(out, _origKindThere[2] + ' ' + _origKindThere[1], 'property', 'property-kind-there');
+  }
+  const raw = surface(stripBareTimeWord(text));
+  if (!raw && !out.length) return out;
   let core = raw.replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:tell\s+me|say)|do\s+you\s+know|tell\s+me)\s+/i, '').trim();
   let context = '';
   const comma = /^([^,]+),\s*(.+)$/.exec(core);
@@ -853,7 +859,7 @@ export function extractQuestionQueries(text) {
   if ((m = /^how (?:is|are) (.+)$/i.exec(core))) addQuery(out, m[1], 'property', 'property-how');
   if ((m = /^how would you describe (.+)$/i.exec(core))) addQuery(out, m[1], 'property', 'property-describe');
   if ((m = /^what kind of ([a-z]+) (?:does|do) (.+?) make$/i.exec(core))) addQuery(out, m[2] + ' ' + m[1], 'property', 'property-kind-make');
-  if ((m = /^what kind of ([a-z]+) (?:is|are) there (?:in|at|on) (.+)$/i.exec(core))) addQuery(out, m[1] + ' ' + m[2], 'property', 'property-kind-there');
+  if ((m = /^what kind of ([a-z]+) (?:is|are) there (?:in|at|on) (.+)$/i.exec(core))) addQuery(out, m[2] + ' ' + m[1], 'property', 'property-kind-there');
   // Postposed kind clause: "The hens sleep in what kind of coop?" asks about
   // the kind of coop associated with the clause subject ("the hens" -> hen +
   // coop). Kind can describe material or a property, so both are offered.
@@ -898,6 +904,10 @@ export function extractQuestionQueries(text) {
     if (!q.timeModifier) {
       const { text: cs, modifier: m2 } = splitTimeModifier(q.context || '');
       if (m2) { q.context = cs; q.timeModifier = m2; }
+    }
+    if (q.pattern === 'color-show' && !q.timeModifier) {
+      const _tm = /show\s+((?:at|on|in|during)\s+[a-z][a-z'-]*)/i.exec(core);
+      if (_tm) q.timeModifier = _tm[1].toLowerCase().trim();
     }
     q.subjectKey = entityKey(q.subject);
   }

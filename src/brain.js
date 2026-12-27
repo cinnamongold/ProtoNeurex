@@ -185,7 +185,7 @@ const EQUIV_RE = /^([\p{L}][\p{L}'-]{0,36})\s*=\s*([\p{L}][\p{L}'-]{0,36})$/u;
 const NEURAL_REVIEW_DELAYS = [12, 36];
 
 
-const COMMON_WORDS = new Set(['what','which','how','when','where','why','who','whom','whose','is','are','was','were','do','does','did','have','has','had','the','a','an','and','or','to','of','in','on','for','with','by','at','from','not','no','all','any','many','much','some','most','few','can','could','should','would','will','just','please','hey','tell','me','you','i','we','they','it','this','that','these','those','into','onto','than','between','around','least','last','lasts','roughly','up','only','very','even','still','also','well','then','so','such','each','every','too','made','make','makes','making','like','part','parts','room','rooms','under','hide','hides','hiding']);
+const COMMON_WORDS = new Set(['what','which','how','when','where','why','who','whom','whose','is','are','was','were','do','does','did','have','has','had','the','a','an','and','or','to','of','in','on','for','with','by','at','from','not','no','all','any','many','much','some','most','few','can','could','should','would','will','just','please','hey','tell','me','you','i','we','they','it','this','that','these','those','into','onto','than','between','around','least','last','lasts','roughly','up','only','very','even','still','also','well','then','so','such','each','every','too','made','make','makes','making','like','part','parts','room','rooms','under','hide','hides','hiding','show','shows','showing']);
 
 function editDistance(a, b) {
   if (a === b) return 0;
@@ -3986,16 +3986,6 @@ export class Brain {
       }
     }
     if (!t) return undefined;
-    // Quantity negation: compute the positive answer and invert.
-    if (/\bnot\b/i.test(t) && /\b(hold|have|contain|carry|holding|having|containing|carrying)\b/i.test(t) && /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(t)) {
-      const _posText = t.replace(/\bnot\b/i, '').replace(/\s+/g, ' ').trim();
-      const _savedMod = this._currentQTimeMod;
-      const _pos = this._yesNoAnswer(_posText);
-      this._currentQTimeMod = _savedMod;
-      if (_pos === 'yes') return 'no';
-      if (_pos === 'no') return 'yes';
-      return _pos;
-    }
     const _madeOfNorm = /^is\s+.+?\s+made\s+(?:of|from|out of)\s+/i.test(t) || /^are\s+.+?\s+made\s+(?:of|from|out of)\s+/i.test(t);
     if (_madeOfNorm) this._madeOfNormActive = true;
     // Normalise made-of phrasing to the short property form so negation and
@@ -4013,6 +4003,61 @@ export class Brain {
     // Normalise -ing phrasing to the base yes/no forms.
     t = t.replace(/^is\s+(.+?)\s+being\s+(a|an|the|at|in|on|by|of)\s+(.+)$/i, 'is $1 $2 $3');
     t = t.replace(/^is\s+(.+?)\s+living\s+in\s+(.+)$/i, 'is $1 in $2');
+    t = t.replace(/^is\s+(.+?)\s+having\s+(.+)$/i, '$1 holds $2');
+    // Quantity negation: compute the positive answer and invert (question form only).
+    if (/\?/.test(String(text || '')) && /\bnot\b/i.test(t) && /\b(holds?|have|has|contain|contains|carry|carries|holding|having|containing|carrying)\b/i.test(t) && /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(t)) {
+      const _posText = t.replace(/\bnot\b/i, '').replace(/\s+/g, ' ').trim();
+      const _savedMod = this._currentQTimeMod;
+      const _pos = this._yesNoAnswer(_posText + '?');
+      this._currentQTimeMod = _savedMod;
+      if (_pos === 'yes') return 'no';
+      if (_pos === 'no') return 'yes';
+      return _pos;
+    }
+    // 56aq Job B: closed-world yes/no for statement-form claims. A claim
+    // "X is Y?" (or "X is not Y?") is answered from learned facts only:
+    // matching claim -> yes, false claim about a known value -> no, an untaught
+    // value on a single-valued subject -> no, and an untaught value on a
+    // multi-valued subject -> notice (null).
+    const _cwWasQ = /\?/.test(String(text || ''));
+    const _cwSkip = /\bmaybe\b/i.test(String(text || '')) || /,/.test(String(text || ''));
+    const _cwSkipWh = /\b(what|which|who|where|when|how)\b/i.test(String(text || ''));
+    const _cwOpts = this.convFactOptions();
+    let _cwFact = extractFactFromStatement(t, _cwOpts);
+    // Negated claims often parse under the wrong relation; recover the
+    // relation/object from the positive form of the claim.
+    if (_cwFact && (/\bnot\b/i.test(t))) {
+      const _posText = t.replace(/\bnot\b/i, '').replace(/\s+/g, ' ').trim();
+      const _posFact = extractFactFromStatement(_posText, _cwOpts);
+      if (_posFact && _posFact.subjectKey) {
+        _cwFact = { ..._posFact, polarity: 'negative' };
+      }
+    }
+    const _cwWhObj = _cwFact && /\b(what|which|who|where|when|how)\b/i.test(String(_cwFact.object || ''));
+    const _cwKnownSubject = (_cwFact && _cwFact.subjectKey) ? (this.factEntries || []).some(f => f && f.subjectKey === _cwFact.subjectKey) : false;
+    if (_cwWasQ && !_cwSkip && !_cwSkipWh && !_cwWhObj && _cwFact && _cwFact.subjectKey && _cwKnownSubject) {
+      const _cwEntries = this.factEntries || [];
+      const _cwRel = _cwFact.relation;
+      const _cwSubj = _cwFact.subjectKey;
+      let _cwCands = _cwEntries.filter(f => f && f.subjectKey === _cwSubj && f.relation === _cwRel);
+      const _cwTimeMod = this._currentQTimeMod || _cwFact.timeModifier || null;
+      if (_cwTimeMod) {
+        const _withMod = _cwCands.filter(f => f.timeModifier === _cwTimeMod);
+        if (_withMod.length) _cwCands = _withMod;
+        else if (_cwCands.some(f => f.timeModifier)) _cwCands = [];
+      }
+      if (!_cwCands.length) return null;
+      const _cwStored = new Set(_cwCands.map(f => this._normPredicateTokens(String(f.object || '')).join(' ')));
+      const _cwAsked = this._normPredicateTokens(String(_cwFact.object || '')).join(' ');
+      const _cwNeg = (_cwFact.polarity === 'negative') || /\bnot\b/i.test(t);
+      if (_cwStored.size > 1) {
+        if (!_cwStored.has(_cwAsked)) return null;
+        return _cwNeg ? 'no' : 'yes';
+      }
+      const _cwMatch = _cwStored.has(_cwAsked);
+      if (_cwMatch) return _cwNeg ? 'no' : 'yes';
+      return _cwNeg ? 'yes' : 'no';
+    }
     const _prog = /^is\s+(.+?)\s+([a-z]+ing)\s+(.+)$/i.exec(t);
     if (_prog && ACTION_VERB_BASE.has(_prog[2].toLowerCase())) {
       t = 'does ' + _prog[1] + ' ' + ACTION_VERB_BASE.get(_prog[2].toLowerCase()) + ' ' + _prog[3];
@@ -4443,6 +4488,36 @@ export class Brain {
         const hasRel = entries.some(f => f && String(f.subject) === subj && f.relation === tr);
         if (!hasRel) return null;
       }
+      // Asked-value support: the negated predicate must be a value actually
+      // taught for at least one subject; otherwise the question is unsupported,
+      // unless several distinct values are taught for the relation, in which
+      // case an untaught value simply matches no subject.
+      const askedSupported = entries.some(f => {
+        if (!f || !f.subject || !f.wording) return false;
+        if (excludedRelations.has(f.relation)) return false;
+        if (!targetRelations.has(f.relation)) return false;
+        const subject = String(f.subject);
+        const wording = String(f.wording);
+        if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) return false;
+        const factPred = wording.slice(subject.length).trim();
+        const fTokens = this._normPredicateTokens(factPred);
+        return fTokens.length === qTokens.length && sortJoin(fTokens) === qSorted;
+      });
+      const distinctVals = new Set(entries.filter(f => f && targetRelations.has(f.relation) && !excludedRelations.has(f.relation)).map(f => {
+        const subject = String(f.subject);
+        const wording = String(f.wording);
+        if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) return null;
+        return sortJoin(this._normPredicateTokens(wording.slice(subject.length).trim()));
+      }).filter(Boolean));
+      if (!askedSupported) {
+        const _distinctVals2 = new Set(entries.filter(f => f && targetRelations.has(f.relation) && !excludedRelations.has(f.relation)).map(f => {
+          const subject = String(f.subject);
+          const wording = String(f.wording);
+          if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) return null;
+          return sortJoin(this._normPredicateTokens(wording.slice(subject.length).trim()));
+        }).filter(Boolean));
+        if (_distinctVals2.size < 2) return null;
+      }
     }
     return subjects;
   }
@@ -4516,11 +4591,21 @@ export class Brain {
       const words = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
       return n < words.length ? words[n] : String(n);
     }
-    if (!matches.length && clauses.length > 1) {
-      if (isSet) return null;
-      return 'none';
+    if (!matches.length) {
+      if (clauses.length > 1) {
+        if (isSet) return null;
+        return 'none';
+      }
+      if (/\b(not|n't)\b/i.test(String(text || ''))) {
+        const _hasNegFact = (this.factEntries || []).some(f => f && (f.polarity === 'negative' || /\bnot\b/i.test(String(f.wording || ''))));
+        if (!_hasNegFact) {
+          const _distinctSubjs = new Set((this.factEntries || []).filter(f => f && f.subject).map(f => String(f.subject)));
+          if (_distinctSubjs.size >= 2) return 'none';
+        }
+        return null;
+      }
+      return null;
     }
-    if (!matches.length) return null;
     return matches.join(' and ');
   }
 
@@ -5576,7 +5661,7 @@ export class Brain {
     const _factPool = (this.factEntries || []).filter(f => true);
     const _pol = hasNegationCue(raw) ? 'negative' : 'positive';
     const _twoHop = resolveTwoHopQuestion(raw, _factPool);
-    const _exact = _twoHop.length ? _twoHop : lookupFacts(_factPool, raw, { polarity: _pol });
+    const _exact = _twoHop.length ? _twoHop : lookupFacts(_factPool, raw, { polarity: _pol, timeModifier: this._currentQTimeMod });
     const _cand = _twoHop.length ? [] : lookupFactCandidates(_factPool, raw, { polarity: _pol });
     const seen = new Set();
     const _fmRaw = [];
@@ -5687,6 +5772,7 @@ export class Brain {
       const _origCat = parseCategoryQuestion(_originalRaw);
       const _strippedCat = parseCategoryQuestion(String(_rtm.text || '').trim());
       if (_origCat === null && _strippedCat !== null) _useRtm = false;
+      if (/^what kind of .+ (?:is|are) there (?:in|at|on) /i.test(_originalRaw)) _useRtm = false;
     }
     if (_rtm.modifier) this._currentQTimeMod = _rtm.modifier;
     let raw = (_useRtm && _rtm.modifier) ? String(_rtm.text ?? '').trim() : _originalRaw;
