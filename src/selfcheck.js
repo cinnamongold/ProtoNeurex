@@ -665,7 +665,7 @@ export function verifyTime({ timeFact, answerText, primaryFacts, timeFacts }) {
     return { agree: false, detail: 'newest-time-fact-differs' };
   }
   if (clean(answerText) && clean(newest.wording) && normKey(answerText) !== normKey(newest.wording) &&
-    normKey(answerText) !== normKey(timelineFact.wording)) {
+    normKey(answerText) !== normKey(timelineFact.wording) && normKey(answerText) !== normKey(newest.object)) {
     return { agree: false, detail: 'time-answer-text-differs' };
   }
   return { agree: true, detail: 'time-match-and-newest-fact-agree' };

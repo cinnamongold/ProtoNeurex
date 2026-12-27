@@ -4,7 +4,7 @@
 // owner or from owner-taught statements; when a kind has no learned wording
 // the UI shows SYSTEM_NOTICE_TEXT.
 
-import { extractFactFromStatement, isQuestionLike, hasNegationCue, contentTokens } from './facts.js';
+import { extractFactFromStatement, isQuestionLike, hasNegationCue, contentTokens, isTimeModifierWord } from './facts.js';
 
 export const SYSTEM_NOTICE_TEXT = "The system doesn't know how to respond. Double-tap to teach it";
 
@@ -246,6 +246,7 @@ function refreshForms(state) {
   };
   for (const w of Object.keys(words)) {
     if (w.length < 4) continue;
+    if (isTimeModifierWord(w)) continue;
     if (w.endsWith('ies') && w.length > 4) add(w, w.slice(0, -3) + 'y', 'plural');
     else if (w.endsWith('es') && w.length > 4) {
       add(w, w.slice(0, -2), 'plural');
@@ -254,6 +255,7 @@ function refreshForms(state) {
   }
   for (const w of Object.keys(words)) {
     if (w.length < 4) continue;
+    if (isTimeModifierWord(w)) continue;
     if (w.endsWith('ing') && w.length > 5) {
       const stem = w.slice(0, -3);
       add(w, stem, 'verb');

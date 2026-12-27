@@ -65,8 +65,8 @@ import {
 import {
   collectFacts, lookupFacts, lookupFactCandidates, extractQuestionQueries, isQuestionLike, contentTokens,
   extractFactFromPair, extractFactFromStatement, factPolarity, subjectTokens, spellingDistance, factConflictMessage, lookupNegativeFacts,
-  hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply, singleValuedFactKey, parseYesNoFactQuestion, embeddedQuestionText, ACTION_VERB_BASE, normalizeNegationText,
-  resolveTwoHopQuestion, MATERIAL_WORDS, COLOR_WORDS, entityKey, splitTimeModifier, isTimeModifierWord
+  hasNegationCue, detectQuestionTense, toPresentQuestion, presentStateReply,   singleValuedFactKey, parseYesNoFactQuestion, embeddedQuestionText, ACTION_VERB_BASE, normalizeNegationText,
+  resolveTwoHopQuestion, MATERIAL_WORDS, COLOR_WORDS, entityKey, splitTimeModifier, isTimeModifierWord, stripBareTimeWord
 } from './facts.js';
 import {
   parseComparisonStatement, parseComparisonQuestion, comparisonCycle, comparisonCycleMessage,
@@ -3523,10 +3523,17 @@ export class Brain {
       const incomingKey = contentTokens(fact.object).join(' ').toLowerCase() || String(fact.object || '').trim().toLowerCase();
       const existing = (this.factEntries || []).find(f => {
         if (!f || f.subjectKey !== fact.subjectKey || f.relation !== fact.relation) return false;
-        // Modified facts at different times do not conflict.
-        if (f.timeModifier && fact.timeModifier && f.timeModifier !== fact.timeModifier) return false;
-        // Facts at different time anchors/keys (e.g. now vs Monday) do not conflict.
-        if (f.time?.key && fact.time?.key && f.time.key !== fact.time.key) return false;
+        // Modified facts at different times do not conflict; a plain fact and a
+        // time-modified fact for the same subject also coexist.
+        const fMod = f.timeModifier || null;
+        const factMod = fact.timeModifier || null;
+        if (fMod !== factMod && (fMod || factMod)) return false;
+        if (fMod && factMod && fMod !== factMod) return false;
+        // Facts at different time anchors/keys (e.g. now vs Monday) do not conflict;
+        // a timeless fact and a time-anchored fact also coexist.
+        const fTimeKey = f.time?.key || null;
+        const factTimeKey = fact.time?.key || null;
+        if (fTimeKey !== factTimeKey && (fTimeKey || factTimeKey)) return false;
         if (factPolarity(f) !== factPolarity(fact)) return true;
         const key = contentTokens(f.object).join(' ').toLowerCase() || String(f.object || '').trim().toLowerCase();
         return key !== incomingKey;
@@ -5878,7 +5885,7 @@ export class Brain {
     }
 
     // Plain inverse ownership: "what does X own?" -> the owned object.
-    const _whatOwnsPlain = /^what does (.+?) own\??$/i.exec(raw);
+    const _whatOwnsPlain = /^what does (.+?) own(?:\s+(?:now|today|tomorrow|yesterday|tonight|this\s+morning))?\??$/i.exec(raw);
     if (_whatOwnsPlain) {
       const _subj = _whatOwnsPlain[1].trim();
       const _fact = (this.factEntries || []).find(f => f && f.relation === 'owner' && String(f.object || '').trim().toLowerCase() === _subj.toLowerCase());

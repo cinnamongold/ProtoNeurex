@@ -407,7 +407,7 @@ export function entityKey(text) {
 
 function makeFact(subject, relation, object, wording, kind, polarity = 'positive') {
   const s = surface(subject);
-  const o = surface(object);
+  const o = surface(stripBareTimeWord(object));
   if (!s || !o || !relation) return null;
   if (STOP_WORDS.has(s.toLowerCase()) || STOP_WORDS.has(o.toLowerCase())) return null;
   return {
@@ -514,7 +514,8 @@ function factFromStatement(text, options = {}) {
     [/^(.+?) (?:holds|has|have|contains|carries) (\S+) (\S+)$/i, m => /^(?:a|an|the|some|many|few|no)$/i.test(m[2]) ? null : makeFact(m[1] + ' ' + m[3], 'quantity', m[2], w, 'statement')],
     [/^(.+?) (?:eats|adds|carries|makes|sees|brings|buys|sells) (\S+) (\S+)$/i, m => /^(?:a|an|the|some|many|few|no)$/i.test(m[2]) ? null : makeFact(m[1] + ' ' + m[3], 'quantity', m[2], w, 'statement')],
     [/^(.+?) is (.+)$/i, m => {
-      const objTokens = contentTokens(m[2]);
+      const cleanedObj = stripBareTimeWord(m[2]);
+      const objTokens = contentTokens(cleanedObj);
       const last = objTokens[objTokens.length - 1] || '';
       const relation = MATERIAL_WORDS.has(last) ? 'material' : (COLOR_WORDS.has(last) ? 'color' : (SHAPE_WORDS.has(last) ? 'shape' : 'property'));
       return makeFact(m[1], relation, m[2], w, 'statement');
@@ -592,7 +593,34 @@ export function splitTimeModifier(text) {
   return { text: raw, modifier: null };
 }
 
+const BARE_TIME_PHRASES = ['this morning'];
+const BARE_TIME_SINGLE = new Set(['now', 'today', 'tomorrow', 'yesterday', 'tonight']);
+
+export function stripBareTimeWord(text) {
+  const hadQuestion = /\?\s*$/.test(String(text ?? ''));
+  let s = surface(text);
+  if (!s) return s;
+  // Multi-word bare time phrases first (e.g. "this morning").
+  for (const phrase of BARE_TIME_PHRASES) {
+    const re = new RegExp('\\s+' + phrase.split(/\s+/).join('\\s+') + '\\s*$', 'i');
+    if (re.test(s)) { s = s.replace(re, '').trim(); }
+  }
+  const words = s.split(/\s+/).filter(Boolean);
+  if (words.length > 1) {
+    const last = words[words.length - 1].toLowerCase().replace(/[^a-z]/g, '');
+    const prev = words[words.length - 2].toLowerCase().replace(/[^a-z]/g, '');
+    const preps = new Set(['at', 'on', 'in', 'during', 'by', 'near']);
+    if (BARE_TIME_SINGLE.has(last) && !preps.has(prev)) {
+      s = words.slice(0, -1).join(' ').trim();
+    }
+  }
+  let out = surface(s);
+  if (hadQuestion && !/\?$/.test(out)) out = out + '?';
+  return out;
+}
+
 export function extractFactFromStatement(text, options = {}) {
+  if (/\?\s*$/.test(String(text || '').trim())) return null;
   if (/\?\s*$/.test(String(text || '').trim())) return null;
   const rawText = String(text || '').trim();
   const { text: strippedText, modifier } = splitTimeModifier(rawText);
@@ -631,7 +659,7 @@ function addQuery(out, subject, relation, pattern) {
 // ordered from most specific to most general; lookup uses relation + subject
 // keys and never edits the wording into a fake taught example.
 export function extractQuestionQueries(text) {
-  const raw = surface(text);
+  const raw = surface(stripBareTimeWord(text));
   const out = [];
   if (!raw) return out;
   let core = raw.replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:tell\s+me|say)|do\s+you\s+know|tell\s+me)\s+/i, '').trim();
@@ -893,7 +921,7 @@ export function embeddedQuestionText(text, { minWords = 16, maxQuestionWords = 2
 // value the asker proposed so a known different value answers against it.
 export function parseYesNoFactQuestion(text) {
   const { text: stripped, modifier } = splitTimeModifier(String(text || '').trim());
-  const raw = surface(stripped);
+  const raw = surface(stripBareTimeWord(stripped));
   if (!raw || !isQuestionLike(raw) || hasNegationCue(raw)) return null;
   const core = raw.replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:tell\s+me|say)|do\s+you\s+know|tell\s+me)\s+/i, '').trim();
   let m;
@@ -1228,11 +1256,15 @@ export function lookupFacts(facts, text, { polarity = null, timeModifier = null 
       if (withMod.length) matchPool = withMod;
       else if (sameRel.some(f => f.timeModifier)) matchPool = [];
     } else if (sameRel.some(f => f.timeModifier)) {
-      // Plain question over a relation that only has time-modified facts with
-      // distinct values cannot be settled; abstain.
-      const distinct = new Set(sameRel.filter(f => f.timeModifier).map(f => String(f.object || '').trim().toLowerCase()));
       const hasPlain = sameRel.some(f => !f.timeModifier);
-      if (!hasPlain && distinct.size > 1) matchPool = [];
+      if (hasPlain) {
+        // A timeless/plain fact settles the plain question; time-modified facts
+        // only answer their own modified questions.
+        matchPool = sameRel.filter(f => !f.timeModifier);
+      } else {
+        const distinct = new Set(sameRel.filter(f => f.timeModifier).map(f => String(f.object || '').trim().toLowerCase()));
+        if (distinct.size > 1) matchPool = [];
+      }
     }
     if (!matchPool.length && qTimeMod && sameRel.some(f => f.timeModifier)) continue;
     const vocab = new Set();
@@ -1325,11 +1357,6 @@ export function lookupFacts(facts, text, { polarity = null, timeModifier = null 
       // Context-selected reordered forms need one unambiguous subject.
       const distinct = new Set(contextCandidates.map(c => c.fact.subjectKey || entityKey(c.fact.subject)));
       if (distinct.size === 1) chosen = contextCandidates;
-    }
-    if (!qTimeMod && chosen.length) {
-      const distinctObjs = new Set(chosen.map(c => String(c.fact.object || '').trim().toLowerCase()));
-      const singleValueRels = new Set(['capital', 'color', 'material', 'shape', 'property', 'location', 'owner', 'employer', 'job', 'name']);
-      if (distinctObjs.size > 1 && singleValueRels.has(_rel)) continue;
     }
     for (const c of chosen) {
       const fact = c.fact;
