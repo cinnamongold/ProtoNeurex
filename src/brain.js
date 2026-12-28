@@ -4963,16 +4963,20 @@ export class Brain {
     const originalRaw = String(text ?? '').trim();
     let raw = originalRaw;
     raw = normalizeAskForm(raw);
-    // Multi-subject "what is X and Y?" becomes a stored-fact ask when every
+    // Multi-subject "what is/are X and Y?" becomes a stored-fact ask when every
     // part names a taught subject, so both subjects' facts are joined.
-    const _wim = /^what is (.+?)\??$/i.exec(raw);
+    const _wim = /^what (?:is|are) (.+?)\??$/i.exec(raw);
     if (_wim && !/\bor\b/i.test(_wim[1]) && (/,/.test(_wim[1]) || /\band\b/i.test(_wim[1]))) {
       const _subj = String(_wim[1]).trim();
       const _parts = _subj.split(/\s*,\s*|\s+and\s+/i).map(x => x.trim()).filter(Boolean);
       const _subjects = new Set((this.factEntries || []).map(f => String(f.subject || '').trim().toLowerCase()));
-      if (_parts.length >= 2 && _parts.every(p => _subjects.has(p.toLowerCase()))) {
+      // Only simple subject parts (no embedded question/auxiliary words) are
+      // treated as multi-subject asks, so compound questions such as
+      // "what is ravi and what is nina?" fall through to the compound path.
+      const _simpleParts = _parts.every(p => !/\b(what|who|which|where|when|how|is|are)\b/i.test(p));
+      if (_parts.length >= 2 && _simpleParts && _parts.every(p => _subjects.has(p.toLowerCase()))) {
         raw = 'what do you know about ' + _subj;
-      } else if (_parts.length >= 2 && _parts.every(p => p.split(/\s+/).length <= 3) && _parts.some(p => _subjects.has(p.toLowerCase()))) {
+      } else if (_parts.length >= 2 && _simpleParts && _parts.every(p => p.split(/\s+/).length <= 3) && _parts.some(p => _subjects.has(p.toLowerCase()))) {
         // Mixed taught/untaught subjects: never answer only the taught side.
         this._conversationPushUser(originalRaw, now);
         const _mmsg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'compound-unknown' });
@@ -4989,7 +4993,8 @@ export class Brain {
       const _csubj = String(_cim[1]).trim();
       const _cparts = _csubj.split(/\s*,\s*|\s+and\s+/i).map(x => x.trim()).filter(Boolean);
       const _csubjects = new Set((this.factEntries || []).map(f => String(f.subject || '').trim().toLowerCase()));
-      if (_cparts.length >= 2 && _cparts.every(p => p.split(/\s+/).length <= 3)) {
+      const _csimpleParts = _cparts.every(p => !/\b(what|who|which|where|when|how|is|are)\b/i.test(p));
+      if (_cparts.length >= 2 && _csimpleParts && _cparts.every(p => p.split(/\s+/).length <= 3)) {
         // Colour value questions over multiple subjects never answer one side
         // and stay silent about the rest.
         this._conversationPushUser(originalRaw, now);
