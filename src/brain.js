@@ -286,8 +286,18 @@ function stripConversationalFiller(value, brain) {
 
 
 function normalizeAskForm(text) {
-  const t = String(text ?? '').trim().replace(/\?+\s*$/, '').trim();
+  let t = String(text ?? '').trim().replace(/\?+\s*$/, '').trim();
   if (!t) return String(text ?? '').trim();
+  // Fuzzy canonicalize a misspelled leading ask verb such as descibe,
+  // desribe, descrbe or describ into 'describe'.
+  const _w = t.split(/\s+/);
+  if (_w.length) {
+    const _first = _w[0].toLowerCase().replace(/[^a-z]/g, '');
+    if (_first && _first !== 'describe' && _first.length >= 5 && _first.length <= 9 && editDistance(_first, 'describe') <= 2) {
+      _w[0] = _w[0].replace(new RegExp(_first, 'i'), 'describe');
+      t = _w.join(' ');
+    }
+  }
   const patterns = [
     /^list (?:what you know about|everything you know about)\s+(.+)$/i,
     /^what all do you know about\s+(.+)$/i,
@@ -323,6 +333,10 @@ function normalizeAskForm(text) {
     /^tell me what you know about\s+(.+)$/i,
     /^tell (?:me|my) about\s+(.+)$/i,
     /^describ(?:e)?\s+(.+)$/i,
+    /^everything about\s+(.+)$/i,
+    /^know about\s+(.+)$/i,
+    /^facts about\s+(.+)$/i,
+    /^all about\s+(.+)$/i,
   ];
   for (const re of patterns) {
     const m = re.exec(t);
@@ -4958,6 +4972,33 @@ export class Brain {
       const _subjects = new Set((this.factEntries || []).map(f => String(f.subject || '').trim().toLowerCase()));
       if (_parts.length >= 2 && _parts.every(p => _subjects.has(p.toLowerCase()))) {
         raw = 'what do you know about ' + _subj;
+      } else if (_parts.length >= 2 && _parts.every(p => p.split(/\s+/).length <= 3) && _parts.some(p => _subjects.has(p.toLowerCase()))) {
+        // Mixed taught/untaught subjects: never answer only the taught side.
+        this._conversationPushUser(originalRaw, now);
+        const _mmsg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'compound-unknown' });
+        this._conversationObserve(originalRaw, now);
+        this._conversationAfterCore(originalRaw, _mmsg, { now });
+        this._rememberOutput(SYSTEM_NOTICE_TEXT);
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _mmsg.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'compound-unknown', support: null, queries: [] } };
+        return _mmsg;
+      }
+    }
+    // Multi-subject colour questions follow the same rule.
+    const _cim = /^what colou?r (?:is|are) (.+?)\??$/i.exec(raw);
+    if (_cim && !/\bor\b/i.test(_cim[1]) && (/,/.test(_cim[1]) || /\band\b/i.test(_cim[1]))) {
+      const _csubj = String(_cim[1]).trim();
+      const _cparts = _csubj.split(/\s*,\s*|\s+and\s+/i).map(x => x.trim()).filter(Boolean);
+      const _csubjects = new Set((this.factEntries || []).map(f => String(f.subject || '').trim().toLowerCase()));
+      if (_cparts.length >= 2 && _cparts.every(p => p.split(/\s+/).length <= 3)) {
+        // Colour value questions over multiple subjects never answer one side
+        // and stay silent about the rest.
+        this._conversationPushUser(originalRaw, now);
+        const _cmsg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'compound-unknown' });
+        this._conversationObserve(originalRaw, now);
+        this._conversationAfterCore(originalRaw, _cmsg, { now });
+        this._rememberOutput(SYSTEM_NOTICE_TEXT);
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _cmsg.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'compound-unknown', support: null, queries: [] } };
+        return _cmsg;
       }
     }
     // Compound questions: answer each clause and join the answers.
@@ -4965,7 +5006,20 @@ export class Brain {
       const clauses = raw.split(/\s+and\s+/i).map(s => s.trim().replace(/\?+\s*$/, '').trim() + '?');
       const answers = clauses.map(c => this._singleQuestionAnswer(c));
       this._conversationPushUser(originalRaw, now);
-      if (answers.every(a => typeof a === 'string' && a.trim() && a.trim() !== SYSTEM_NOTICE_TEXT)) {
+      const _commonWords = new Set(['and','the','a','an','is','are','was','were','of','in','on','to','for','with','by','at','or','not','none']);
+      const _contentWords = (s) => String(s || '').toLowerCase().match(/[a-z]+/g)?.filter(w => !_commonWords.has(w) && w.length >= 3) || [];
+      const _ansWords = answers.map(_contentWords);
+      let _garbled = false;
+      // Only negated compound answers can be ambiguous when joined, because
+      // their sets overlap and repeat people.
+      if (/\bnot\b/i.test(String(raw || ''))) {
+        for (let _i = 0; _i < _ansWords.length && !_garbled; _i++) {
+          for (let _j = _i + 1; _j < _ansWords.length; _j++) {
+            if (_ansWords[_i].some(w => _ansWords[_j].includes(w))) { _garbled = true; break; }
+          }
+        }
+      }
+      if (answers.every(a => typeof a === 'string' && a.trim() && a.trim() !== SYSTEM_NOTICE_TEXT) && !_garbled) {
         const joined = answers.length === 2 ? (answers[0] + ' and ' + answers[1]) : (answers.slice(0, -1).join(', ') + ' and ' + answers[answers.length - 1]);
         const msg = this._reply({ kind: 'generated', text: joined, at: now, replyKind: 'answer' });
         this._conversationObserve(originalRaw, now);
