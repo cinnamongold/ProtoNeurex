@@ -320,6 +320,9 @@ function normalizeAskForm(text) {
     /^describe everything about\s+(.+)$/i,
     /^describe\s+(.+)$/i,
     /^tell me about\s+(.+)$/i,
+    /^tell me what you know about\s+(.+)$/i,
+    /^tell (?:me|my) about\s+(.+)$/i,
+    /^describ(?:e)?\s+(.+)$/i,
   ];
   for (const re of patterns) {
     const m = re.exec(t);
@@ -4130,7 +4133,7 @@ export class Brain {
     // Inverted copula: "green is the gate?" -> "the gate is green?".
     // Never apply to a disjunction: swapping an "A or B" claim produces a
     // non-terminating rewrite.
-    if (/\?/.test(String(text || '')) && !/\bnot\b/i.test(t) && !/\bor\b/i.test(t)) {
+    if (/\?/.test(String(text || '')) && !/\bnot\b/i.test(t) && !/\bor\b/i.test(t) && !/\band\b/i.test(t)) {
       const _inv = /^([a-z][a-z\s-]*?)\s+is\s+((?:the|a|an)\s+.+)$/i.exec(t);
       if (_inv) {
         const _swapped = _inv[2].trim() + ' is ' + _inv[1].trim();
@@ -4723,6 +4726,27 @@ export class Brain {
     return subjects;
   }
 
+  _isCompoundQuestion(raw) {
+    const s = String(raw || '').trim();
+    const parts = s.split(/\s+and\s+/i).map(x => x.trim()).filter(Boolean);
+    if (parts.length < 2) return false;
+    const qWords = /\b(who|what|which|where|when|how)\b/i;
+    return parts.every(p => qWords.test(p));
+  }
+
+  _singleQuestionAnswer(clause) {
+    const b = new Brain({ seed: this.seed });
+    for (const f of (this.factEntries || [])) {
+      if (f && f.wording) { try { b.respond(String(f.wording), { seed: this.seed }); } catch (e) { /* ignore */ } }
+    }
+    try {
+      const r = b.respond(String(clause || '').trim(), { seed: this.seed });
+      return r && typeof r.text === 'string' ? r.text : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   _setOrCountReply(raw) {
     const _rtm = splitTimeModifier(String(raw || '').trim());
     let text = String(_rtm.text || '').trim();
@@ -4925,6 +4949,38 @@ export class Brain {
     const originalRaw = String(text ?? '').trim();
     let raw = originalRaw;
     raw = normalizeAskForm(raw);
+    // Multi-subject "what is X and Y?" becomes a stored-fact ask when every
+    // part names a taught subject, so both subjects' facts are joined.
+    const _wim = /^what is (.+?)\??$/i.exec(raw);
+    if (_wim && !/\bor\b/i.test(_wim[1]) && (/,/.test(_wim[1]) || /\band\b/i.test(_wim[1]))) {
+      const _subj = String(_wim[1]).trim();
+      const _parts = _subj.split(/\s*,\s*|\s+and\s+/i).map(x => x.trim()).filter(Boolean);
+      const _subjects = new Set((this.factEntries || []).map(f => String(f.subject || '').trim().toLowerCase()));
+      if (_parts.length >= 2 && _parts.every(p => _subjects.has(p.toLowerCase()))) {
+        raw = 'what do you know about ' + _subj;
+      }
+    }
+    // Compound questions: answer each clause and join the answers.
+    if (this._isCompoundQuestion(raw)) {
+      const clauses = raw.split(/\s+and\s+/i).map(s => s.trim().replace(/\?+\s*$/, '').trim() + '?');
+      const answers = clauses.map(c => this._singleQuestionAnswer(c));
+      this._conversationPushUser(originalRaw, now);
+      if (answers.every(a => typeof a === 'string' && a.trim() && a.trim() !== SYSTEM_NOTICE_TEXT)) {
+        const joined = answers.length === 2 ? (answers[0] + ' and ' + answers[1]) : (answers.slice(0, -1).join(', ') + ' and ' + answers[answers.length - 1]);
+        const msg = this._reply({ kind: 'generated', text: joined, at: now, replyKind: 'answer' });
+        this._conversationObserve(originalRaw, now);
+        this._conversationAfterCore(originalRaw, msg, { now });
+        this._rememberOutput(joined);
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: joined, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+        return msg;
+      }
+      const msg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'compound-unknown' });
+      this._conversationObserve(originalRaw, now);
+      this._conversationAfterCore(originalRaw, msg, { now });
+      this._rememberOutput(SYSTEM_NOTICE_TEXT);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: msg.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'compound-unknown', support: null, queries: [] } };
+      return msg;
+    }
     if (!/\b(she|he|her|him)\b/i.test(raw)) { this._updateLastPerson(raw); this._updateLastPlace(raw); }
     if (/\b(she|he|her|him)\b/i.test(raw)) {
       if (!this.lastPerson) {
