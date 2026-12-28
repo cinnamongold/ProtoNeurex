@@ -47,7 +47,7 @@ test('phase 56ai job C: contractions are rhetorical yes answers', () => {
     assert.equal(b.respond('is the gate green?', { seed }).text, 'yes');
     assert.equal(b.respond('is hari a tailor?', { seed }).text, 'yes');
     assert.equal(b.respond('is hari a baker?', { seed }).text, 'no');
-    assert.equal(b.respond("isn't petra the owner of the mill?", { seed }).text, notice);
+    assert.equal(b.respond("isn't petra the owner of the mill?", { seed }).text, 'yes');
   }
 });
 

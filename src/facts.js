@@ -496,6 +496,7 @@ function factFromStatement(text, options = {}) {
     [/^(.+?) is (.+?) in shape$/i, m => makeFact(m[1], 'shape', m[2], w, 'statement')],
     [/^(.+?) belongs to (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
     [/^(.+?) owns (.+)$/i, m => makeFact(m[2], 'owner', m[1], w, 'statement')],
+    [/^(.+?) is (?:the )?owner of (.+)$/i, m => makeFact(m[2], 'owner', m[1], w, 'statement')],
     [/^(.+?) drives (.+)$/i, m => { const f = makeFact(m[1], 'action', m[2].replace(/^(?:a|an|the)\s+/i, ''), w, 'statement'); if (f) f.verb = 'drive'; return f; }],
     [/^(.+?) is owned by (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],
     [/^(?:the )?owner of (.+?) is (.+)$/i, m => makeFact(m[1], 'owner', m[2], w, 'statement')],

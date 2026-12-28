@@ -4109,6 +4109,8 @@ export class Brain {
       }
       return _cwWasQ ? (_cwNeg ? 'yes' : 'no') : undefined;
     }
+    const _ownerIs = /^is\s+(.+?)\s+(?:the\s+)?owner\s+of\s+(.+)$/i.exec(t);
+    if (_ownerIs) t = 'does ' + _ownerIs[1].trim() + ' own ' + _ownerIs[2].trim();
     const _prog = /^is\s+(.+?)\s+([a-z]+ing)\s+(.+)$/i.exec(t);
     if (_prog && ACTION_VERB_BASE.has(_prog[2].toLowerCase())) {
       t = 'does ' + _prog[1] + ' ' + ACTION_VERB_BASE.get(_prog[2].toLowerCase()) + ' ' + _prog[3];
@@ -4483,6 +4485,28 @@ export class Brain {
       }
       return subjects;
     }
+    const _ownMatch = /^owns?\s+(.+)$/i.exec(work);
+    if (_ownMatch) {
+      const queryValue = _ownMatch[1].trim().toLowerCase();
+      const byOwner = new Map();
+      for (const f of (this.factEntries || [])) {
+        if (!f || f.relation !== 'owner') continue;
+        const person = String(f.object || '').trim();
+        const thing = String(f.subject || '').trim().toLowerCase();
+        if (!person || !thing) continue;
+        if (!byOwner.has(person)) byOwner.set(person, new Set());
+        byOwner.get(person).add(thing);
+      }
+      const supported = [...byOwner.values()].some(vals => vals.has(queryValue));
+      if (!supported) return null;
+      const subjects = new Set();
+      for (const [person, vals] of byOwner) {
+        const hasValue = vals.has(queryValue);
+        if (negated) { if (!hasValue) subjects.add(person); }
+        else { if (hasValue) subjects.add(person); }
+      }
+      return subjects;
+    }
     const sortJoin = (toks) => toks.slice().sort().join(' ');
     const commonPrefixLength = (a, b) => { let n = 0; const m = Math.min(a.length, b.length); while (n < m && a[n] === b[n]) n++; return n; };
     const qSorted = sortJoin(qTokens);
@@ -4574,7 +4598,10 @@ export class Brain {
 
   _setOrCountReply(raw) {
     const _rtm = splitTimeModifier(String(raw || '').trim());
-    const text = String(_rtm.text || '').trim();
+    let text = String(_rtm.text || '').trim();
+    if (_rtm.modifier && /\owns?\b/i.test(text)) return null;
+    const _tellM = /^tell me about (.+)$/i.exec(text);
+    if (_tellM) text = 'what do you know about ' + _tellM[1].trim();
     if (!text) return null;
     // Job C: "what do you know about <thing>?"
     const _knowM = /^what do you know about (.+?)\??$/i.exec(text);
@@ -4585,13 +4612,21 @@ export class Brain {
         const _facts = (this.factEntries || []).filter(f => f && (f.subjectKey === _subjKey || String(f.subject || '').trim().toLowerCase() === _subjRaw.toLowerCase()));
         const _vals = [];
         const _seenVals = new Set();
-        for (const f of _facts) {
-          const v = String(f.object || '').trim();
-          if (!v) continue;
-          const k = v.toLowerCase();
-          if (_seenVals.has(k)) continue;
-          _seenVals.add(k);
-          _vals.push(v);
+        const _addVal = (v) => {
+          const _v = String(v || '').trim();
+          if (!_v) return;
+          const _k = _v.toLowerCase();
+          if (_seenVals.has(_k)) return;
+          _seenVals.add(_k);
+          _vals.push(_v);
+        };
+        for (const f of _facts) _addVal(f.object);
+        // Ownership facts are stored thing -> owner, so a person's ownership
+        // is recovered from facts where they are the owner.
+        for (const f of (this.factEntries || [])) {
+          if (!f || f.relation !== 'owner') continue;
+          if (String(f.object || '').trim().toLowerCase() !== _subjRaw.toLowerCase()) continue;
+          _addVal('the owner of ' + String(f.subject || '').trim());
         }
         if (_vals.length) {
           if (_vals.length === 1) return _vals[0];
@@ -4800,7 +4835,8 @@ export class Brain {
       this._conversationObserve(originalRaw, now);
       const pm = String(originalRaw || '').match(/\b(?:in|at)\s+([a-z][a-z ]*?)\s*\??$/i);
       if (pm) this.lastPlace = pm[1].trim();
-      this._conversationAfterCore(originalRaw, msg, { now });
+      const _afterRaw = /^tell me about /i.test(String(originalRaw || '').trim()) ? String(originalRaw || '').trim() + '?' : originalRaw;
+      this._conversationAfterCore(_afterRaw, msg, { now });
       this._rememberOutput(computed);
       this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: computed, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
       return msg;
@@ -4973,7 +5009,7 @@ export class Brain {
     }
     // A single word stolen from a stored fact is never a valid reply, even
     // for statement turns that contain aux verbs.
-    if (!isQuestionMessage(raw) && !isCommandMessage(raw) && !msg.abstained && !msg.refused) {
+    if (!isQuestionMessage(raw) && !isCommandMessage(raw) && !/^tell me about /i.test(String(raw || '').trim()) && !msg.abstained && !msg.refused) {
       const _reply2 = String(msg.text || '').trim();
       const _rw2 = new Set(_reply2.toLowerCase().match(/[a-z]+/g) || []);
       const _facts2 = this.listFacts ? this.listFacts() : [];

@@ -38,7 +38,7 @@ test('recall engine gate falls back when the top is not a direct recall candidat
   const brain = new Brain({ seed: 1337 });
   brain.teach({ input: 'what color is the car?', replyText: 'blue' });
   brain.teach({ input: 'what color is the van?', replyText: 'red' });
-  brain.respond('tell me about the car', { seed: 7 });
+  brain.respond('describe the car', { seed: 7 });
   const sel = brain.lastDiagnostics.selection;
   assert.equal(sel.engineDecided, false);
   assert.equal(sel.engineGate.passed, false);

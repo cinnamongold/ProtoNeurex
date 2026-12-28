@@ -107,7 +107,7 @@ test('phase 56aq Job C: negated who/where questions', () => {
     const b5 = new Brain({ seed });
     b5.respond('petra is the owner of the mill', { seed });
     b5.chat = []; b5.recentOutputs = [];
-    assert.equal(b5.respond("isn't petra the owner of the mill?", { seed }).text, notice);
+    assert.equal(b5.respond("isn't petra the owner of the mill?", { seed }).text, 'yes');
   }
 });
 

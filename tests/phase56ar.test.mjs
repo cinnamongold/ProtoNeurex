@@ -29,7 +29,7 @@ test('phase 56ar Job A: negated who/where over mixed facts', () => {
     assert.equal(run(roles, 'who is not a blacksmith?', seed), notice);
     assert.equal(run(['ravi is a baker', 'nina is a baker'], 'who is not a baker?', seed), 'none');
     assert.equal(run(['the gate is green'], 'who is not a baker?', seed), notice);
-    assert.equal(run(['petra is the owner of the mill'], "isn't petra the owner of the mill?", seed), notice);
+    assert.equal(run(['petra is the owner of the mill'], "isn't petra the owner of the mill?", seed), 'yes');
   }
 });
 
