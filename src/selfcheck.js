@@ -408,17 +408,15 @@ export function verifyQuantity({ query, inference, answerText, factIds, question
 
   if (type === 'difference' || type === 'total' || type === 'how-many-more') {
     const facts = checks.filter(f => qMeasure(f));
-    let a, b;
-    if (facts.length >= 2) {
-      a = qMeasure(facts[0]); b = qMeasure(facts[1]);
-    } else {
-      const prefixText = text.includes('=') ? clean(text.slice(0, text.lastIndexOf('='))) : '';
-      const parsedOperands = [...prefixText.matchAll(/(-?\d+(?:\.\d+)?\s+[a-zA-Z]+)/g)].map(m => measureFromText(m[1])).filter(Boolean);
-      const valueOperands = (Array.isArray(inference?.values) ? inference.values : []).map(measureFromText).filter(Boolean);
-      const operands = parsedOperands.length >= 2 ? parsedOperands : valueOperands;
-      if (operands.length < 2) return { agree: false, detail: 'arithmetic-facts-missing' };
-      a = operands[0]; b = operands[1];
-    }
+    const prefixText = text.includes('=') ? clean(text.slice(0, text.lastIndexOf('='))) : '';
+    const parsedOperands = [...prefixText.matchAll(/(-?\d+(?:\.\d+)?\s+[a-zA-Z]+)/g)].map(m => measureFromText(m[1])).filter(Boolean);
+    const valueOperands = (Array.isArray(inference?.values) ? inference.values : []).map(measureFromText).filter(Boolean);
+    let allOperands = [];
+    if (valueOperands.length >= 2) allOperands = valueOperands;
+    else if (parsedOperands.length >= 2) allOperands = parsedOperands;
+    else if (facts.length >= 2) allOperands = facts.map(qMeasure).filter(Boolean);
+    if (allOperands.length < 2) return { agree: false, detail: 'arithmetic-facts-missing' };
+    const a = allOperands[0]; const b = allOperands[1];
     if (a.family !== b.family) return { agree: false, detail: 'arithmetic-families-differ' };
     const prefix = text.includes('=') ? clean(text.slice(0, text.lastIndexOf('='))) : '';
     if (prefix) {
@@ -434,7 +432,12 @@ export function verifyQuantity({ query, inference, answerText, factIds, question
     if (!primaryResult) return { agree: false, detail: 'arithmetic-result-missing' };
     const ar = baseRat(a, a.exp), br = baseRat(b, b.exp);
     if (!ar || !br) return { agree: false, detail: 'arithmetic-value-missing' };
-    const computed = type === 'total' ? ratAdd(ar, br) : (ratCmp(ar, br) >= 0 ? ratSub(ar, br) : ratSub(br, ar));
+    let computed;
+    if (type === 'total') {
+      computed = allOperands.map(o => baseRat(o, o.exp)).reduce((acc, r) => acc ? ratAdd(acc, r) : r, null);
+    } else {
+      computed = ratCmp(ar, br) >= 0 ? ratSub(ar, br) : ratSub(br, ar);
+    }
     const info = scaleInfo(primaryResult);
     const primaryBase = baseRat(primaryResult, info.known ? undefined : a.exp);
     if (!primaryBase) return { agree: false, detail: 'arithmetic-result-unreadable' };

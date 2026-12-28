@@ -467,10 +467,6 @@ export function parseQuantityQuestion(text) {
     const pair = parseSubjectPair(m[2]);
     if (pair) return { type: 'compare', family: 'length', cue: m[1].toLowerCase(), subjects: pair, wording };
   }
-  if ((m = /^which (?:holds|contains) (more|less),?\s*(.+)$/i.exec(wording))) {
-    const pair = parseSubjectPair(m[2]);
-    if (pair) return { type: 'compare', family: 'volume', cue: m[1].toLowerCase(), subjects: pair, wording };
-  }
   if ((m = /^which (?:has|have|holds|contains) (more|fewer|less)\s+([^,]+?),\s*(.+)$/i.exec(wording)) ||
       (m = /^which (?:has|have|holds|contains) (more|fewer|less)\s+(\S+)\s+((?:the |a |an )?.+?\s+or\s+(?:the |a |an )?.+)$/i.exec(wording))) {
     const pair = parseSubjectPair(m[3]);
@@ -479,16 +475,33 @@ export function parseQuantityQuestion(text) {
       return { type: 'compare', family: 'count', cue: m[1].toLowerCase(), itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subjects: pair, wording };
     }
   }
+  if ((m = /^which (?:holds|contains) (more|less),?\s*(.+)$/i.exec(wording))) {
+    const pair = parseSubjectPair(m[2]);
+    if (pair) return { type: 'compare', family: 'volume', cue: m[1].toLowerCase(), subjects: pair, wording };
+  }
   if ((m = /^is (.+?)\s+(heavier|lighter|longer|shorter) than (.+)$/i.exec(wording))) {
     const cue = m[2].toLowerCase();
     const family = cue === 'heavier' || cue === 'lighter' ? 'mass' : 'length';
-    return { type: 'compare-yesno', family, cue, subjects: [m[1], m[3]], wording };
+    return { type: 'compare', family, cue, subjects: [m[1], m[3]], wording };
   }
-  if ((m = /^does (.+?)\s+(?:weigh more than|hold more than|have more (.+?) than)\s*(.+)$/i.exec(wording))) {
-    if (/weigh more than/i.test(m[0])) return { type: 'compare-yesno', family: 'mass', subjects: [m[1], m[3]], wording };
-    if (/hold more than/i.test(m[0])) return { type: 'compare-yesno', family: 'volume', subjects: [m[1], m[3]], wording };
-    const item = lower(m[2]);
-    return { type: 'compare-yesno', family: 'count', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subjects: [m[1], m[3]], wording };
+  if ((m = /^does (.+?)\s+(?:weigh|hold|have|contain|carry)s? (more|fewer|less)(?:\s+(.+?))?\s+than\s+(.+)$/i.exec(wording))) {
+    const cue = String(m[2] || 'more').toLowerCase();
+    const itemRaw = String(m[3] || '').trim();
+    const subjA = m[1].trim();
+    const subjB = m[4].trim();
+    if (!itemRaw) {
+      if (/weigh/i.test(m[0])) return { type: 'compare', family: 'mass', cue, subjects: [subjA, subjB], wording };
+      if (/hold|contain|carry/i.test(m[0])) return { type: 'compare', family: 'volume', cue, subjects: [subjA, subjB], wording };
+      return null;
+    }
+    const unit = parseUnitToken(itemRaw);
+    if (unit) {
+      const family = unit.family;
+      if (family === 'count') return { type: 'compare-yesno', family, cue, itemKey: null, itemLabel: itemRaw, subjects: [subjA, subjB], wording };
+      return { type: 'compare', family, cue, itemKey: null, itemLabel: itemRaw, subjects: [subjA, subjB], wording };
+    }
+    const item = lower(itemRaw);
+    return { type: 'compare-yesno', family: 'count', cue, itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subjects: [subjA, subjB], wording };
   }
 
   // Differences and "how many more" questions.
@@ -548,6 +561,15 @@ export function parseQuantityQuestion(text) {
   }
   if ((m = /^add\s+(.+?)\s+and\s+(.+)$/i.exec(wording))) {
     return { type: 'total', family: null, subjects: [m[1], m[2]], wording };
+  }
+
+  // Totals phrased as "hold together" (possibly many subjects).
+  if ((m = /^how many (.+?) (?:does|do) (.+?) hold together\??$/i.exec(wording))) {
+    const item = lower(m[1]);
+    const subjects = String(m[2]).split(/\s*,\s*|\s+and\s+/i).map(x => x.trim()).filter(Boolean);
+    if (subjects.length >= 2) {
+      return { type: 'total', family: 'count', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subjects, wording, resultOnly: true };
+    }
   }
   return null;
 }
@@ -618,7 +640,7 @@ function answerCompareYesNo(q, qfacts) {
   );
   const lowerCue = cue === 'lighter' || cue === 'shorter' || cue === 'less' || cue === 'fewer';
   const yes = lowerCue ? cmp < 0 : cmp > 0;
-  return { ...base, yes };
+  return { ...base, text: yes ? 'yes' : 'no', answer: yes ? 'yes' : 'no', yes };
 }
 
 function answerDifference(q, qfacts) {
@@ -650,37 +672,60 @@ function answerDifference(q, qfacts) {
   const diff = decimalAddSub(largerAmount, smallerConverted, '-');
   if (diff == null) return { status: 'abstain', reason: 'difference-failed' };
   const resultUnitLabel = larger.family === 'count' ? larger.itemLabel : larger.unitLabel;
+  const _wordAmount = (op) => /^[a-z]+$/i.test(String(op.display || '').trim().split(/\s+/)[0] || '') && numberWordToDigit(String(op.display || '').trim().split(/\s+/)[0]) !== null;
+  const _wordStyle = larger.family === 'count' && _wordAmount(larger) && _wordAmount(smaller);
   const resultDisplay = larger.family === 'count'
-    ? formatCountValue(diff, larger.itemKey, larger.itemLabel)
+    ? (_wordStyle
+        ? (digitToNumberWord(diff) || normalizeDecimal(diff)) + ' ' + (normalizeDecimal(diff) === '1' ? singularize(larger.itemKey) : (larger.itemLabel || larger.itemKey))
+        : formatCountValue(diff, larger.itemKey, larger.itemLabel))
     : formatAmountUnit(diff, larger.unitLabel);
-  const working = larger.display + ' - ' + smaller.display + ' = ' + resultDisplay;
+  const working = _wordStyle
+    ? (larger.display + ' minus ' + smaller.display + ' is ' + resultDisplay)
+    : (larger.display + ' - ' + smaller.display + ' = ' + resultDisplay);
   const text = working;
   void resultUnitExp; void resultUnitLabel;
   return { status: 'answer', text, answer: text, working, difference: diff, values: [a.display, b.display], recordIds: [a.recordId, b.recordId].filter(Boolean) };
 }
 
 function answerTotal(q, qfacts) {
-  const [subjA, subjB] = q.subjects;
+  const subjects = Array.isArray(q.subjects) ? q.subjects.slice() : [q.subjects[0], q.subjects[1]];
   const itemKey = q.itemKey || null;
-  const [a, b] = q.family
-    ? [factsForOperand(subjA, qfacts, { family: q.family, itemKey }), factsForOperand(subjB, qfacts, { family: q.family, itemKey })]
-    : genericOperands(subjA, subjB, qfacts);
-  if (a.status !== 'ok' || b.status !== 'ok') {
-    if (a.status === 'unknown' || b.status === 'unknown') return { status: 'abstain', reason: 'unknown-quantity' };
-    return { status: 'abstain', reason: 'untaught-quantity' };
+  let operands;
+  if (q.family) {
+    operands = subjects.map(s => factsForOperand(s, qfacts, { family: q.family, itemKey }));
+  } else if (subjects.length === 2) {
+    operands = genericOperands(subjects[0], subjects[1], qfacts);
+  } else {
+    operands = subjects.map(s => factsForOperand(s, qfacts));
   }
-  if (a.family !== b.family) return { status: 'refuse', text: refusalTextForFamilies('total', a.family, b.family), reason: 'mixed-family-total' };
-  if (q.family && a.family !== q.family) return { status: 'abstain', reason: 'wrong-family-for-total' };
-  if (!countUnitsCompatible(a, b)) return { status: 'refuse', text: countRefusal(a, b), reason: 'mixed-count-items' };
-  const bConverted = a.family === 'count' ? b.amount : shiftDecimal(b.amount, b.exp - a.exp);
-  const total = decimalAddSub(a.amount, bConverted, '+');
-  if (total == null) return { status: 'abstain', reason: 'total-failed' };
-  const resultDisplay = a.family === 'count'
-    ? formatCountValue(total, a.itemKey, a.itemLabel)
-    : formatAmountUnit(total, a.unitLabel);
-  const working = a.display + ' + ' + b.display + ' = ' + resultDisplay;
-  const text = working;
-  return { status: 'answer', text, answer: text, working, total, values: [a.display, b.display], recordIds: [a.recordId, b.recordId].filter(Boolean) };
+  for (const op of operands) {
+    if (op.status !== 'ok') {
+      if (op.status === 'unknown') return { status: 'abstain', reason: 'unknown-quantity' };
+      return { status: 'abstain', reason: 'untaught-quantity' };
+    }
+  }
+  const families = new Set(operands.map(o => o.family));
+  if (families.size > 1) return { status: 'refuse', text: refusalTextForFamilies('total', operands[0].family, operands[1].family), reason: 'mixed-family-total' };
+  if (q.family && operands[0].family !== q.family) return { status: 'abstain', reason: 'wrong-family-for-total' };
+  for (let i = 1; i < operands.length; i++) {
+    if (!countUnitsCompatible(operands[0], operands[i])) return { status: 'refuse', text: countRefusal(operands[0], operands[i]), reason: 'mixed-count-items' };
+  }
+  const first = operands[0];
+  let total = first.amount;
+  for (let i = 1; i < operands.length; i++) {
+    const op = operands[i];
+    const converted = first.family === 'count' ? op.amount : shiftDecimal(op.amount, op.exp - first.exp);
+    total = decimalAddSub(total, converted, '+');
+    if (total == null) return { status: 'abstain', reason: 'total-failed' };
+  }
+  const resultDisplay = first.family === 'count'
+    ? (q.resultOnly
+        ? (digitToNumberWord(total) || normalizeDecimal(total))
+        : formatCountValue(total, first.itemKey, first.itemLabel))
+    : formatAmountUnit(total, first.unitLabel);
+  const working = operands.map(o => o.display).join(' + ') + ' = ' + resultDisplay;
+  const text = q.resultOnly ? resultDisplay : working;
+  return { status: 'answer', text, answer: text, working, total, values: operands.map(o => o.display), recordIds: operands.map(o => o.recordId).filter(Boolean) };
 }
 
 export function answerQuantityQuestion(facts, question) {

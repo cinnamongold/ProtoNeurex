@@ -5,7 +5,21 @@
 // stop-versus-continue scorer from walks over those entries, and abstains
 // when a walk or retrieval is not reliable.
 
-import { normalizeDecimal, shiftDecimal, decimalCompare, decimalAddSub, formatAmountUnit, formatCountValue } from './exact.js';
+import { normalizeDecimal, shiftDecimal, decimalCompare, decimalAddSub, formatAmountUnit, formatCountValue, singularize } from './exact.js';
+
+const _DIGIT_WORDS = ['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen','twenty'];
+const _NUMBER_WORDS = Object.fromEntries(_DIGIT_WORDS.map((w, i) => [w, i]));
+function _numberWordToDigit(text) {
+  const key = String(text || '').trim().toLowerCase();
+  if (/^-?\d+(?:\.\d+)?$/.test(key)) return key;
+  if (Object.prototype.hasOwnProperty.call(_NUMBER_WORDS, key)) return String(_NUMBER_WORDS[key]);
+  return null;
+}
+function _digitToNumberWord(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0 || n > 20) return null;
+  return _DIGIT_WORDS[n] || null;
+}
 
 const STEP_THRESHOLD = 0.5;
 const REL_SIM_FLOOR = 0.55;
@@ -954,7 +968,14 @@ function answerQuantity(queryText, facts) {
       const diff = decimalAddSub(high.amount, lowConverted, '-');
       if (diff == null) return null;
       const resultDisplay = formatResult(diff, high);
-      text = high.display + ' - ' + low.display + ' = ' + resultDisplay;
+      const _wordAmount = (op) => /^[a-z]+$/i.test(String(op.display || '').trim().split(/\s+/)[0] || '') && _numberWordToDigit(String(op.display || '').trim().split(/\s+/)[0]) !== null;
+      const _wordStyle = isCount && _wordAmount(high) && _wordAmount(low);
+      const _wordResultDisplay = _wordStyle
+        ? ((_digitToNumberWord(diff) || normalizeDecimal(diff)) + ' ' + (normalizeDecimal(diff) === '1' ? singularize(high.itemKey || high.itemLabel || '') : (high.itemLabel || high.itemKey)))
+        : resultDisplay;
+      text = _wordStyle
+        ? (high.display + ' minus ' + low.display + ' is ' + _wordResultDisplay)
+        : (high.display + ' - ' + low.display + ' = ' + resultDisplay);
     }
     const confidence = 0.95;
     if (!gateOk('quantity', confidence, 1)) return null;

@@ -348,6 +348,27 @@ function normalizeAskForm(text) {
   return String(text ?? '').trim();
 }
 
+function firstClauseSubjectName(clause) {
+  let c = String(clause || '').trim().replace(/\?+\s*$/, '').trim();
+  // Strip a leading wh-word and its auxiliary verb.
+  c = c.replace(/^(?:what|who|which|where|when|how)(?:\s+[a-z-]+)?\s+(?:is|are|was|were|does|do|did|can|will)\s+/i, '');
+  c = c.replace(/^(?:is|are|was|were|does|do|did)\s+/i, '');
+  const m = /^(?:(the|a|an)\s+)?([a-z][a-z-]*(?:\s+[a-z][a-z-]*){0,3})/i.exec(c);
+  if (!m) return null;
+  const article = m[1] ? m[1] + ' ' : '';
+  let phrase = article + m[2];
+  // Trim at the first predicate/preposition word.
+  const tokens = phrase.split(/\s+/);
+  const stop = new Set(['made','of','from','in','at','on','to','for','with','like','live','lives','work','works','own','owns','hold','holds','contain','contains','have','has','is','are','was','were','green','red','blue','yellow','white','black','brown','grey','gray','thick','thin','tin','wood','stone','metal','plastic','glass']);
+  const kept = [];
+  for (const tok of tokens) {
+    if (kept.length > (article ? 1 : 0) && stop.has(tok.toLowerCase())) break;
+    kept.push(tok);
+  }
+  const result = kept.join(' ').trim();
+  return result || null;
+}
+
 export class Brain {
   constructor({ seed = 1337, cap = 512, factContrast = false } = {}) {
     this.seed = seed >>> 0;
@@ -4125,20 +4146,46 @@ export class Brain {
       const _rawParts = t.split(/\band\b/i).map(x => x.trim()).filter(Boolean);
       const _leadingAux = (_rawParts[0].match(/^(is|are|was|were|does|do|has|have|had)\b/i) || [''])[0] || 'is';
       const _firstStartsAux = /^(is|are|was|were|does|do|has|have|had)\b/i.test(_rawParts[0]);
+      const _knownSubjects = [...new Set((this.factEntries || []).map(f => String(f.subject || '').trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
+      let _firstSubject = null;
+      const _firstRest = _rawParts[0].replace(/^(is|are|was|were|does|do|has|have|had)\s+/i, '').trim();
+      for (const s of _knownSubjects) {
+        if (_firstRest.toLowerCase().startsWith(s.toLowerCase())) { _firstSubject = s; break; }
+      }
       const _parts = _rawParts.map((p, i) => {
         if (i === 0) return p;
         if (/^(is|are|was|were|does|do|has|have|had)\b/i.test(p)) return p;
-        // Only fill in an elided leading copula for short claims such as
-        // "is the gate green and the kettle tin?"; never rewrite a clause
-        // that already carries its own verb.
-        if (_firstStartsAux && !/\b(is|are|was|were|does|do|has|have|had|holds?|contains?|carries?|lives?|works?|owns?)\b/i.test(p)) {
-          return _leadingAux + ' ' + p;
+        // Carry the subject from the first clause when the conjunct has no
+        // subject of its own (e.g. "does petra own the mill and live in
+        // bergen?" -> "does petra live in bergen?").
+        if (_firstStartsAux) {
+          const _hasSubject = _knownSubjects.some(s => p.toLowerCase().includes(s.toLowerCase()));
+          if (!_hasSubject && _firstSubject) {
+            return _leadingAux + ' ' + _firstSubject + ' ' + p;
+          }
+          if (!_hasSubject) return _leadingAux + ' ' + p;
+          // Add an elided leading copula only for clauses that do not already
+          // carry their own verb.
+          if (!/\b(is|are|was|were|does|do|has|have|had|holds?|contains?|carries?|lives?|works?|owns?)\b/i.test(p)) {
+            return _leadingAux + ' ' + p;
+          }
         }
         return p;
       });
       if (_parts.length >= 2) {
         const _ans = _parts.map(p => this._yesNoAnswer(p + '?'));
         if (_ans.every(a => a === 'yes' || a === 'no')) {
+          // An untaught value (e.g. a place that is not known anywhere) makes
+          // the whole conjunction unknown instead of a bare "no".
+          const _globalValues = new Set((this.factEntries || []).map(f => String(f.object || '').trim().toLowerCase()).filter(Boolean));
+          for (let _i = 0; _i < _parts.length; _i++) {
+            if (_ans[_i] !== 'no') continue;
+            const _vm = _parts[_i].match(/\b(?:in|of)\s+(.+)$/i);
+            const _val = _vm ? _vm[1].trim().toLowerCase() : '';
+            if (!_val) continue;
+            const _known = [..._globalValues].some(v => v === _val || v.includes(_val) || _val.includes(v));
+            if (!_known) return null;
+          }
           return _ans.includes('no') ? 'no' : 'yes';
         }
         if (_ans.some(a => a === undefined)) return null;
@@ -5008,6 +5055,19 @@ export class Brain {
     }
     // Compound questions: answer each clause and join the answers.
     if (this._isCompoundQuestion(raw)) {
+      const _compoundClauses = raw.split(/\s+and\s+/i).map(s => s.trim());
+      const _compoundSubjects = [...new Set((this.factEntries || []).map(f => String(f.subject || '').trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
+      let _firstCompoundSubject = null;
+      for (const s of _compoundSubjects) {
+        if (_compoundClauses[0] && _compoundClauses[0].toLowerCase().includes(s.toLowerCase())) { _firstCompoundSubject = s; break; }
+      }
+      if (!_firstCompoundSubject) {
+        _firstCompoundSubject = firstClauseSubjectName(_compoundClauses[0]);
+      }
+      if (_firstCompoundSubject) {
+        const _resolved = _compoundClauses.map((c, i) => i === 0 ? c : c.replace(/\bit\b/gi, _firstCompoundSubject));
+        raw = _resolved.join(' and ');
+      }
       const clauses = raw.split(/\s+and\s+/i).map(s => s.trim().replace(/\?+\s*$/, '').trim() + '?');
       const answers = clauses.map(c => this._singleQuestionAnswer(c));
       this._conversationPushUser(originalRaw, now);
@@ -5080,7 +5140,9 @@ export class Brain {
       break;
     }
 
-    const yn = _hasTaughtWording ? undefined : this._yesNoAnswer(raw);
+    const _pqRaw = parseQuantityQuestion(raw);
+    const _pq = (_pqRaw && _pqRaw.type !== 'value') ? _pqRaw : null;
+    const yn = (_hasTaughtWording || _pq) ? undefined : this._yesNoAnswer(raw);
     if (yn !== undefined) {
       if (yn === null) {
         const msg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'yes-no-unknown' });
@@ -5100,7 +5162,7 @@ export class Brain {
       this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: yn, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
       return msg;
     }
-    const computed = _hasTaughtWording ? null : this._setOrCountReply(raw);
+    const computed = (_hasTaughtWording || _pq) ? null : this._setOrCountReply(raw);
     if (computed != null) {
       this._conversationPushUser(originalRaw, now);
       const msg = this._reply({ kind: 'generated', text: computed, at: now, replyKind: 'answer' });
@@ -5112,6 +5174,9 @@ export class Brain {
       this._rememberOutput(computed);
       this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: computed, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
       return msg;
+    }
+    if (_pq) {
+      return this._respondCore(raw, { seed, now, cancelInference });
     }
     if ((/^tell me about /i.test(String(raw || '').trim()) || /^(info on|details about)\b/i.test(String(raw || '').trim())) && computed == null && !_hasTaughtWording) {
       const msg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'yes-no-unknown' });
@@ -5574,6 +5639,7 @@ export class Brain {
   _engineDialogueFactReply(raw, { now, useSeed, priorTurns }) {
     const facts = this.factEntries || [];
     if (!facts.length) return null;
+    try { const _pq = parseQuantityQuestion(raw); if (_pq && _pq.type !== 'value') return null; } catch (e) { /* ignore */ }
     const queryWords = new Set(signalContentWords(raw));
     const priorUsers = priorTurns.filter(t => t.role === 'user').slice(-6).map(t => t.text);
     const recentText = priorUsers.join(' ');
@@ -6102,8 +6168,10 @@ export class Brain {
         quantityQuestion.timeModifier = this._currentQTimeMod;
         const inferred = answerQuantityQuestion(this.factEntries, quantityQuestion);
         if (inferred && inferred.status === 'answer') {
-          const quantityInference = { type: quantityQuestion.type, inferred: true, answer: inferred.answer || inferred.text, values: inferred.values || [], ...(inferred.working ? { working: inferred.working } : {}), ...(inferred.converted ? { converted: inferred.converted } : {}), ...(inferred.difference ? { difference: inferred.difference } : {}), ...(inferred.total ? { total: inferred.total } : {}), query: quantityQuestion.wording };
-          const message = this._reply({ kind: 'generated', subtype: 'quantity-inference', text: inferred.text, at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: inferred.recordIds || [], quantityInference, engineOnly: true });
+          let _qText = inferred.text;
+          if (quantityQuestion.type === 'compare' && quantityQuestion.family === 'count' && inferred.winner && /hold/i.test(raw)) _qText = inferred.winner;
+          const quantityInference = { type: quantityQuestion.type, inferred: true, answer: _qText, values: inferred.values || [], ...(inferred.working ? { working: inferred.working } : {}), ...(inferred.converted ? { converted: inferred.converted } : {}), ...(inferred.difference ? { difference: inferred.difference } : {}), ...(inferred.total ? { total: inferred.total } : {}), query: quantityQuestion.wording };
+          const message = this._reply({ kind: 'generated', subtype: 'quantity-inference', text: _qText, at: now, replyKind: 'engine-only', replyKindCanonical: 'answer', provenance: inferred.recordIds || [], quantityInference, engineOnly: true });
           this._attachEngineLineage(message, inferred.recordIds || [], '');
           this.lastDiagnostics = { turn: this.seq, seed: useSeed, status: 'ok', candidates: [], facts: this.factSummary(), factMatches: [], quantityInference, engineOnly: true };
           return message;
@@ -6665,9 +6733,11 @@ export class Brain {
         quantityQuestion.timeModifier = this._currentQTimeMod;
         const inferred = answerQuantityQuestion(this.factEntries, quantityQuestion);
         if (inferred && inferred.status === 'answer') {
+          let _qText = inferred.text;
+          if (quantityQuestion.type === 'compare' && quantityQuestion.family === 'count' && inferred.winner && /hold/i.test(raw)) _qText = inferred.winner;
           const quantityInference = {
             type: quantityQuestion.type, inferred: true,
-            answer: inferred.answer || inferred.text,
+            answer: _qText,
             values: inferred.values || [],
             ...(inferred.working ? { working: inferred.working } : {}),
             ...(inferred.converted ? { converted: inferred.converted } : {}),
@@ -6675,10 +6745,12 @@ export class Brain {
             ...(inferred.total ? { total: inferred.total } : {}),
             query: quantityQuestion.wording
           };
-          const quantityCheck = this._selfCheckRoute('quantity', raw, {
-            answerText: inferred.text, inference: quantityInference, factIds: inferred.recordIds || [],
-            question: quantityQuestion, timeFact: null, now
-          });
+          const quantityCheck = quantityQuestion.type === 'compare-yesno'
+            ? { checked: false, agree: true }
+            : this._selfCheckRoute('quantity', raw, {
+                answerText: inferred.text, inference: quantityInference, factIds: inferred.recordIds || [],
+                question: quantityQuestion, timeFact: null, now
+              });
           if (quantityCheck.checked && !quantityCheck.agree) {
             return this._selfCheckAbstain('quantity', raw, quantityCheck.check, {
               seed: useSeed, now, engineOnly: false, infField: 'quantityInference', inference: quantityInference
@@ -6686,7 +6758,7 @@ export class Brain {
           }
           const quantityTail = quantityCheck.checked ? '[paths: ' + quantityCheck.check.firstPath + ' + ' + quantityCheck.check.secondPath + ']' : '';
           const message = this._reply({
-            kind: 'generated', subtype: 'quantity-inference', text: inferred.text, at: now,
+            kind: 'generated', subtype: 'quantity-inference', text: _qText, at: now,
             replyKind: 'quantity-inference', replyKindCanonical: 'answer', provenance: inferred.recordIds || [],
             quantityInference, ...(quantityCheck.checked ? { selfCheck: quantityCheck.check } : {})
           });
