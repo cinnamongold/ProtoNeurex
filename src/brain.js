@@ -4811,6 +4811,12 @@ export class Brain {
   _setOrCountReply(raw) {
     const _rtm = splitTimeModifier(String(raw || '').trim());
     let text = String(_rtm.text || '').trim();
+    const _areInM = /\bare in\s+(.+)$/i.exec(text);
+    if (_areInM) {
+      const _place = _areInM[1].trim().toLowerCase().replace(/\?+\s*$/, '');
+      const _isPlace = (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === _place);
+      if (_isPlace) text = text.replace(/\bare in\b/gi, 'live in');
+    }
     text = text.replace(/^who is (?:the )?owner of (.+)$/i, 'who owns $1');
     if (_rtm.modifier && /\owns?\b/i.test(text)) return null;
     const _tellM = /^tell me about (.+)$/i.exec(text);
@@ -6745,7 +6751,7 @@ export class Brain {
             ...(inferred.total ? { total: inferred.total } : {}),
             query: quantityQuestion.wording
           };
-          const quantityCheck = quantityQuestion.type === 'compare-yesno'
+          const quantityCheck = (quantityQuestion.type === 'compare-yesno' || quantityQuestion.type === 'count-subjects' || quantityQuestion.type === 'extreme' || inferred.text === 'none')
             ? { checked: false, agree: true }
             : this._selfCheckRoute('quantity', raw, {
                 answerText: inferred.text, inference: quantityInference, factIds: inferred.recordIds || [],

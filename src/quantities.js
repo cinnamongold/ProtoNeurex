@@ -504,6 +504,23 @@ export function parseQuantityQuestion(text) {
     return { type: 'compare-yesno', family: 'count', cue, itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subjects: [subjA, subjB], wording };
   }
 
+  // Equality comparisons of counts.
+  if ((m = /^does (.+?) (?:hold|contain|have|carry)s? the same number of (.+?) as (.+)$/i.exec(wording))) {
+    const item = lower(m[2]);
+    return { type: 'compare-yesno', family: 'count', cue: 'same', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subjects: [m[1].trim(), m[3].trim()], wording };
+  }
+  if ((m = /^does (.+?) (?:hold|contain|have|carry)s? as many (.+?) as (.+)$/i.exec(wording))) {
+    const item = lower(m[2]);
+    return { type: 'compare-yesno', family: 'count', cue: 'same', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subjects: [m[1].trim(), m[3].trim()], wording };
+  }
+
+  // Extreme (most/fewest) across stored quantities.
+  if ((m = /^which (?:holds?|contains?|has|have|carries?) (?:the )?(most|fewest|least) (.+)$/i.exec(wording))) {
+    const cue = m[1].toLowerCase() === 'least' ? 'fewest' : m[1].toLowerCase();
+    const item = lower(m[2]);
+    return { type: 'extreme', family: 'count', cue, itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, wording };
+  }
+
   // Differences and "how many more" questions.
   if ((m = /^what is (?:the )?difference(?: in (weight|mass|length|volume))? between (.+?) and (.+)$/i.exec(wording))) {
     const cue = m[1] ? m[1].toLowerCase() : null;
@@ -563,6 +580,38 @@ export function parseQuantityQuestion(text) {
     return { type: 'total', family: null, subjects: [m[1], m[2]], wording };
   }
 
+  // Aggregate counts of subjects by a quantity predicate.
+  if ((m = /^how many (?:people|persons|things|items|objects) (?:hold|contain|have|carry) (.+)$/i.exec(wording))) {
+    const rest = String(m[1]).trim();
+    let mm;
+    if ((mm = /^(more|fewer|less)\s+(.+?)\s+than\s+(.+)$/i.exec(rest))) {
+      const comparator = mm[1].toLowerCase();
+      const itemRaw = mm[2].trim();
+      const thresholdRaw = mm[3].trim();
+      const itemKey = itemRaw ? singularize(itemRaw.split(/\s+/).pop().toLowerCase()) : null;
+      const ta = parseAmountAndUnit(thresholdRaw);
+      if (ta && ta.known && ta.family === 'count') {
+        return { type: 'count-subjects', family: 'count', countMode: 'threshold', comparator, itemKey: itemKey || ta.itemKey, itemLabel: itemKey || ta.itemLabel, thresholdType: 'amount', thresholdAmount: ta.amount, wording };
+      }
+      return { type: 'count-subjects', family: 'count', countMode: 'threshold', comparator, itemKey: itemKey || null, itemLabel: itemRaw || null, thresholdType: 'subject', thresholdSubject: thresholdRaw, thresholdAmount: null, wording };
+    }
+    if ((mm = /^(more|fewer|less)\s+than\s+(.+)$/i.exec(rest))) {
+      const comparator = mm[1].toLowerCase();
+      const thresholdRaw = mm[2].trim();
+      const ta = parseAmountAndUnit(thresholdRaw);
+      if (ta && ta.known && ta.family === 'count') {
+        return { type: 'count-subjects', family: 'count', countMode: 'threshold', comparator, itemKey: ta.itemKey, itemLabel: ta.itemLabel, thresholdType: 'amount', thresholdAmount: ta.amount, wording };
+      }
+      return { type: 'count-subjects', family: 'count', countMode: 'threshold', comparator, itemKey: null, itemLabel: null, thresholdType: 'subject', thresholdSubject: thresholdRaw, thresholdAmount: null, wording };
+    }
+    const pa = parseAmountAndUnit(rest);
+    if (pa && pa.known && pa.family === 'count') {
+      return { type: 'count-subjects', family: 'count', countMode: 'exact', comparator: null, itemKey: pa.itemKey, itemLabel: pa.itemLabel, thresholdType: 'amount', thresholdAmount: pa.amount, wording };
+    }
+    const item = lower(rest);
+    return { type: 'count-subjects', family: 'count', countMode: 'all', comparator: null, itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, thresholdType: null, thresholdAmount: null, wording };
+  }
+
   // Totals phrased as "hold together" (possibly many subjects).
   if ((m = /^how many (.+?) (?:does|do) (.+?) hold together\??$/i.exec(wording))) {
     const item = lower(m[1]);
@@ -615,7 +664,7 @@ function answerCompare(q, qfacts) {
   if (cmp == null) return { status: 'abstain', reason: 'compare-failed' };
   const wantHigher = ['heavier', 'longer', 'more'].includes(q.cue);
   if (cmp === 0) {
-    const text = opA.display + ' = ' + opB.display;
+    const text = 'neither; ' + opA.display;
     return { status: 'answer', text, answer: text, tied: true, values: [opA.display, opB.display], recordIds: [a.recordId, b.recordId].filter(Boolean) };
   }
   let winner = cmp > 0 ? opA : opB;
@@ -639,7 +688,8 @@ function answerCompareYesNo(q, qfacts) {
     { amount: fb.quantityValue, family: fb.quantityFamily, exp: fb.quantityExp, itemKey: fb.quantityItem }
   );
   const lowerCue = cue === 'lighter' || cue === 'shorter' || cue === 'less' || cue === 'fewer';
-  const yes = lowerCue ? cmp < 0 : cmp > 0;
+  const equality = cue === 'same' || cue === 'as many';
+  const yes = equality ? cmp === 0 : (lowerCue ? cmp < 0 : cmp > 0);
   return { ...base, text: yes ? 'yes' : 'no', answer: yes ? 'yes' : 'no', yes };
 }
 
@@ -658,6 +708,9 @@ function answerDifference(q, qfacts) {
   if (!countUnitsCompatible(a, b)) return { status: 'refuse', text: countRefusal(a, b), reason: 'mixed-count-items' };
   const cmp = compareOperands(a, b);
   if (cmp == null) return { status: 'abstain', reason: 'difference-failed' };
+  if (a.family === 'count' && cmp === 0) {
+    return { status: 'answer', text: 'none', answer: 'none', working: a.display + ' - ' + b.display + ' = none', difference: 0, values: [a.display, b.display], recordIds: [a.recordId, b.recordId].filter(Boolean) };
+  }
   const wantMore = q.cue === 'heavier' || q.cue === 'longer' || q.cue === 'more';
   const wantLess = q.cue === 'lighter' || q.cue === 'shorter' || q.cue === 'less';
   if ((wantMore && cmp < 0) || (wantLess && cmp > 0)) {
@@ -728,6 +781,96 @@ function answerTotal(q, qfacts) {
   return { status: 'answer', text, answer: text, working, total, values: operands.map(o => o.display), recordIds: operands.map(o => o.recordId).filter(Boolean) };
 }
 
+function countWord(n) {
+  const words = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+  if (n >= 0 && n < words.length) return words[n];
+  return String(n);
+}
+
+function answerCountSubjects(q, qfacts) {
+  if (!qfacts.length) return { status: 'abstain', reason: 'no-quantity-data' };
+  let itemKey = q.itemKey || null;
+  let itemLabel = q.itemLabel || null;
+  let thresholdAmount = q.thresholdAmount;
+  let thresholdSubject = q.thresholdSubject || null;
+  if (q.countMode === 'threshold' && q.thresholdType === 'subject') {
+    const tf = findQuantity(qfacts, thresholdSubject, { family: 'count', itemKey: itemKey || null, familyOnly: true });
+    if (!tf) return { status: 'abstain', reason: 'untaught-quantity' };
+    if (!tf.quantityKnown) return { status: 'abstain', reason: 'unknown-quantity' };
+    if (!itemKey) itemKey = tf.quantityItem;
+    if (!itemLabel) itemLabel = tf.quantityItemLabel;
+    thresholdAmount = tf.quantityValue;
+  }
+  if (!itemKey) return { status: 'abstain', reason: 'untaught-quantity' };
+  if (!itemLabel) itemLabel = itemKey;
+
+  const matchingSubjects = [...new Set(
+    qfacts.filter(f => f.quantityFamily === 'count' && f.quantityUnit === itemKey).map(f => f.subject)
+  )];
+  if (!matchingSubjects.length) {
+    if (!qfacts.length) return { status: 'abstain', reason: 'no-quantity-data' };
+    return { status: 'answer', text: 'none', answer: 'none', count: 0, values: [], recordIds: [] };
+  }
+
+  // All mode: count every subject that holds the item, known or unknown.
+  if (q.countMode === 'all') {
+    const counted = matchingSubjects.slice();
+    const recordIds = counted.map(s => findQuantity(qfacts, s, { family: 'count', itemKey, familyOnly: true })).map(f => f && f.recordId).filter(Boolean);
+    return { status: 'answer', text: countWord(counted.length), answer: countWord(counted.length), count: counted.length, values: counted.map(s => (findQuantity(qfacts, s, { family: 'count', itemKey, familyOnly: true }) || {}).object).filter(Boolean), recordIds };
+  }
+
+  // Exact or threshold mode need known amounts.
+  const hasUnknown = matchingSubjects.some(s => {
+    const f = findQuantity(qfacts, s, { family: 'count', itemKey, familyOnly: true });
+    return !f || !f.quantityKnown;
+  });
+  if (hasUnknown) return { status: 'abstain', reason: 'unknown-quantity' };
+  const thr = Number(thresholdAmount);
+
+  let wanted = [];
+  if (q.countMode === 'exact') {
+    wanted = matchingSubjects.filter(s => {
+      const f = findQuantity(qfacts, s, { family: 'count', itemKey, familyOnly: true });
+      return f && Number(f.quantityValue) === thr;
+    });
+  } else if (q.countMode === 'threshold') {
+    const cmpFn = (q.comparator === 'more')
+      ? (a, b) => a > b
+      : (a, b) => a < b;
+    wanted = matchingSubjects.filter(s => {
+      const f = findQuantity(qfacts, s, { family: 'count', itemKey, familyOnly: true });
+      return f && cmpFn(Number(f.quantityValue), thr);
+    });
+  }
+  const recordIds = wanted.map(s => findQuantity(qfacts, s, { family: 'count', itemKey, familyOnly: true })).map(f => f && f.recordId).filter(Boolean);
+  return { status: 'answer', text: countWord(wanted.length), answer: countWord(wanted.length), count: wanted.length, values: wanted.map(s => (findQuantity(qfacts, s, { family: 'count', itemKey, familyOnly: true }) || {}).object).filter(Boolean), recordIds };
+}
+
+function answerExtreme(q, qfacts) {
+  if (!qfacts.length) return { status: 'abstain', reason: 'no-quantity-data' };
+  const itemKey = q.itemKey || null;
+  if (!itemKey) return { status: 'abstain', reason: 'untaught-quantity' };
+  const matchingSubjects = [...new Set(
+    qfacts.filter(f => f.quantityFamily === 'count' && f.quantityUnit === itemKey).map(f => f.subject)
+  )];
+  if (!matchingSubjects.length) return { status: 'abstain', reason: 'untaught-quantity' };
+  const hasUnknown = matchingSubjects.some(s => {
+    const f = findQuantity(qfacts, s, { family: 'count', itemKey, familyOnly: true });
+    return !f || !f.quantityKnown;
+  });
+  if (hasUnknown) return { status: 'abstain', reason: 'unknown-quantity' };
+  const entries = matchingSubjects.map(s => ({
+    subject: s,
+    amount: Number(findQuantity(qfacts, s, { family: 'count', itemKey, familyOnly: true }).quantityValue)
+  }));
+  const amounts = entries.map(e => e.amount);
+  const target = (q.cue === 'most') ? Math.max(...amounts) : Math.min(...amounts);
+  const winners = entries.filter(e => e.amount === target).map(e => e.subject);
+  const text = winners.length === 1 ? winners[0] : winners.join(' and ');
+  const recordIds = winners.map(s => findQuantity(qfacts, s, { family: 'count', itemKey, familyOnly: true })).map(f => f && f.recordId).filter(Boolean);
+  return { status: 'answer', text, answer: text, values: winners.map(s => (findQuantity(qfacts, s, { family: 'count', itemKey, familyOnly: true }) || {}).object).filter(Boolean), recordIds };
+}
+
 export function answerQuantityQuestion(facts, question) {
   if (!question) return { status: 'abstain', reason: 'not-a-quantity-question' };
   if (question.type === 'convert') return answerConversion(question);
@@ -774,6 +917,8 @@ export function answerQuantityQuestion(facts, question) {
   if (question.type === 'compare-yesno') return answerCompareYesNo(question, qfacts);
   if (question.type === 'difference') return answerDifference(question, qfacts);
   if (question.type === 'total') return answerTotal(question, qfacts);
+  if (question.type === 'count-subjects') return answerCountSubjects(question, qfacts);
+  if (question.type === 'extreme') return answerExtreme(question, qfacts);
   return { status: 'abstain', reason: 'unsupported-quantity-question' };
 }
 
