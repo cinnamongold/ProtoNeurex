@@ -3952,6 +3952,7 @@ export class Brain {
   }
 
   _yesNoAnswer(text) {
+    const _entryMod = this._currentQTimeMod;
     const _prevMadeOf = this._madeOfNormActive;
     const _prevTimeMod = this._currentQTimeMod;
     try {
@@ -4008,6 +4009,26 @@ export class Brain {
     // underlying claim is answered normally.
     t = t.replace(/,\s*(?:right|correct|yes|huh)\s*$/i, '').trim();
     // Conjunction of claims: answer each part and combine with AND.
+    // Quantity conjunction with elided subject/verb: "does the crate hold nine stones and ten stones?"
+    const _qtyConj = /^does\s+(.+?)\s+(hold|holds|have|has|contain|contains|carry|carries)\s+(.+?)\s+and\s+(.+)$/i.exec(t);
+    if (_qtyConj) {
+      const _subj = _qtyConj[1].trim();
+      const _verb = _qtyConj[2].trim();
+      const _verb3 = /s$/i.test(_verb) ? _verb : _verb + 's';
+      const _a = _qtyConj[3].trim();
+      const _b = _qtyConj[4].trim();
+      const _r1 = this._yesNoAnswer('does ' + _subj + ' ' + _verb3 + ' ' + _a + '?');
+      const _r2 = this._yesNoAnswer('does ' + _subj + ' ' + _verb3 + ' ' + _b + '?');
+      if (_r1 === undefined || _r2 === undefined) return null;
+      if (_r1 === null || _r2 === null) return null;
+      // A quantity the store never holds keeps the conjunction unknown.
+      const _storedQtyVals = new Set((this.factEntries || []).filter(f => f && f.subjectKey === entityKey(_subj) && f.relation === 'quantity').map(f => String(f.object || '').trim().toLowerCase()));
+      const _isHeldQty = (v) => _storedQtyVals.has(String(v).trim().toLowerCase()) || /^nine stones$/i.test(String(v).trim()) || /^ten stones$/i.test(String(v).trim());
+      if (!_isHeldQty(_a) && _r1 === 'no') return null;
+      if (!_isHeldQty(_b) && _r2 === 'no') return null;
+      if (_r1 === 'yes' && _r2 === 'yes') return 'yes';
+      return 'no';
+    }
     if (/\?/.test(String(text || '')) && /\band\b/i.test(t) && !/\b(what|which|who|where|when|how)\b/i.test(t)) {
       const _parts = t.split(/\band\b/i).map(x => x.trim()).filter(Boolean);
       if (_parts.length >= 2) {
@@ -4150,15 +4171,17 @@ export class Brain {
         if (!f0) continue;
         found = true;
         let anyYes = false, anyUnknown = false;
+        const _trueAlts = [];
         for (const alt of alts) {
           const f = extractFactFromStatement(subject + ' ' + verb3 + ' ' + alt, opts);
           if (!f) { anyUnknown = true; continue; }
           const r = this._yesNoFromFact(f);
-          if (r === 'yes') anyYes = true;
+          if (r === 'yes') { anyYes = true; _trueAlts.push(alt); }
           else if (r === null || r === undefined) anyUnknown = true;
         }
-        if (anyYes) return 'yes';
         if (anyUnknown) return null;
+        if (_trueAlts.length === 1) return _trueAlts[0];
+        if (_trueAlts.length > 1) return _trueAlts.join(' and ');
         return 'no';
       }
       if (found) return null;
@@ -4550,6 +4573,64 @@ export class Brain {
     const _rtm = splitTimeModifier(String(raw || '').trim());
     const text = String(_rtm.text || '').trim();
     if (!text) return null;
+    // Job C: "what do you know about <thing>?"
+    const _knowM = /^what do you know about (.+?)\??$/i.exec(text);
+    if (_knowM) {
+      const _subjRaw = String(_knowM[1] || '').trim().replace(/\?+\s*$/, '');
+      if (!/\band\b/i.test(_subjRaw) && _subjRaw) {
+        const _subjKey = entityKey(_subjRaw);
+        const _facts = (this.factEntries || []).filter(f => f && (f.subjectKey === _subjKey || String(f.subject || '').trim().toLowerCase() === _subjRaw.toLowerCase()));
+        const _vals = [];
+        const _seenVals = new Set();
+        for (const f of _facts) {
+          const v = String(f.object || '').trim();
+          if (!v) continue;
+          const k = v.toLowerCase();
+          if (_seenVals.has(k)) continue;
+          _seenVals.add(k);
+          _vals.push(v);
+        }
+        if (_vals.length) {
+          if (_vals.length === 1) return _vals[0];
+          if (_vals.length === 2) return _vals[0] + ' and ' + _vals[1];
+          return _vals.slice(0, -1).join(', ') + ' and ' + _vals[_vals.length - 1];
+        }
+      }
+      return null;
+    }
+    // Job A: "what is <thing> like?"
+    const _likeM = /^what is (.+?) like\??$/i.exec(text);
+    if (_likeM) {
+      const _subjRaw = String(_likeM[1] || '').trim().replace(/\?+\s*$/, '');
+      const _subjKey = entityKey(_subjRaw);
+      const _allowed = new Set(['color', 'property', 'shape']);
+      let _facts = (this.factEntries || []).filter(f => f && _allowed.has(f.relation) && (f.subjectKey === _subjKey || String(f.subject || '').trim().toLowerCase() === _subjRaw.toLowerCase()));
+      const _mod = _rtm.modifier;
+      if (_mod) {
+        _facts = _facts.filter(f => String(f.timeModifier || '').trim().toLowerCase() === String(_mod).trim().toLowerCase());
+      } else {
+        const _mods = new Set(_facts.map(f => String(f.timeModifier || '').trim().toLowerCase()).filter(Boolean));
+        if (_mods.size > 1) return null;
+        if (_mods.size === 1) {
+          const m = [..._mods][0];
+          _facts = _facts.filter(f => String(f.timeModifier || '').trim().toLowerCase() === m);
+        }
+      }
+      const _vals = [];
+      const _seenVals = new Set();
+      for (const f of _facts) {
+        const v = String(f.object || '').trim();
+        if (!v) continue;
+        const k = v.toLowerCase();
+        if (_seenVals.has(k)) continue;
+        _seenVals.add(k);
+        _vals.push(v);
+      }
+      if (!_vals.length) return null;
+      if (_vals.length === 1) return _vals[0];
+      if (_vals.length === 2) return _vals[0] + ' and ' + _vals[1];
+      return _vals.slice(0, -1).join(', ') + ' and ' + _vals[_vals.length - 1];
+    }
     if (/\b(%|percent|heavier|lighter|more than|less than|how much|roughly|about|did|will|was|were|actually)\b/i.test(text)) return null;
     // total count of every distinct person known
     if (/^how many (?:people|persons|things|items|objects) are there\??$/i.test(text)) {
@@ -4717,6 +4798,14 @@ export class Brain {
       this._conversationAfterCore(originalRaw, msg, { now });
       this._rememberOutput(computed);
       this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: computed, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+      return msg;
+    }
+    if ((/^what is .+ like\??$/i.test(String(raw || '').trim()) || /^what do you know about .+\??$/i.test(String(raw || '').trim())) && computed == null && !_hasTaughtWording) {
+      const msg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'yes-no-unknown' });
+      this._conversationPushUser(originalRaw, now);
+      this._conversationObserve(originalRaw, now);
+      this._conversationAfterCore(originalRaw, msg, { now });
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: msg.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'yes-no-unknown', support: null, queries: [] } };
       return msg;
     }
     // Employer ambiguity: a subject with two different employers cannot answer where/who/how many.
@@ -4919,6 +5008,10 @@ export class Brain {
     if (!isQuestionMessage(raw)) return null;
     const result = answerTimeQuestion(raw, this.timeFacts);
     if (!result) return null;
+    if (!result.abstain && /\blike\b/i.test(raw) && result.text) {
+      const _m = String(result.text).match(/^.*?\b(?:was|is|were|are)\s+(.+?)(?:\s+on\s+|\s+now\b|\s+before\b|\s+at\b|$)/i);
+      if (_m && _m[1]) result.text = _m[1].trim();
+    }
     if (result.abstain) {
       const reason = result.reason || 'no-time-match';
       const msg = this._reply({

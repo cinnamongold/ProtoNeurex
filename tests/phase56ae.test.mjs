@@ -18,7 +18,7 @@ test('phase 56ae job A: -ing phrasing for ownership and quantity', () => {
     assert.equal(b.respond('is the mill being owned by petra?', { seed }).text, 'yes');
     assert.equal(b.respond('is the crate holding nine stones?', { seed }).text, 'yes');
     assert.equal(b.respond('is the crate holding ten stones?', { seed }).text, 'no');
-    assert.equal(b.respond('is the crate holding nine or ten stones?', { seed }).text, 'yes');
+    assert.equal(b.respond('is the crate holding nine or ten stones?', { seed }).text, 'nine stones');
   }
 });
 

@@ -13,7 +13,7 @@ const cases = [
   { stmt: 'the kettle is made of tin {w}', q: 'what is the kettle made of?', val: 'tin', q2: 'what is the kettle made of {w}?', val2: 'the kettle is made of tin {w}' },
   { stmt: 'the box has nine apples {w}', q: 'how many apples does the box have?', val: 'nine apples', q2: 'how many apples does the box have {w}?', val2: 'the box has nine apples {w}' },
   { stmt: 'the shop opens at nine {w}', q: 'when does the shop open?', val: 'nine', q2: 'when does the shop open {w}?', val2: 'nine {w}' },
-  { stmt: 'the jar is full {w}', q: 'what is the jar like?', val: 'full', q2: 'what is the jar like {w}?', val2: 'the jar is full {w}' },
+  { stmt: 'the jar is full {w}', q: 'what is the jar like?', val: 'full', q2: 'what is the jar like {w}?', val2: 'full' },
 ];
 
 test('phase 56an: plain question gets plain value, time-word question gets sentence form', () => {

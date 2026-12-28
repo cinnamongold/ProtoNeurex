@@ -15,8 +15,8 @@ test('phase 56ad job A: -ing disjunction for work, location and role', () => {
     const b = new Brain({ seed });
     story(b, seed);
     // work
-    assert.equal(b.respond('is ivo working at nordic or acme?', { seed }).text, 'yes');
-    assert.equal(b.respond('is ivo working at acme or nordic?', { seed }).text, 'yes');
+    assert.equal(b.respond('is ivo working at nordic or acme?', { seed }).text, 'at nordic');
+    assert.equal(b.respond('is ivo working at acme or nordic?', { seed }).text, 'at nordic');
     assert.equal(b.respond('is ivo working at acme or berlin?', { seed }).text, 'no');
     // location
     assert.equal(b.respond('is selma living in oslo or bergen?', { seed }).text, 'in bergen');
@@ -66,6 +66,6 @@ test('phase 56ad job C: quantity yes/no and disjunction', () => {
     story(b, seed);
     assert.equal(b.respond('does the crate hold nine stones?', { seed }).text, 'yes');
     assert.equal(b.respond('does the crate hold ten stones?', { seed }).text, 'no');
-    assert.equal(b.respond('does the crate hold nine or ten stones?', { seed }).text, 'yes');
+    assert.equal(b.respond('does the crate hold nine or ten stones?', { seed }).text, 'nine stones');
   }
 });

@@ -81,6 +81,6 @@ test('phase 56am job B: multi-clause now sentence form', () => {
     b.respond('the jar was empty on Monday and full on Wednesday', { seed });
     b.respond('the jar is full now', { seed });
     b.chat = []; b.recentOutputs = [];
-    assert.equal(b.respond('what is the jar like now?', { seed }).text, 'the jar is full now');
+    assert.equal(b.respond('what is the jar like now?', { seed }).text, 'full');
   }
 });

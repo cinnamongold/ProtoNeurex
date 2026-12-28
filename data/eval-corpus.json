@@ -6789,19 +6789,19 @@
           {
             "id": "time-jar-q1",
             "text": "what was the jar like on Monday?",
-            "expected": "the jar was empty on Monday",
+            "expected": "empty",
             "kind": "past-fact"
           },
           {
             "id": "time-jar-q2",
             "text": "what was the jar like on Wednesday?",
-            "expected": "the jar was full on Wednesday",
+            "expected": "full",
             "kind": "past-fact"
           },
           {
             "id": "time-jar-q3",
             "text": "what is the jar like now?",
-            "expected": "the jar is full now",
+            "expected": "full",
             "kind": "now-after-change"
           },
           {
@@ -6949,7 +6949,7 @@
           {
             "id": "time-future-q3",
             "text": "what is the gate like now?",
-            "expected": "the gate is closed now",
+            "expected": "closed",
             "kind": "now"
           },
           {
@@ -7021,13 +7021,13 @@
           {
             "id": "time-window-q1",
             "text": "what was the window like on Sunday?",
-            "expected": "the window was open on Sunday",
+            "expected": "open",
             "kind": "past-fact"
           },
           {
             "id": "time-window-q2",
             "text": "what is the window like now?",
-            "expected": "the window is closed now",
+            "expected": "closed",
             "kind": "now"
           },
           {

@@ -107,9 +107,9 @@ test('multi-clause changes keep the earlier value, answer ordered questions from
   teachMany(b, ['the jar was empty on Monday and full on Wednesday', 'the jar is full now']);
   const jarFacts = b.listFacts().filter(f => f.subject === 'the jar');
   assert.equal(jarFacts.length, 3, 'three separate time facts exist');
-  assert.equal(b.respond('what was the jar like on Monday?', { seed: 7, now: T0 }).text, 'the jar was empty on Monday');
-  assert.equal(b.respond('what was the jar like on Wednesday?', { seed: 7, now: T0 }).text, 'the jar was full on Wednesday');
-  assert.equal(b.respond('what is the jar like now?', { seed: 7, now: T0 }).text, 'the jar is full now');
+  assert.equal(b.respond('what was the jar like on Monday?', { seed: 7, now: T0 }).text, 'empty');
+  assert.equal(b.respond('what was the jar like on Wednesday?', { seed: 7, now: T0 }).text, 'full');
+  assert.equal(b.respond('what is the jar like now?', { seed: 7, now: T0 }).text, 'full');
   assert.equal(b.respond('what happened first, the jar being empty on Monday or being full on Wednesday?', { seed: 7, now: T0 }).text, 'the jar was empty on Monday');
   assert.equal(b.respond('what happened before the jar was full on Wednesday?', { seed: 7, now: T0 }).text, 'the jar was empty on Monday');
   assert.equal(b.respond('what happened after the jar was empty on Monday?', { seed: 7, now: T0 }).text, 'the jar was full on Wednesday');
