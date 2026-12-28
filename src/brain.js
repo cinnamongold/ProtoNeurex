@@ -203,6 +203,8 @@ function editDistance(a, b) {
   return prev[b.length];
 }
 
+const NUMBER_WORDS = new Set(['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen','twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety','hundred','thousand']);
+
 function spellCorrectCommonWords(text, brain) {
   const common = new Set(COMMON_WORDS);
   const names = new Set();
@@ -220,6 +222,7 @@ function spellCorrectCommonWords(text, brain) {
     if (!part.trim() || /^\s+$/.test(part)) return part;
     const word = part.toLowerCase().replace(/[^a-z]/g, '');
     if (!word || all.has(word)) return part;
+    if (/^\d+$/.test(word) || NUMBER_WORDS.has(word)) return part;
     // rotation: first letter moved to the end
     const rotCandidates = [];
     for (const w of all) {
@@ -4603,11 +4606,13 @@ export class Brain {
     if (_likeM) {
       const _subjRaw = String(_likeM[1] || '').trim().replace(/\?+\s*$/, '');
       const _subjKey = entityKey(_subjRaw);
-      const _allowed = new Set(['color', 'property', 'shape']);
+      const _allowed = new Set(['color', 'property', 'shape', 'material', 'quantity']);
       let _facts = (this.factEntries || []).filter(f => f && _allowed.has(f.relation) && (f.subjectKey === _subjKey || String(f.subject || '').trim().toLowerCase() === _subjRaw.toLowerCase()));
       const _mod = _rtm.modifier;
       if (_mod) {
-        _facts = _facts.filter(f => String(f.timeModifier || '').trim().toLowerCase() === String(_mod).trim().toLowerCase());
+        const _exact = _facts.filter(f => String(f.timeModifier || '').trim().toLowerCase() === String(_mod).trim().toLowerCase());
+        if (_exact.length) _facts = _exact;
+        else _facts = _facts.filter(f => !String(f.timeModifier || '').trim());
       } else {
         const _mods = new Set(_facts.map(f => String(f.timeModifier || '').trim().toLowerCase()).filter(Boolean));
         if (_mods.size > 1) return null;

@@ -28,7 +28,7 @@ test('phase 56au job A: what is X like?', () => {
 
     const b4 = new Brain({ seed });
     b4.respond('the cord is wood', { seed });
-    assert.equal(b4.respond('what is the cord like?', { seed }).text, SYSTEM_NOTICE_TEXT);
+    assert.equal(b4.respond('what is the cord like?', { seed }).text, 'wood');
 
     const b5 = new Brain({ seed });
     assert.equal(b5.respond('what is the gate like?', { seed }).text, SYSTEM_NOTICE_TEXT);
