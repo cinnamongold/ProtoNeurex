@@ -60,6 +60,6 @@ test('phase 56ay job C: other wordings never use another thing\'s fact', () => {
     for (const f of facts) b.respond(f, { seed });
     assert.equal(b.respond('info on the cord', { seed }).text, SYSTEM_NOTICE_TEXT);
     assert.equal(b.respond('details about the cord', { seed }).text, SYSTEM_NOTICE_TEXT);
-    assert.equal(b.respond('details about the gate', { seed }).text, SYSTEM_NOTICE_TEXT);
+    assert.equal(b.respond('details about the gate', { seed }).text, 'green');
   }
 });

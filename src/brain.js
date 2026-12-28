@@ -285,6 +285,52 @@ function stripConversationalFiller(value, brain) {
 }
 
 
+function normalizeAskForm(text) {
+  const t = String(text ?? '').trim().replace(/\?+\s*$/, '').trim();
+  if (!t) return String(text ?? '').trim();
+  const patterns = [
+    /^list (?:what you know about|everything you know about)\s+(.+)$/i,
+    /^what all do you know about\s+(.+)$/i,
+    /^sum up\s+(.+)$/i,
+    /^summarise\s+(.+)$/i,
+    /^summarize\s+(.+)$/i,
+    /^tell me (?:everything|all) about\s+(.+)$/i,
+    /^give me (?:everything|the facts|information) about\s+(.+)$/i,
+    /^what have you learned about\s+(.+)$/i,
+    /^what do you know (?:of|about)\s+(.+)$/i,
+    /^info (?:about|on)\s+(.+)$/i,
+    /^information about\s+(.+)$/i,
+    /^details (?:about|on)\s+(.+)$/i,
+    /^more about\s+(.+)$/i,
+    /^anything about\s+(.+)$/i,
+    /^what can you tell me about\s+(.+)$/i,
+    /^what is known about\s+(.+)$/i,
+    /^say something about\s+(.+)$/i,
+    /^describe (.+?)\s+for me$/i,
+    /^could you describe\s+(.+)$/i,
+    /^can you describe\s+(.+)$/i,
+    /^can you tell me about\s+(.+)$/i,
+    /^do you know anything about\s+(.+)$/i,
+    /^what is there to know about\s+(.+)$/i,
+    /^explain\s+(.+)$/i,
+    /^define\s+(.+)$/i,
+    /^what does the brain know about\s+(.+)$/i,
+    /^show me what you know about\s+(.+)$/i,
+    /^what data do you have on\s+(.+)$/i,
+    /^describe everything about\s+(.+)$/i,
+    /^describe\s+(.+)$/i,
+    /^tell me about\s+(.+)$/i,
+  ];
+  for (const re of patterns) {
+    const m = re.exec(t);
+    if (m) {
+      const subj = String(m[1] || '').trim();
+      if (subj) return 'tell me about ' + subj;
+    }
+  }
+  return String(text ?? '').trim();
+}
+
 export class Brain {
   constructor({ seed = 1337, cap = 512, factContrast = false } = {}) {
     this.seed = seed >>> 0;
@@ -4769,7 +4815,7 @@ export class Brain {
   _respondDispatch(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
     const originalRaw = String(text ?? '').trim();
     let raw = originalRaw;
-    if (/^describe\s+/i.test(raw)) raw = raw.replace(/^describe\s+/i, 'tell me about ');
+    raw = normalizeAskForm(raw);
     if (!/\b(she|he|her|him)\b/i.test(raw)) { this._updateLastPerson(raw); this._updateLastPlace(raw); }
     if (/\b(she|he|her|him)\b/i.test(raw)) {
       if (!this.lastPerson) {
@@ -4944,7 +4990,7 @@ export class Brain {
   respond(text, { seed = null, now = this._now(), cancelInference = false, itemId = null } = {}) {
     this._selfCheckItemId = itemId || null;
     let raw = stripConversationalFiller(String(text ?? '').trim(), this);
-    if (/^describe\s+/i.test(raw)) raw = raw.replace(/^describe\s+/i, 'tell me about ');
+    raw = normalizeAskForm(raw);
     this._currentQTimeMod = null;
     this._currentRaw = raw;
     const layered = !!raw && !!this.settings.features.layeredreplies;
