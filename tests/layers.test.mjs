@@ -81,13 +81,13 @@ test('same message under two circumstances gives two different correct replies',
   // Topic context: previous turn decides between box wording and the plain layer.
   const t = new Brain({ seed: 7 });
   t.teach({ input: 'say a thing', replyText: 'plain words', now: T0 });
-  t.respond('describe the box', { seed: 7, now: T0 });
+  t.respond('box', { seed: 7, now: T0 });
   const plainMsg = t.respond('say a thing', { seed: 7, now: T0 });
   assert.equal(plainMsg.text, 'plain words');
   t.fixAnswer({ messageId: plainMsg.id, text: 'box words', when: 'when we talk about the box', now: T0 });
-  t.respond('describe the lamp', { seed: 7, now: T0 });
+  t.respond('lamp', { seed: 7, now: T0 });
   assert.equal(t.respond('say a thing', { seed: 7, now: T0 }).text, 'plain words');
-  t.respond('describe the box', { seed: 7, now: T0 });
+  t.respond('box', { seed: 7, now: T0 });
   const boxMsg = t.respond('say a thing', { seed: 7, now: T0 });
   assert.equal(boxMsg.text, 'box words');
   assert.match(boxMsg.layerUsed.label, /box/);
@@ -114,9 +114,9 @@ test('a fix or teach keeps older layers stored and usable in their own circumsta
   const t = new Brain({ seed: 7 });
   t.teach({ input: 'repeat me', replyText: 'box reply', when: 'when we talk about the box', now: T0 });
   t.teach({ input: 'repeat me', replyText: 'lamp reply', when: 'when we talk about the lamp', now: T0 });
-  t.respond('describe the box', { seed: 7, now: T0 });
+  t.respond('box', { seed: 7, now: T0 });
   assert.equal(t.respond('repeat me', { seed: 7, now: T0 }).text, 'box reply');
-  t.respond('describe the lamp', { seed: 7, now: T0 });
+  t.respond('lamp', { seed: 7, now: T0 });
   assert.equal(t.respond('repeat me', { seed: 7, now: T0 }).text, 'lamp reply');
   assert.equal(t.layerSummary().totalLayers, 2);
 });
@@ -125,28 +125,28 @@ test('most specific circumstance wins, then newest layer with the same key', () 
   const b = new Brain({ seed: 7 });
   b.teach({ input: 'spec', replyText: 'moment plain', now: NIGHT });
   b.teach({ input: 'spec', replyText: 'box night', when: 'when we talk about the box at night', now: NIGHT });
-  b.respond('describe the box', { seed: 7, now: NIGHT });
+  b.respond('box', { seed: 7, now: NIGHT });
   const night = b.respond('spec', { seed: 7, now: NIGHT });
   assert.equal(night.text, 'box night', 'topic+time named key beats the moment layer');
   assert.equal(night.layerUsed.label, 'when we talk about the box at night');
   // A second layer at the same exact key supersedes older wording there.
   b.teach({ input: 'spec', replyText: 'box night newer', when: 'when we talk about the box at night', now: T0 });
-  b.respond('describe the box', { seed: 7, now: NIGHT });
+  b.respond('box', { seed: 7, now: NIGHT });
   assert.equal(b.respond('spec', { seed: 7, now: NIGHT }).text, 'box night newer');
   assert.equal(b.layersFor('spec').length, 3, 'older same-key layer stays stored');
   // Named topic+time beats topic only at night, and topic only stays usable by day.
   const t = new Brain({ seed: 7 });
   t.teach({ input: 'spec two', replyText: 'base two', now: T0 });
-  t.respond('describe the box', { seed: 7, now: T0 });
+  t.respond('box', { seed: 7, now: T0 });
   const base = t.respond('spec two', { seed: 7, now: T0 });
   t.fixAnswer({ messageId: base.id, text: 'box only', when: 'when we talk about the box', now: T0 });
-  t.respond('describe the box', { seed: 7, now: NIGHT });
+  t.respond('box', { seed: 7, now: NIGHT });
   const boxMsg = t.respond('spec two', { seed: 7, now: NIGHT });
   assert.equal(boxMsg.text, 'box only');
   t.fixAnswer({ messageId: boxMsg.id, text: 'box night', when: 'when we talk about the box at night', now: NIGHT });
-  t.respond('describe the box', { seed: 7, now: NIGHT });
+  t.respond('box', { seed: 7, now: NIGHT });
   assert.equal(t.respond('spec two', { seed: 7, now: NIGHT }).text, 'box night');
-  t.respond('describe the box', { seed: 7, now: MORN });
+  t.respond('box', { seed: 7, now: MORN });
   assert.equal(t.respond('spec two', { seed: 7, now: MORN }).text, 'box only');
 });
 
@@ -154,7 +154,7 @@ test('equal disagreeing layers ask one short question and never guess or change 
   const b = new Brain({ seed: 7 });
   b.teach({ input: 'what now?', replyText: 'night words', when: 'when I ask at night', now: T0 });
   b.teach({ input: 'what now?', replyText: 'box words', when: 'when we talk about the box', now: T0 });
-  b.respond('describe the box', { seed: 7, now: NIGHT });
+  b.respond('box', { seed: 7, now: NIGHT });
   const tie = b.respond('what now?', { seed: 7, now: NIGHT });
   assert.match(tie.text, /\?$/, 'tie asks a question');
   assert.equal(tie.layerTie.options.length, 2);
@@ -164,7 +164,7 @@ test('equal disagreeing layers ask one short question and never guess or change 
   // A more specific layer resolves the tie.
   const fixed = b.fixAnswer({ messageId: tie.id, text: 'both words', when: 'when we talk about the box at night', now: NIGHT });
   assert.equal(fixed.ok, true);
-  b.respond('describe the box', { seed: 7, now: NIGHT });
+  b.respond('box', { seed: 7, now: NIGHT });
   const resolved = b.respond('what now?', { seed: 7, now: NIGHT });
   assert.equal(resolved.text, 'both words');
   assert.equal(resolved.layerTie, undefined);
@@ -175,7 +175,7 @@ test('equal disagreeing layers ask one short question and never guess or change 
   const m = momentFrom({ now: T0, prevText: '', userTurns: 0 });
   addLayer(state, { input: 'x', text: 'one', when: 'when we talk about the box', moment: m, now: T0 });
   addLayer(state, { input: 'x', text: 'two', when: 'when I ask at night', moment: m, now: T0 });
-  assert.equal(resolveLayers(state, 'x', { now: NIGHT, prevText: 'describe the box', userTurns: 0 }).status, 'tie');
+  assert.equal(resolveLayers(state, 'x', { now: NIGHT, prevText: 'box', userTurns: 0 }).status, 'tie');
   assert.equal(resolveLayers(state, 'x', { now: NIGHT, prevText: '', userTurns: 0 }).status, 'win');
 });
 
@@ -222,10 +222,10 @@ test('layers never change facts, conflicts stay refused and missing reply kinds 
   const fixed = b.fixAnswer({ messageId: ans.id, text: 'deep blue shade', when: 'when we talk about the box', now: T0 });
   assert.equal(fixed.ok, true);
   assert.equal(JSON.stringify(b.listFacts()), factBefore, 'named layer fix leaves facts exactly unchanged');
-  b.respond('describe the box', { seed: 7, now: T0 });
+  b.respond('box', { seed: 7, now: T0 });
   assert.equal(b.respond('what color is the kava?', { seed: 7, now: T0 }).text, 'deep blue shade');
   assert.equal(JSON.stringify(b.listFacts()), factBefore);
-  b.respond('describe the lamp', { seed: 7, now: T0 });
+  b.respond('lamp', { seed: 7, now: T0 });
   assert.equal(b.respond('what color is the kava?', { seed: 7, now: T0 }).text, 'blue');
   assert.equal(b.listFacts()[0].object, 'blue');
 
@@ -248,7 +248,7 @@ test('layers never change facts, conflicts stay refused and missing reply kinds 
   a.respond('the vurn is soft', { seed: 7 });
   const factsBefore = a.listFacts().length;
   a.teach({ input: 'wave hello', replyText: 'wave back', when: 'when we talk about the box', now: T0 });
-  a.respond('describe the box', { seed: 7, now: T0 });
+  a.respond('box', { seed: 7, now: T0 });
   a.respond('wave hello', { seed: 7, now: T0 });
   assert.equal(a.listFacts().length, factsBefore, 'layer use stores no new facts');
 });

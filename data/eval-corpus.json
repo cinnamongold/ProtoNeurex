@@ -4691,7 +4691,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -4709,7 +4709,7 @@
           },
           {
             "do": "say",
-            "text": "describe the lamp",
+            "text": "lamp",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -4720,7 +4720,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -4745,7 +4745,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -4762,7 +4762,7 @@
           },
           {
             "do": "say",
-            "text": "describe the lamp",
+            "text": "lamp",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -4780,7 +4780,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -4791,7 +4791,7 @@
           },
           {
             "do": "say",
-            "text": "describe the lamp",
+            "text": "lamp",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -4814,7 +4814,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-01-01T23:00:00.000Z"
           },
           {
@@ -4832,7 +4832,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-01-01T23:00:00.000Z"
           },
           {
@@ -4843,7 +4843,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-01-02T09:00:00.000Z"
           },
           {
@@ -4959,7 +4959,7 @@
           },
           {
             "do": "say",
-            "text": "describe the lamp",
+            "text": "lamp",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -4970,7 +4970,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -5010,7 +5010,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -5021,7 +5021,7 @@
           },
           {
             "do": "say",
-            "text": "describe the lamp",
+            "text": "lamp",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -5044,7 +5044,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -5061,7 +5061,7 @@
           },
           {
             "do": "say",
-            "text": "describe the lamp",
+            "text": "lamp",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -5079,7 +5079,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -5090,7 +5090,7 @@
           },
           {
             "do": "say",
-            "text": "describe the lamp",
+            "text": "lamp",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -5101,7 +5101,7 @@
           },
           {
             "do": "say",
-            "text": "describe the table",
+            "text": "table",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -5216,7 +5216,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -5233,7 +5233,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-01-01T23:00:00.000Z"
           },
           {
@@ -5251,7 +5251,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-01-01T23:00:00.000Z"
           },
           {
@@ -5262,7 +5262,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-01-02T09:00:00.000Z"
           },
           {
@@ -5293,7 +5293,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-01-01T23:00:00.000Z"
           },
           {
@@ -5304,7 +5304,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-01-02T09:00:00.000Z"
           },
           {
@@ -5360,14 +5360,14 @@
         "steps": [
           {
             "do": "teach",
-            "input": "describe the box",
+            "input": "box",
             "replyText": "box words",
             "when": "when we talk about the box",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
             "do": "ask",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-06-01T12:00:00.000Z",
             "expectText": "box words",
             "expectLayer": true
@@ -5395,7 +5395,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-01-01T23:00:00.000Z"
           },
           {
@@ -5461,7 +5461,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-01-01T23:00:00.000Z"
           },
           {
@@ -5480,7 +5480,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-01-01T23:00:00.000Z"
           },
           {
@@ -5535,7 +5535,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-01-01T23:00:00.000Z"
           },
           {
@@ -5617,7 +5617,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -5630,7 +5630,7 @@
           },
           {
             "do": "say",
-            "text": "describe the lamp",
+            "text": "lamp",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -5669,7 +5669,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -5682,7 +5682,7 @@
           },
           {
             "do": "say",
-            "text": "describe the lamp",
+            "text": "lamp",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -5738,7 +5738,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {
@@ -5759,7 +5759,7 @@
           },
           {
             "do": "say",
-            "text": "describe the box",
+            "text": "box",
             "now": "2026-06-01T12:00:00.000Z"
           },
           {

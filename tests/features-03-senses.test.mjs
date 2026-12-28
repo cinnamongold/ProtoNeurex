@@ -51,7 +51,7 @@ test('prior context selects the matching sense on an untrained prompt only when 
     for (const [prevA, tokenA, prevB, tokenB] of cases) {
       for (const [prev, token] of [[prevA, tokenA], [prevB, tokenB]]) {
         for (let seed = 1; seed <= 8; seed++) {
-          const { msg, brain: runBrain } = priorRun(brain, prev, 'describe kora', seed);
+          const { msg, brain: runBrain } = priorRun(brain, prev, 'kora is here', seed);
           total++;
           if (msg && msg.text.includes(token)) hit++;
           const active = runBrain.lastDiagnostics.senses?.active || [];
@@ -78,23 +78,23 @@ test('prior context selects the matching sense on an untrained prompt only when 
 test('unseen context overlapping one sense prototype picks that sense without collapsing senses', () => {
   const b = trained();
   // 'rest near dalen' is never taught, but overlaps the dalen sense prototype.
-  const r = priorRun(b, 'rest near dalen', 'describe kora', 2);
+  const r = priorRun(b, 'rest near dalen', 'kora is here', 2);
   const active = r.brain.lastDiagnostics.senses?.active || [];
   assert.ok(active.some(a => a.key === 'kora' && a.senseId === 'sense:kora:0'), 'unseen context activates the matching sense');
   assert.ok(r.msg.text.includes('wavo') || r.msg.text.includes('glims'), 'unseen context selects a sense-consistent reply');
   const senses = r.brain.language.senseSummary(['kora']).keys[0].senses;
   assert.equal(senses.length, 2, 'both learned senses remain available after an unseen context');
-  const other = priorRun(b, 'we rest near mirn', 'describe kora', 2);
+  const other = priorRun(b, 'we rest near mirn', 'kora is here', 2);
   assert.ok((other.brain.lastDiagnostics.senses?.active || []).some(a => a.senseId === 'sense:kora:1'));
 });
 
 test('negative control: unrelated prior context activates no sense and adds no bias', () => {
   const b = trained();
-  const { brain, msg } = priorRun(b, 'we talk about weather', 'describe kora', 3);
+  const { brain, msg } = priorRun(b, 'we talk about weather', 'kora is here', 3);
   assert.ok(msg && msg.kind !== 'status');
   assert.deepEqual(brain.lastDiagnostics.senses?.active, []);
-  assert.equal(brain.language.senseProfile(brain.language.keyList('describe kora'), brain.language.keyList('we talk about weather')).active.length, 0);
-  assert.equal(brain.language.senseScore('kora glims on the wavo', brain.language.keyList('describe kora'), brain.language.keyList('we talk about weather')), 0);
+  assert.equal(brain.language.senseProfile(brain.language.keyList('kora'), brain.language.keyList('we talk about weather')).active.length, 0);
+  assert.equal(brain.language.senseScore('kora glims on the wavo', brain.language.keyList('kora'), brain.language.keyList('we talk about weather')), 0);
 });
 
 test('senses update dynamically as new experiences arrive and stay bounded', () => {
@@ -106,7 +106,7 @@ test('senses update dynamically as new experiences arrive and stay bounded', () 
   const three = b.language.senseSummary(['kora']).keys[0].senses;
   assert.equal(three.length, 3);
   assert.ok(three.some(s => s.prototypeTop.some(p => p.key === 'bren')));
-  const { msg, brain: runBrain } = priorRun(b, 'we sit by the bren', 'describe kora', 2);
+  const { msg, brain: runBrain } = priorRun(b, 'we sit by the bren', 'kora is here', 2);
   assert.ok(msg.text.includes('bren'));
   const active = runBrain.lastDiagnostics.senses.active;
   assert.equal(active[0].senseId, 'sense:kora:2');
@@ -150,7 +150,7 @@ test('sense state survives a save round trip and feature off persists', () => {
   assert.equal(offRestored.settings.features.senseSeparation, false);
   assert.equal(offRestored.language.senseSummary(['kora']).mode, 'off');
   const onAgain = Brain.fromSave(JSON.parse(JSON.stringify(b.snapshot())));
-  const { brain: runBrain } = priorRun(onAgain, 'we stand at dalen', 'describe kora', 2);
+  const { brain: runBrain } = priorRun(onAgain, 'we stand at dalen', 'kora is here', 2);
   const cands = runBrain.lastDiagnostics.candidates;
   assert.ok(cands.some(c => c.sense > 0 && c.text.includes('wavo')), 'candidate sense score is in diagnostics');
   const koraEntry = runBrain.lastDiagnostics.senseSummary.keys.find(k => k.key === 'kora');

@@ -4769,6 +4769,7 @@ export class Brain {
   _respondDispatch(text, { seed = null, now = this._now(), cancelInference = false } = {}) {
     const originalRaw = String(text ?? '').trim();
     let raw = originalRaw;
+    if (/^describe\s+/i.test(raw)) raw = raw.replace(/^describe\s+/i, 'tell me about ');
     if (!/\b(she|he|her|him)\b/i.test(raw)) { this._updateLastPerson(raw); this._updateLastPlace(raw); }
     if (/\b(she|he|her|him)\b/i.test(raw)) {
       if (!this.lastPerson) {
@@ -4836,13 +4837,13 @@ export class Brain {
       this._conversationObserve(originalRaw, now);
       const pm = String(originalRaw || '').match(/\b(?:in|at)\s+([a-z][a-z ]*?)\s*\??$/i);
       if (pm) this.lastPlace = pm[1].trim();
-      const _afterRaw = /^tell me about /i.test(String(originalRaw || '').trim()) ? String(originalRaw || '').trim() + '?' : originalRaw;
+      const _afterRaw = /^tell me about /i.test(String(raw || '').trim()) ? String(raw || '').trim() + '?' : originalRaw;
       this._conversationAfterCore(_afterRaw, msg, { now });
       this._rememberOutput(computed);
       this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: computed, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
       return msg;
     }
-    if (/^tell me about /i.test(String(raw || '').trim()) && computed == null && !_hasTaughtWording) {
+    if ((/^tell me about /i.test(String(raw || '').trim()) || /^(info on|details about)\b/i.test(String(raw || '').trim())) && computed == null && !_hasTaughtWording) {
       const msg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'yes-no-unknown' });
       this._conversationPushUser(originalRaw, now);
       this._conversationObserve(originalRaw, now);
@@ -4942,7 +4943,8 @@ export class Brain {
 
   respond(text, { seed = null, now = this._now(), cancelInference = false, itemId = null } = {}) {
     this._selfCheckItemId = itemId || null;
-    const raw = stripConversationalFiller(String(text ?? '').trim(), this);
+    let raw = stripConversationalFiller(String(text ?? '').trim(), this);
+    if (/^describe\s+/i.test(raw)) raw = raw.replace(/^describe\s+/i, 'tell me about ');
     this._currentQTimeMod = null;
     this._currentRaw = raw;
     const layered = !!raw && !!this.settings.features.layeredreplies;
