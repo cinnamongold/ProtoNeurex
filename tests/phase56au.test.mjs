@@ -67,6 +67,6 @@ test('phase 56au job C: what do you know about X?', () => {
     const b5 = new Brain({ seed });
     b5.respond('the gate is green', { seed });
     b5.respond('the crate is wooden', { seed });
-    assert.equal(b5.respond('what do you know about the gate and the crate?', { seed }).text, SYSTEM_NOTICE_TEXT);
+    assert.equal(b5.respond('what do you know about the gate and the crate?', { seed }).text, 'the gate is green and the crate is wooden');
   }
 });

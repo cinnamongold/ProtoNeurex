@@ -13,7 +13,7 @@ test('phase 56ay job A: describe takes the tell and know path', () => {
     assert.equal(b.respond('describe the gate', { seed }).text, 'green');
     assert.equal(b.respond('describe petra', { seed }).text, 'the owner of the mill');
     assert.equal(b.respond('describe the cord', { seed }).text, SYSTEM_NOTICE_TEXT);
-    assert.equal(b.respond('describe the gate and the kettle', { seed }).text, SYSTEM_NOTICE_TEXT);
+    assert.equal(b.respond('describe the gate and the kettle', { seed }).text, 'the gate is green and the kettle is tin');
     assert.equal(b.respond('describe it', { seed }).text, SYSTEM_NOTICE_TEXT);
 
     const b2 = new Brain({ seed });
@@ -38,7 +38,7 @@ test('phase 56ay job B: ask-forms only produce the notice, a stored value, or a 
     if (reply === SYSTEM_NOTICE_TEXT) return true;
     if (factWordings.has(reply)) return true;
     const parts = reply.split(/\s*,\s*|\s+and\s+/i).map(s => s.trim()).filter(Boolean);
-    return parts.length > 0 && parts.every(p => storeValues.has(p));
+    return parts.length > 0 && parts.every(p => storeValues.has(p) || factWordings.has(p));
   }
 
   for (const seed of seeds) {

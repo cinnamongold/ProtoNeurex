@@ -21,7 +21,7 @@ test('phase 56ax job A: untaught tell-me-about gives the notice', () => {
     for (const thing of ['the cord', 'the ladder', 'the box', 'the window', 'the shop', 'aunt mary']) {
       assert.equal(b2.respond('tell me about ' + thing, { seed }).text, SYSTEM_NOTICE_TEXT, thing);
     }
-    assert.equal(b2.respond('tell me about the gate and the kettle', { seed }).text, SYSTEM_NOTICE_TEXT);
+    assert.equal(b2.respond('tell me about the gate and the kettle', { seed }).text, 'the gate is green and the kettle is tin');
     assert.equal(b2.respond('tell me about the gate and the cord', { seed }).text, SYSTEM_NOTICE_TEXT);
     assert.equal(b2.respond('tell me about the gate', { seed }).text, b2.respond('what do you know about the gate?', { seed }).text);
     assert.equal(b2.respond('tell me about petra', { seed }).text, b2.respond('what do you know about petra?', { seed }).text);

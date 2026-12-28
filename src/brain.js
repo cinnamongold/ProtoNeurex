@@ -4105,7 +4105,20 @@ export class Brain {
       return 'no';
     }
     if (/\?/.test(String(text || '')) && /\band\b/i.test(t) && !/\b(what|which|who|where|when|how)\b/i.test(t)) {
-      const _parts = t.split(/\band\b/i).map(x => x.trim()).filter(Boolean);
+      const _rawParts = t.split(/\band\b/i).map(x => x.trim()).filter(Boolean);
+      const _leadingAux = (_rawParts[0].match(/^(is|are|was|were|does|do|has|have|had)\b/i) || [''])[0] || 'is';
+      const _firstStartsAux = /^(is|are|was|were|does|do|has|have|had)\b/i.test(_rawParts[0]);
+      const _parts = _rawParts.map((p, i) => {
+        if (i === 0) return p;
+        if (/^(is|are|was|were|does|do|has|have|had)\b/i.test(p)) return p;
+        // Only fill in an elided leading copula for short claims such as
+        // "is the gate green and the kettle tin?"; never rewrite a clause
+        // that already carries its own verb.
+        if (_firstStartsAux && !/\b(is|are|was|were|does|do|has|have|had|holds?|contains?|carries?|lives?|works?|owns?)\b/i.test(p)) {
+          return _leadingAux + ' ' + p;
+        }
+        return p;
+      });
       if (_parts.length >= 2) {
         const _ans = _parts.map(p => this._yesNoAnswer(p + '?'));
         if (_ans.every(a => a === 'yes' || a === 'no')) {
@@ -4722,7 +4735,35 @@ export class Brain {
     const _knowM = /^what do you know about (.+?)\??$/i.exec(text);
     if (_knowM) {
       const _subjRaw = String(_knowM[1] || '').trim().replace(/\?+\s*$/, '');
-      if (!/\band\b/i.test(_subjRaw) && _subjRaw) {
+      const _multiSubjects = (/\band\b/i.test(_subjRaw) || /,/.test(_subjRaw))
+        ? _subjRaw.split(/\s*,\s*|\s+and\s+/i).map(x => x.trim()).filter(Boolean)
+        : [];
+      if (_multiSubjects.length >= 2) {
+        const _parts = [];
+        for (const _s of _multiSubjects) {
+          const _sKey = entityKey(_s);
+          const _matchedFacts = (this.factEntries || []).filter(f => f && (f.subjectKey === _sKey || String(f.subject || '').trim().toLowerCase() === _s.toLowerCase()));
+          const _owned = (this.factEntries || []).filter(f => f && f.relation === 'owner' && String(f.object || '').trim().toLowerCase() === _s.toLowerCase());
+          const _wordings = [];
+          const _seenW = new Set();
+          const _addW = (w) => {
+            const _v = String(w || '').trim();
+            if (!_v) return;
+            const _k = _v.toLowerCase();
+            if (_seenW.has(_k)) return;
+            _seenW.add(_k);
+            _wordings.push(_v);
+          };
+          for (const f of _matchedFacts) _addW(f.wording);
+          for (const f of _owned) _addW(f.wording);
+          if (!_wordings.length) return null;
+          _parts.push(_wordings.length === 1 ? _wordings[0] : _wordings.join(', '));
+        }
+        if (_parts.length === 1) return _parts[0];
+        if (_parts.length === 2) return _parts[0] + ' and ' + _parts[1];
+        return _parts.slice(0, -1).join(', ') + ' and ' + _parts[_parts.length - 1];
+      }
+      if (_subjRaw) {
         const _subjKey = entityKey(_subjRaw);
         const _facts = (this.factEntries || []).filter(f => f && (f.subjectKey === _subjKey || String(f.subject || '').trim().toLowerCase() === _subjRaw.toLowerCase()));
         const _vals = [];
