@@ -3673,6 +3673,22 @@ export class Brain {
     return r;
   }
 
+  _isQuestionOrAskInput(raw) {
+    const t = String(raw || '').trim();
+    if (!t) return false;
+    // Anything the ask-form normaliser rewrites is an ask, never a statement.
+    if (normalizeAskForm(t) !== t) return true;
+    if (isQuestionMessage(t) || isQuestionLike(t)) return true;
+    if (/\?/.test(t)) return true;
+    // Imperative ask forms that do not start with a question word.
+    if (/^(?:name|say|list|describe|info|details|tell|give|show|explain|define|sum|summarise|summarize|what|which|who|whom|whose|where|when|why|how)\b/i.test(t)) return true;
+    // "name something that is green" style requests.
+    if (/\bsomething\b/i.test(t)) return true;
+    // Any clause that asks "is/are ..." anywhere in the turn.
+    if (/\b(?:is|are|was|were)\s+.+\?/i.test(t)) return true;
+    return false;
+  }
+
   _conversationLearnPassiveFact(raw, fact, msg, now) {
     const res = this._conversationStoreFact(fact, raw, { now, source: 'passive' });
     if (!res.ok) {
@@ -3836,7 +3852,7 @@ export class Brain {
       state.events.push({ type: 'explicit-teach', turn: this.seq, at: now, detail: raw.slice(0, 80) });
       while (state.events.length > CONVERSATION_BOUNDS.maxEvents) state.events.shift();
     }
-    if (!isQuestionMessage(raw) && !isCommandMessage(raw) && msg.kind !== 'tool' && msg.kind !== 'teaching' && String(msg.text || '').trim() !== 'yes' && String(msg.text || '').trim() !== 'no') {
+    if (!isQuestionMessage(raw) && !isCommandMessage(raw) && !this._isQuestionOrAskInput(raw) && msg.kind !== 'tool' && msg.kind !== 'teaching' && String(msg.text || '').trim() !== 'yes' && String(msg.text || '').trim() !== 'no') {
       const fact = extractFactFromStatement(raw, this.convFactOptions());
       const _qtyObj = String((fact && fact.object) || '').trim();
       const _qtyNumeric = /^(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|hundred|thousand)\b/i.test(_qtyObj);
@@ -4040,8 +4056,18 @@ export class Brain {
     if (_madeOfNorm) this._madeOfNormActive = true;
     // Normalise made-of phrasing to the short property form so negation and
     // disjunction are handled by the same path as "is the lamp brass?".
-    t = t.replace(/^is\s+(.+?)\s+made\s+(?:of|from|out of)\s+(.+)$/i, 'is $1 $2');
-    t = t.replace(/^are\s+(.+?)\s+made\s+(?:of|from|out of)\s+(.+)$/i, 'are $1 $2');
+    // Only normalise made-of to the short property form when the proposed value
+    // is an actual material. A colour that is not a material must not be
+    // answered from a colour fact, so keep the made-of wording (which yields no
+    // fact and therefore the notice).
+    const _madeOfIs = /^is\s+(.+?)\s+made\s+(?:of|from|out of)\s+(.+)$/i.exec(t);
+    if (_madeOfIs && MATERIAL_WORDS.has(String(_madeOfIs[2]).trim().toLowerCase().split(/\s+/).pop())) {
+      t = 'is ' + _madeOfIs[1].trim() + ' ' + _madeOfIs[2].trim();
+    }
+    const _madeOfAre = /^are\s+(.+?)\s+made\s+(?:of|from|out of)\s+(.+)$/i.exec(t);
+    if (_madeOfAre && MATERIAL_WORDS.has(String(_madeOfAre[2]).trim().toLowerCase().split(/\s+/).pop())) {
+      t = 'are ' + _madeOfAre[1].trim() + ' ' + _madeOfAre[2].trim();
+    }
     // Normalise time-relation phrasing to "is X at Y" so happen/start/scheduled-for share the yes/no path.
     t = t.replace(/^does\s+(.+?)\s+not\s+(?:happen|start)\s+at\s+(.+)$/i, 'is $1 not at $2');
     t = t.replace(/^does\s+(.+?)\s+(?:happen|start)\s+at\s+(.+)$/i, 'is $1 at $2');
@@ -4089,7 +4115,9 @@ export class Brain {
       }
     }
     // Inverted copula: "green is the gate?" -> "the gate is green?".
-    if (/\?/.test(String(text || '')) && !/\bnot\b/i.test(t)) {
+    // Never apply to a disjunction: swapping an "A or B" claim produces a
+    // non-terminating rewrite.
+    if (/\?/.test(String(text || '')) && !/\bnot\b/i.test(t) && !/\bor\b/i.test(t)) {
       const _inv = /^([a-z][a-z\s-]*?)\s+is\s+((?:the|a|an)\s+.+)$/i.exec(t);
       if (_inv) {
         const _swapped = _inv[2].trim() + ' is ' + _inv[1].trim();
@@ -4302,6 +4330,46 @@ export class Brain {
     if (isDisj && /\s+or\b/i.test(isDisj[1])) {
       const _disjNegated = /\bnot\b/i.test(isDisj[1]);
       const body = _disjNegated ? isDisj[1].replace(/\bnot\b/gi, '').replace(/\s+/g, ' ').trim() : isDisj[1];
+      // Multi-clause disjunction: "is X A or is Y B?" / "is X A or is it B?".
+      // Each side is a full is-clause; answer them independently and name the
+      // true side (or both) instead of corrupting the alternatives via elision.
+      if (/\s+or\s+(is|are|was|were|it|he|she|they)\b/i.test(body)) {
+        const _clauses = body.split(/\s+or\s+/i).map(x => x.trim()).filter(Boolean);
+        const _stripAux = (c) => String(c || '').replace(/^(is|are|was|were)\s+/i, '').trim();
+        const _splitClause = (clause) => {
+          const ws = String(clause || '').trim().split(/\s+/).filter(Boolean);
+          for (let i = ws.length - 1; i >= 1; i--) {
+            const subj = ws.slice(0, i).join(' ');
+            const val = ws.slice(i).join(' ');
+            const f = extractFactFromStatement(subj + ' is ' + val, this.convFactOptions());
+            if (f) return { subject: subj, value: val };
+          }
+          if (ws.length >= 2) return { subject: ws.slice(0, -1).join(' '), value: ws[ws.length - 1] };
+          return { subject: '', value: String(clause || '').trim() };
+        };
+        const _parsed = _clauses.map(c => _splitClause(_stripAux(c)));
+        const _firstSubj = (_parsed[0] && _parsed[0].subject && !/^(it|he|she|they)$/i.test(_parsed[0].subject)) ? _parsed[0].subject : null;
+        const _resolved = _parsed.map(p => {
+          let subj = p.subject;
+          if (/^(it|he|she|they)$/i.test(subj) && _firstSubj) subj = _firstSubj;
+          return { subject: subj, value: p.value };
+        });
+        const _answers = _resolved.map(p => {
+          if (!p.subject || !p.value) return null;
+          return this._yesNoAnswer('is ' + p.subject + ' ' + p.value + '?');
+        });
+        const _trueVals = [];
+        let _anyUnknown = false;
+        for (let i = 0; i < _answers.length; i++) {
+          const r = _answers[i];
+          if (r === 'yes') _trueVals.push(_resolved[i].value);
+          else if (r === null || r === undefined) _anyUnknown = true;
+        }
+        if (_trueVals.length === 1) return _trueVals[0];
+        if (_trueVals.length > 1) return _trueVals.join(' and ');
+        if (_anyUnknown) return null;
+        return 'no';
+      }
       const words = body.split(/\s+/);
       let found = false;
       for (let k = 1; k < words.length; k++) {
