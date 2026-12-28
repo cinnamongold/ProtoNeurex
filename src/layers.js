@@ -19,7 +19,7 @@ const LIFE_WORDS = new Set([
   'with', 'from', 'and', 'or', 'but', 'not', 'no', 'yes', 'if', 'then', 'so', 'as', 'about',
   'into', 'over', 'under', 'near', 'beside', 'inside', 'outside', 'there', 'here', 'very',
   'really', 'just', 'too', 'also', 'please', 'tell', 'me', 'know', 'let', 'say', 'said', 'ask',
-  'asked', 'talk', 'talking', 'speak', 'speaking', 'chat', 'chatting', 'topic', 'question'
+  'asked', 'talk', 'talking', 'speak', 'speaking', 'chat', 'chatting', 'topic', 'question', 'describe'
 ]);
 
 function isObject(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }

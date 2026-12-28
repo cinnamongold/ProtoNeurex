@@ -4498,7 +4498,7 @@ export class Brain {
         byOwner.get(person).add(thing);
       }
       const supported = [...byOwner.values()].some(vals => vals.has(queryValue));
-      if (!supported) return null;
+      if (!negated && !supported) return null;
       const subjects = new Set();
       for (const [person, vals] of byOwner) {
         const hasValue = vals.has(queryValue);
@@ -4599,6 +4599,7 @@ export class Brain {
   _setOrCountReply(raw) {
     const _rtm = splitTimeModifier(String(raw || '').trim());
     let text = String(_rtm.text || '').trim();
+    text = text.replace(/^who is (?:the )?owner of (.+)$/i, 'who owns $1');
     if (_rtm.modifier && /\owns?\b/i.test(text)) return null;
     const _tellM = /^tell me about (.+)$/i.exec(text);
     if (_tellM) text = 'what do you know about ' + _tellM[1].trim();
@@ -4839,6 +4840,16 @@ export class Brain {
       this._conversationAfterCore(_afterRaw, msg, { now });
       this._rememberOutput(computed);
       this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: computed, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+      return msg;
+    }
+    if (/^tell me about /i.test(String(raw || '').trim()) && computed == null && !_hasTaughtWording) {
+      const msg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'yes-no-unknown' });
+      this._conversationPushUser(originalRaw, now);
+      this._conversationObserve(originalRaw, now);
+      const _afterRaw = String(originalRaw || '').trim() + '?';
+      this._conversationAfterCore(_afterRaw, msg, { now });
+      this._rememberOutput(SYSTEM_NOTICE_TEXT);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: msg.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'yes-no-unknown', support: null, queries: [] } };
       return msg;
     }
     if ((/^what is .+ like\??$/i.test(String(raw || '').trim()) || /^what do you know about .+\??$/i.test(String(raw || '').trim())) && computed == null && !_hasTaughtWording) {
