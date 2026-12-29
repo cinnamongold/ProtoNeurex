@@ -357,8 +357,12 @@ function parseSubjectPair(text) {
 }
 
 export function parseQuantityQuestion(text) {
-  const wording = surface(text).replace(/\s+(?:now|today|currently|right now)$/i, '').trim();
+  let wording = surface(text).replace(/\s+(?:now|today|currently|right now)$/i, '').trim();
   if (!wording) return null;
+  // Phase 56bl: total adverbs may sit after "there" or before the final subject.
+  wording = wording.replace(/\b(are|is) there (?:in total|altogether|all together|in all) (in|on)\b/gi, '$1 there $2');
+  // Phase 56bl Job G: progressive "holding ... than" comparisons.
+  wording = wording.replace(/^is (.+?) holding (.+?) than (.+)$/i, 'does $1 hold $2 than $3');
   let m;
 
   // Conversion questions with literal quantities.
@@ -444,7 +448,10 @@ export function parseQuantityQuestion(text) {
   if ((m = /^how many (.+?) (?:are|is) (?:there\s+)?(?:in|on)\s+(.+)$/i.exec(wording))) {
     if (/\band\b/i.test(m[2]) && !/^more\b/i.test(m[1]) && !/\bthan\b/i.test(m[2])) {
       const item = lower(m[1]);
-      const subjects = String(m[2]).split(/\s+and\s+/i).map(x => x.trim()).filter(Boolean);
+      let _subjPart = String(m[2]);
+      _subjPart = _subjPart.replace(/^\s*(?:in total|altogether|all together|in all)\s+/i, '');
+      _subjPart = _subjPart.replace(/\s+(?:in total|altogether|all together|in all)\s*$/i, '');
+      const subjects = _subjPart.split(/\s+and\s+/i).map(x => x.trim()).filter(Boolean);
       if (subjects.length >= 2) {
         return { type: 'total', family: 'count', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subjects, wording, resultOnly: true };
       }
@@ -603,7 +610,7 @@ export function parseQuantityQuestion(text) {
 
   // Aggregate counts of subjects by a quantity predicate.
   if ((m = /^how many (?:people|persons|things|items|objects) (?:hold|contain|have|carry) (.+)$/i.exec(wording))) {
-    const rest = String(m[1]).trim();
+    const rest = String(m[1]).trim().replace(/^(?:far|much)\s+/i, '');
     if (/\band\b/i.test(rest)) return null;
     let mm;
     if ((mm = /^(more|fewer|less)\s+(.+?)\s+than\s+(.+)$/i.exec(rest))) {
@@ -635,7 +642,7 @@ export function parseQuantityQuestion(text) {
       }
       return { type: 'count-subjects', family: 'count', countMode: 'threshold', comparator, itemKey: null, itemLabel: null, thresholdType: 'subject', thresholdSubject: thresholdRaw, thresholdAmount: null, wording };
     }
-    const pa = parseAmountAndUnit(rest);
+    const pa = parseAmountAndUnit(rest.replace(/^exactly\s+/i, ''));
     if (pa && pa.known && pa.family === 'count') {
       return { type: 'count-subjects', family: 'count', countMode: 'exact', comparator: null, itemKey: pa.itemKey, itemLabel: pa.itemLabel, thresholdType: 'amount', thresholdAmount: pa.amount, wording };
     }

@@ -4705,7 +4705,7 @@ export class Brain {
     const negated = /\b(not|n't|doesn't|don't|didn't|do not|does not|did not)\b/i.test(c);
     let work = c;
     if (negated) work = work.replace(/\b(doesn't|don't|didn't|does not|do not|did not|not)\b/gi, '').replace(/\s+/g, ' ').trim();
-    if (/\bhold\s+no\b/i.test(c)) work = work.replace(/\bno\b/gi, '').replace(/\s+/g, ' ').trim();
+    if (/\bhold\s+no\b/i.test(c)) { work = work.replace(/\bat all\b/gi, ''); work = work.replace(/\bno\b/gi, '').replace(/\s+/g, ' ').trim(); }
     const _qHoldM = /^(hold|holds|contain|contains|has|have|carry|carries)\s+(.+)$/i.exec(work);
     if (_qHoldM) {
       const _q = parseQuantityQuestion('how many things ' + work);
@@ -4800,8 +4800,7 @@ export class Brain {
         if (f.relation === 'category') withJob.add(String(f.subject));
       }
       if (negated) {
-        const missing = [...personSubjects].some(s => !withJob.has(s));
-        if (missing) return null;
+        // Phase 56bl: no-job subjects are those people without a category (job) fact.
         return new Set([...personSubjects].filter(s => !withJob.has(s)));
       }
       return new Set([...withJob]);
@@ -5293,6 +5292,10 @@ export class Brain {
       const hs = _holdersForItem(_tfm[1]);
       if (hs.length) raw = 'how many ' + _tfm[1].trim() + ' do ' + hs.join(', ') + ' hold altogether?';
     }
+    if ((_tfm = /^how many (.+?) do all (?:the|these|of the) things hold\??$/i.exec(raw))) {
+      const hs = _holdersForItem(_tfm[1]);
+      if (hs.length) raw = 'how many ' + _tfm[1].trim() + ' do ' + hs.join(', ') + ' hold altogether?';
+    }
     if ((_tfm = /^how many (.+?) in total\??$/i.exec(raw))) {
       const hs = _holdersForItem(_tfm[1]);
       if (hs.length) raw = 'how many ' + _tfm[1].trim() + ' do ' + hs.join(', ') + ' hold altogether?';
@@ -5305,10 +5308,39 @@ export class Brain {
       const hs = _holdersForItem(_tfm[1]);
       if (hs.length) raw = 'how many ' + _tfm[1].trim() + ' do ' + hs.join(', ') + ' hold altogether?';
     }
+    if ((_tfm = /^how many (.+?) are there in total\??$/i.exec(raw))) {
+      const hs = _holdersForItem(_tfm[1]);
+      if (hs.length) raw = 'how many ' + _tfm[1].trim() + ' do ' + hs.join(', ') + ' hold altogether?';
+    }
+    if ((_tfm = /^how many (.+?) are there all together\??$/i.exec(raw))) {
+      const hs = _holdersForItem(_tfm[1]);
+      if (hs.length) raw = 'how many ' + _tfm[1].trim() + ' do ' + hs.join(', ') + ' hold altogether?';
+    }
+    if ((_tfm = /^how many (.+?) are there in all\??$/i.exec(raw))) {
+      const hs = _holdersForItem(_tfm[1]);
+      if (hs.length) raw = 'how many ' + _tfm[1].trim() + ' do ' + hs.join(', ') + ' hold altogether?';
+    }
+    // Phase 56bl Job F: "all the things" as a subject.
+    const _allThingsM = /^(do|are)\s+all\s+(?:the|these|of the)\s+things\s+(hold(?:ing)?)\s+(.+?)\??$/i.exec(raw);
+    if (_allThingsM) {
+      const _verb = String(_allThingsM[2] || '').trim().toLowerCase();
+      const _prop = String(_allThingsM[3] || '').trim().replace(/\?+\s*$/, '');
+      const _hs = _holdersForItem(_prop.replace(/\s+/g, ' ').trim().split(/\s+/).pop() || _prop);
+      if (_hs.length) {
+        raw = (_verb === 'holding' ? 'are ' : 'do ') + _hs.join(', ') + ' all ' + _verb + ' ' + _prop + '?';
+      }
+    }
 
     // Phase 56bk Job C: normalise job phrasing to "work".
     raw = raw.replace(/^how many people (?:do not|don't|doesn't|do not) have (?:a )?jobs?\??$/i, 'how many people do not work?');
     raw = raw.replace(/^how many people have (?:a )?jobs?\??$/i, 'how many people work?');
+    // Phase 56bl Job D: no-job wordings map to negated work.
+    raw = raw.replace(/^how many people have no job\??$/i, 'how many people do not work?');
+    raw = raw.replace(/^how many people are without (?:a )?job\??$/i, 'how many people do not work?');
+    raw = raw.replace(/^which people have no job\??$/i, 'which people do not work?');
+    raw = raw.replace(/^how many people do not have jobs?\??$/i, 'how many people do not work?');
+    // Phase 56bl Job E: "at all" is a no-op intensifier for no-stones lists.
+    raw = raw.replace(/\bhold no (.+?) at all\b/gi, 'hold no $1');
 
     // Phase 56bi Job E: singular "which thing" uses the same list as plural.
     if (/^which\s+thing\b/i.test(raw)) {
@@ -7109,6 +7141,12 @@ export class Brain {
         this._attachEngineLineage(_dmsg, _directInf.recordIds || [], '');
         this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', candidates: [], facts: this.factSummary(), factMatches: [], quantityInference: _dmsg.quantityInference };
         return _dmsg;
+      }
+      if (_directInf && _directInf.status === 'abstain') {
+        const _dmsg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: _directInf.reason || 'quantity-abstain' });
+        const _worded = this._applyConversationKind(_dmsg);
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _worded.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: _directInf.reason || 'quantity-abstain', support: null, queries: [] } };
+        return _worded;
       }
     }
     const chainCandidate = /\?/.test(raw) ? runChainReasoning(raw, { facts: this.factEntries, fullSystem: true }) : null;

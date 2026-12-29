@@ -43,7 +43,7 @@ test('phase 56bk job C: people work', () => {
     const b = setup();
     assert.equal(b.respond('how many people work?', { seed }).text, 'four', 'seed ' + seed);
     assert.equal(b.respond('how many people have jobs?', { seed }).text, 'four', 'seed ' + seed);
-    assert.equal(b.respond('how many people do not work?', { seed }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
+    assert.equal(b.respond('how many people do not work?', { seed }).text, 'three', 'seed ' + seed);
   }
 });
 
