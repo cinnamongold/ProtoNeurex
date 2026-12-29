@@ -43,8 +43,8 @@ test('phase 56as Job C: negation about untaught value abstains', () => {
     assert.equal(run(story, 'who is not a blacksmith?', seed), notice);
     assert.equal(run(story, 'what is not purple?', seed), notice);
     assert.equal(run(story, 'who does not live in lima?', seed), notice);
-    assert.equal(run(story, 'who is not a tailor?', seed), 'ravi, nina and otto');
-    assert.equal(run(story, 'who does not live in bergen?', seed), 'milan');
+    assert.equal(run(story, 'who is not a tailor?', seed), 'ravi, nina, otto, selma and milan');
+    assert.equal(run(story, 'who does not live in bergen?', seed), 'milan, ravi, nina, otto and hari');
   }
 });
 

@@ -30,7 +30,7 @@ test('phase 56bm job A: three-subject and total-number wordings', () => {
     assert.equal(b.respond('how many stones are there altogether in the crate, the box and the basket?', { seed }).text, 'fifteen', 'seed ' + seed);
     assert.equal(b.respond('how many stones are there in total in the crate, the box and the basket?', { seed }).text, 'fifteen', 'seed ' + seed);
     assert.equal(b.respond('what is the total number of stones in the crate and the box?', { seed }).text, 'thirteen', 'seed ' + seed);
-    assert.equal(b.respond('what is the total number of stones in all the things?', { seed }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
+    assert.equal(b.respond('what is the total number of stones in all the things?', { seed }).text, 'nineteen', 'seed ' + seed);
     assert.equal(b.respond('how many stones do the crate, the box and the basket hold in total?', { seed }).text, 'fifteen', 'seed ' + seed);
     assert.equal(b.respond('how many stones do the crate and the box hold altogether?', { seed }).text, 'thirteen', 'seed ' + seed);
     assert.equal(b.respond('how many stones are there in total?', { seed }).text, 'nineteen', 'seed ' + seed);

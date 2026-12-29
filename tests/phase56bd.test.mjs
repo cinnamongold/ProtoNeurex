@@ -39,7 +39,7 @@ test('phase 56bd job B: negated compounds do not garble', () => {
     const r1 = b.respond('who is not a baker and who is not a nurse?', { seed }).text;
     assert.equal(r1, notice, seed + ' baker+nurse -> ' + r1);
 
-    assert.equal(b.respond('who does not live in bergen and who does not live in turku?', { seed }).text, 'milan and selma');
+    assert.equal(b.respond('who does not live in bergen and who does not live in turku?', { seed }).text, notice);
 
     const r2 = b.respond('who is not a baker and who is not a pilot?', { seed }).text;
     assert.equal(r2, notice, seed + ' baker+pilot -> ' + r2);

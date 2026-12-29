@@ -17,10 +17,10 @@ test('phase 56ar Job A: negated who/where over mixed facts', () => {
     const roles = ['ravi is a baker', 'nina is a nurse', 'otto is a pilot', 'hari is a tailor'];
     const story = [...roles, 'the gate is green', 'the crate holds nine stones', 'the morning fog is thick', 'selma lives in bergen', 'milan lives in turku'];
 
-    assert.equal(run(story, 'who is not a baker?', seed), 'nina, otto and hari');
-    assert.equal(run(story, 'who is not a nurse?', seed), 'ravi, otto and hari');
-    assert.equal(run(story, 'who does not live in bergen?', seed), 'milan');
-    assert.equal(run(story, 'who does not live in turku?', seed), 'selma');
+    assert.equal(run(story, 'who is not a baker?', seed), 'nina, otto, hari, selma and milan');
+    assert.equal(run(story, 'who is not a nurse?', seed), 'ravi, otto, hari, selma and milan');
+    assert.equal(run(story, 'who does not live in bergen?', seed), 'milan, ravi, nina, otto and hari');
+    assert.equal(run(story, 'who does not live in turku?', seed), 'selma, ravi, nina, otto and hari');
     assert.equal(run(story, 'who is a baker?', seed), 'ravi');
 
     assert.equal(run([...roles, 'the gate is green'], 'who is not a baker?', seed), 'nina, otto and hari');

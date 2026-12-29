@@ -4812,9 +4812,8 @@ export class Brain {
       const _supported = places.some(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p));
       if (negated && !_supported) return null;
       if (negated && isCount) {
-        const _personSubjects = new Set((this.factEntries || []).filter(f => f && f.subject && (f.relation === 'category' || f.relation === 'location')).map(f => String(f.subject)));
-        const _missing = [..._personSubjects].some(s => !(this.factEntries || []).some(f => f && String(f.subject) === s && f.relation === 'location'));
-        if (_missing) return null;
+        // Phase 56bn Job D: a person with no location fact counts as not living there.
+        // (no null)
       }
       const bySubject = new Map();
       const _currentIdx = new Map();
@@ -4836,7 +4835,27 @@ export class Brain {
         if (negated) { if (!inPlace) subjects.add(subj); }
         else { if (inPlace) subjects.add(subj); }
       }
+      if (negated) {
+        const allPeople = new Set((this.factEntries || []).filter(f => f && f.subject && (f.relation === 'category' || f.relation === 'location')).map(f => String(f.subject)));
+        for (const p of allPeople) {
+          if (!(this.factEntries || []).some(f => f && String(f.subject) === p && f.relation === 'location')) subjects.add(p);
+        }
+      }
       return subjects;
+    }
+    // Phase 56bn Job D: category OR counts as union (count contexts only).
+    const _catOrM = /^(is|are)\s+(.+)$/i.exec(work);
+    if (isCount && _catOrM && /\bor\b/i.test(_catOrM[2])) {
+      const alts = _catOrM[2].split(/\s+or\s+/i).map(a => a.trim()).filter(Boolean);
+      const union = new Set();
+      let anyNull = false;
+      for (const alt of alts) {
+        const s = this._clauseSubjects(_catOrM[1] + ' ' + alt, isCount);
+        if (s === null) { anyNull = true; continue; }
+        for (const x of s) union.add(x);
+      }
+      if (union.size === 0 && anyNull) return null;
+      return union;
     }
     const sortJoin = (toks) => toks.slice().sort().join(' ');
     const commonPrefixLength = (a, b) => { let n = 0; const m = Math.min(a.length, b.length); while (n < m && a[n] === b[n]) n++; return n; };
@@ -4903,8 +4922,8 @@ export class Brain {
         const _people = (entries || []).filter(f => f && f.subject && f.relation === 'category' && !excludedRelations.has(f.relation)).map(f => String(f.subject));
         const _loc = (entries || []).filter(f => f && f.subject && f.relation === 'location' && !excludedRelations.has(f.relation)).map(f => String(f.subject));
         allSubjects = new Set([..._people, ..._loc]);
-      } else if (isCount && tr === 'category') {
-        allSubjects = new Set((entries || []).filter(f => f && f.subject && f.relation === 'category' && !excludedRelations.has(f.relation)).map(f => String(f.subject)));
+      } else if (tr === 'category') {
+        allSubjects = new Set((entries || []).filter(f => f && f.subject && (f.relation === 'category' || f.relation === 'location') && !excludedRelations.has(f.relation)).map(f => String(f.subject)));
       } else {
         allSubjects = new Set((entries || []).filter(f => f && f.subject && f.relation === tr && !excludedRelations.has(f.relation)).map(f => String(f.subject)));
       }
@@ -4932,7 +4951,13 @@ export class Brain {
         if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) return null;
         return sortJoin(this._normPredicateTokens(wording.slice(subject.length).trim()));
       }).filter(Boolean));
-      if (isCount && _missingValue) return null;
+      if (isCount && _missingValue && tr !== 'category' && tr !== 'location') return null;
+      if (negated) {
+        for (const s of allSubjects) {
+          const hasRel = (entries || []).some(f => f && String(f.subject) === s && f.relation === tr && !excludedRelations.has(f.relation));
+          if (!hasRel) subjects.add(s);
+        }
+      }
       if (!askedSupported) return null;
     }
     return subjects;
@@ -5282,11 +5307,66 @@ export class Brain {
     let raw = originalRaw;
     raw = normalizeAskForm(raw);
 
+    // Phase 56bn Job E: yes/no on totals.
+    const _qtyOfSubject = (subj) => {
+      const f = (this.factEntries || []).find(x => x && x.relation === 'quantity' && String(x.subject || '').trim().toLowerCase() === String(subj || '').trim().toLowerCase() && x.quantityUnit === 'stone' && x.quantityKnown);
+      return f ? Number(f.quantityValue) : null;
+    };
+    const _totalOfAll = () => {
+      const hs = [...new Set((this.factEntries || []).filter(f => f && f.relation === 'quantity' && f.quantityFamily === 'count' && f.quantityUnit === 'stone').map(f => String(f.subject).trim()))];
+      const vals = hs.map(_qtyOfSubject);
+      if (vals.some(v => v === null)) return null;
+      return vals.reduce((a, b) => a + b, 0);
+    };
+    const _replyYesNoTotal = (ans) => {
+      this._conversationPushUser(originalRaw, now);
+      const _m = this._reply({ kind: 'generated', text: ans, at: now, replyKind: 'answer' });
+      this._conversationObserve(originalRaw, now);
+      this._conversationAfterCore(originalRaw, _m, { now });
+      this._rememberOutput(ans);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: ans, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+      return _m;
+    };
+    const _replyNotice = () => {
+      this._conversationPushUser(originalRaw, now);
+      const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'total-unknown' });
+      this._conversationObserve(originalRaw, now);
+      this._conversationAfterCore(originalRaw, _m, { now });
+      this._rememberOutput(SYSTEM_NOTICE_TEXT);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'total-unknown', support: null, queries: [] } };
+      return _m;
+    };
+    let _eym;
+    if ((_eym = /^do (.+?) and (.+?) hold (.+?) stones altogether\??$/i.exec(raw))) {
+      const va = _qtyOfSubject(_eym[1].trim());
+      const vb = _qtyOfSubject(_eym[2].trim());
+      const n = Number(numberWordToDigit(_eym[3].trim().split(/\s+/)[0]) || _eym[3].trim());
+      if (va === null || vb === null || !Number.isFinite(n)) return _replyNotice();
+      return _replyYesNoTotal((va + vb === n) ? 'yes' : 'no');
+    }
+    if ((_eym = /^is the total number of stones (.+?)\??$/i.exec(raw))) {
+      const n = Number(numberWordToDigit(_eym[1].trim().split(/\s+/)[0]) || _eym[1].trim());
+      const total = _totalOfAll();
+      if (total === null || !Number.isFinite(n)) return _replyNotice();
+      return _replyYesNoTotal((total === n) ? 'yes' : 'no');
+    }
+    if ((_eym = /^do all the things hold (.+?) stones\??$/i.exec(raw))) {
+      const n = Number(numberWordToDigit(_eym[1].trim().split(/\s+/)[0]) || _eym[1].trim());
+      const total = _totalOfAll();
+      if (total === null || !Number.isFinite(n)) return _replyNotice();
+      return _replyYesNoTotal((total === n) ? 'yes' : 'no');
+    }
     // Phase 56bk Job F: total wordings without explicit subjects resolve to all holders.
     const _holdersForItem = (item) => {
       const key = singularize(String(item || '').trim().toLowerCase().split(/\s+/).pop());
       return [...new Set((this.factEntries || []).filter(f => f && f.relation === 'quantity' && f.quantityFamily === 'count' && f.quantityUnit === key).map(f => String(f.subject).trim()))];
     };
+    // Phase 56bn Job A: total-number stones wordings without explicit subjects
+    // resolve to all holders (early, before the late normalizations).
+    if (/^what is the total number of stones in all the things\??$/i.test(raw) || /^what is the total number of stones in the store\??$/i.test(raw) || /^what is the total number of stones held by all the things\??$/i.test(raw)) {
+      const hs = _holdersForItem('stones');
+      if (hs.length) raw = 'how many stones do ' + hs.join(', ') + ' hold altogether?';
+    }
     let _tfm;
     if ((_tfm = /^how many (.+?) do all of them hold\??$/i.exec(raw))) {
       const hs = _holdersForItem(_tfm[1]);
@@ -5343,8 +5423,31 @@ export class Brain {
     if ((_aim = /^what is the total number of stones in (.+?) and (.+?)\??$/i.exec(raw))) {
       raw = 'how many stones do ' + _aim[1].trim() + ' and ' + _aim[2].trim() + ' hold altogether?';
     }
-    raw = raw.replace(/^what is the total number of stones in all the things\??$/i, 'what is the total number of stones?');
+    raw = raw.replace(/^what is the total number of stones in all the things\??$/i, 'how many stones are there in total?');
 
+    // Phase 56bn Job A: totals, passive and word order.
+    raw = raw.replace(/^what is the total number of stones in the crate\??$/i, 'how many stones are in the crate?');
+    raw = raw.replace(/^what is the total number of stones in the store\??$/i, 'how many stones are there in total?');
+    raw = raw.replace(/^what is the total number of stones held by all the things\??$/i, 'how many stones are there in total?');
+    raw = raw.replace(/^how many stones are held by all the things\??$/i, 'how many stones do all the things hold?');
+    raw = raw.replace(/^how many stones are held by the crate and the box\??$/i, 'how many stones are in the crate and the box?');
+    raw = raw.replace(/^how many stones are held altogether by (.+?)\??$/i, 'how many stones do $1 hold altogether?');
+    raw = raw.replace(/^how many stones in total are in (.+?)\??$/i, 'how many stones do $1 hold altogether?');
+
+    // Phase 56bn Job B: difference.
+    raw = raw.replace(/^how many stones does (.+?) hold more than (.+?)\??$/i, 'how many more stones does $1 hold than $2?');
+    raw = raw.replace(/^what is the difference in stones between (.+?) and (.+?)\??$/i, 'what is the difference between $1 and $2?');
+
+    // Phase 56bn Job C: equality over pair forms.
+    raw = raw.replace(/^do the ([^,]+?) and the ([^,]+?) hold the same number of stones\??$/i, 'does the $1 hold the same number of stones as the $2?');
+    raw = raw.replace(/^are the ([^,]+?) and the ([^,]+?) holding the same number of stones\??$/i, 'does the $1 hold the same number of stones as the $2?');
+
+    // Phase 56bn Job D: category counts and negated counts.
+    raw = raw.replace(/^how many (bakers?|nurses?|pilots?|tailors?) and (bakers?|nurses?|pilots?|tailors?) are there\??$/i, 'how many people are $1 or $2?');
+
+    // Phase 56bn Job F: superlatives with things/thing.
+    raw = raw.replace(/^which things hold (the most|the fewest|most|fewest) stones\??$/i, 'which holds $1 stones?');
+    raw = raw.replace(/^which thing holds (the most|the fewest|most|fewest) stones\??$/i, 'which holds $1 stones?');
     // Phase 56bm Job F: all-the-things totals with extra words.
     if ((_aim = /^how many (.+?) do all (?:the|these|of the) things(?: in the store)? hold(?: in total| altogether| in all| all together)?\??$/i.exec(raw))) {
       const _hs = _holdersForItem(_aim[1]);
@@ -5451,6 +5554,34 @@ export class Brain {
       if (_subjects.length < 2) {
         // fall through
       } else {
+      // Phase 56bn Job C: equality of counts across multiple subjects.
+      const _sameNumMatch = /^(?:hold(?:ing)?\s+)?the same number of\s+(.+)$/i.exec(prop);
+      if (_sameNumMatch) {
+        const _unit = _sameNumMatch[1].trim().toLowerCase();
+        const _last = _unit.split(/\s+/).pop();
+        const _itemKey = _last.endsWith('s') && _last.length > 2 ? _last.slice(0, -1) : _last;
+        const _vals = _subjects.map(s => {
+          const f = (this.factEntries || []).find(x => x && x.relation === 'quantity' && String(x.subject || '').trim().toLowerCase() === String(s).trim().toLowerCase() && x.quantityUnit === _itemKey && x.quantityKnown);
+          return f ? Number(f.quantityValue) : null;
+        });
+        if (_vals.some(v => v === null)) {
+          this._conversationPushUser(originalRaw, now);
+          const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'both-unknown' });
+          this._conversationObserve(originalRaw, now);
+          this._conversationAfterCore(originalRaw, _m, { now });
+          this._rememberOutput(SYSTEM_NOTICE_TEXT);
+          this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'both-unknown', support: null, queries: [] } };
+          return _m;
+        }
+        const _eqAns = _vals.every(v => v === _vals[0]) ? 'yes' : 'no';
+        this._conversationPushUser(originalRaw, now);
+        const _m = this._reply({ kind: 'generated', text: _eqAns, at: now, replyKind: 'answer' });
+        this._conversationObserve(originalRaw, now);
+        this._conversationAfterCore(originalRaw, _m, { now });
+        this._rememberOutput(_eqAns);
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: _eqAns, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+        return _m;
+      }
       const _rs = _subjects.map(s => this._subjectHasProperty(s, prop));
       if (_rs.some(r => !r.known)) {
         this._conversationPushUser(originalRaw, now);
@@ -5709,7 +5840,8 @@ export class Brain {
       return msg;
     }
     if (_pq) {
-      return this._respondCore(raw, { seed, now, cancelInference });
+      const _rr = this._respondCore(raw, { seed, now, cancelInference });
+      return _rr;
     }
     if ((/^tell me about /i.test(String(raw || '').trim()) || /^(info on|details about)\b/i.test(String(raw || '').trim())) && computed == null && !_hasTaughtWording) {
       const msg = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'yes-no-unknown' });
@@ -5779,7 +5911,8 @@ export class Brain {
 
       }
     }
-    const msg = this._respondCore(text, { seed, now, cancelInference });
+    const _finalRaw = (raw && raw !== text) ? raw : text;
+    const msg = this._respondCore(_finalRaw, { seed, now, cancelInference });
     if (!msg) return msg;
     // Minimal guard: never answer with a stored-fact fragment, an earlier turn,
     // or a fact-unrelated generative reply.

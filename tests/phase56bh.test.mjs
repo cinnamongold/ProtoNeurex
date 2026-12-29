@@ -77,7 +77,7 @@ test('phase 56bh job C: negated counts', () => {
   for (const seed of [1, 2, 3, 4, 5, 6]) {
     const b = setup();
     assert.equal(b.respond('how many things do not hold stones?', { seed }).text, 'four', 'seed ' + seed);
-    assert.equal(b.respond('how many people do not live in bergen?', { seed }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
+    assert.equal(b.respond('how many people do not live in bergen?', { seed }).text, 'three', 'seed ' + seed);
     const b2 = setup(['hari lives in turku']);
     assert.equal(b2.respond('how many people do not live in bergen?', { seed }).text, 'three', 'seed ' + seed);
     assert.equal(b2.respond('how many people do not live in turku?', { seed }).text, 'four', 'seed ' + seed);
