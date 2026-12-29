@@ -79,6 +79,7 @@ import {
 import {
   parseQuantityQuestion, answerQuantityQuestion, quantityCount, numberWordToDigit
 } from './quantities.js';
+import { singularize } from './exact.js';
 import {
   parsePercentQuestion, answerPercentQuestion, percentFactCount
 } from './percent.js';
@@ -4651,7 +4652,7 @@ export class Brain {
     const property = String(prop || '').trim();
     const facts = (this.factEntries || []).filter(f => f && String(f.subject || '').trim().toLowerCase() === subj);
     // hold <item>
-    let m = /^holds?\s+(.+)$/i.exec(property);
+    let m = /^hold(?:s|ing)?\s+(.+)$/i.exec(property);
     if (m) {
       const item = m[1].trim().toLowerCase();
       const qf = facts.find(f => f.relation === 'quantity');
@@ -4704,8 +4705,9 @@ export class Brain {
     const negated = /\b(not|n't|doesn't|don't|didn't|do not|does not|did not)\b/i.test(c);
     let work = c;
     if (negated) work = work.replace(/\b(doesn't|don't|didn't|does not|do not|did not|not)\b/gi, '').replace(/\s+/g, ' ').trim();
+    if (/\bhold\s+no\b/i.test(c)) work = work.replace(/\bno\b/gi, '').replace(/\s+/g, ' ').trim();
     const _qHoldM = /^(hold|holds|contain|contains|has|have|carry|carries)\s+(.+)$/i.exec(work);
-    if (isCount && _qHoldM) {
+    if (_qHoldM) {
       const _q = parseQuantityQuestion('how many things ' + work);
       if (_q && _q.type === 'count-subjects') {
         let _itemKey = _q.itemKey;
@@ -4719,13 +4721,25 @@ export class Brain {
           }
         }
         if (!_itemKey) return null;
-        if (negated) {
+        const _holdNeg = negated || /\bhold\s+no\b/i.test(c);
+        if (_holdNeg) {
           const _sat = this._quantityClauseSubjects(work);
           const _satSet = _sat instanceof Set ? _sat : new Set();
-          const _allSubjects = new Set((this.factEntries || []).filter(f => f && f.subject).map(f => String(f.subject)));
-          const _hasMissing = [..._allSubjects].some(subj => !(this.factEntries || []).some(f => f && String(f.subject) === subj && f.relation === 'quantity'));
-          if (_hasMissing) return null;
-          return new Set([..._allSubjects].filter(s => !_satSet.has(s)));
+          const _qfacts = (this.factEntries || []).filter(f => f && f.relation === 'quantity' && f.quantityFamily === 'count');
+          const _matchingSubjects = [...new Set(_qfacts.filter(f => f.quantityUnit === _itemKey).map(f => f.subject))];
+          let _population;
+          if (_q && _q.countMode === 'all') {
+            const _personSubjects = new Set((this.factEntries || []).filter(f => f && f.subject && (f.relation === 'category' || f.relation === 'location')).map(f => String(f.subject)));
+            _population = (this.factEntries || []).filter(f => f && f.subject).map(f => String(f.subject)).filter(s => !_personSubjects.has(s));
+            const _hasUnknown = _population.some(subj => {
+              const f = _qfacts.find(x => String(x.subject) === subj && x.quantityUnit === _itemKey);
+              return !!(f && !f.quantityKnown);
+            });
+            if (_hasUnknown) return null;
+          } else {
+            _population = _matchingSubjects;
+          }
+          return new Set(_population.filter(s => !_satSet.has(s)));
         }
         return this._quantityClauseSubjects(work);
       }
@@ -4773,6 +4787,55 @@ export class Brain {
         const hasValue = vals.has(queryValue);
         if (negated) { if (!hasValue) subjects.add(person); }
         else { if (hasValue) subjects.add(person); }
+      }
+      return subjects;
+    }
+    // Phase 56bk Job C: "work" / "have a job" maps to having a category (job) fact.
+    if (/^(?:works?|has (?:a )?job|have (?:a )?jobs?)$/i.test(work)) {
+      const personSubjects = new Set();
+      const withJob = new Set();
+      for (const f of (this.factEntries || [])) {
+        if (!f || !f.subject) continue;
+        if (f.relation === 'category' || f.relation === 'location') personSubjects.add(String(f.subject));
+        if (f.relation === 'category') withJob.add(String(f.subject));
+      }
+      if (negated) {
+        const missing = [...personSubjects].some(s => !withJob.has(s));
+        if (missing) return null;
+        return new Set([...personSubjects].filter(s => !withJob.has(s)));
+      }
+      return new Set([...withJob]);
+    }
+    // Phase 56bk Job D: location facts with OR/AND of places (union).
+    const _locM = /^lives?\s+in\s+(.+)$/i.exec(work);
+    if (_locM) {
+      const places = String(_locM[1]).split(/\s+(?:or|and)\s+/i).map(x => x.trim().toLowerCase()).filter(Boolean);
+      const _supported = places.some(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p));
+      if (negated && !_supported) return null;
+      if (negated && isCount) {
+        const _personSubjects = new Set((this.factEntries || []).filter(f => f && f.subject && (f.relation === 'category' || f.relation === 'location')).map(f => String(f.subject)));
+        const _missing = [..._personSubjects].some(s => !(this.factEntries || []).some(f => f && String(f.subject) === s && f.relation === 'location'));
+        if (_missing) return null;
+      }
+      const bySubject = new Map();
+      const _currentIdx = new Map();
+      (this.factEntries || []).forEach((f, i) => {
+        if (!f || f.relation !== 'location') return;
+        _currentIdx.set(String(f.subjectKey || '') + '|' + String(f.relation || ''), i);
+      });
+      (this.factEntries || []).forEach((f, i) => {
+        if (!f || f.relation !== 'location') return;
+        if (_currentIdx.get(String(f.subjectKey || '') + '|' + String(f.relation || '')) !== i) return;
+        if (!bySubject.has(f.subject)) bySubject.set(f.subject, new Set());
+        bySubject.get(f.subject).add(String(f.object || '').trim().toLowerCase());
+      });
+      const personSubjects = new Set((this.factEntries || []).filter(f => f && f.relation === 'location').map(f => String(f.subject)));
+      const subjects = new Set();
+      for (const subj of personSubjects) {
+        const subjPlaces = bySubject.get(subj) || new Set();
+        const inPlace = places.some(p => subjPlaces.has(p));
+        if (negated) { if (!inPlace) subjects.add(subj); }
+        else { if (inPlace) subjects.add(subj); }
       }
       return subjects;
     }
@@ -5057,7 +5120,8 @@ export class Brain {
       if (_vals.length === 2) return _vals[0] + ' and ' + _vals[1];
       return _vals.slice(0, -1).join(', ') + ' and ' + _vals[_vals.length - 1];
     }
-    if (/\b(%|percent|heavier|lighter|more than|less than|how much|roughly|about|did|will|was|were|actually)\b/i.test(text)) return null;
+    if (/\b(%|percent|heavier|lighter|how much|roughly|about|did|will|was|were|actually)\b/i.test(text)) return null;
+    if (/\b(more than|less than)\b/i.test(text) && !/\bhold\b/i.test(text)) return null;
     // total count of every distinct person/thing known
     if (/^how many (?:people|persons|things|items|objects)(?:\s+and\s+(?:people|persons|things|items|objects))* are there\??$/i.test(text)) {
       const allSubjects = new Set((this.factEntries || []).map(f => f && f.subject).filter(Boolean).map(s => String(s)));
@@ -5120,7 +5184,9 @@ export class Brain {
     core = core.replace(/^(?:who|which|what)\s+(?:people|persons|person|things|items|objects)?\s*/i, '');
     core = core.replace(/\s+/g, ' ').trim();
     if (!core) return null;
-    const clauses = /\band\b/i.test(core) ? core.split(/\band\b/i).map(s => s.trim()).filter(Boolean) : [core];
+    const _locAndParts = /^(?:live|lives)\s+in\s+(.+)$/i.exec(core);
+    const _locAnd = !!_locAndParts && _locAndParts[1].split(/\s+and\s+/i).every(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p.trim().toLowerCase()));
+    const clauses = (!_locAnd && /\band\b/i.test(core)) ? core.split(/\band\b/i).map(s => s.trim()).filter(Boolean) : [core];
     if (!clauses.length) return null;
     const clauseSubjectSets = [];
     for (const cl of clauses) {
@@ -5217,6 +5283,32 @@ export class Brain {
     let raw = originalRaw;
     raw = normalizeAskForm(raw);
 
+    // Phase 56bk Job F: total wordings without explicit subjects resolve to all holders.
+    const _holdersForItem = (item) => {
+      const key = singularize(String(item || '').trim().toLowerCase().split(/\s+/).pop());
+      return [...new Set((this.factEntries || []).filter(f => f && f.relation === 'quantity' && f.quantityFamily === 'count' && f.quantityUnit === key).map(f => String(f.subject).trim()))];
+    };
+    let _tfm;
+    if ((_tfm = /^how many (.+?) do all of them hold\??$/i.exec(raw))) {
+      const hs = _holdersForItem(_tfm[1]);
+      if (hs.length) raw = 'how many ' + _tfm[1].trim() + ' do ' + hs.join(', ') + ' hold altogether?';
+    }
+    if ((_tfm = /^how many (.+?) in total\??$/i.exec(raw))) {
+      const hs = _holdersForItem(_tfm[1]);
+      if (hs.length) raw = 'how many ' + _tfm[1].trim() + ' do ' + hs.join(', ') + ' hold altogether?';
+    }
+    if ((_tfm = /^what is the total number of (.+?)\??$/i.exec(raw))) {
+      const hs = _holdersForItem(_tfm[1]);
+      if (hs.length) raw = 'how many ' + _tfm[1].trim() + ' do ' + hs.join(', ') + ' hold altogether?';
+    }
+    if ((_tfm = /^how many (.+?) are there altogether\??$/i.exec(raw))) {
+      const hs = _holdersForItem(_tfm[1]);
+      if (hs.length) raw = 'how many ' + _tfm[1].trim() + ' do ' + hs.join(', ') + ' hold altogether?';
+    }
+
+    // Phase 56bk Job C: normalise job phrasing to "work".
+    raw = raw.replace(/^how many people (?:do not|don't|doesn't|do not) have (?:a )?jobs?\??$/i, 'how many people do not work?');
+    raw = raw.replace(/^how many people have (?:a )?jobs?\??$/i, 'how many people work?');
 
     // Phase 56bi Job E: singular "which thing" uses the same list as plural.
     if (/^which\s+thing\b/i.test(raw)) {
@@ -6529,7 +6621,8 @@ export class Brain {
       }
     }
     const quantityOn = !!this.settings.features.quantityreasoning;
-    if (quantityOn && !/%/.test(raw) && !/percent/i.test(raw)) {
+    const _negHold = /\bhold\s+no\b|\bdo\s+not\s+hold\b|\bdon't\s+hold\b|\bdoesn't\s+hold\b/i.test(raw);
+    if (quantityOn && !/%/.test(raw) && !/percent/i.test(raw) && !_negHold) {
       const quantityQuestion = parseQuantityQuestion(raw);
 
       if (quantityQuestion) {

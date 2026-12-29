@@ -6,6 +6,7 @@
 // exact recall of the wording we just taught.
 import { Brain } from '../src/brain.js';
 import { SYSTEM_NOTICE_TEXT } from '../src/conversational.js';
+import { digitToNumberWord } from '../src/quantities.js';
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const norm = value => String(value ?? '').toLowerCase().replace(/[’]/g, "'").replace(/\s+/g, ' ').replace(/[.!?]+$/g, '').trim();
@@ -515,7 +516,13 @@ export function runProbes({ seed = 20261221, verbose = false, onResult = null, i
     probeAsk('quantities', 'quantity-diff-mixed-units', setup, `what is the difference in length between ${a} and ${b}?`,
       msg => expectNumberReply(msg, w.lengthA - 2, unitLen, { operator: '-' }), { cause: 'quantities:unit-conversion-in-difference', expected: (w.lengthA - 2) + ' m' });
     probeAsk('quantities', 'quantity-total-count', setup, `how many apples are in the ${n4} and the ${n5}?`,
-      msg => expectNumberReply(msg, w.countA + w.countB, 'apples', { operator: '+' }), { cause: 'quantities:total-answer', expected: (w.countA + w.countB) + ' apples' });
+      msg => {
+        const word = digitToNumberWord(w.countA + w.countB);
+        if (!msg || gap(msg)) return result(false, { severity: 'missed-answer', why: 'abstained although the arithmetic is known' });
+        if (refused(msg)) return result(false, { severity: 'wrong-refusal', why: 'refused a supported calculation' });
+        if (word && norm(msg.text) === norm(word)) return result(true);
+        return result(false, { severity: 'wrong-answer', why: 'expected ' + word });
+      }, { cause: 'quantities:total-answer', expected: (w.countA + w.countB) + ' apples' });
     probeAsk('quantities', 'quantity-compare-mass', setup, `is ${a} heavier than ${b}?`,
       msg => {
         if (!msg || gap(msg)) return result(false, { severity: 'missed-answer', why: 'abstained on a known quantity comparison' });

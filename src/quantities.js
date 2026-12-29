@@ -442,7 +442,14 @@ export function parseQuantityQuestion(text) {
     return { type: 'value', family: 'volume', subject: m[1], wording };
   }
   if ((m = /^how many (.+?) (?:are|is) (?:there\s+)?(?:in|on)\s+(.+)$/i.exec(wording))) {
-    if (!/^more\b/i.test(m[1]) && !/\bthan\b/i.test(m[2]) && !/\band\b.*\baltogether\b/i.test(m[2]) && !/\band\b/i.test(m[2])) {
+    if (/\band\b/i.test(m[2]) && !/^more\b/i.test(m[1]) && !/\bthan\b/i.test(m[2])) {
+      const item = lower(m[1]);
+      const subjects = String(m[2]).split(/\s+and\s+/i).map(x => x.trim()).filter(Boolean);
+      if (subjects.length >= 2) {
+        return { type: 'total', family: 'count', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subjects, wording, resultOnly: true };
+      }
+    }
+    if (!/^more\b/i.test(m[1]) && !/\bthan\b/i.test(m[2]) && !/\band\b/i.test(m[2])) {
       const item = lower(m[1]);
       return { type: 'value', family: 'count', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subject: m[2], wording };
     }
@@ -585,7 +592,7 @@ export function parseQuantityQuestion(text) {
   }
   if ((m = /^how many (.+?) are in (.+?) and (.+?)(?: altogether| in total)?$/i.exec(wording))) {
     const item = lower(m[1]);
-    return { type: 'total', family: 'count', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subjects: [m[2], m[3]], wording };
+    return { type: 'total', family: 'count', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subjects: [m[2], m[3]], wording, resultOnly: true };
   }
   if ((m = /^(?:what is|add)\s+(.+?)\s+(?:plus|\+)\s+(.+)$/i.exec(wording))) {
     return { type: 'total', family: null, subjects: [m[1], m[2]], wording };
@@ -637,7 +644,7 @@ export function parseQuantityQuestion(text) {
   }
 
   // Totals phrased as "hold together" (possibly many subjects).
-  if ((m = /^how many (.+?) (?:does|do) (.+?) hold (?:together|altogether|in total)\??$/i.exec(wording))) {
+  if ((m = /^how many (.+?) (?:does|do) (.+?) hold (?:together|altogether|in total|in all)\??$/i.exec(wording))) {
     const item = lower(m[1]);
     const subjects = String(m[2]).split(/\s*,\s*|\s+and\s+/i).map(x => x.trim()).filter(Boolean);
     if (subjects.length >= 2) {
