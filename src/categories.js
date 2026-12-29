@@ -334,6 +334,10 @@ export function categoryLoopMessage(candidate, loop) {
 
 export function categoryConflict(facts, candidate) {
   if (!candidate || candidate.relation !== 'category') return null;
+  // Proper-noun subjects (people, named things) may belong to several
+  // categories; conflict checking applies to article-led taxonomy members.
+  const _subj = String(candidate.subject || '').trim().toLowerCase();
+  if (!/^(a|an|the)\s/.test(_subj)) return null;
   const graph = buildCategoryGraph(facts);
   const fromKey = candidate.subjectKey || categoryKey(candidate.subject);
   const toKey = candidate.objectKey || categoryKey(candidate.object);

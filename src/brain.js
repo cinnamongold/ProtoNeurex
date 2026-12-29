@@ -3606,7 +3606,7 @@ export class Brain {
 
   _conversationStoreFact(fact, statement, { now, source = 'passive', old = null } = {}) {
     const state = this.conversationState;
-    if (source !== 'correction' && fact.relation !== 'estimate' && fact.relation !== 'owner' && fact.relation !== 'employer') {
+    if (source !== 'correction' && fact.relation !== 'estimate' && fact.relation !== 'owner' && fact.relation !== 'employer' && fact.relation !== 'category') {
       const incomingKey = contentTokens(fact.object).join(' ').toLowerCase() || String(fact.object || '').trim().toLowerCase();
       const existing = (this.factEntries || []).find(f => {
         if (!f || f.subjectKey !== fact.subjectKey || f.relation !== fact.relation) return false;
@@ -4051,7 +4051,7 @@ export class Brain {
     return String(s || '').toLowerCase().split(/\s+/).filter(Boolean).map(t => {
       if (['is', 'are', 'am', 'was', 'were', 'be'].includes(t)) return 'be';
       return t.endsWith('s') && t.length > 2 ? t.slice(0, -1) : t;
-    });
+    }).filter(t => !['a', 'an', 'the'].includes(t));
   }
 
   _yesNoAnswer(text) {
@@ -4646,12 +4646,38 @@ export class Brain {
     return base;
   }
 
-  _clauseSubjects(clause) {
+  _clauseSubjects(clause, isCount = false) {
     const c = String(clause || '').trim();
     if (!c) return null;
     const negated = /\b(not|n't|doesn't|don't|didn't|do not|does not|did not)\b/i.test(c);
     let work = c;
     if (negated) work = work.replace(/\b(doesn't|don't|didn't|does not|do not|did not|not)\b/gi, '').replace(/\s+/g, ' ').trim();
+    const _qHoldM = /^(hold|holds|contain|contains|has|have|carry|carries)\s+(.+)$/i.exec(work);
+    if (isCount && _qHoldM) {
+      const _q = parseQuantityQuestion('how many things ' + work);
+      if (_q && _q.type === 'count-subjects') {
+        let _itemKey = _q.itemKey;
+        const _qfacts = (this.factEntries || []).filter(f => f && f.relation === 'quantity' && f.quantityFamily === 'count');
+        if (_q.countMode === 'threshold' && _q.thresholdType === 'subject') {
+          const _tf = _qfacts.find(f => String(f.subject).trim().toLowerCase() === String(_q.thresholdSubject).trim().toLowerCase() && (!_itemKey || f.quantityUnit === _itemKey));
+          if (_tf && _tf.quantityKnown) {
+            if (!_itemKey) _itemKey = _tf.quantityItem;
+          } else {
+            return null;
+          }
+        }
+        if (!_itemKey) return null;
+        if (negated) {
+          const _sat = this._quantityClauseSubjects(work);
+          const _satSet = _sat instanceof Set ? _sat : new Set();
+          const _allSubjects = new Set((this.factEntries || []).filter(f => f && f.subject).map(f => String(f.subject)));
+          const _hasMissing = [..._allSubjects].some(subj => !(this.factEntries || []).some(f => f && String(f.subject) === subj && f.relation === 'quantity'));
+          if (_hasMissing) return null;
+          return new Set([..._allSubjects].filter(s => !_satSet.has(s)));
+        }
+        return this._quantityClauseSubjects(work);
+      }
+    }
     const qTokens = this._normPredicateTokens(work);
     if (!qTokens.length) return null;
     const empMatch = /^works?\s+(at|for|in)\s+(.+)$/i.exec(work);
@@ -4758,7 +4784,17 @@ export class Brain {
     }
     if (negated && targetRelations && targetRelations.size) {
       const tr = [...targetRelations][0];
-      const allSubjects = new Set(entries.filter(f => f && f.subject && f.relation === tr && !excludedRelations.has(f.relation)).map(f => String(f.subject)));
+      let allSubjects;
+      if (isCount && tr === 'location') {
+        const _people = (entries || []).filter(f => f && f.subject && f.relation === 'category' && !excludedRelations.has(f.relation)).map(f => String(f.subject));
+        const _loc = (entries || []).filter(f => f && f.subject && f.relation === 'location' && !excludedRelations.has(f.relation)).map(f => String(f.subject));
+        allSubjects = new Set([..._people, ..._loc]);
+      } else if (isCount && tr === 'category') {
+        allSubjects = new Set((entries || []).filter(f => f && f.subject && f.relation === 'category' && !excludedRelations.has(f.relation)).map(f => String(f.subject)));
+      } else {
+        allSubjects = new Set((entries || []).filter(f => f && f.subject && f.relation === tr && !excludedRelations.has(f.relation)).map(f => String(f.subject)));
+      }
+      const _missingValue = [...allSubjects].some(subj => !(entries || []).some(f => f && String(f.subject) === subj && f.relation === tr && !excludedRelations.has(f.relation)));
       // Asked-value support: the negated predicate must be a value actually
       // taught for at least one subject; otherwise the question is unsupported,
       // unless several distinct values are taught for the relation, in which
@@ -4782,9 +4818,54 @@ export class Brain {
         if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) return null;
         return sortJoin(this._normPredicateTokens(wording.slice(subject.length).trim()));
       }).filter(Boolean));
+      if (isCount && _missingValue) return null;
       if (!askedSupported) return null;
     }
     return subjects;
+  }
+
+  _quantityClauseSubjects(clause) {
+    const q = parseQuantityQuestion('how many things ' + String(clause || '').trim());
+    if (!q || q.type !== 'count-subjects') return null;
+    const qfacts = (this.factEntries || []).filter(f => f && f.relation === 'quantity' && f.quantityFamily === 'count');
+    let itemKey = q.itemKey || null;
+    let thresholdAmount = q.thresholdAmount;
+    let thresholdSubject = q.thresholdSubject || null;
+    if (q.countMode === 'threshold' && q.thresholdType === 'subject') {
+      const tf = qfacts.find(f => String(f.subject).trim().toLowerCase() === String(thresholdSubject).trim().toLowerCase() && (!itemKey || f.quantityUnit === itemKey));
+      if (!tf || !tf.quantityKnown) return null;
+      if (!itemKey) itemKey = tf.quantityItem;
+      thresholdAmount = tf.quantityValue;
+    }
+    if (!itemKey) return null;
+    const matchingSubjects = [...new Set(qfacts.filter(f => f.quantityUnit === itemKey).map(f => f.subject))];
+    if (q.countMode === 'all') return new Set(matchingSubjects);
+    const hasUnknown = matchingSubjects.some(s => {
+      const f = qfacts.find(x => x.subject === s && x.quantityUnit === itemKey);
+      return !f || !f.quantityKnown;
+    });
+    if (hasUnknown) return null;
+    const thr = Number(thresholdAmount);
+    if (q.countMode === 'exact') {
+      return new Set(matchingSubjects.filter(s => {
+        const f = qfacts.find(x => x.subject === s && x.quantityUnit === itemKey);
+        return f && Number(f.quantityValue) === thr;
+      }));
+    }
+    if (q.countMode === 'threshold') {
+      const cmpFn = (q.comparator === 'more')
+        ? (a, b) => a > b
+        : (q.comparator === 'atleast')
+          ? (a, b) => a >= b
+          : (q.comparator === 'atmost' || q.comparator === 'upto')
+            ? (a, b) => a <= b
+            : (a, b) => a < b;
+      return new Set(matchingSubjects.filter(s => {
+        const f = qfacts.find(x => x.subject === s && x.quantityUnit === itemKey);
+        return f && cmpFn(Number(f.quantityValue), thr);
+      }));
+    }
+    return null;
   }
 
   _isCompoundQuestion(raw) {
@@ -4953,7 +5034,12 @@ export class Brain {
     if (!clauses.length) return null;
     const clauseSubjectSets = [];
     for (const cl of clauses) {
-      const set = this._clauseSubjects(cl);
+      let set = this._clauseSubjects(cl, isCount);
+      if (clauses.length === 1 && set === null && isCount && /\b(?:not|n't|doesn't|don't|didn't|does not|do not|did not)\b/i.test(cl)) return null;
+      if (set !== null && set.size === 0 && /^(?:hold|holds|contain|contains|has|have|carry|carries)\b/i.test(String(cl).trim())) {
+        const qs = this._quantityClauseSubjects(cl);
+        if (qs) set = qs;
+      }
       if (set === null) return isCount ? 'none' : null;
       clauseSubjectSets.push(set);
     }
@@ -4979,6 +5065,30 @@ export class Brain {
         const eq = parseEstimateQuestion(text);
         const inferred = eq ? answerEstimateQuestion(this.factEntries || [], eq) : null;
         if (inferred && inferred.status === 'answer') return null;
+        if (clauses.length > 1 && clauseSubjectSets.length > 1) {
+          let _unknownCondition = false;
+          for (let ci = 1; ci < clauses.length; ci++) {
+            const clTokens = this._normPredicateTokens(clauses[ci]);
+            let _rel = null;
+            for (const f of (this.factEntries || [])) {
+              if (!f || !f.subject || !f.wording) continue;
+              const _subject = String(f.subject);
+              const _wording = String(f.wording);
+              if (!_wording.toLowerCase().startsWith(_subject.toLowerCase() + ' ')) continue;
+              const _fTokens = this._normPredicateTokens(_wording.slice(_subject.length).trim());
+              if (_fTokens.length === clTokens.length && _fTokens.slice().sort().join(' ') === clTokens.slice().sort().join(' ')) { _rel = f.relation; break; }
+            }
+            if (!_rel) continue;
+            const _supported = (this.factEntries || []).some(f => f && f.relation === _rel);
+            if (!_supported) continue;
+            for (const _sub of (clauseSubjectSets[0] || [])) {
+              const _hasRel = (this.factEntries || []).some(f => f && String(f.subject) === _sub && f.relation === _rel);
+              if (!_hasRel) { _unknownCondition = true; break; }
+            }
+            if (_unknownCondition) break;
+          }
+          if (_unknownCondition) return null;
+        }
       }
       const words = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
       return n < words.length ? words[n] : String(n);
@@ -6321,7 +6431,8 @@ export class Brain {
     // wrap not needed; log at end via try/finally not possible. Instead log result after call impossible here.
 
     // 56ah Job B: strip trailing choice options from quantity questions/statements.
-    if (/\b(hold|holds|contain|contains|carry|carries)\b/i.test(raw) && /\bor\b/i.test(raw)) {
+    // Keep subject-pair comparisons such as "which holds the least stones, A or B?".
+    if (/\b(hold|holds|contain|contains|carry|carries)\b/i.test(raw) && /\bor\b/i.test(raw) && !/^which\s+(?:holds?|contains?|has|have|carries?)\s+(?:the\s+)?(?:most|fewest|least)\b/i.test(raw)) {
       raw = raw.replace(/,\s*[^?]*?\s+or\s+[^?]*\?$/i, '?').replace(/\s+or\s+\S+\?$/i, '?').replace(/\s+/g, ' ').trim();
     }
     if (!raw) return null;
@@ -6751,7 +6862,7 @@ export class Brain {
             ...(inferred.total ? { total: inferred.total } : {}),
             query: quantityQuestion.wording
           };
-          const quantityCheck = (quantityQuestion.type === 'compare-yesno' || quantityQuestion.type === 'count-subjects' || quantityQuestion.type === 'extreme' || inferred.text === 'none')
+          const quantityCheck = (quantityQuestion.type === 'compare-yesno' || quantityQuestion.type === 'count-subjects' || quantityQuestion.type === 'extreme' || (quantityQuestion.type === 'compare' && quantityQuestion.family === 'count') || inferred.text === 'none' || !!inferred.negativeDirection)
             ? { checked: false, agree: true }
             : this._selfCheckRoute('quantity', raw, {
                 answerText: inferred.text, inference: quantityInference, factIds: inferred.recordIds || [],

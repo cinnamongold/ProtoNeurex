@@ -514,8 +514,18 @@ export function parseQuantityQuestion(text) {
     return { type: 'compare-yesno', family: 'count', cue: 'same', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subjects: [m[1].trim(), m[3].trim()], wording };
   }
 
+  // Pair comparisons of most/fewest/least.
+  if ((m = /^which (?:holds?|contains?|has|have|carries?) (?:the )?(most|fewest|least) (.+?),\s*(.+)$/i.exec(wording))) {
+    const pair = parseSubjectPair(m[3]);
+    if (pair) {
+      const item = lower(m[2]);
+      const cueWord = m[1].toLowerCase() === 'least' ? 'fewest' : m[1].toLowerCase();
+      const cue = cueWord === 'most' ? 'more' : 'fewer';
+      return { type: 'compare', family: 'count', cue, itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, subjects: pair, wording };
+    }
+  }
   // Extreme (most/fewest) across stored quantities.
-  if ((m = /^which (?:holds?|contains?|has|have|carries?) (?:the )?(most|fewest|least) (.+)$/i.exec(wording))) {
+  if ((m = /^which (?:holds?|contains?|has|have|carries?) (?:the )?(most|fewest|least) ([^,]+)$/i.exec(wording))) {
     const cue = m[1].toLowerCase() === 'least' ? 'fewest' : m[1].toLowerCase();
     const item = lower(m[2]);
     return { type: 'extreme', family: 'count', cue, itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, wording };
@@ -583,6 +593,7 @@ export function parseQuantityQuestion(text) {
   // Aggregate counts of subjects by a quantity predicate.
   if ((m = /^how many (?:people|persons|things|items|objects) (?:hold|contain|have|carry) (.+)$/i.exec(wording))) {
     const rest = String(m[1]).trim();
+    if (/\band\b/i.test(rest)) return null;
     let mm;
     if ((mm = /^(more|fewer|less)\s+(.+?)\s+than\s+(.+)$/i.exec(rest))) {
       const comparator = mm[1].toLowerCase();
@@ -597,6 +608,15 @@ export function parseQuantityQuestion(text) {
     }
     if ((mm = /^(more|fewer|less)\s+than\s+(.+)$/i.exec(rest))) {
       const comparator = mm[1].toLowerCase();
+      const thresholdRaw = mm[2].trim();
+      const ta = parseAmountAndUnit(thresholdRaw);
+      if (ta && ta.known && ta.family === 'count') {
+        return { type: 'count-subjects', family: 'count', countMode: 'threshold', comparator, itemKey: ta.itemKey, itemLabel: ta.itemLabel, thresholdType: 'amount', thresholdAmount: ta.amount, wording };
+      }
+      return { type: 'count-subjects', family: 'count', countMode: 'threshold', comparator, itemKey: null, itemLabel: null, thresholdType: 'subject', thresholdSubject: thresholdRaw, thresholdAmount: null, wording };
+    }
+    if ((mm = /^(at least|at most|up to)\s+(.+)$/i.exec(rest))) {
+      const comparator = mm[1].toLowerCase().replace(/\s+/g, '');
       const thresholdRaw = mm[2].trim();
       const ta = parseAmountAndUnit(thresholdRaw);
       if (ta && ta.known && ta.family === 'count') {
@@ -664,7 +684,7 @@ function answerCompare(q, qfacts) {
   if (cmp == null) return { status: 'abstain', reason: 'compare-failed' };
   const wantHigher = ['heavier', 'longer', 'more'].includes(q.cue);
   if (cmp === 0) {
-    const text = 'neither; ' + opA.display;
+    const text = 'neither, they both hold ' + opA.display;
     return { status: 'answer', text, answer: text, tied: true, values: [opA.display, opB.display], recordIds: [a.recordId, b.recordId].filter(Boolean) };
   }
   let winner = cmp > 0 ? opA : opB;
@@ -714,8 +734,8 @@ function answerDifference(q, qfacts) {
   const wantMore = q.cue === 'heavier' || q.cue === 'longer' || q.cue === 'more';
   const wantLess = q.cue === 'lighter' || q.cue === 'shorter' || q.cue === 'less';
   if ((wantMore && cmp < 0) || (wantLess && cmp > 0)) {
-    const text = a.display + (cmp < 0 ? ' < ' : ' > ') + b.display;
-    return { status: 'answer', text, answer: text, values: [a.display, b.display], negativeDirection: true, recordIds: [a.recordId, b.recordId].filter(Boolean) };
+    const text = (a.subjectLabel || '') + ' holds fewer ' + (q.itemLabel || a.itemLabel || 'stones');
+    return { status: 'answer', text: text.trim(), answer: text.trim(), values: [a.display, b.display], negativeDirection: true, recordIds: [a.recordId, b.recordId].filter(Boolean) };
   }
   let larger = cmp >= 0 ? a : b;
   let smaller = cmp >= 0 ? b : a;
@@ -836,7 +856,11 @@ function answerCountSubjects(q, qfacts) {
   } else if (q.countMode === 'threshold') {
     const cmpFn = (q.comparator === 'more')
       ? (a, b) => a > b
-      : (a, b) => a < b;
+      : (q.comparator === 'atleast')
+        ? (a, b) => a >= b
+        : (q.comparator === 'atmost' || q.comparator === 'upto')
+          ? (a, b) => a <= b
+          : (a, b) => a < b;
     wanted = matchingSubjects.filter(s => {
       const f = findQuantity(qfacts, s, { family: 'count', itemKey, familyOnly: true });
       return f && cmpFn(Number(f.quantityValue), thr);

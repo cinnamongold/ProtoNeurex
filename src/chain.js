@@ -962,6 +962,7 @@ function answerQuantity(queryText, facts) {
       const cmp = decimalCompare(a.amount, bInA);
       if (cmp == null) return null;
       if (isCount && cmp === 0) return null;
+      if (isCount && ((q.cue === 'more' && cmp < 0) || (q.cue === 'less' && cmp > 0))) return null;
       const high = cmp >= 0 ? a : b;
       const low = cmp >= 0 ? b : a;
       const lowConverted = convert(low, high.exp);
