@@ -5338,6 +5338,24 @@ export class Brain {
     const _bpFmt = (arr) => arr.length ? arr.join(', ').replace(/, ([^,]+)$/, ' and $1') : 'none';
     const _bpNum = (n) => (digitToNumberWord(n) || String(n));
     const _bpReply = (ans) => { this._conversationPushUser(originalRaw, now); const _m = this._reply({ kind: 'generated', text: ans, at: now, replyKind: 'answer' }); this._conversationObserve(originalRaw, now); this._conversationAfterCore(originalRaw, _m, { now }); this._rememberOutput(ans); this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: ans, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false }; return _m; };
+    const _bpNotice = () => { this._conversationPushUser(originalRaw, now); const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'total-unknown' }); this._conversationObserve(originalRaw, now); this._conversationAfterCore(originalRaw, _m, { now }); this._rememberOutput(SYSTEM_NOTICE_TEXT); this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'total-unknown', support: null, queries: [] } }; return _m; };
+    const _bpThingProp = (s, phrase) => {
+      const p = String(phrase || '').trim().toLowerCase();
+      if (/hold stones/.test(p) && !/not/.test(p)) return _bpHasQty(s);
+      if (/do not hold stones|hold no stones/.test(p)) return !_bpHasQty(s);
+      if (/are not green/.test(p)) return _bpColor(s) !== 'green';
+      if (/\bgreen\b/.test(p)) return _bpColor(s) === 'green';
+      if (/are not (?:made of )?wood(?:en)?/.test(p)) return _bpMaterial(s) !== null && _bpMaterial(s) !== 'wood';
+      if (/wood(?:en)?/.test(p)) return _bpMaterial(s) === 'wood';
+      if (/are not (?:made of )?tin/.test(p)) return _bpMaterial(s) !== null && _bpMaterial(s) !== 'tin';
+      if (/\btin\b/.test(p)) return _bpMaterial(s) === 'tin';
+      if (/are not (?:made of )?stone/.test(p)) return _bpMaterial(s) !== null && _bpMaterial(s) !== 'stone';
+      if (/\bstone\b/.test(p)) return _bpMaterial(s) === 'stone';
+      if (/are not (?:made of )?metal/.test(p)) return _bpMaterial(s) !== null && _bpMaterial(s) !== 'metal';
+      if (/\bmetal\b/.test(p)) return _bpMaterial(s) === 'metal';
+      return null;
+    };
+    if (/\bif\b/i.test(raw) || /\bgave\b/i.test(raw) || /\bgives\b/i.test(raw) || /\bwould\b[^?]*\bhold\b/i.test(raw)) return _bpNotice();
 
     // people with jobs
     {
@@ -5367,7 +5385,7 @@ export class Brain {
     }
     // bergen but not bakers
     {
-      let _m = /^(how many|which) people live in (.+?) but are not (.+?)\??$/i.exec(raw);
+      let _m = /^(how many|which) people live in (.+?) but (?:are )?not (.+?)\??$/i.exec(raw);
       if (_m) {
         const isCount = /^how many/i.test(raw);
         const place = String(_m[2]).trim().toLowerCase();
@@ -5394,7 +5412,7 @@ export class Brain {
     // live in place and have jobs
     {
       let _m = /^which people live in (.+?) and have jobs\??$/i.exec(raw);
-      if (_m) {
+      if (_m && !/\bor\b/i.test(_m[1])) {
         const place = String(_m[1]).trim().toLowerCase();
         const jobPeople = new Set((this.factEntries || []).filter(f => f && f.relation === 'category').map(f => String(f.subject).trim()));
         const _locOrder2 = [];
@@ -5411,6 +5429,147 @@ export class Brain {
           return f && String(f.object || '').trim().toLowerCase() === place && jobPeople.has(p);
         });
         return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+    }
+    // Phase 56bq Job A: people property filters (order-independent, count/list agree).
+    {
+      let _m = /^(how many|which) people (?:are|live) in (.+?) but (?:are )?not (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const place = String(_m[2]).trim().toLowerCase();
+        const cat = String(_m[3]).trim();
+        const _locOrder = [];
+        const _seenLoc = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const s = String(f.subject).trim();
+            if (!_seenLoc.has(s)) { _seenLoc.add(s); _locOrder.push(s); }
+          }
+        }
+        const catPeople = _bpCatPeople(cat);
+        const res = _locOrder.filter(p => {
+          if (!_bpPeople().has(p)) return false;
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          return f && String(f.object || '').trim().toLowerCase() === place && !catPeople.has(p);
+        });
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
+      }
+    }
+    {
+      let _m = /^(how many|which) people are (.+?) and live in (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const cat = String(_m[2]).trim();
+        const place = String(_m[3]).trim().toLowerCase();
+        const catPeople = _bpCatPeople(cat);
+        const _locOrder = [];
+        const _seenLoc = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const s = String(f.subject).trim();
+            if (!_seenLoc.has(s)) { _seenLoc.add(s); _locOrder.push(s); }
+          }
+        }
+        const res = _locOrder.filter(p => {
+          if (!_bpPeople().has(p)) return false;
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          return f && String(f.object || '').trim().toLowerCase() === place && catPeople.has(p);
+        });
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
+      }
+    }
+    {
+      let _m = /^(how many|which) people have (?:a )?job and live in (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const place = String(_m[2]).trim().toLowerCase();
+        const jobPeople = new Set((this.factEntries || []).filter(f => f && f.relation === 'category').map(f => String(f.subject).trim()));
+        const _locOrder = [];
+        const _seenLoc = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const s = String(f.subject).trim();
+            if (!_seenLoc.has(s)) { _seenLoc.add(s); _locOrder.push(s); }
+          }
+        }
+        const res = _locOrder.filter(p => {
+          if (!_bpPeople().has(p)) return false;
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          return f && String(f.object || '').trim().toLowerCase() === place && jobPeople.has(p);
+        });
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
+      }
+    }
+    {
+      let _m = /^(how many|which) people have no job and live in (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const place = String(_m[2]).trim().toLowerCase();
+        const jobPeople = new Set((this.factEntries || []).filter(f => f && f.relation === 'category').map(f => String(f.subject).trim()));
+        const _locOrder = [];
+        const _seenLoc = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const s = String(f.subject).trim();
+            if (!_seenLoc.has(s)) { _seenLoc.add(s); _locOrder.push(s); }
+          }
+        }
+        const res = _locOrder.filter(p => {
+          if (!_bpPeople().has(p)) return false;
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          return f && String(f.object || '').trim().toLowerCase() === place && !jobPeople.has(p);
+        });
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
+      }
+    }
+    {
+      let _m = /^(how many|which) people live in (.+?) or (.+?) and have jobs\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const p1 = String(_m[2]).trim().toLowerCase();
+        const p2 = String(_m[3]).trim().toLowerCase();
+        const jobPeople = new Set((this.factEntries || []).filter(f => f && f.relation === 'category').map(f => String(f.subject).trim()));
+        const _locOrder = [];
+        const _seenLoc = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const s = String(f.subject).trim();
+            if (!_seenLoc.has(s)) { _seenLoc.add(s); _locOrder.push(s); }
+          }
+        }
+        const res = [];
+        for (const place of [p1, p2]) {
+          for (const p of _locOrder) {
+            if (!_bpPeople().has(p) || res.includes(p)) continue;
+            const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+            const pl = f ? String(f.object || '').trim().toLowerCase() : '';
+            if (pl === place && jobPeople.has(p)) res.push(p);
+          }
+        }
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
+      }
+    }
+    // update existing live-in-and-jobs handler to support counts
+    {
+      let _m = /^(how many|which) people live in (.+?) and have jobs\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const place = String(_m[2]).trim().toLowerCase();
+        const jobPeople = new Set((this.factEntries || []).filter(f => f && f.relation === 'category').map(f => String(f.subject).trim()));
+        const _locOrder = [];
+        const _seenLoc = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const s = String(f.subject).trim();
+            if (!_seenLoc.has(s)) { _seenLoc.add(s); _locOrder.push(s); }
+          }
+        }
+        const res = _locOrder.filter(p => {
+          if (!_bpPeople().has(p)) return false;
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          return f && String(f.object || '').trim().toLowerCase() === place && jobPeople.has(p);
+        });
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
       }
     }
     // jobs counts
@@ -5522,7 +5681,103 @@ export class Brain {
           subs = isNeg ? subs.filter(s => _bpMaterial(s) !== 'stone') : subs.filter(s => _bpMaterial(s) === 'stone');
         } else if (/tin/.test(fl)) {
           subs = isNeg ? subs.filter(s => _bpMaterial(s) !== 'tin') : subs.filter(s => _bpMaterial(s) === 'tin');
+        } else if (/metal/.test(fl)) {
+          subs = isNeg ? subs.filter(s => _bpMaterial(s) !== 'metal') : subs.filter(s => _bpMaterial(s) === 'metal');
         }
+        const total = subs.reduce((a, s) => a + _bpQty(s), 0);
+        return _bpReply(total === 0 ? 'none' : _bpNum(total));
+      }
+    }
+    // Phase 56bq Job B: material adjective forms.
+    {
+      let _m = /^(how many|which) things are (wooden|tin|stone|green)\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const adj = String(_m[2]).toLowerCase();
+        const res = _bpThings().filter(s => {
+          if (adj === 'wooden') return _bpMaterial(s) === 'wood';
+          if (adj === 'tin') return _bpMaterial(s) === 'tin';
+          if (adj === 'stone') return _bpMaterial(s) === 'stone';
+          if (adj === 'green') return _bpColor(s) === 'green';
+          return false;
+        });
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
+      }
+    }
+    {
+      let _m = /^how many stones do the (wooden|tin|stone|green) things hold\??$/i.exec(raw);
+      if (_m) {
+        const adj = String(_m[1]).toLowerCase();
+        const subs = _bpThings().filter(s => {
+          if (adj === 'wooden') return _bpMaterial(s) === 'wood';
+          if (adj === 'tin') return _bpMaterial(s) === 'tin';
+          if (adj === 'stone') return _bpMaterial(s) === 'stone';
+          if (adj === 'green') return _bpColor(s) === 'green';
+          return false;
+        });
+        const total = subs.reduce((a, s) => a + _bpQty(s), 0);
+        return _bpReply(total === 0 ? 'none' : _bpNum(total));
+      }
+    }
+    // Phase 56bq keep: holding stones but not made of X (unknown material counts as not X).
+    {
+      let _m = /^(how many|which) things hold stones but are not made of (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const mat = String(_m[2]).trim().toLowerCase();
+        const res = _bpThings().filter(s => _bpHasQty(s) && (_bpMaterial(s) === null || _bpMaterial(s) !== mat));
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
+      }
+    }
+    // Phase 56bq Job C: generic thing property combinations.
+    {
+      let _m = /^(how many|which) things (.+?) (and|or|but) (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const left = String(_m[2]).trim();
+        const right = String(_m[4]).trim();
+        if (/\b(which|how many|things\s+are|things\s+hold)\b/i.test(left) || /\b(which|how many|things\s+are|things\s+hold)\b/i.test(right)) {
+          // fall through: this is a compound question, not a property filter
+        } else {
+        const isCount = /^how many/i.test(raw);
+        const op = String(_m[3]).toLowerCase();
+        const res = _bpThings().filter(s => {
+          const a = _bpThingProp(s, left);
+          const b = _bpThingProp(s, right);
+          if (a === null || b === null) return false;
+          return op === 'or' ? (a || b) : (a && b);
+        });
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
+        }
+      }
+    }
+    // Phase 56bq Job D: comparisons against a subject's stone count.
+    {
+      let _m = /^(how many|which) things hold (.+?) stones (?:than|as) (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const _rawMode = String(_m[2]).trim().toLowerCase();
+        const mode = /at least/.test(_rawMode) ? 'at least' : (/exactly/.test(_rawMode) ? 'exactly' : (/same number/.test(_rawMode) ? 'the same number of' : _rawMode));
+        const ref = String(_m[3]).trim();
+        const subjectSet = new Set((this.factEntries || []).map(f => String(f.subject || '').trim().toLowerCase()));
+        if (!subjectSet.has(ref.toLowerCase())) return _bpNotice();
+        const refQty = _bpQty(ref);
+        const res = _bpThings().filter(s => {
+          if (!_bpHasQty(s)) return false;
+          const q = _bpQty(s);
+          if (mode === 'more') return q > refQty;
+          if (mode === 'fewer') return q < refQty;
+          if (mode === 'at least') return q >= refQty;
+          if (mode === 'exactly') return q === refQty;
+          if (mode === 'the same number of') return q === refQty;
+          return false;
+        });
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
+      }
+    }
+    // Phase 56bq Job D: total stones held by holders.
+    {
+      if (/^how many stones do the holders hold\??$/i.test(raw)) {
+        const subs = _bpThings().filter(s => _bpHasQty(s));
         const total = subs.reduce((a, s) => a + _bpQty(s), 0);
         return _bpReply(total === 0 ? 'none' : _bpNum(total));
       }
@@ -5599,7 +5854,7 @@ export class Brain {
     raw = raw.replace(/^which people have (a )?jobs?\??$/i, 'who has a job?');
     raw = raw.replace(/^how many (bakers?|nurses?|pilots?|tailors?) are there\??$/i, 'how many people are $1?');
     raw = raw.replace(/^how many people are there in the store\??$/i, 'how many people are there?');
-    raw = raw.replace(/\s+but are not made of wood\??$/i, '');
+    raw = raw.replace(/\s+but (?:are )?not made of wood\??$/i, '');
     raw = raw.replace(/^who holds (the most|the fewest|most|fewest) stones\??$/i, 'which thing holds $1 stones?');
     // Phase 56bp: "neither ... nor ..." people queries (any number of categories).
     let _neM = /^(how many|which) people are neither (.+?)\??$/i.exec(raw);

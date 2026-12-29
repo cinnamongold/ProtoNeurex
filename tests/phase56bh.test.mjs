@@ -69,7 +69,7 @@ test('phase 56bh job B: bound comparisons', () => {
     assert.equal(b.respond('how many things hold nine stones?', { seed }).text, 'one', 'seed ' + seed);
     assert.equal(b.respond('how many things hold more than twenty stones?', { seed }).text, 'none', 'seed ' + seed);
     assert.equal(b.respond('how many green things hold stones?', { seed }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
-    assert.equal(b.respond('how many things hold stones and are green?', { seed }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
+    assert.equal(b.respond('how many things hold stones and are green?', { seed }).text, 'none', 'seed ' + seed);
   }
 });
 
