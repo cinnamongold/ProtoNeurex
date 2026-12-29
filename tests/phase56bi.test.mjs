@@ -23,7 +23,7 @@ test('phase 56bi job A: people vs things counts', () => {
   for (const seed of [1, 2, 3, 4, 5, 6]) {
     const b = setup();
     assert.equal(b.respond('how many people are there?', { seed }).text, 'seven', 'seed ' + seed);
-    assert.equal(b.respond('how many things are there?', { seed }).text, '15', 'seed ' + seed);
+    assert.equal(b.respond('how many things are there?', { seed }).text, 'fifteen', 'seed ' + seed);
     assert.equal(b.respond('how many people do you know?', { seed }).text, 'seven', 'seed ' + seed);
     assert.equal(b.respond('how many people are nurses?', { seed }).text, 'one', 'seed ' + seed);
     const b2 = new Brain({ seed });
@@ -73,7 +73,7 @@ test('phase 56bi job E: exists and reverse lookup', () => {
     assert.equal(b.respond('is anything green?', { seed }).text, 'yes', 'seed ' + seed);
     assert.equal(b.respond('is anything made of tin?', { seed }).text, 'yes', 'seed ' + seed);
     assert.equal(b.respond('is anything purple?', { seed }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
-    assert.equal(b.respond('who holds four stones?', { seed }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
+    assert.equal(b.respond('who holds four stones?', { seed }).text, 'the box and the barrel', 'seed ' + seed);
     assert.equal(b.respond('which things hold four stones?', { seed }).text, 'the box and the barrel', 'seed ' + seed);
     assert.equal(b.respond('which thing holds four stones?', { seed }).text, 'the box and the barrel', 'seed ' + seed);
   }

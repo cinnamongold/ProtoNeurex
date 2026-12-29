@@ -4657,8 +4657,25 @@ export class Brain {
       const qf = facts.find(f => f.relation === 'quantity');
       if (!qf) return { known: false, holds: false };
       const obj = String(qf.object || '').toLowerCase();
-      const holds = obj.includes(item) || item.includes(obj.split(/\s+/).pop() || '');
+      const itemTokens = item.split(/\s+/).filter(Boolean);
+      const objTokens = obj.split(/\s+/).filter(Boolean);
+      const itemAmount = itemTokens.length ? numberWordToDigit(itemTokens[0]) : null;
+      const objAmount = objTokens.length ? numberWordToDigit(objTokens[0]) : null;
+      if (itemAmount !== null && itemTokens.length >= 2 && objAmount !== null && objTokens.length >= 2) {
+        const itemUnit = itemTokens.slice(1).join(' ');
+        const objUnit = objTokens.slice(1).join(' ');
+        const holds = String(itemAmount) === String(objAmount) && itemUnit === objUnit;
+        return { known: true, holds };
+      }
+      const holds = obj.includes(item) || item.includes(objTokens[objTokens.length - 1] || '');
       return { known: true, holds };
+    }
+    m = /^(?:in|at|lives?\s+in|located\s+in)\s+(.+)$/i.exec(property);
+    if (m) {
+      const place = m[1].trim().toLowerCase();
+      const lf = facts.find(f => f.relation === 'location');
+      if (!lf) return { known: false, holds: false };
+      return { known: true, holds: String(lf.object || '').trim().toLowerCase() === place };
     }
     m = /^made\s+of\s+(.+)$/i.exec(property);
     if (m) {
@@ -4927,6 +4944,12 @@ export class Brain {
   _setOrCountReply(raw) {
     const _rtm = splitTimeModifier(String(raw || '').trim());
     let text = String(_rtm.text || '').trim();
+    const _areThereInM = /\bare there in\s+(.+)$/i.exec(text);
+    if (_areThereInM) {
+      const _place = _areThereInM[1].trim().toLowerCase().replace(/\?+\s*$/, '');
+      const _isPlace = (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === _place);
+      if (_isPlace) text = text.replace(/\bare there in\b/gi, 'live in');
+    }
     const _areInM = /\bare in\s+(.+)$/i.exec(text);
     if (_areInM) {
       const _place = _areInM[1].trim().toLowerCase().replace(/\?+\s*$/, '');
@@ -5036,7 +5059,7 @@ export class Brain {
     }
     if (/\b(%|percent|heavier|lighter|more than|less than|how much|roughly|about|did|will|was|were|actually)\b/i.test(text)) return null;
     // total count of every distinct person/thing known
-    if (/^how many (?:people|persons|things|items|objects) are there\??$/i.test(text)) {
+    if (/^how many (?:people|persons|things|items|objects)(?:\s+and\s+(?:people|persons|things|items|objects))* are there\??$/i.test(text)) {
       const allSubjects = new Set((this.factEntries || []).map(f => f && f.subject).filter(Boolean).map(s => String(s)));
       let subjects;
       if (/^how many (?:things|items|objects)\b/i.test(text)) {
@@ -5052,8 +5075,15 @@ export class Brain {
       }
       const n = subjects.size;
       if (n === 0) return null;
-      const words = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-      return n < words.length ? words[n] : String(n);
+      const words = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+      let subjectsToCount = subjects;
+      if (/things|items|objects/i.test(text) || /\band\b/i.test(text)) {
+        const allSubjects = new Set((this.factEntries || []).map(f => f && f.subject).filter(Boolean).map(s => String(s)));
+        subjectsToCount = allSubjects;
+      }
+      const nn = subjectsToCount.size;
+      if (nn === 0) return null;
+      return nn < words.length ? words[nn] : String(nn);
     }
     // "how many people do you know?" counts known people.
     if (/^how many (?:people|persons) do you know\??$/i.test(text)) {
@@ -5064,7 +5094,7 @@ export class Brain {
       }
       const n = personSubjects.size;
       if (n === 0) return null;
-      const words = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+      const words = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
       return n < words.length ? words[n] : String(n);
     }
     // yes/no computed answers
@@ -5086,8 +5116,8 @@ export class Brain {
     if (!isCount && !isSet) return null;
     // strip leading quantifier/subject word to get the predicate, possibly a conjunction
     let core = work.replace(/\?+\s*$/g, '').trim();
-    core = core.replace(/^how many\s+(?:people|persons|things|items|objects)?\s*/i, '');
-    core = core.replace(/^(?:who|which|what)\s+(?:people|persons|things|items|objects)?\s*/i, '');
+    core = core.replace(/^how many\s+(?:people|persons|person|things|items|objects)?\s*/i, '');
+    core = core.replace(/^(?:who|which|what)\s+(?:people|persons|person|things|items|objects)?\s*/i, '');
     core = core.replace(/\s+/g, ' ').trim();
     if (!core) return null;
     const clauses = /\band\b/i.test(core) ? core.split(/\band\b/i).map(s => s.trim()).filter(Boolean) : [core];
@@ -5187,9 +5217,29 @@ export class Brain {
     let raw = originalRaw;
     raw = normalizeAskForm(raw);
 
+
     // Phase 56bi Job E: singular "which thing" uses the same list as plural.
     if (/^which\s+thing\b/i.test(raw)) {
       raw = raw.replace(/^which\s+thing\b/i, 'which things').replace(/\bholds\b/i, 'hold');
+    }
+
+    // Phase 56bj Job D: reverse-lookup wordings map to the working plural forms.
+    if (/^who\s+holds\b/i.test(raw)) {
+      raw = raw.replace(/^who\s+holds\b/i, 'which things hold');
+    }
+    if (/^what\s+holds\b/i.test(raw)) {
+      raw = raw.replace(/^what\s+holds\b/i, 'which things hold');
+    }
+    if (/^which\s+person\b/i.test(raw)) {
+      // keep singular; handled by subject-noun stripping below
+    }
+
+    // Phase 56bj Job F: existential wordings map to "is anything <property>?".
+    const _existM = /^(?:is there anything|are there any|does anything|is anyone)\s+(.+?)\??$/i.exec(raw);
+    if (_existM) {
+      let _prop = String(_existM[1] || '').trim().replace(/\?+\s*$/, '');
+      _prop = _prop.replace(/\s+(?:things|items|objects|people|persons)\s*$/i, '').trim();
+      raw = 'is anything ' + _prop;
     }
 
     // Phase 56bi Job E: existence questions "is anything <property>?".
@@ -5226,15 +5276,17 @@ export class Brain {
       return _m;
     }
 
-    // Phase 56bi Job C: "do X and Y both <property>?".
-    const _bothM = /^(?:do|does|are|is)\s+(.+?)\s+and\s+(.+?)\s+both\s+(.+?)\??$/i.exec(raw);
+    // Phase 56bi Job C: "do X and Y both <property>?" (also N subjects with all).
+    const _bothM = /^(?:do|does|are|is)\s+(.+?)\s+(?:both|all)\s+(.+?)\??$/i.exec(raw);
     if (_bothM) {
-      const subjA = String(_bothM[1] || '').trim();
-      const subjB = String(_bothM[2] || '').trim();
-      const prop = String(_bothM[3] || '').trim().replace(/\?+\s*$/, '');
-      const rA = this._subjectHasProperty(subjA, prop);
-      const rB = this._subjectHasProperty(subjB, prop);
-      if (!rA.known || !rB.known) {
+      const subjectsStr = String(_bothM[1] || '').trim();
+      const prop = String(_bothM[2] || '').trim().replace(/\?+\s*$/, '');
+      const _subjects = subjectsStr.split(/\s*,\s*|\s+and\s+/i).map(x => x.trim()).filter(Boolean);
+      if (_subjects.length < 2) {
+        // fall through
+      } else {
+      const _rs = _subjects.map(s => this._subjectHasProperty(s, prop));
+      if (_rs.some(r => !r.known)) {
         this._conversationPushUser(originalRaw, now);
         const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'both-unknown' });
         this._conversationObserve(originalRaw, now);
@@ -5243,7 +5295,7 @@ export class Brain {
         this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'both-unknown', support: null, queries: [] } };
         return _m;
       }
-      const answer = (rA.holds && rB.holds) ? 'yes' : 'no';
+      const answer = _rs.every(r => r.holds) ? 'yes' : 'no';
       this._conversationPushUser(originalRaw, now);
       const _m = this._reply({ kind: 'generated', text: answer, at: now, replyKind: 'answer' });
       this._conversationObserve(originalRaw, now);
@@ -5251,34 +5303,39 @@ export class Brain {
       this._rememberOutput(answer);
       this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: answer, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
       return _m;
+      }
     }
 
     // Phase 56bi Job B: multi-subject "what do X and Y <verb>?" combines single answers.
-    const _whatDoM = /^what\s+do\s+(.+?)\s+and\s+(.+?)\s+(hold|do|have|contain|carry)\??$/i.exec(raw);
-    if (_whatDoM) {
-      const subjA = String(_whatDoM[1] || '').trim();
-      const subjB = String(_whatDoM[2] || '').trim();
-      const verb = String(_whatDoM[3] || '').trim();
-      const a1 = this._singleQuestionAnswer('what does ' + subjA + ' ' + verb + '?');
-      const a2 = this._singleQuestionAnswer('what does ' + subjB + ' ' + verb + '?');
-      const isNotice = (x) => x === null || x === SYSTEM_NOTICE_TEXT;
-      if (isNotice(a1) || isNotice(a2)) {
+    const _multiDoM = /^(what|where|who)\s+do\s+(.+?)\s+(hold|do|have|contain|carry|live|work)s?\??$/i.exec(raw);
+    if (_multiDoM) {
+      const _wh = String(_multiDoM[1] || '').trim();
+      const _subjectsStr = String(_multiDoM[2] || '').trim();
+      const _verb = String(_multiDoM[3] || '').trim().toLowerCase();
+      const _parts = _subjectsStr.split(/\s*,\s*|\s+and\s+/i).map(x => x.trim()).filter(Boolean);
+      if (_parts.length >= 2) {
+        const _singles = _parts.map(p => this._singleQuestionAnswer(_wh + ' does ' + p + ' ' + _verb + '?'));
+        const _isNotice = (x) => x === null || x === SYSTEM_NOTICE_TEXT;
+        if (_singles.some(_isNotice)) {
+          this._conversationPushUser(originalRaw, now);
+          const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'compound-unknown' });
+          this._conversationObserve(originalRaw, now);
+          this._conversationAfterCore(originalRaw, _m, { now });
+          this._rememberOutput(SYSTEM_NOTICE_TEXT);
+          this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'compound-unknown', support: null, queries: [] } };
+          return _m;
+        }
+        const _answer = _singles.length === 2
+          ? (_singles[0] + ' and ' + _singles[1])
+          : (_singles.slice(0, -1).join(', ') + ' and ' + _singles[_singles.length - 1]);
         this._conversationPushUser(originalRaw, now);
-        const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'compound-unknown' });
+        const _m = this._reply({ kind: 'generated', text: _answer, at: now, replyKind: 'answer' });
         this._conversationObserve(originalRaw, now);
         this._conversationAfterCore(originalRaw, _m, { now });
-        this._rememberOutput(SYSTEM_NOTICE_TEXT);
-        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'compound-unknown', support: null, queries: [] } };
+        this._rememberOutput(_answer);
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: _answer, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
         return _m;
       }
-      const answer = a1 + ' and ' + a2;
-      this._conversationPushUser(originalRaw, now);
-      const _m = this._reply({ kind: 'generated', text: answer, at: now, replyKind: 'answer' });
-      this._conversationObserve(originalRaw, now);
-      this._conversationAfterCore(originalRaw, _m, { now });
-      this._rememberOutput(answer);
-      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: answer, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
-      return _m;
     }
 
     // Phase 56bi Job B: "what do X and Y hold together?" -> total with unit.
@@ -5469,7 +5526,10 @@ export class Brain {
       this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: yn, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
       return msg;
     }
-    const computed = (_hasTaughtWording || _pq) ? null : this._setOrCountReply(raw);
+    let computed = (_hasTaughtWording || _pq) ? null : this._setOrCountReply(raw);
+    if (computed != null && /^which\s+person\b/i.test(String(originalRaw || ''))) {
+      computed = String(computed).split(/\s*,\s*|\s+and\s+/i)[0].trim();
+    }
     if (computed != null) {
       this._conversationPushUser(originalRaw, now);
       const msg = this._reply({ kind: 'generated', text: computed, at: now, replyKind: 'answer' });
@@ -6471,6 +6531,7 @@ export class Brain {
     const quantityOn = !!this.settings.features.quantityreasoning;
     if (quantityOn && !/%/.test(raw) && !/percent/i.test(raw)) {
       const quantityQuestion = parseQuantityQuestion(raw);
+
       if (quantityQuestion) {
         quantityQuestion.timeModifier = this._currentQTimeMod;
         const inferred = answerQuantityQuestion(this.factEntries, quantityQuestion);
@@ -6946,6 +7007,17 @@ export class Brain {
         }
       }
     }
+    // Phase 56bj: direct quantity totals avoid chain-reasoning '+'/'=' wording.
+    const _directPq = parseQuantityQuestion(raw);
+    if (_directPq && _directPq.type === 'total' && _directPq.resultOnly) {
+      const _directInf = answerQuantityQuestion(this.factEntries, _directPq);
+      if (_directInf && _directInf.status === 'answer') {
+        const _dmsg = this._reply({ kind: 'generated', subtype: 'quantity-inference', text: _directInf.text, at: now, replyKind: 'quantity-inference', replyKindCanonical: 'answer', provenance: _directInf.recordIds || [], seed: Number.isFinite(seed) ? (seed >>> 0) : freshSeed(), quantityInference: { type: _directPq.type, inferred: true, answer: _directInf.answer || _directInf.text, values: _directInf.values || [], query: _directPq.wording } });
+        this._attachEngineLineage(_dmsg, _directInf.recordIds || [], '');
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', candidates: [], facts: this.factSummary(), factMatches: [], quantityInference: _dmsg.quantityInference };
+        return _dmsg;
+      }
+    }
     const chainCandidate = /\?/.test(raw) ? runChainReasoning(raw, { facts: this.factEntries, fullSystem: true }) : null;
     const chainResult = chainCandidate && this.settings.features[CHAIN_ROUTE_FEATURE[chainCandidate.route]] ? chainCandidate : null;
     if (chainResult) return this._chainReply(chainResult, raw, { seed: Number.isFinite(seed) ? (seed >>> 0) : freshSeed(), now, engineOnly: false });
@@ -7037,6 +7109,7 @@ export class Brain {
     const quantityOn = !!this.settings.features.quantityreasoning;
     if (quantityOn && !/%/.test(raw)) {
       const quantityQuestion = parseQuantityQuestion(raw);
+
       if (quantityQuestion) {
         quantityQuestion.timeModifier = this._currentQTimeMod;
         const inferred = answerQuantityQuestion(this.factEntries, quantityQuestion);

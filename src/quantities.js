@@ -637,7 +637,7 @@ export function parseQuantityQuestion(text) {
   }
 
   // Totals phrased as "hold together" (possibly many subjects).
-  if ((m = /^how many (.+?) (?:does|do) (.+?) hold together\??$/i.exec(wording))) {
+  if ((m = /^how many (.+?) (?:does|do) (.+?) hold (?:together|altogether|in total)\??$/i.exec(wording))) {
     const item = lower(m[1]);
     const subjects = String(m[2]).split(/\s*,\s*|\s+and\s+/i).map(x => x.trim()).filter(Boolean);
     if (subjects.length >= 2) {
