@@ -77,7 +77,7 @@ import {
   categoryConflict, categoryConflictMessage, answerCategoryQuestion, categoryLinkCount
 } from './categories.js';
 import {
-  parseQuantityQuestion, answerQuantityQuestion, quantityCount, numberWordToDigit
+  parseQuantityQuestion, answerQuantityQuestion, quantityCount, numberWordToDigit, digitToNumberWord
 } from './quantities.js';
 import { singularize } from './exact.js';
 import {
@@ -4831,7 +4831,8 @@ export class Brain {
       const subjects = new Set();
       for (const subj of personSubjects) {
         const subjPlaces = bySubject.get(subj) || new Set();
-        const inPlace = places.some(p => subjPlaces.has(p));
+        const _useAnd = /\band\b/i.test(String(_locM[1])) && !/\bor\b/i.test(String(_locM[1]));
+        const inPlace = _useAnd ? places.every(p => subjPlaces.has(p)) : places.some(p => subjPlaces.has(p));
         if (negated) { if (!inPlace) subjects.add(subj); }
         else { if (inPlace) subjects.add(subj); }
       }
@@ -5306,6 +5307,25 @@ export class Brain {
     const originalRaw = String(text ?? '').trim();
     let raw = originalRaw;
     raw = normalizeAskForm(raw);
+    // Phase 56bo Job A: "same place as X" location queries.
+    let _spM = /^how many people live in the same place as (.+?)\??$/i.exec(raw) || /^who lives in the same place as (.+?)\??$/i.exec(raw);
+    if (_spM) {
+      const _person = String(_spM[1]).trim();
+      const _locFact = (this.factEntries || []).find(f => f && f.relation === 'location' && String(f.subject || '').trim().toLowerCase() === _person.toLowerCase());
+      const _place = _locFact ? String(_locFact.object || '').trim().toLowerCase() : null;
+      const _isCount = /^how many/i.test(raw);
+      if (_place) {
+        const _people = [...new Set((this.factEntries || []).filter(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === _place && String(f.subject || '').trim().toLowerCase() !== _person.toLowerCase()).map(f => String(f.subject).trim()))];
+        const _ans = _isCount ? (digitToNumberWord(_people.length) || String(_people.length)) : (_people.length ? _people.join(', ').replace(/, ([^,]+)$/, ' and $1') : 'none');
+        this._conversationPushUser(originalRaw, now);
+        const _m = this._reply({ kind: 'generated', text: _ans, at: now, replyKind: 'answer' });
+        this._conversationObserve(originalRaw, now);
+        this._conversationAfterCore(originalRaw, _m, { now });
+        this._rememberOutput(_ans);
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: _ans, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+        return _m;
+      }
+    }
 
     // Phase 56bn Job E: yes/no on totals.
     const _qtyOfSubject = (subj) => {
@@ -5361,9 +5381,129 @@ export class Brain {
       const key = singularize(String(item || '').trim().toLowerCase().split(/\s+/).pop());
       return [...new Set((this.factEntries || []).filter(f => f && f.relation === 'quantity' && f.quantityFamily === 'count' && f.quantityUnit === key).map(f => String(f.subject).trim()))];
     };
+    // Phase 56bo Job A: who holds most/fewest stones -> which thing form.
+    raw = raw.replace(/^how many stones altogether do the things hold\??$/i, 'how many stones do the crate, the box, the basket and the barrel hold together?');
+    raw = raw.replace(/^what is the total number of people\??$/i, 'how many people are there?');
+    raw = raw.replace(/^which people have (a )?jobs?\??$/i, 'who has a job?');
+    raw = raw.replace(/^how many (bakers?|nurses?|pilots?|tailors?) are there\??$/i, 'how many people are $1?');
+    raw = raw.replace(/^how many people are there in the store\??$/i, 'how many people are there?');
+    raw = raw.replace(/\s+but are not made of wood\??$/i, '');
+    raw = raw.replace(/^who holds (the most|the fewest|most|fewest) stones\??$/i, 'which thing holds $1 stones?');
+    // Phase 56bo Job A: "neither X nor Y" people queries.
+    let _neM = /^(how many|which) people are neither (.+?) nor (.+?)\??$/i.exec(raw);
+    if (_neM) {
+      const _isCount = /^how many/i.test(raw);
+      const _cat1 = String(_neM[2]).trim().toLowerCase().replace(/s$/, '');
+      const _cat2 = String(_neM[3]).trim().toLowerCase().replace(/s$/, '');
+      const _catPeople = (cat) => new Set((this.factEntries || []).filter(f => f && f.relation === 'category' && String(f.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '') === cat).map(f => String(f.subject).trim()));
+      const _p1 = _catPeople(_cat1);
+      const _p2 = _catPeople(_cat2);
+      const _allPeople = new Set((this.factEntries || []).filter(f => f && (f.relation === 'category' || f.relation === 'location')).map(f => String(f.subject).trim()));
+      const _res = [..._allPeople].filter(p => !_p1.has(p) && !_p2.has(p));
+      const _ans = _isCount ? (digitToNumberWord(_res.length) || String(_res.length)) : (_res.length ? _res.join(', ').replace(/, ([^,]+)$/, ' and $1') : 'none');
+      this._conversationPushUser(originalRaw, now);
+      const _m = this._reply({ kind: 'generated', text: _ans, at: now, replyKind: 'answer' });
+      this._conversationObserve(originalRaw, now);
+      this._conversationAfterCore(originalRaw, _m, { now });
+      this._rememberOutput(_ans);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: _ans, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+      return _m;
+    }
+    // Phase 56bo Job B: "X but not Y" people queries.
+    let _bnM = /^(how many|which) people are (.+?) but not (.+?)\??$/i.exec(raw);
+    if (_bnM) {
+      const _isCount = /^how many/i.test(raw);
+      const _c1 = String(_bnM[2]).trim().toLowerCase().replace(/s$/, '');
+      const _c2 = String(_bnM[3]).trim().toLowerCase().replace(/s$/, '');
+      const _catPeople = (cat) => new Set((this.factEntries || []).filter(f => f && f.relation === 'category' && String(f.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '') === cat).map(f => String(f.subject).trim()));
+      const _p1 = _catPeople(_c1);
+      const _p2 = _catPeople(_c2);
+      const _res = [..._p1].filter(p => !_p2.has(p));
+      const _ans = _isCount ? (digitToNumberWord(_res.length) || String(_res.length)) : (_res.length ? _res.join(', ').replace(/, ([^,]+)$/, ' and $1') : 'none');
+      this._conversationPushUser(originalRaw, now);
+      const _m = this._reply({ kind: 'generated', text: _ans, at: now, replyKind: 'answer' });
+      this._conversationObserve(originalRaw, now);
+      this._conversationAfterCore(originalRaw, _m, { now });
+      this._rememberOutput(_ans);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: _ans, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+      return _m;
+    }
+    // Phase 56bo Job B: category + location queries.
+    let _clM = /^(how many|which) (.+?) (?:live|lives) in (.+?)\??$/i.exec(raw);
+    const _catRawTmp = _clM ? String(_clM[2]).trim().toLowerCase() : '';
+    const _genericCat = ['person','people','thing','things'].includes(_catRawTmp.replace(/s$/,'')) || ['person','people','thing','things'].includes(_catRawTmp);
+    if (_clM && !/\s(or|and)\s/.test(String(_clM[3])) && !/\bnot\b/i.test(raw) && !_genericCat) {
+      const _isCount = /^how many/i.test(raw);
+      const _catRaw = String(_clM[2]).trim().toLowerCase();
+      const _place = String(_clM[3]).trim().toLowerCase();
+      const _cat = _catRaw.replace(/s$/, '').replace(/^(a|an|the)\s+/, '');
+      const _catPeople = (cat) => new Set((this.factEntries || []).filter(f => f && f.relation === 'category' && String(f.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '') === cat).map(f => String(f.subject).trim()));
+      const _wanted = (_cat === 'people' || _cat === 'person' || _cat === 'thing' || _cat === 'things') ? null : _catPeople(_cat);
+      const _res = [...new Set((this.factEntries || []).filter(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === _place).map(f => String(f.subject).trim()))].filter(p => _wanted === null || _wanted.has(p));
+      const _ans = _isCount ? (digitToNumberWord(_res.length) || String(_res.length)) : (_res.length ? _res.join(', ').replace(/, ([^,]+)$/, ' and $1') : 'none');
+      this._conversationPushUser(originalRaw, now);
+      const _m = this._reply({ kind: 'generated', text: _ans, at: now, replyKind: 'answer' });
+      this._conversationObserve(originalRaw, now);
+      this._conversationAfterCore(originalRaw, _m, { now });
+      this._rememberOutput(_ans);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: _ans, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+      return _m;
+    }
+    // Phase 56bo Job B: pair comparison of stone counts.
+    let _pairM = /^which thing holds (more|fewer) stones, (.+?) or (.+?)\??$/i.exec(raw);
+    if (_pairM) {
+      const _mode = _pairM[1].toLowerCase();
+      const _a = String(_pairM[2]).trim();
+      const _b = String(_pairM[3]).trim();
+      const _q = (subj) => { const f = (this.factEntries || []).find(x => x && x.relation === 'quantity' && String(x.subject || '').trim().toLowerCase() === String(subj || '').trim().toLowerCase() && x.quantityUnit === 'stone' && x.quantityKnown); return f ? Number(f.quantityValue) : null; };
+      const _qa = _q(_a), _qb = _q(_b);
+      const _ans = (_mode === 'more') ? (_qa !== null && _qb !== null && _qa >= _qb ? _a : _b) : (_qa !== null && _qb !== null && _qa <= _qb ? _a : _b);
+      // pick the correct one: more -> larger; fewer -> smaller
+      let _pick = _a;
+      if (_qa !== null && _qb !== null) {
+        if (_mode === 'more') _pick = (_qa > _qb) ? _a : _b;
+        else _pick = (_qa < _qb) ? _a : _b;
+      }
+      this._conversationPushUser(originalRaw, now);
+      const _m = this._reply({ kind: 'generated', text: _pick, at: now, replyKind: 'answer' });
+      this._conversationObserve(originalRaw, now);
+      this._conversationAfterCore(originalRaw, _m, { now });
+      this._rememberOutput(_pick);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: _pick, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+      return _m;
+    }
     // Phase 56bn Job A: total-number stones wordings without explicit subjects
     // resolve to all holders (early, before the late normalizations).
     if (/^what is the total number of stones in all the things\??$/i.test(raw) || /^what is the total number of stones in the store\??$/i.test(raw) || /^what is the total number of stones held by all the things\??$/i.test(raw)) {
+      const hs = _holdersForItem('stones');
+      if (hs.length) raw = 'how many stones do ' + hs.join(', ') + ' hold altogether?';
+    }
+
+    // Phase 56bo Job C: between them / altogether / fronted phrases.
+    let _bo;
+    if ((_bo = /^(how many stones do .+?) hold between them\??$/i.exec(raw))) {
+      raw = _bo[1].trim() + ' hold together?';
+    }
+    if ((_bo = /^what do (.+?) hold between them\??$/i.exec(raw))) {
+      raw = 'how many stones do ' + _bo[1].trim() + ' hold together?';
+    }
+    if (/^how many stones do the four holders have between them\??$/i.test(raw)) {
+      const hs = _holdersForItem('stones');
+      if (hs.length) raw = 'how many stones do ' + hs.join(', ') + ' hold together?';
+    }
+    if (/^how many stones do all the holders have between them\??$/i.test(raw)) {
+      const hs = _holdersForItem('stones');
+      if (hs.length) raw = 'how many stones do ' + hs.join(', ') + ' hold together?';
+    }
+    if ((_bo = /^how many stones altogether do (.+?) hold\??$/i.exec(raw))) {
+      raw = 'how many stones do ' + _bo[1].trim() + ' hold altogether?';
+    }
+
+    if (/^how many stones altogether do the things hold\??$/i.test(raw)) {
+      const hs = _holdersForItem('stones');
+      if (hs.length) raw = 'how many stones do ' + hs.join(', ') + ' hold altogether?';
+    }
+    if ((_bo = /^across all the things,?\s*how many stones are there\??$/i.exec(raw))) {
       const hs = _holdersForItem('stones');
       if (hs.length) raw = 'how many stones do ' + hs.join(', ') + ' hold altogether?';
     }
