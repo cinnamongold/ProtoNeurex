@@ -550,6 +550,10 @@ export function parseQuantityQuestion(text) {
     const item = lower(m[1]);
     return { type: 'difference', family: 'count', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, cue: 'more', subjects: [m[2], m[3]], wording };
   }
+  if ((m = /^how many (?:fewer|less) (.+?) does (.+?)\s+(?:have|hold|contain)\s+than (.+)$/i.exec(wording))) {
+    const item = lower(m[1]);
+    return { type: 'difference', family: 'count', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, cue: 'fewer', subjects: [m[2], m[3]], wording };
+  }
   if ((m = /^how many more (.+?) (?:are|is) (?:in|on)\s+(.+?) than (?:in |on )?(.+)$/i.exec(wording))) {
     const item = lower(m[1]);
     return { type: 'difference', family: 'count', itemKey: singularize(item.split(/\s+/).pop()), itemLabel: item, cue: 'more', subjects: [m[2], m[3]], wording };
@@ -732,9 +736,13 @@ function answerDifference(q, qfacts) {
     return { status: 'answer', text: 'none', answer: 'none', working: a.display + ' - ' + b.display + ' = none', difference: 0, values: [a.display, b.display], recordIds: [a.recordId, b.recordId].filter(Boolean) };
   }
   const wantMore = q.cue === 'heavier' || q.cue === 'longer' || q.cue === 'more';
-  const wantLess = q.cue === 'lighter' || q.cue === 'shorter' || q.cue === 'less';
-  if ((wantMore && cmp < 0) || (wantLess && cmp > 0)) {
+  const wantLess = q.cue === 'lighter' || q.cue === 'shorter' || q.cue === 'less' || q.cue === 'fewer';
+  if (wantMore && cmp < 0) {
     const text = (a.subjectLabel || '') + ' holds fewer ' + (q.itemLabel || a.itemLabel || 'stones');
+    return { status: 'answer', text: text.trim(), answer: text.trim(), values: [a.display, b.display], negativeDirection: true, recordIds: [a.recordId, b.recordId].filter(Boolean) };
+  }
+  if (wantLess && cmp > 0) {
+    const text = (a.subjectLabel || '') + ' holds more ' + (q.itemLabel || a.itemLabel || 'stones');
     return { status: 'answer', text: text.trim(), answer: text.trim(), values: [a.display, b.display], negativeDirection: true, recordIds: [a.recordId, b.recordId].filter(Boolean) };
   }
   let larger = cmp >= 0 ? a : b;

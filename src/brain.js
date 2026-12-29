@@ -4646,6 +4646,41 @@ export class Brain {
     return base;
   }
 
+  _subjectHasProperty(subject, prop) {
+    const subj = String(subject || '').trim().toLowerCase();
+    const property = String(prop || '').trim();
+    const facts = (this.factEntries || []).filter(f => f && String(f.subject || '').trim().toLowerCase() === subj);
+    // hold <item>
+    let m = /^holds?\s+(.+)$/i.exec(property);
+    if (m) {
+      const item = m[1].trim().toLowerCase();
+      const qf = facts.find(f => f.relation === 'quantity');
+      if (!qf) return { known: false, holds: false };
+      const obj = String(qf.object || '').toLowerCase();
+      const holds = obj.includes(item) || item.includes(obj.split(/\s+/).pop() || '');
+      return { known: true, holds };
+    }
+    m = /^made\s+of\s+(.+)$/i.exec(property);
+    if (m) {
+      const val = m[1].trim().toLowerCase();
+      const mf = facts.find(f => f.relation === 'material');
+      if (!mf) return { known: false, holds: false };
+      return { known: true, holds: String(mf.object || '').trim().toLowerCase() === val };
+    }
+    // colour / property adjective
+    const cf = facts.find(f => f.relation === 'color');
+    if (cf) return { known: true, holds: String(cf.object || '').trim().toLowerCase() === property.toLowerCase() };
+    const pf = facts.find(f => f.relation === 'property');
+    if (pf) return { known: true, holds: String(pf.object || '').trim().toLowerCase() === property.toLowerCase() };
+    // generic: any fact whose object matches property
+    const any = facts.find(f => String(f.object || '').trim().toLowerCase() === property.toLowerCase());
+    if (any) return { known: true, holds: true };
+    // If there are facts for the subject but none relevant, still unknown for this property
+    if (facts.length === 0) return { known: false, holds: false };
+    // subject known to brain but property not taught -> unknown
+    return { known: false, holds: false };
+  }
+
   _clauseSubjects(clause, isCount = false) {
     const c = String(clause || '').trim();
     if (!c) return null;
@@ -5000,10 +5035,35 @@ export class Brain {
       return _vals.slice(0, -1).join(', ') + ' and ' + _vals[_vals.length - 1];
     }
     if (/\b(%|percent|heavier|lighter|more than|less than|how much|roughly|about|did|will|was|were|actually)\b/i.test(text)) return null;
-    // total count of every distinct person known
+    // total count of every distinct person/thing known
     if (/^how many (?:people|persons|things|items|objects) are there\??$/i.test(text)) {
-      const subjects = new Set((this.factEntries || []).map(f => f && f.subject).filter(Boolean));
+      const allSubjects = new Set((this.factEntries || []).map(f => f && f.subject).filter(Boolean).map(s => String(s)));
+      let subjects;
+      if (/^how many (?:things|items|objects)\b/i.test(text)) {
+        subjects = allSubjects;
+      } else {
+        // People are subjects the brain has a category or person (location) fact for.
+        const personSubjects = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (!f || !f.subject) continue;
+          if (f.relation === 'category' || f.relation === 'location') personSubjects.add(String(f.subject));
+        }
+        subjects = personSubjects;
+      }
       const n = subjects.size;
+      if (n === 0) return null;
+      const words = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+      return n < words.length ? words[n] : String(n);
+    }
+    // "how many people do you know?" counts known people.
+    if (/^how many (?:people|persons) do you know\??$/i.test(text)) {
+      const personSubjects = new Set();
+      for (const f of (this.factEntries || [])) {
+        if (!f || !f.subject) continue;
+        if (f.relation === 'category' || f.relation === 'location') personSubjects.add(String(f.subject));
+      }
+      const n = personSubjects.size;
+      if (n === 0) return null;
       const words = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
       return n < words.length ? words[n] : String(n);
     }
@@ -5126,6 +5186,137 @@ export class Brain {
     const originalRaw = String(text ?? '').trim();
     let raw = originalRaw;
     raw = normalizeAskForm(raw);
+
+    // Phase 56bi Job E: singular "which thing" uses the same list as plural.
+    if (/^which\s+thing\b/i.test(raw)) {
+      raw = raw.replace(/^which\s+thing\b/i, 'which things').replace(/\bholds\b/i, 'hold');
+    }
+
+    // Phase 56bi Job E: existence questions "is anything <property>?".
+    const _anythingM = /^is\s+anything\s+(.+?)\??$/i.exec(raw);
+    if (_anythingM) {
+      const prop = String(_anythingM[1] || '').trim().replace(/\?+\s*$/, '');
+      const subjects = [...new Set((this.factEntries || []).map(f => String(f.subject || '').trim()).filter(Boolean))];
+      let anyHold = false, anyUnknown = false, anyKnown = false;
+      for (const subj of subjects) {
+        const r = this._subjectHasProperty(subj, prop);
+        if (r.known) { anyKnown = true; if (r.holds) anyHold = true; }
+        else anyUnknown = true;
+      }
+      if (subjects.length === 0) { anyUnknown = true; }
+      let answer;
+      if (anyHold) answer = 'yes';
+      else if (anyUnknown) answer = null; // notice
+      else answer = 'no';
+      if (answer === null) {
+        this._conversationPushUser(originalRaw, now);
+        const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'exists-unknown' });
+        this._conversationObserve(originalRaw, now);
+        this._conversationAfterCore(originalRaw, _m, { now });
+        this._rememberOutput(SYSTEM_NOTICE_TEXT);
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'exists-unknown', support: null, queries: [] } };
+        return _m;
+      }
+      this._conversationPushUser(originalRaw, now);
+      const _m = this._reply({ kind: 'generated', text: answer, at: now, replyKind: 'answer' });
+      this._conversationObserve(originalRaw, now);
+      this._conversationAfterCore(originalRaw, _m, { now });
+      this._rememberOutput(answer);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: answer, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+      return _m;
+    }
+
+    // Phase 56bi Job C: "do X and Y both <property>?".
+    const _bothM = /^(?:do|does|are|is)\s+(.+?)\s+and\s+(.+?)\s+both\s+(.+?)\??$/i.exec(raw);
+    if (_bothM) {
+      const subjA = String(_bothM[1] || '').trim();
+      const subjB = String(_bothM[2] || '').trim();
+      const prop = String(_bothM[3] || '').trim().replace(/\?+\s*$/, '');
+      const rA = this._subjectHasProperty(subjA, prop);
+      const rB = this._subjectHasProperty(subjB, prop);
+      if (!rA.known || !rB.known) {
+        this._conversationPushUser(originalRaw, now);
+        const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'both-unknown' });
+        this._conversationObserve(originalRaw, now);
+        this._conversationAfterCore(originalRaw, _m, { now });
+        this._rememberOutput(SYSTEM_NOTICE_TEXT);
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'both-unknown', support: null, queries: [] } };
+        return _m;
+      }
+      const answer = (rA.holds && rB.holds) ? 'yes' : 'no';
+      this._conversationPushUser(originalRaw, now);
+      const _m = this._reply({ kind: 'generated', text: answer, at: now, replyKind: 'answer' });
+      this._conversationObserve(originalRaw, now);
+      this._conversationAfterCore(originalRaw, _m, { now });
+      this._rememberOutput(answer);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: answer, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+      return _m;
+    }
+
+    // Phase 56bi Job B: multi-subject "what do X and Y <verb>?" combines single answers.
+    const _whatDoM = /^what\s+do\s+(.+?)\s+and\s+(.+?)\s+(hold|do|have|contain|carry)\??$/i.exec(raw);
+    if (_whatDoM) {
+      const subjA = String(_whatDoM[1] || '').trim();
+      const subjB = String(_whatDoM[2] || '').trim();
+      const verb = String(_whatDoM[3] || '').trim();
+      const a1 = this._singleQuestionAnswer('what does ' + subjA + ' ' + verb + '?');
+      const a2 = this._singleQuestionAnswer('what does ' + subjB + ' ' + verb + '?');
+      const isNotice = (x) => x === null || x === SYSTEM_NOTICE_TEXT;
+      if (isNotice(a1) || isNotice(a2)) {
+        this._conversationPushUser(originalRaw, now);
+        const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'compound-unknown' });
+        this._conversationObserve(originalRaw, now);
+        this._conversationAfterCore(originalRaw, _m, { now });
+        this._rememberOutput(SYSTEM_NOTICE_TEXT);
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'compound-unknown', support: null, queries: [] } };
+        return _m;
+      }
+      const answer = a1 + ' and ' + a2;
+      this._conversationPushUser(originalRaw, now);
+      const _m = this._reply({ kind: 'generated', text: answer, at: now, replyKind: 'answer' });
+      this._conversationObserve(originalRaw, now);
+      this._conversationAfterCore(originalRaw, _m, { now });
+      this._rememberOutput(answer);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: answer, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+      return _m;
+    }
+
+    // Phase 56bi Job B: "what do X and Y hold together?" -> total with unit.
+    const _holdTogetherM = /^what\s+do\s+(.+?)\s+and\s+(.+?)\s+hold\s+together\??$/i.exec(raw);
+    if (_holdTogetherM) {
+      const subjA = String(_holdTogetherM[1] || '').trim();
+      const subjB = String(_holdTogetherM[2] || '').trim();
+      const qstr = 'how many stones do ' + subjA + ' and ' + subjB + ' hold together?';
+      const _single = this._singleQuestionAnswer(qstr);
+      let answer = _single;
+      if (answer && answer !== SYSTEM_NOTICE_TEXT && !/stones/i.test(answer)) answer = answer + ' stones';
+      if (!answer || answer === SYSTEM_NOTICE_TEXT) {
+        this._conversationPushUser(originalRaw, now);
+        const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'compound-unknown' });
+        this._conversationObserve(originalRaw, now);
+        this._conversationAfterCore(originalRaw, _m, { now });
+        this._rememberOutput(SYSTEM_NOTICE_TEXT);
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'compound-unknown', support: null, queries: [] } };
+        return _m;
+      }
+      this._conversationPushUser(originalRaw, now);
+      const _m = this._reply({ kind: 'generated', text: answer, at: now, replyKind: 'answer' });
+      this._conversationObserve(originalRaw, now);
+      this._conversationAfterCore(originalRaw, _m, { now });
+      this._rememberOutput(answer);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: answer, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+      return _m;
+    }
+
+    // Phase 56bi Job B: "how many stones does X hold together with Y?" -> total.
+    const _holdWithM = /^how\s+many\s+(.+?)\s+does\s+(.+?)\s+hold\s+together\s+with\s+(.+?)\??$/i.exec(raw);
+    if (_holdWithM) {
+      const item = String(_holdWithM[1] || '').trim();
+      const subjA = String(_holdWithM[2] || '').trim();
+      const subjB = String(_holdWithM[3] || '').trim();
+      raw = 'how many ' + item + ' do ' + subjA + ' and ' + subjB + ' hold together?';
+    }
+
     // Multi-subject "what is/are X and Y?" becomes a stored-fact ask when every
     // part names a taught subject, so both subjects' facts are joined.
     const _wim = /^what (?:is|are) (.+?)\??$/i.exec(raw);

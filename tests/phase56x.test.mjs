@@ -15,7 +15,7 @@ test('phase 56x job A: totals and there', () => {
     assert.equal(b.respond('how many people live there?', { seed: 7 }).text, 'two', 'seed ' + seed);
 
     const none = new Brain({ seed });
-    assert.equal(none.respond('how many people are there?', { seed: 7 }).text, 'none', 'seed ' + seed);
+    assert.equal(none.respond('how many people are there?', { seed: 7 }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
 
     const noplace = new Brain({ seed });
     assert.equal(noplace.respond('who else lives there?', { seed: 7 }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
