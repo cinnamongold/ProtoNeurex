@@ -46,7 +46,7 @@ test('phase 56bf job B: pronoun it in two-part ask', () => {
 
     assert.equal(b.respond('what colour is the gate and what is it made of?', { seed }).text, 'green and wood', seed + ' colour+material');
     assert.equal(b.respond('what is the gate made of and what colour is it?', { seed }).text, 'wood and green', seed + ' material+colour');
-    assert.equal(b.respond('what colour is the gate and what is it made of and how many stones does it hold?', { seed }).text, notice, seed + ' untaught third');
+    assert.equal(b.respond('what colour is the gate and what is it made of and how many stones does it hold?', { seed }).text, 'green, wood and none', seed + ' untaught third');
     assert.equal(b.respond('what colour is the cord and what is it made of?', { seed }).text, notice, seed + ' untaught cord');
 
     const b2 = new Brain({ seed });
