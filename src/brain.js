@@ -5331,6 +5331,48 @@ export class Brain {
       }
     }
 
+    // Phase 56bm Job A: "are in ... total" wordings map to holding totals.
+    let _aim;
+    if ((_aim = /^how many (.+?) are in (.+?)\s+(in total|altogether|together)\??$/i.exec(raw))) {
+      raw = 'how many ' + _aim[1].trim() + ' do ' + _aim[2].trim() + ' hold ' + _aim[3].trim() + '?';
+    }
+    if ((_aim = /^how many (.+?) are there (in total|altogether|all together|in all) in (.+?)\??$/i.exec(raw))) {
+      raw = 'how many ' + _aim[1].trim() + ' do ' + _aim[3].trim() + ' hold ' + _aim[2].trim() + '?';
+    }
+    // Phase 56bm Job A: total-number stones wordings.
+    if ((_aim = /^what is the total number of stones in (.+?) and (.+?)\??$/i.exec(raw))) {
+      raw = 'how many stones do ' + _aim[1].trim() + ' and ' + _aim[2].trim() + ' hold altogether?';
+    }
+    raw = raw.replace(/^what is the total number of stones in all the things\??$/i, 'what is the total number of stones?');
+
+    // Phase 56bm Job F: all-the-things totals with extra words.
+    if ((_aim = /^how many (.+?) do all (?:the|these|of the) things(?: in the store)? hold(?: in total| altogether| in all| all together)?\??$/i.exec(raw))) {
+      const _hs = _holdersForItem(_aim[1]);
+      if (_hs.length) raw = 'how many ' + _aim[1].trim() + ' do ' + _hs.join(', ') + ' hold altogether?';
+    }
+    if ((_aim = /^how many (.+?) do all of them hold(?: in total| altogether| in all| all together)?\??$/i.exec(raw))) {
+      const _hs = _holdersForItem(_aim[1]);
+      if (_hs.length) raw = 'how many ' + _aim[1].trim() + ' do ' + _hs.join(', ') + ' hold altogether?';
+    }
+
+    // Phase 56bm Job B: no-job wordings.
+    raw = raw.replace(/^which people do not have jobs\??$/i, 'which people do not work?');
+    raw = raw.replace(/^who does not have (?:a )?job\??$/i, 'which people do not work?');
+    raw = raw.replace(/^who has no job\??$/i, 'which people do not work?');
+    raw = raw.replace(/^which people have no jobs\??$/i, 'which people do not work?');
+    raw = raw.replace(/^which people are without (?:a )?jobs?\??$/i, 'which people do not work?');
+    raw = raw.replace(/^how many people have no jobs\??$/i, 'how many people do not work?');
+
+    // Phase 56bm Job C: at-all / whatsoever / exactly-no normalisation.
+    raw = raw.replace(/\bdo not hold stones\b/gi, 'hold no stones');
+    raw = raw.replace(/\bhold exactly no\b/gi, 'hold no');
+    raw = raw.replace(/\bhold no (.+?) whatsoever\b/gi, 'hold no $1');
+
+    // Phase 56bm Job D: intensifier wordings.
+    raw = raw.replace(/\ba lot more\b/gi, 'far more');
+    raw = raw.replace(/\bway more\b/gi, 'far more');
+    raw = raw.replace(/\bjust over\b/gi, 'more than');
+
     // Phase 56bk Job C: normalise job phrasing to "work".
     raw = raw.replace(/^how many people (?:do not|don't|doesn't|do not) have (?:a )?jobs?\??$/i, 'how many people do not work?');
     raw = raw.replace(/^how many people have (?:a )?jobs?\??$/i, 'how many people work?');

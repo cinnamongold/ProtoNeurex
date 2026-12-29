@@ -363,6 +363,9 @@ export function parseQuantityQuestion(text) {
   wording = wording.replace(/\b(are|is) there (?:in total|altogether|all together|in all) (in|on)\b/gi, '$1 there $2');
   // Phase 56bl Job G: progressive "holding ... than" comparisons.
   wording = wording.replace(/^is (.+?) holding (.+?) than (.+)$/i, 'does $1 hold $2 than $3');
+  // Phase 56bm Job E: progressive "holding ... as many/same number".
+  wording = wording.replace(/^is (.+?) holding as many (.+?) as (.+)$/i, 'does $1 hold as many $2 as $3');
+  wording = wording.replace(/^is (.+?) holding the same number of (.+?) as (.+)$/i, 'does $1 hold the same number of $2 as $3');
   let m;
 
   // Conversion questions with literal quantities.
