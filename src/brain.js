@@ -5337,6 +5337,30 @@ export class Brain {
     const _bpHasQty = (subj) => (this.factEntries || []).some(x => x && x.relation === 'quantity' && String(x.subject || '').trim().toLowerCase() === String(subj).trim().toLowerCase() && x.quantityUnit === 'stone');
     const _bpFmt = (arr) => arr.length ? arr.join(', ').replace(/, ([^,]+)$/, ' and $1') : 'none';
     const _bpNum = (n) => (digitToNumberWord(n) || String(n));
+    const _bpNumberWord = (n) => {
+      const num = Number(n);
+      if (!Number.isInteger(num) || num < 0) return null;
+      if (num <= 20) return digitToNumberWord(num);
+      if (num < 100) {
+        const tens = Math.floor(num / 10) * 10;
+        const ones = num % 10;
+        const tensWords = { 20: 'twenty', 30: 'thirty', 40: 'forty', 50: 'fifty', 60: 'sixty', 70: 'seventy', 80: 'eighty', 90: 'ninety' };
+        const tw = tensWords[tens];
+        if (!tw) return null;
+        if (ones === 0) return tw;
+        const ow = digitToNumberWord(ones);
+        if (!ow) return null;
+        return tw + '-' + ow;
+      }
+      if (num < 200) {
+        const rest = num % 100;
+        if (rest === 0) return 'one hundred';
+        const rw = _bpNumberWord(rest);
+        if (!rw) return null;
+        return 'one hundred and ' + rw;
+      }
+      return null;
+    };
     const _bpReply = (ans) => { this._conversationPushUser(originalRaw, now); const _m = this._reply({ kind: 'generated', text: ans, at: now, replyKind: 'answer' }); this._conversationObserve(originalRaw, now); this._conversationAfterCore(originalRaw, _m, { now }); this._rememberOutput(ans); this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: ans, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false }; return _m; };
     const _bpNotice = () => { this._conversationPushUser(originalRaw, now); const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'total-unknown' }); this._conversationObserve(originalRaw, now); this._conversationAfterCore(originalRaw, _m, { now }); this._rememberOutput(SYSTEM_NOTICE_TEXT); this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'total-unknown', support: null, queries: [] } }; return _m; };
     const _bpThingProp = (s, phrase) => {
@@ -5453,6 +5477,23 @@ export class Brain {
     raw = raw.replace(/^by how many does (.+?) hold more stones than (.+?)\??$/i, 'how many stones does $1 hold more than $2?');
     // 'how many stones does X hold fewer than Y?' -> keep, handled.
 
+    // Phase 56bv normalizations.
+    // Job A: name every <job> -> people list.
+    raw = raw.replace(/^name every (baker|nurse|pilot|tailor)s?\??$/i, (m, job) => 'which people are ' + job + 's?');
+    raw = raw.replace(/^name all the people\??$/i, 'which people are there?');
+    raw = raw.replace(/^name every person\??$/i, 'which people are there?');
+    raw = raw.replace(/^name every things?\??$/i, 'which things are there?');
+    // list every person/thing (singular or plural).
+    raw = raw.replace(/^list every (person|persons|people) who lives? in (\w+)\??$/i, 'which people live in $2?');
+    raw = raw.replace(/^list every (thing|things) that holds? (\w+) stones\??$/i, 'which things hold $2 stones?');
+    // list all the person/thing (after 'list every' conversion).
+    raw = raw.replace(/^list all the (person|persons|people) who lives? in (\w+)\??$/i, 'which people live in $2?');
+    raw = raw.replace(/^list all the (thing|things) that holds? (\w+) stones\??$/i, 'which things hold $2 stones?');
+    // Job B: places.
+    raw = raw.replace(/^which places are there\??$/i, 'which places do people live in?');
+    // Job E: who is a <job> in <place>?
+    raw = raw.replace(/^who is (?:a|an) (\w+) in (\w+)\??$/i, (m, job, place) => 'which people are ' + job + 's and live in ' + place + '?');
+
     // Phase 56bu handlers.
     // list all people.
     {
@@ -5487,6 +5528,52 @@ export class Brain {
         return _bpReply(ordered.length ? _bpFmt(ordered) : 'none');
       }
     }
+    // Phase 56bv: all things list.
+    {
+      if (/^which things are there\??$/i.test(raw)) {
+        return _bpReply(_bpThings().length ? _bpFmt(_bpThings()) : 'none');
+      }
+    }
+    // Phase 56bv: count of things.
+    {
+      let _m = /^how many things are (?:there|in the store)\??$/i.exec(raw);
+      if (_m) return _bpReply(_bpNum(_bpThings().length));
+    }
+    // Phase 56bv: most/fewest yes/no.
+    {
+      let _m = /^(?:does|is) (.+?) (?:hold|holding) the (most|fewest) stones\??$/i.exec(raw);
+      if (_m) {
+        const subj = String(_m[1]).trim();
+        const kind = String(_m[2]).toLowerCase();
+        const qtys = _bpThings().filter(s => _bpHasQty(s)).map(s => _bpQty(s));
+        if (!qtys.length) return _bpNotice();
+        const target = kind === 'most' ? Math.max(...qtys) : Math.min(...qtys);
+        return _bpReply(_bpHasQty(subj) && _bpQty(subj) === target ? 'yes' : 'no');
+      }
+    }
+    // Phase 56bv: holder membership.
+    {
+      let _m = /^is (.+?) (?:one of the holders|a holder)\??$/i.exec(raw);
+      if (_m) {
+        const subj = String(_m[1]).trim();
+        return _bpReply(_bpHasQty(subj) ? 'yes' : 'no');
+      }
+    }
+    // Phase 56bv: zero difference.
+    {
+      let _m = /^how many more stones does (.+?) hold than (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const aSubj = String(_m[1]).trim();
+        const bSubj = String(_m[2]).trim();
+        if (_bpHasQty(aSubj) && _bpHasQty(bSubj) && _bpQty(aSubj) === _bpQty(bSubj)) {
+          return _bpReply('zero');
+        }
+      }
+    }
+    // Phase 56bv: per place count -> notice.
+    {
+      if (/^how many people live in each place\??$/i.test(raw)) return _bpNotice();
+    }
     // which things are not green, wooden or tin? (things with no color/material)
     {
       let _m = /^(how many|which) things are not green, wooden or tin\??$/i.exec(raw);
@@ -5513,7 +5600,9 @@ export class Brain {
       if (_m) {
         const a = Number(numberWordToDigit(String(_m[1]).trim()) || _m[1].trim());
         const b = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
-        return _bpReply(digitToNumberWord(a - b) + ' stones');
+        const _w = _bpNumberWord(a - b);
+        if (!_w) return _bpNotice();
+        return _bpReply(_w + ' stones');
       }
     }
     // what is A stones plus B stones? (already handled) 
@@ -5523,7 +5612,9 @@ export class Brain {
       if (_m) {
         const a = Number(numberWordToDigit(String(_m[1]).trim()) || _m[1].trim());
         const b = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
-        return _bpReply(String(digitToNumberWord(a + b) || (a+b)));
+        const _w = _bpNumberWord(a + b);
+        if (!_w) return _bpNotice();
+        return _bpReply(_w);
       }
     }
     {
@@ -5531,7 +5622,9 @@ export class Brain {
       if (_m) {
         const a = Number(numberWordToDigit(String(_m[1]).trim()) || _m[1].trim());
         const b = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
-        return _bpReply(String(digitToNumberWord(a - b) || (a-b)) + ' stones'.replace(' stones',''));
+        const _w = _bpNumberWord(a - b);
+        if (!_w) return _bpNotice();
+        return _bpReply(_w);
       }
     }
     // how much is A plus B?
@@ -5540,7 +5633,9 @@ export class Brain {
       if (_m) {
         const a = Number(numberWordToDigit(String(_m[1]).trim()) || _m[1].trim());
         const b = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
-        return _bpReply(String(digitToNumberWord(a + b) || (a+b)));
+        const _w = _bpNumberWord(a + b);
+        if (!_w) return _bpNotice();
+        return _bpReply(_w);
       }
     }
     // stone comparison wordings -> normalize to existing 'how many stones does X hold more than Y?' handled? Need handlers for fewer/holding more.
@@ -6067,7 +6162,9 @@ export class Brain {
         const a = Number(numberWordToDigit(String(_m[1]).trim()) || _m[1].trim());
         const b = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
         const sum = a + b;
-        return _bpReply(digitToNumberWord(sum) + ' stones');
+        const _w = _bpNumberWord(sum);
+        if (!_w) return _bpNotice();
+        return _bpReply(_w + ' stones');
       }
     }
     // Job G: is X a <category>?

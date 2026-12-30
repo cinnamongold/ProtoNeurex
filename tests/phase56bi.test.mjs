@@ -23,7 +23,7 @@ test('phase 56bi job A: people vs things counts', () => {
   for (const seed of [1, 2, 3, 4, 5, 6]) {
     const b = setup();
     assert.equal(b.respond('how many people are there?', { seed }).text, 'seven', 'seed ' + seed);
-    assert.equal(b.respond('how many things are there?', { seed }).text, 'fifteen', 'seed ' + seed);
+    assert.equal(b.respond('how many things are there?', { seed }).text, 'eight', 'seed ' + seed);
     assert.equal(b.respond('how many people do you know?', { seed }).text, 'seven', 'seed ' + seed);
     assert.equal(b.respond('how many people are nurses?', { seed }).text, 'one', 'seed ' + seed);
     const b2 = new Brain({ seed });

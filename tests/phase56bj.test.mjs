@@ -36,7 +36,7 @@ test('phase 56bj job B: number style and altogether', () => {
   for (const seed of [1, 2, 3, 4, 5, 6]) {
     const b = setup();
     assert.equal(b.respond('how many people are there?', { seed }).text, 'seven', 'seed ' + seed);
-    assert.equal(b.respond('how many things are there?', { seed }).text, 'fifteen', 'seed ' + seed);
+    assert.equal(b.respond('how many things are there?', { seed }).text, 'eight', 'seed ' + seed);
     assert.equal(b.respond('how many stones does the crate hold?', { seed }).text, 'nine', 'seed ' + seed);
     assert.equal(b.respond('how many stones do the crate and the box hold altogether?', { seed }).text, 'thirteen', 'seed ' + seed);
   }

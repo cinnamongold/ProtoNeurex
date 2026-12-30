@@ -60,8 +60,8 @@ test('phase 56bg job B: comparisons where the amounts are equal', () => {
     const b = setup();
     assert.equal(b.respond('which holds more stones, the box or the barrel?', { seed }).text, 'neither, they both hold four stones', 'seed ' + seed);
     assert.equal(b.respond('which holds more stones, the barrel or the box?', { seed }).text, 'neither, they both hold four stones', 'seed ' + seed);
-    assert.equal(b.respond('how many more stones does the box hold than the barrel?', { seed }).text, 'none', 'seed ' + seed);
-    assert.equal(b.respond('how many more stones does the barrel hold than the box?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many more stones does the box hold than the barrel?', { seed }).text, 'zero', 'seed ' + seed);
+    assert.equal(b.respond('how many more stones does the barrel hold than the box?', { seed }).text, 'zero', 'seed ' + seed);
     assert.equal(b.respond('does the box hold the same number of stones as the barrel?', { seed }).text, 'yes', 'seed ' + seed);
     assert.equal(b.respond('does the box hold as many stones as the barrel?', { seed }).text, 'yes', 'seed ' + seed);
     assert.equal(b.respond('does the crate hold the same number of stones as the box?', { seed }).text, 'no', 'seed ' + seed);
