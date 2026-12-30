@@ -6458,8 +6458,14 @@ export class Brain {
       // how many stones are in the crate, the box and the basket?
       let _ms = /^how many stones are in (.+?)\??$/i.exec(raw);
       if (_ms) {
-        const subs = String(_ms[1]).split(/,\s*|\s+and\s+/i).map(s => s.trim()).filter(Boolean);
+        // Strip a trailing qualifier so it cannot eat the last subject.
+        let _subjStr = String(_ms[1]).trim().replace(/\s+(?:in total|altogether|all together|in all|together)\s*$/i, '');
+        const subs = _subjStr.split(/,\s*|\s+and\s+/i).map(s => s.trim()).filter(Boolean);
         if (subs.length > 1) {
+          const _knownThings = new Set(_bpThings().map(s => String(s).trim().toLowerCase()));
+          if (!subs.every(s => _knownThings.has(s.toLowerCase()))) {
+            return _bpNotice();
+          }
           const total = subs.reduce((a, s) => a + _bpQty(s), 0);
           return _bpReply(_bpNum(total));
         }
