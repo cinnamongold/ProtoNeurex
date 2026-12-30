@@ -99,7 +99,7 @@ test('phase 56bl job G: holding comparisons', () => {
     const b = setup();
     assert.equal(b.respond('is the crate holding more stones than the box?', { seed }).text, 'yes', 'seed ' + seed);
     assert.equal(b.respond('is the crate holding fewer stones than the box?', { seed }).text, 'no', 'seed ' + seed);
-    assert.equal(b.respond('how many more stones does the crate hold than the box?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
-    assert.equal(b.respond('how many fewer stones does the box hold than the crate?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many more stones does the crate hold than the box?', { seed }).text, 'five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many fewer stones does the box hold than the crate?', { seed }).text, 'five stones', 'seed ' + seed);
   }
 });

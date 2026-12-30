@@ -38,7 +38,7 @@ test('phase 56bn job A: totals, passive and word order', () => {
 test('phase 56bn job B: difference wordings', () => {
   for (const seed of SEEDS) {
     const b = setup();
-    assert.equal(b.respond('how many stones does the crate hold more than the box?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many stones does the crate hold more than the box?', { seed }).text, 'five stones', 'seed ' + seed);
     assert.equal(b.respond('what is the difference in stones between the crate and the box?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
     assert.equal(b.respond('what is the difference between the crate and the box?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
   }

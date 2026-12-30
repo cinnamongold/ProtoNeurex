@@ -97,7 +97,7 @@ test('phase 56bv job E: zero diff who plus place per place', () => {
   for (const seed of SEEDS) {
     const b = setup();
     assert.equal(b.respond('how many more stones does the barrel hold than the box?', { seed }).text, 'zero', 'seed ' + seed);
-    assert.equal(b.respond('how many more stones does the crate hold than the box?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many more stones does the crate hold than the box?', { seed }).text, 'five stones', 'seed ' + seed);
     assert.equal(b.respond('who is a baker in bergen?', { seed }).text, 'ravi', 'seed ' + seed);
     assert.equal(b.respond('who is a nurse in turku?', { seed }).text, 'nina', 'seed ' + seed);
     assert.equal(b.respond('who is a baker in turku?', { seed }).text, 'none', 'seed ' + seed);

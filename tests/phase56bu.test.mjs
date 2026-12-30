@@ -59,10 +59,10 @@ test('phase 56bu job A: name/list forms', () => {
 test('phase 56bu job B: arithmetic wordings', () => {
   for (const seed of SEEDS) {
     const b = setup();
-    assert.equal(b.respond('how many stones does the box hold fewer than the crate?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
-    assert.equal(b.respond('how many stones is the crate holding more than the barrel?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
-    assert.equal(b.respond('by how many stones does the crate hold more than the box?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
-    assert.equal(b.respond('by how many does the crate hold more stones than the basket?', { seed }).text, 'nine stones minus two stones is seven stones', 'seed ' + seed);
+    assert.equal(b.respond('how many stones does the box hold fewer than the crate?', { seed }).text, 'five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many stones is the crate holding more than the barrel?', { seed }).text, 'five stones', 'seed ' + seed);
+    assert.equal(b.respond('by how many stones does the crate hold more than the box?', { seed }).text, 'five stones', 'seed ' + seed);
+    assert.equal(b.respond('by how many does the crate hold more stones than the basket?', { seed }).text, 'seven stones', 'seed ' + seed);
     const mill = b.respond('how many fewer stones does the mill hold than the crate?', { seed }).text;
     assert.ok(mill === 'five' || mill === NOTICE, 'seed ' + seed + ' got ' + mill);
 
@@ -71,8 +71,8 @@ test('phase 56bu job B: arithmetic wordings', () => {
     assert.equal(b.respond('how much is nine plus four?', { seed }).text, 'thirteen', 'seed ' + seed);
 
     // keep working
-    assert.equal(b.respond('how many fewer stones does the barrel hold than the crate?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
-    assert.equal(b.respond('how many stones does the box hold less than the crate?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many fewer stones does the barrel hold than the crate?', { seed }).text, 'five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many stones does the box hold less than the crate?', { seed }).text, 'five stones', 'seed ' + seed);
     assert.equal(b.respond('what is nine stones plus four stones?', { seed }).text, 'thirteen stones', 'seed ' + seed);
   }
 });
@@ -182,9 +182,9 @@ test('phase 56bu guards: 56bt rows stay', () => {
     assert.equal(b.respond('how many more people live in bergen than in turku?', { seed }).text, 'two', 'seed ' + seed);
     assert.equal(b.respond('are there more people in bergen than in turku?', { seed }).text, 'yes', 'seed ' + seed);
     assert.equal(b.respond('are there more people in turku than in bergen?', { seed }).text, 'no', 'seed ' + seed);
-    assert.equal(b.respond('how many more stones does the crate hold than the barrel?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
-    assert.equal(b.respond('how many stones does the box hold less than the crate?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
-    assert.equal(b.respond('how many fewer stones does the barrel hold than the crate?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many more stones does the crate hold than the barrel?', { seed }).text, 'five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many stones does the box hold less than the crate?', { seed }).text, 'five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many fewer stones does the barrel hold than the crate?', { seed }).text, 'five stones', 'seed ' + seed);
     assert.equal(b.respond('what is nine stones plus four stones?', { seed }).text, 'thirteen stones', 'seed ' + seed);
     assert.equal(b.respond('which people are bakers in bergen?', { seed }).text, 'ravi', 'seed ' + seed);
     assert.equal(b.respond('how many people are bakers in bergen?', { seed }).text, 'one', 'seed ' + seed);

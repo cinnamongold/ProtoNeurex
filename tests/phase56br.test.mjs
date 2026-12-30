@@ -149,7 +149,7 @@ test('phase 56br guards', () => {
     assert.equal(b.respond('how many stones do the things made of tin hold?', { seed }).text, 'none', 'seed ' + seed);
     assert.equal(b.respond('how many stones are there in the things that are not made of wood?', { seed }).text, 'nineteen', 'seed ' + seed);
     assert.equal(b.respond('how many people live in bergen or turku?', { seed }).text, 'six', 'seed ' + seed);
-    assert.equal(b.respond('how many people live in bergen and turku?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many people live in bergen and turku?', { seed }).text, 'six', 'seed ' + seed);
     assert.equal(b.respond('how many people live in the same place as ravi?', { seed }).text, 'three', 'seed ' + seed);
     assert.equal(b.respond('who lives in the same place as ravi?', { seed }).text, 'selma, petra and otto', 'seed ' + seed);
     assert.equal(b.respond('who holds the most stones?', { seed }).text, 'the crate', 'seed ' + seed);

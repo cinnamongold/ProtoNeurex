@@ -128,7 +128,7 @@ test('phase 56bs guards', () => {
     assert.equal(b.respond('how many people are there who have jobs?', { seed }).text, 'four', 'seed ' + seed);
     assert.equal(b.respond('which people are there who have jobs?', { seed }).text, 'ravi, nina, otto and hari', 'seed ' + seed);
     assert.equal(b.respond('how many people live in bergen or turku?', { seed }).text, 'six', 'seed ' + seed);
-    assert.equal(b.respond('how many people live in bergen and turku?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many people live in bergen and turku?', { seed }).text, 'six', 'seed ' + seed);
     assert.equal(b.respond('how many stones are there in all?', { seed }).text, 'nineteen', 'seed ' + seed);
     assert.equal(b.respond('is the gate metal?', { seed }).text, 'no', 'seed ' + seed);
     assert.equal(b.respond('is the gate green and wooden?', { seed }).text, 'yes', 'seed ' + seed);

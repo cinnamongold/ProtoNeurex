@@ -31,7 +31,7 @@ test('phase 56bf job A: arithmetic on quantities', () => {
     assert.equal(b.respond('which holds more stones, the box or the crate?', { seed }).text, 'the crate', seed + ' which more box/crate');
     assert.equal(b.respond('how many stones does the crate and the box hold together?', { seed }).text, 'thirteen', seed + ' total 2');
     assert.equal(b.respond('how many stones do the crate, the box and the basket hold together?', { seed }).text, 'fifteen', seed + ' total 3');
-    assert.equal(b.respond('how many more stones does the crate hold than the box?', { seed }).text, 'nine stones minus four stones is five stones', seed + ' diff wording');
+    assert.equal(b.respond('how many more stones does the crate hold than the box?', { seed }).text, 'five stones', seed + ' diff wording');
 
     assert.equal(b.respond('how many stones does the crate and the ladder hold together?', { seed }).text, notice, seed + ' total untaught');
     assert.equal(b.respond('does the crate hold more stones than the ladder?', { seed }).text, notice, seed + ' compare untaught');

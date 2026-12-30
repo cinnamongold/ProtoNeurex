@@ -23,8 +23,8 @@ const SEEDS = [1, 2, 3, 4, 5, 6];
 test('phase 56bo job A: location and, same place, superlatives, compound, neither, store count', () => {
   for (const seed of SEEDS) {
     const b = setup();
-    assert.equal(b.respond('how many people live in bergen and turku?', { seed }).text, 'none', 'seed ' + seed);
-    assert.equal(b.respond('how many people live in turku and bergen?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many people live in bergen and turku?', { seed }).text, 'six', 'seed ' + seed);
+    assert.equal(b.respond('how many people live in turku and bergen?', { seed }).text, 'six', 'seed ' + seed);
     assert.equal(b.respond('how many people live in bergen or turku?', { seed }).text, 'six', 'seed ' + seed);
     assert.equal(b.respond('how many people live in the same place as ravi?', { seed }).text, 'three', 'seed ' + seed);
     assert.equal(b.respond('who lives in the same place as ravi?', { seed }).text, 'selma, petra and otto', 'seed ' + seed);

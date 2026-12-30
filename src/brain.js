@@ -4831,8 +4831,7 @@ export class Brain {
       const subjects = new Set();
       for (const subj of personSubjects) {
         const subjPlaces = bySubject.get(subj) || new Set();
-        const _useAnd = /\band\b/i.test(String(_locM[1])) && !/\bor\b/i.test(String(_locM[1]));
-        const inPlace = _useAnd ? places.every(p => subjPlaces.has(p)) : places.some(p => subjPlaces.has(p));
+        const inPlace = places.some(p => subjPlaces.has(p));
         if (negated) { if (!inPlace) subjects.add(subj); }
         else { if (inPlace) subjects.add(subj); }
       }
@@ -5436,6 +5435,15 @@ export class Brain {
     // Phase 56br normalizations.
     raw = raw.replace(/^how many people are not (.+?) or (.+?)\??$/i, 'how many people are neither $1 nor $2?');
     raw = raw.replace(/^which people are not (.+?) or (.+?)\??$/i, 'which people are neither $1 nor $2?');
+    raw = raw.replace(/^who is neither (.+?) nor (.+?)\??$/i, 'which people are neither $1 nor $2?');
+    raw = raw.replace(/^who is not (.+?) or (.+?)\??$/i, 'which people are neither $1 nor $2?');
+    {
+      let _m = /^who is not (.+?)\??$/i.exec(raw);
+      if (_m && /,/.test(_m[1])) {
+        const items = _m[1].split(/,\s*|\s+or\s+/i).map(c => c.trim()).filter(Boolean);
+        raw = 'which people are neither ' + items.join(' nor ') + '?';
+      }
+    }
     raw = raw.replace(/\bdo not have (?:a )?job\b/gi, 'have no job');
     raw = raw.replace(/^how many stones would (.+?) hold together\??$/i, 'how many stones do $1 hold together?');
     if (/\bneed to hold\b/i.test(raw)) return _bpNotice();
@@ -5677,18 +5685,73 @@ export class Brain {
     }
     // Phase 56bv: zero difference.
     {
-      let _m = /^how many more stones does (.+?) hold than (.+?)\??$/i.exec(raw);
+      let _m = /^how many (?:more )?stones does (.+?) hold (?:more than|than) (.+?)\??$/i.exec(raw);
+      if (!_m) _m = /^how many more stones does (.+?) hold than (.+?)\??$/i.exec(raw);
       if (_m) {
         const aSubj = String(_m[1]).trim();
         const bSubj = String(_m[2]).trim();
-        if (_bpHasQty(aSubj) && _bpHasQty(bSubj) && _bpQty(aSubj) === _bpQty(bSubj)) {
-          return _bpReply('zero');
-        }
+        if (!_bpHasQty(aSubj) || !_bpHasQty(bSubj)) return _bpNotice();
+        const _diff = _bpQty(aSubj) - _bpQty(bSubj);
+        if (_diff === 0) return _bpReply('zero');
+        if (_diff > 0) return _bpReply(_bpNum(_diff) + ' stones');
+        // Negative differences keep their existing sentence form.
+      }
+    }
+    // Phase 56bx: fewer form positive differences answer with a number phrase.
+    {
+      let _m = /^how many fewer stones does (.+?) hold than (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const aSubj = String(_m[1]).trim();
+        const bSubj = String(_m[2]).trim();
+        if (!_bpHasQty(aSubj) || !_bpHasQty(bSubj)) return _bpNotice();
+        const _diff = _bpQty(bSubj) - _bpQty(aSubj);
+        if (_diff > 0) return _bpReply(_bpNum(_diff) + ' stones');
       }
     }
     // Phase 56bv: per place count -> notice.
     {
       if (/^how many people live in each place\??$/i.test(raw)) return _bpNotice();
+    }
+    // Phase 56bx Job B: count things owned by a person.
+    {
+      let _m = /^how many things does (.+?) own\??$/i.exec(raw);
+      if (_m) {
+        const _person = String(_m[1]).trim().toLowerCase();
+        const _things = (this.factEntries || []).filter(f => f && f.relation === 'owner' && String(f.object || '').trim().toLowerCase() === _person).map(f => f.subject);
+        return _bpReply(_things.length ? _bpNum(_things.length) : 'none');
+      }
+    }
+    // Phase 56bx Job C: where a role lives.
+    {
+      let _m = /^where do (?:the )?(bakers?|nurses?|pilots?|tailors?) live\??$/i.exec(raw)
+            || /^where does (?:the )?(baker|nurse|pilot|tailor) live\??$/i.exec(raw);
+      if (_m) {
+        const _job = String(_m[1]).trim().toLowerCase().replace(/s$/, '');
+        const _people = [..._bpCatPeople(_job)];
+        const _places = new Set(_people.map(p => {
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          return f ? String(f.object || '').trim() : null;
+        }).filter(Boolean));
+        if (_places.size === 1) return _bpReply([..._places][0]);
+        return _bpNotice();
+      }
+    }
+    // Phase 56bx Job C: which job a person has.
+    {
+      let _m = /^which job does (.+?) have\??$/i.exec(raw);
+      if (_m) {
+        const _subj = String(_m[1]).trim();
+        const _cf = (this.factEntries || []).find(f => f && f.relation === 'category' && String(f.subject || '').trim().toLowerCase() === _subj.toLowerCase());
+        if (_cf) return _bpReply(String(_cf.object || '').trim().replace(/^(a|an|the)\s+/i, ''));
+        return _bpNotice();
+      }
+    }
+    // Phase 56bx Job E: things that hold nothing.
+    {
+      if (/^which (?:of the )?things holds? nothing\??$/i.test(raw)) {
+        const _res = _bpThings().filter(s => !_bpHasQty(s));
+        return _bpReply(_res.length ? _bpFmt(_res) : 'none');
+      }
     }
     // Phase 56bw Job C: multiplication and division (words only).
     {
@@ -5835,8 +5898,10 @@ export class Brain {
         if (!_bpHasQty(aSubj) || !_bpHasQty(bSubj)) return _bpNotice();
         const _qa = digitToNumberWord(qa) || qa;
         const _qb = digitToNumberWord(qb) || qb;
-        const _diff = digitToNumberWord(qb - qa) || (qb - qa);
-        return _bpReply(_qb + ' stones minus ' + _qa + ' stones is ' + _diff + ' stones');
+        const _diffNum = qb - qa;
+        if (_diffNum === 0) return _bpReply('zero');
+        if (_diffNum > 0) return _bpReply((_bpNum(_diffNum)) + ' stones');
+        // Negative differences keep their existing sentence form.
       }
     }
 

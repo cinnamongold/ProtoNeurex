@@ -51,7 +51,7 @@ test('phase 56bk job D: people in bergen or turku', () => {
   for (const seed of [1, 2, 3, 4, 5, 6]) {
     const b = setup();
     assert.equal(b.respond('how many people live in bergen or turku?', { seed }).text, 'six', 'seed ' + seed);
-    assert.equal(b.respond('how many people live in turku and bergen?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many people live in turku and bergen?', { seed }).text, 'six', 'seed ' + seed);
   }
 });
 

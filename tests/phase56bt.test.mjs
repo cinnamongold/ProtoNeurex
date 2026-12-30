@@ -117,9 +117,9 @@ test('phase 56bt job H: group comparisons and plain difference', () => {
     assert.equal(b.respond('how many more people live in bergen than in turku?', { seed }).text, 'two', 'seed ' + seed);
     assert.equal(b.respond('are there more people in bergen than in turku?', { seed }).text, 'yes', 'seed ' + seed);
     assert.equal(b.respond('are there more people in turku than in bergen?', { seed }).text, 'no', 'seed ' + seed);
-    assert.equal(b.respond('how many more stones does the crate hold than the barrel?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
-    assert.equal(b.respond('how many stones does the box hold less than the crate?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
-    assert.equal(b.respond('how many fewer stones does the barrel hold than the crate?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many more stones does the crate hold than the barrel?', { seed }).text, 'five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many stones does the box hold less than the crate?', { seed }).text, 'five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many fewer stones does the barrel hold than the crate?', { seed }).text, 'five stones', 'seed ' + seed);
     assert.equal(b.respond('what is nine stones plus four stones?', { seed }).text, 'thirteen stones', 'seed ' + seed);
   }
 });

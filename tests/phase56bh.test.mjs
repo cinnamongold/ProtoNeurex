@@ -99,7 +99,7 @@ test('phase 56bh job D: least/most pair comparisons and difference sign', () => 
     assert.equal(b.respond('which holds more stones, the box or the barrel?', { seed }).text, 'neither, they both hold four stones', 'seed ' + seed);
     assert.equal(b.respond('how many more stones does the basket hold than the crate?', { seed }).text, 'the basket holds fewer stones', 'seed ' + seed);
     assert.equal(b.respond('how many more stones does the box hold than the crate?', { seed }).text, 'the box holds fewer stones', 'seed ' + seed);
-    assert.equal(b.respond('how many more stones does the crate hold than the box?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many more stones does the crate hold than the box?', { seed }).text, 'five stones', 'seed ' + seed);
     assert.equal(b.respond('how many more stones does the box hold than the barrel?', { seed }).text, 'zero', 'seed ' + seed);
     assert.equal(b.respond('which holds more stones, the box or the barrel?', { seed }).text, 'neither, they both hold four stones', 'seed ' + seed);
     assert.equal(b.respond('which holds the most stones?', { seed }).text, 'the crate', 'seed ' + seed);

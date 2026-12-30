@@ -60,8 +60,8 @@ test('phase 56bi job C: both-form', () => {
 test('phase 56bi job D: fewer-than counts', () => {
   for (const seed of [1, 2, 3, 4, 5, 6]) {
     const b = setup();
-    assert.equal(b.respond('how many fewer stones does the box hold than the crate?', { seed }).text, 'nine stones minus four stones is five stones', 'seed ' + seed);
-    assert.equal(b.respond('how many fewer stones does the basket hold than the box?', { seed }).text, 'four stones minus two stones is two stones', 'seed ' + seed);
+    assert.equal(b.respond('how many fewer stones does the box hold than the crate?', { seed }).text, 'five stones', 'seed ' + seed);
+    assert.equal(b.respond('how many fewer stones does the basket hold than the box?', { seed }).text, 'two stones', 'seed ' + seed);
     assert.equal(b.respond('how many fewer stones does the box hold than the barrel?', { seed }).text, 'none', 'seed ' + seed);
     assert.equal(b.respond('how many fewer stones does the crate hold than the box?', { seed }).text, 'the crate holds more stones', 'seed ' + seed);
   }
