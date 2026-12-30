@@ -5361,6 +5361,60 @@ export class Brain {
       }
       return null;
     };
+    const _bpParseNumber = (text) => {
+      let t = String(text ?? '').trim().toLowerCase().replace(/\?+\s*$/, '').trim();
+      t = t.replace(/\band\b/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!t) return null;
+      if (/^\d+$/.test(t)) return Number(t);
+      const tokens = t.split(/\s+/).filter(Boolean);
+      const wordValue = (w) => {
+        const key = String(w || '').trim().toLowerCase();
+        if (/^\d+$/.test(key)) return Number(key);
+        const d = numberWordToDigit(key);
+        if (d !== null) return Number(d);
+        return null;
+      };
+      // hyphenated tens-ones, e.g. twenty-one
+      if (tokens.length === 1 && tokens[0].includes('-')) {
+        const parts = tokens[0].split('-').filter(Boolean);
+        if (parts.length === 2) {
+          const a = wordValue(parts[0]);
+          const b = wordValue(parts[1]);
+          if (a !== null && b !== null && a >= 20 && a % 10 === 0 && b < 10) return a + b;
+        }
+      }
+      if (tokens.length === 1) {
+        const v = wordValue(tokens[0]);
+        if (v !== null) return v;
+        return null;
+      }
+      // hundred forms
+      if (tokens.includes('hundred')) {
+        const hi = tokens.indexOf('hundred');
+        let hundreds = 1;
+        if (hi > 0) {
+          const hv = wordValue(tokens[hi - 1]);
+          if (hv !== null) hundreds = hv;
+        }
+        const restTokens = tokens.slice(hi + 1).filter(w => w !== 'and');
+        let rest = 0;
+        if (restTokens.length) {
+          const restText = restTokens.join(' ');
+          const rv = _bpParseNumber(restText);
+          if (rv === null) return null;
+          rest = rv;
+        }
+        return hundreds * 100 + rest;
+      }
+      // tens + ones
+      if (tokens.length === 2) {
+        const a = wordValue(tokens[0]);
+        const b = wordValue(tokens[1]);
+        if (a !== null && b !== null && a >= 20 && a % 10 === 0 && b < 20) return a + b;
+        return null;
+      }
+      return null;
+    };
     const _bpReply = (ans) => { this._conversationPushUser(originalRaw, now); const _m = this._reply({ kind: 'generated', text: ans, at: now, replyKind: 'answer' }); this._conversationObserve(originalRaw, now); this._conversationAfterCore(originalRaw, _m, { now }); this._rememberOutput(ans); this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: ans, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false }; return _m; };
     const _bpNotice = () => { this._conversationPushUser(originalRaw, now); const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'total-unknown' }); this._conversationObserve(originalRaw, now); this._conversationAfterCore(originalRaw, _m, { now }); this._rememberOutput(SYSTEM_NOTICE_TEXT); this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'total-unknown', support: null, queries: [] } }; return _m; };
     const _bpThingProp = (s, phrase) => {
@@ -5480,6 +5534,7 @@ export class Brain {
     // Phase 56bv normalizations.
     // Job A: name every <job> -> people list.
     raw = raw.replace(/^name every (baker|nurse|pilot|tailor)s?\??$/i, (m, job) => 'which people are ' + job + 's?');
+    raw = raw.replace(/^name every (baker|nurse|pilot|tailor)s? in (\w+)\??$/i, (m, job, place) => 'which people are ' + job + 's and live in ' + place + '?');
     raw = raw.replace(/^name all the people\??$/i, 'which people are there?');
     raw = raw.replace(/^name every person\??$/i, 'which people are there?');
     raw = raw.replace(/^name every things?\??$/i, 'which things are there?');
@@ -5493,6 +5548,45 @@ export class Brain {
     raw = raw.replace(/^which places are there\??$/i, 'which places do people live in?');
     // Job E: who is a <job> in <place>?
     raw = raw.replace(/^who is (?:a|an) (\w+) in (\w+)\??$/i, (m, job, place) => 'which people are ' + job + 's and live in ' + place + '?');
+
+    // Phase 56bw normalizations.
+    // Job A: name/list family to set queries.
+    raw = raw.replace(/^name the people\??$/i, 'which people are there?');
+    raw = raw.replace(/^name the persons\??$/i, 'which people are there?');
+    raw = raw.replace(/^name each person\??$/i, 'which people are there?');
+    raw = raw.replace(/^name every one\??$/i, 'which people are there?');
+    raw = raw.replace(/^list the people\??$/i, 'which people are there?');
+
+    raw = raw.replace(/^name everything\??$/i, 'which things are there?');
+    raw = raw.replace(/^name all things\??$/i, 'which things are there?');
+    raw = raw.replace(/^list all the things\??$/i, 'which things are there?');
+    raw = raw.replace(/^list all things\??$/i, 'which things are there?');
+    raw = raw.replace(/^name all the things\??$/i, 'which things are there?');
+    raw = raw.replace(/^name all persons\??$/i, 'which people are there?');
+
+    raw = raw.replace(/^name every person who lives in (\w+)\??$/i, 'which people live in $1?');
+    raw = raw.replace(/^name all the people who live in (\w+)\??$/i, 'which people live in $1?');
+    raw = raw.replace(/^list every person in (\w+)\??$/i, 'which people live in $1?');
+    raw = raw.replace(/^list all the (?:person|persons|people) in (\w+)\??$/i, 'which people live in $1?');
+
+    raw = raw.replace(/^name every thing that holds (\w+) stones\??$/i, 'which things hold $1 stones?');
+    raw = raw.replace(/^name every thing in the store\??$/i, 'which things are there?');
+    raw = raw.replace(/^name all the things in the store\??$/i, 'which things are there?');
+    raw = raw.replace(/^list all the (?:thing|things) in the store\??$/i, 'which things are there?');
+
+    raw = raw.replace(/^name every holder\??$/i, 'which things hold stones?');
+    raw = raw.replace(/^name all the holders\??$/i, 'which things hold stones?');
+    raw = raw.replace(/^list every holder\??$/i, 'which things hold stones?');
+    raw = raw.replace(/^list all the (?:holder|holders)\??$/i, 'which things hold stones?');
+
+    // Job B: fewer than the crate.
+    raw = raw.replace(/^of the four holders, which holds fewer stones than the crate\??$/i, 'which holders hold fewer stones than the crate?');
+    raw = raw.replace(/^which of the four holders holds fewer stones than the crate\??$/i, 'which holders hold fewer stones than the crate?');
+    raw = raw.replace(/^which of the holders hold fewer stones than the crate\??$/i, 'which holders hold fewer stones than the crate?');
+    raw = raw.replace(/^which of the holders holds fewer stones than the crate\??$/i, 'which holders hold fewer stones than the crate?');
+
+    // Job C: stone subtraction with a holder phrase.
+    raw = raw.replace(/^what is (\w+) stones minus the (\w+) stones .+ holds\??$/i, 'what is $1 stones minus $2 stones?');
 
     // Phase 56bu handlers.
     // list all people.
@@ -5534,6 +5628,14 @@ export class Brain {
         return _bpReply(_bpThings().length ? _bpFmt(_bpThings()) : 'none');
       }
     }
+    // Phase 56bw Job B: holders with fewer stones than the crate.
+    {
+      if (/fewer stones than the crate/i.test(raw) && /\bwhich\b/i.test(raw)) {
+        const crateQty = _bpQty('the crate');
+        const res = _bpThings().filter(s => _bpHasQty(s) && _bpQty(s) < crateQty);
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+    }
     // Phase 56bv: count of things.
     {
       let _m = /^how many things are (?:there|in the store)\??$/i.exec(raw);
@@ -5573,6 +5675,73 @@ export class Brain {
     // Phase 56bv: per place count -> notice.
     {
       if (/^how many people live in each place\??$/i.test(raw)) return _bpNotice();
+    }
+    // Phase 56bw Job C: multiplication and division (words only).
+    {
+      let _m = /^what is (.+?) times (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const a = _bpParseNumber(_m[1]);
+        const b = _bpParseNumber(_m[2]);
+        if (a !== null && b !== null) {
+          const w = _bpNumberWord(a * b);
+          if (w) return _bpReply(w);
+          return _bpNotice();
+        }
+      }
+    }
+    {
+      let _m = /^what is half of (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const n = _bpParseNumber(_m[1]);
+        if (n !== null) {
+          if (n % 2 === 0) {
+            const w = _bpNumberWord(n / 2);
+            if (w) return _bpReply(w);
+          }
+          return _bpNotice();
+        }
+      }
+    }
+    {
+      let _m = /^what is (.+?) divided by (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const a = _bpParseNumber(_m[1]);
+        const b = _bpParseNumber(_m[2]);
+        if (a !== null && b !== null) {
+          if (b !== 0 && a % b === 0) {
+            const w = _bpNumberWord(a / b);
+            if (w) return _bpReply(w);
+          }
+          return _bpNotice();
+        }
+      }
+    }
+    // Phase 56bw Job C: multi-word plus and minus.
+    {
+      let _m = /^what is (.+?) plus (.+?)\??$/i.exec(raw);
+      if (_m && !/stones/i.test(raw) && !/percent/i.test(raw) && !/%/.test(raw)) {
+        const a = _bpParseNumber(_m[1]);
+        const b = _bpParseNumber(_m[2]);
+        if (a !== null && b !== null) {
+          const w = _bpNumberWord(a + b);
+          if (w) return _bpReply(w);
+          return _bpNotice();
+        }
+      }
+    }
+    {
+      let _m = /^what is (.+?) minus (.+?)\??$/i.exec(raw);
+      if (_m && !/stones/i.test(raw) && !/percent/i.test(raw) && !/%/.test(raw)) {
+        const a = _bpParseNumber(_m[1]);
+        const b = _bpParseNumber(_m[2]);
+        if (a !== null && b !== null) {
+          if (a >= b) {
+            const w = _bpNumberWord(a - b);
+            if (w) return _bpReply(w);
+          }
+          return _bpNotice();
+        }
+      }
     }
     // which things are not green, wooden or tin? (things with no color/material)
     {
