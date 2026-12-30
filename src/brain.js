@@ -5625,6 +5625,12 @@ export class Brain {
     raw = raw.replace(/^which (?:of the )?things does (.+?) own\??$/i, 'which things does $1 own?');
     raw = raw.replace(/^which things are owned by (.+?)\??$/i, 'which things does $1 own?');
 
+    // Phase 56bz normalizations.
+    raw = raw.replace(/^which people in (\w+) are (\w+)\??$/i, (m, place, job) => 'which people are ' + job.replace(/s$/, '') + 's and live in ' + place + '?');
+    raw = raw.replace(/^who in (\w+) is (?:a|an) (\w+)\??$/i, (m, place, job) => 'which people are ' + job + 's and live in ' + place + '?');
+    raw = raw.replace(/^name a (?:colour|color)(?: that is in the store)?\??$/i, 'name a colour');
+    raw = raw.replace(/^which things does people own\??$/i, 'which things are owned?');
+
     // Phase 56bu handlers.
     // list all people.
     {
@@ -5721,6 +5727,7 @@ export class Brain {
         if (!_bpHasQty(aSubj) || !_bpHasQty(bSubj)) return _bpNotice();
         const _diff = _bpQty(bSubj) - _bpQty(aSubj);
         if (_diff > 0) return _bpReply(_bpNum(_diff) + ' stones');
+        if (_diff < 0) return _bpNotice();
       }
     }
     // Phase 56bv: per place count -> notice.
@@ -5730,7 +5737,7 @@ export class Brain {
     // Phase 56bx Job B: count things owned by a person.
     {
       let _m = /^how many things does (.+?) own\??$/i.exec(raw);
-      if (_m) {
+      if (_m && !/^(nobody|people|someone)$/i.test(String(_m[1]).trim())) {
         const _person = String(_m[1]).trim().toLowerCase();
         const _things = (this.factEntries || []).filter(f => f && f.relation === 'owner' && String(f.object || '').trim().toLowerCase() === _person).map(f => f.subject);
         return _bpReply(_things.length ? _bpNum(_things.length) : 'none');
@@ -5769,6 +5776,28 @@ export class Brain {
       }
     }
 
+    // Phase 56bz Job G: who lives in place and not place.
+    {
+      let _m = /^who lives in (\w+) and not in (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const place1 = String(_m[1]).trim().toLowerCase();
+        const place2 = String(_m[2]).trim().toLowerCase();
+        const locOrder = [];
+        const seen = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const s = String(f.subject).trim();
+            if (!seen.has(s)) { seen.add(s); locOrder.push(s); }
+          }
+        }
+        const res = locOrder.filter(p => {
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          const loc = f ? String(f.object || '').trim().toLowerCase() : null;
+          return loc === place1 && loc !== place2;
+        });
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+    }
     // Phase 56by Job B: people in one place and not another.
     {
       let _m = /^(how many|which) people (?:live|are) in (.+?) and not in (.+?)\??$/i.exec(raw);
@@ -5805,10 +5834,135 @@ export class Brain {
     // Phase 56by Job E: things owned by a person.
     {
       let _m = /^which things does (.+?) own\??$/i.exec(raw);
-      if (_m) {
+      if (_m && !/^(nobody|people|someone)$/i.test(String(_m[1]).trim())) {
         const person = String(_m[1]).trim().toLowerCase();
         const things = (this.factEntries || []).filter(f => f && f.relation === 'owner' && String(f.object || '').trim().toLowerCase() === person).map(f => String(f.subject).trim());
         return _bpReply(things.length ? _bpFmt(things) : 'none');
+      }
+    }
+    // Phase 56bz Job A: people who own nothing / are not owners.
+    {
+      const _owners = () => new Set((this.factEntries || []).filter(f => f && f.relation === 'owner').map(f => String(f.object || '').trim().toLowerCase()));
+      const _nonOwners = (thing) => {
+        const owners = _owners();
+        const ps = [..._bpPeople()].filter(p => {
+          if (owners.has(p.toLowerCase())) return false;
+          if (!thing) return true;
+          return true;
+        });
+        return ps;
+      };
+      if (/^how many people own nothing(?: at all)?\??$/i.test(raw)) {
+        return _bpReply(_bpNum(_nonOwners().length));
+      }
+      if (/^which people own nothing(?: at all)?\??$/i.test(raw) || /^who owns nothing\??$/i.test(raw)) {
+        const res = _nonOwners();
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+      if (/^how many people are not owners\??$/i.test(raw)) {
+        return _bpReply(_bpNum(_nonOwners().length));
+      }
+      if (/^which people are not owners\??$/i.test(raw)) {
+        const res = _nonOwners();
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+      let _nm = /^which people are not owners of (.+?)\??$/i.exec(raw);
+      if (_nm) {
+        const thing = String(_nm[1]).trim().toLowerCase();
+        const owners = new Set((this.factEntries || []).filter(f => f && f.relation === 'owner' && String(f.subject || '').trim().toLowerCase() === thing).map(f => String(f.object || '').trim().toLowerCase()));
+        const res = [..._bpPeople()].filter(p => !owners.has(p.toLowerCase()));
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+    }
+    // Phase 56bz Job B: people who own something.
+    {
+      if (/^which people own something\??$/i.test(raw) || /^who owns something\??$/i.test(raw) || /^which people own a thing\??$/i.test(raw)) {
+        const owners = new Set((this.factEntries || []).filter(f => f && f.relation === 'owner').map(f => String(f.object || '').trim().toLowerCase()));
+        const res = [..._bpPeople()].filter(p => owners.has(p.toLowerCase()));
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+    }
+    // Phase 56bz Job C: things owned and things nobody owns.
+    {
+      const _ownedThings = () => [...new Set((this.factEntries || []).filter(f => f && f.relation === 'owner').map(f => String(f.subject || '').trim()))];
+      const _allThings = () => _bpThings();
+      const _nobodyOwns = () => {
+        const owned = new Set(_ownedThings().map(s => s.toLowerCase()));
+        return _allThings().filter(s => !owned.has(s.toLowerCase()));
+      };
+      if (/^which things are owned\??$/i.test(raw) || /^which things are owned by people\??$/i.test(raw)) {
+        const res = _ownedThings();
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+      if (/^how many things are owned\??$/i.test(raw)) {
+        return _bpReply(_ownedThings().length ? _bpNum(_ownedThings().length) : 'none');
+      }
+      if (/^which things does nobody own\??$/i.test(raw)) {
+        const res = _nobodyOwns();
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+      if (/^how many things does nobody own\??$/i.test(raw)) {
+        const res = _nobodyOwns();
+        return _bpReply(res.length ? _bpNum(res.length) : 'none');
+      }
+    }
+    // Phase 56bz Job D: what is held by a thing.
+    {
+      let _m = /^what is held by (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const subj = String(_m[1]).trim();
+        if (!_bpHasQty(subj)) return _bpNotice();
+        return _bpReply(_bpNum(_bpQty(subj)) + ' stones');
+      }
+    }
+    // Phase 56bz Job E: yes/no comparison.
+    {
+      let _m = /^(?:does|is) (.+?) (?:hold|holding) more than (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const a = String(_m[1]).trim();
+        const b = String(_m[2]).trim();
+        if (!_bpHasQty(a) || !_bpHasQty(b)) return _bpNotice();
+        return _bpReply(_bpQty(a) > _bpQty(b) ? 'yes' : 'no');
+      }
+    }
+    // Phase 56bz Job F: most and fewest with holder and largest.
+    {
+      const _holders = () => _bpThings().filter(s => _bpHasQty(s));
+      const _most = () => { const hs = _holders(); const mx = Math.max(...hs.map(s => _bpQty(s))); return hs.find(s => _bpQty(s) === mx); };
+      const _fewest = () => { const hs = _holders(); const mn = Math.min(...hs.map(s => _bpQty(s))); return hs.find(s => _bpQty(s) === mn); };
+      if (/^which holder holds the (most|fewest) stones\??$/i.test(raw)) {
+        const kind = /most/i.test(raw) ? 'most' : 'fewest';
+        const hs = _holders();
+        if (!hs.length) return _bpNotice();
+        const target = kind === 'most' ? Math.max(...hs.map(s => _bpQty(s))) : Math.min(...hs.map(s => _bpQty(s)));
+        return _bpReply(hs.find(s => _bpQty(s) === target));
+      }
+      if (/^which holder is the (largest|biggest)\??$/i.test(raw)) {
+        const hs = _holders();
+        if (!hs.length) return _bpNotice();
+        const mx = Math.max(...hs.map(s => _bpQty(s)));
+        return _bpReply(hs.find(s => _bpQty(s) === mx));
+      }
+      let _m = /^is (.+?) the (largest|biggest) holder\??$/i.exec(raw);
+      if (_m) {
+        const subj = String(_m[1]).trim();
+        const hs = _holders();
+        if (!hs.length) return _bpNotice();
+        const mx = Math.max(...hs.map(s => _bpQty(s)));
+        return _bpReply(_bpHasQty(subj) && _bpQty(subj) === mx ? 'yes' : 'no');
+      }
+    }
+    // Phase 56bz Job H: name a colour.
+    {
+      if (/^name a (?:colour|color)(?: that is in the store)?\??$/i.test(raw)) {
+        const _colours = [];
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'color') {
+            const c = String(f.object || '').trim().toLowerCase();
+            if (c && !_colours.includes(c)) _colours.push(c);
+          }
+        }
+        return _bpReply(_colours.length ? _colours[0] : _bpNotice());
       }
     }
 

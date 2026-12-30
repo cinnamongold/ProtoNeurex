@@ -63,7 +63,7 @@ test('phase 56bi job D: fewer-than counts', () => {
     assert.equal(b.respond('how many fewer stones does the box hold than the crate?', { seed }).text, 'five stones', 'seed ' + seed);
     assert.equal(b.respond('how many fewer stones does the basket hold than the box?', { seed }).text, 'two stones', 'seed ' + seed);
     assert.equal(b.respond('how many fewer stones does the box hold than the barrel?', { seed }).text, 'none', 'seed ' + seed);
-    assert.equal(b.respond('how many fewer stones does the crate hold than the box?', { seed }).text, 'the crate holds more stones', 'seed ' + seed);
+    assert.equal(b.respond('how many fewer stones does the crate hold than the box?', { seed }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
   }
 });
 
