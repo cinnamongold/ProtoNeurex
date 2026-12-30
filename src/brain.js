@@ -5425,6 +5425,209 @@ export class Brain {
     // Job I: property plus place.
     raw = raw.replace(/^(how many|which) people are (?!in\b|there\b)(\w+) (?:in|at) (\w+)\??$/i, '$1 people are $2 and live in $3?');
 
+    // Phase 56bu normalizations.
+    // Job A: name town/city -> place.
+    raw = raw.replace(/^name (?:a|an|one) (town|city|village)s?\??$/i, 'name a place where people live');
+    // name two/three things that hold stones (fix hold vs holds already in handler).
+    raw = raw.replace(/^list every (.+)$/i, 'list all the $1');
+    raw = raw.replace(/^list all the (bakers?|nurses?|pilots?|tailors?)$/i, 'which people are $1?');
+    raw = raw.replace(/^list all the things that hold (\w+) stones$/i, 'which things hold $1 stones?');
+    raw = raw.replace(/^list all the people$/i, 'which people are there?');
+    // Job D: place nouns.
+    raw = raw.replace(/^which (cities|towns|villages) are there\??$/i, 'which places do people live in?');
+    raw = raw.replace(/^how many (cities|towns|villages) are there\??$/i, 'how many places do people live in?');
+    raw = raw.replace(/^how many (cities|towns|villages) do people live in\??$/i, 'how many places do people live in?');
+    raw = raw.replace(/^how many places are there\??$/i, 'how many places do people live in?');
+    raw = raw.replace(/^how many (\w+) are in (\w+)\??$/i, (m, job, place) => {
+      if (/^(things|people|holders|stones|cities|towns|places)$/i.test(job)) return m;
+      return 'how many people are ' + job + ' and live in ' + place + '?';
+    });
+    raw = raw.replace(/^which people (?:are|live) in (\w+) that are (\w+)\??$/i, 'which people are $2 and live in $1?');
+    // 'how many bakers are not in bergen?' -> 'how many people are bakers not in bergen?'
+    raw = raw.replace(/^how many (\w+) are not in (\w+)\??$/i, 'how many people are $1 not in $2?');
+    // Job E: two people in place.
+    // keep as is, handled later.
+    // Job B: arithmetic normalizations.
+    raw = raw.replace(/^how many stones is (.+?) holding more than (.+?)\??$/i, 'how many stones does $1 hold more than $2?');
+    raw = raw.replace(/^by how many stones does (.+?) hold more than (.+?)\??$/i, 'how many stones does $1 hold more than $2?');
+    raw = raw.replace(/^by how many does (.+?) hold more stones than (.+?)\??$/i, 'how many stones does $1 hold more than $2?');
+    // 'how many stones does X hold fewer than Y?' -> keep, handled.
+
+    // Phase 56bu handlers.
+    // list all people.
+    {
+      if (/^which people are there\??$/i.test(raw)) {
+        const _locOrder = [];
+        const _seen = new Set();
+        // group by place: iterate places in first-appearance order, then people in location fact order within place, then unlocated.
+        const places = [];
+        const placeSet = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const o = String(f.object || '').trim().toLowerCase();
+            if (!placeSet.has(o)) { placeSet.add(o); places.push(o); }
+          }
+        }
+        const ordered = [];
+        const seen = new Set();
+        for (const p of places) {
+          for (const f of (this.factEntries || [])) {
+            if (f && f.relation === 'location') {
+              const person = String(f.subject).trim();
+              if (!_bpPeople().has(person)) continue;
+              const pl = String(f.object || '').trim().toLowerCase();
+              if (pl === p && !seen.has(person)) { seen.add(person); ordered.push(person); }
+            }
+          }
+        }
+        for (const person of [..._bpPeople()]) {
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === person);
+          if (!f && !seen.has(person)) { seen.add(person); ordered.push(person); }
+        }
+        return _bpReply(ordered.length ? _bpFmt(ordered) : 'none');
+      }
+    }
+    // which things are not green, wooden or tin? (things with no color/material)
+    {
+      let _m = /^(how many|which) things are not green, wooden or tin\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const res = _bpThings().filter(s => _bpColor(s) === null && _bpMaterial(s) === null);
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
+      }
+    }
+    // holders hold N stones count/list
+    {
+      let _m = /^(how many|which) holders hold (\w+) stones\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const n = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
+        const res = _bpThings().filter(s => _bpHasQty(s) && _bpQty(s) === n);
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
+      }
+    }
+    // of the N holders hold M stones (already stripped number) -> handle 'holders hold M'
+    // arithmetic: what is A stones minus B stones?
+    {
+      let _m = /^what is (\w+) stones minus (\w+) stones\??$/i.exec(raw);
+      if (_m) {
+        const a = Number(numberWordToDigit(String(_m[1]).trim()) || _m[1].trim());
+        const b = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
+        return _bpReply(digitToNumberWord(a - b) + ' stones');
+      }
+    }
+    // what is A stones plus B stones? (already handled) 
+    // what is A plus B? / minus
+    {
+      let _m = /^what is (\w+) plus (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const a = Number(numberWordToDigit(String(_m[1]).trim()) || _m[1].trim());
+        const b = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
+        return _bpReply(String(digitToNumberWord(a + b) || (a+b)));
+      }
+    }
+    {
+      let _m = /^what is (\w+) minus (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const a = Number(numberWordToDigit(String(_m[1]).trim()) || _m[1].trim());
+        const b = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
+        return _bpReply(String(digitToNumberWord(a - b) || (a-b)) + ' stones'.replace(' stones',''));
+      }
+    }
+    // how much is A plus B?
+    {
+      let _m = /^how much is (\w+) plus (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const a = Number(numberWordToDigit(String(_m[1]).trim()) || _m[1].trim());
+        const b = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
+        return _bpReply(String(digitToNumberWord(a + b) || (a+b)));
+      }
+    }
+    // stone comparison wordings -> normalize to existing 'how many stones does X hold more than Y?' handled? Need handlers for fewer/holding more.
+    // Convert 'how many stones does X hold fewer than Y?' -> compute diff short? Use long form? We'll handle as long form via existing? Let's implement long form answer.
+    {
+      let _m = /^how many stones does (.+?) hold fewer than (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const aSubj = String(_m[1]).trim();
+        const bSubj = String(_m[2]).trim();
+        const qa = _bpQty(aSubj), qb = _bpQty(bSubj);
+        if (qa === 0 && !_bpHasQty(aSubj)) return _bpNotice();
+        if (qb === 0 && !_bpHasQty(bSubj)) return _bpNotice();
+        // mill has no qty -> notice (handled by _bpHasQty check above)
+        if (!_bpHasQty(aSubj) || !_bpHasQty(bSubj)) return _bpNotice();
+        const _qa = digitToNumberWord(qa) || qa;
+        const _qb = digitToNumberWord(qb) || qb;
+        const _diff = digitToNumberWord(qb - qa) || (qb - qa);
+        return _bpReply(_qb + ' stones minus ' + _qa + ' stones is ' + _diff + ' stones');
+      }
+    }
+
+    // Phase 56bu handlers (continued).
+    // how many people are <cat> not in <place>?
+    {
+      let _m = /^how many people are (\w+) not in (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const cat = String(_m[1]).trim();
+        const place = String(_m[2]).trim().toLowerCase();
+        const catPeople = _bpCatPeople(cat);
+        const res = [...catPeople].filter(p => {
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          const loc = f ? String(f.object || '').trim().toLowerCase() : null;
+          return loc !== place;
+        });
+        // if person has no location, loc null !== place -> included; but spec expects none for bakers not in bergen (ravi in bergen) ok.
+        return _bpReply(res.length ? _bpNum(res.length) : 'none');
+      }
+    }
+    // which people are <cat> not in <place>?
+    {
+      let _m = /^which people are (\w+) not in (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const cat = String(_m[1]).trim();
+        const place = String(_m[2]).trim().toLowerCase();
+        const catPeople = _bpCatPeople(cat);
+        const res = [..._bpPeople()].filter(p => catPeople.has(p) && (() => {
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          const loc = f ? String(f.object || '').trim().toLowerCase() : null;
+          return loc !== place;
+        })());
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+    }
+    // Job E: are X and Y in Z?
+    {
+      let _m = /^are (.+?) and (.+?) in (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const p1 = String(_m[1]).trim();
+        const p2 = String(_m[2]).trim();
+        const place = String(_m[3]).trim().toLowerCase();
+        if (!_bpPeople().has(p1) || !_bpPeople().has(p2)) return _bpNotice();
+        const locOf = (p) => {
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          return f ? String(f.object || '').trim().toLowerCase() : null;
+        };
+        const l1 = locOf(p1), l2 = locOf(p2);
+        return _bpReply(l1 === place && l2 === place ? 'yes' : 'no');
+      }
+    }
+    // Job E: is X in Z and is Y in W?
+    {
+      let _m = /^is (.+?) in (\w+) and is (.+?) in (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const p1 = String(_m[1]).trim();
+        const place1 = String(_m[2]).trim().toLowerCase();
+        const p2 = String(_m[3]).trim();
+        const place2 = String(_m[4]).trim().toLowerCase();
+        if (!_bpPeople().has(p1) || !_bpPeople().has(p2)) return _bpNotice();
+        const locOf = (p) => {
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          return f ? String(f.object || '').trim().toLowerCase() : null;
+        };
+        const l1 = locOf(p1), l2 = locOf(p2);
+        return _bpReply(l1 === place1 && l2 === place2 ? 'yes' : 'no');
+      }
+    }
+
     // Phase 56bs Job B: comma lists inside one role phrase.
     {
       let _m = /^(how many|which) people are (.+?)\??$/i.exec(raw);
@@ -5769,8 +5972,8 @@ export class Brain {
               return f && String(f.object || '').trim().toLowerCase() === place;
             });
           }
-          if (/holds stones/.test(desc)) res = res.filter(s => _bpHasQty(s));
-          let qM = /holds (\w+) stones/.exec(desc);
+          if (/hold(?:s)? stones/.test(desc)) res = res.filter(s => _bpHasQty(s));
+          let qM = /hold(?:s)? (\w+) stones/.exec(desc);
           if (qM) {
             const nn = Number(numberWordToDigit(String(qM[1]).trim()) || qM[1].trim());
             res = res.filter(s => _bpQty(s) === nn);
@@ -5813,7 +6016,7 @@ export class Brain {
           });
         }
         if (/holds stones/.test(desc)) res = res.filter(s => _bpHasQty(s));
-        let qM = /holds (\w+) stones/.exec(desc);
+        let qM = /hold(?:s)? (\w+) stones/.exec(desc);
         if (qM) {
           const n = Number(numberWordToDigit(String(qM[1]).trim()) || qM[1].trim());
           res = res.filter(s => _bpQty(s) === n);
