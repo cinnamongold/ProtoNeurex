@@ -64,7 +64,7 @@ test('phase 56bu job B: arithmetic wordings', () => {
     assert.equal(b.respond('by how many stones does the crate hold more than the box?', { seed }).text, 'five stones', 'seed ' + seed);
     assert.equal(b.respond('by how many does the crate hold more stones than the basket?', { seed }).text, 'seven stones', 'seed ' + seed);
     const mill = b.respond('how many fewer stones does the mill hold than the crate?', { seed }).text;
-    assert.ok(mill === 'five' || mill === NOTICE, 'seed ' + seed + ' got ' + mill);
+    assert.equal(mill, NOTICE, 'seed ' + seed + ' got ' + mill);
 
     assert.equal(b.respond('what is nine stones minus four stones?', { seed }).text, 'five stones', 'seed ' + seed);
     assert.equal(b.respond('what is thirteen stones minus four stones?', { seed }).text, 'nine stones', 'seed ' + seed);

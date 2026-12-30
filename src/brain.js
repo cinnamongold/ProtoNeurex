@@ -5510,6 +5510,8 @@ export class Brain {
     raw = raw.replace(/^what is (\w+) stones plus (\w+) stones\??$/i, 'what is $1 stones plus $2 stones?');
     // Job I: property plus place.
     raw = raw.replace(/^(how many|which) people are (?!in\b|there\b)(\w+) (?:in|at) (\w+)\??$/i, '$1 people are $2 and live in $3?');
+    raw = raw.replace(/^which people are not and live in (\w+)\??$/i, 'which people do not live in $1?');
+    raw = raw.replace(/^how many people are not and live in (\w+)\??$/i, 'how many people do not live in $1?');
 
     // Phase 56bu normalizations.
     // Job A: name town/city -> place.
@@ -5530,7 +5532,10 @@ export class Brain {
     });
     raw = raw.replace(/^which people (?:are|live) in (\w+) that are (\w+)\??$/i, 'which people are $2 and live in $1?');
     // 'how many bakers are not in bergen?' -> 'how many people are bakers not in bergen?'
-    raw = raw.replace(/^how many (\w+) are not in (\w+)\??$/i, 'how many people are $1 not in $2?');
+    raw = raw.replace(/^how many (\w+) are not in (\w+)\??$/i, (m, job, place) => {
+      if (/^(people|things|holders|stones)$/i.test(job)) return m;
+      return 'how many people are ' + job + ' not in ' + place + '?';
+    });
     // Job E: two people in place.
     // keep as is, handled later.
     // Job B: arithmetic normalizations.
@@ -5609,6 +5614,16 @@ export class Brain {
 
     // Job C: stone subtraction with a holder phrase.
     raw = raw.replace(/^what is (\w+) stones minus the (\w+) stones .+ holds\??$/i, 'what is $1 stones minus $2 stones?');
+
+    // Phase 56by normalizations.
+    raw = raw.replace(/^which people are not in (\w+)\??$/i, 'which people do not live in $1?');
+    raw = raw.replace(/^how many people are not in (\w+)\??$/i, 'how many people do not live in $1?');
+    raw = raw.replace(/^who is not in (\w+)\??$/i, 'who does not live in $1?');
+    raw = raw.replace(/^who is in (\w+)\??$/i, 'which people live in $1?');
+    raw = raw.replace(/^how many stones are held (in total|altogether)\??$/i, 'how many stones are there in all?');
+    raw = raw.replace(/^which holds (more|fewer|less), (.+?) or (.+?)\??$/i, 'which holds $1 stones, $2 or $3?');
+    raw = raw.replace(/^which (?:of the )?things does (.+?) own\??$/i, 'which things does $1 own?');
+    raw = raw.replace(/^which things are owned by (.+?)\??$/i, 'which things does $1 own?');
 
     // Phase 56bu handlers.
     // list all people.
@@ -5751,6 +5766,65 @@ export class Brain {
       if (/^which (?:of the )?things holds? nothing\??$/i.test(raw)) {
         const _res = _bpThings().filter(s => !_bpHasQty(s));
         return _bpReply(_res.length ? _bpFmt(_res) : 'none');
+      }
+    }
+
+    // Phase 56by Job B: people in one place and not another.
+    {
+      let _m = /^(how many|which) people (?:live|are) in (.+?) and not in (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const place1 = String(_m[2]).trim().toLowerCase();
+        const place2 = String(_m[3]).trim().toLowerCase();
+        const res = [..._bpPeople()].filter(p => {
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          const loc = f ? String(f.object || '').trim().toLowerCase() : null;
+          return loc === place1 && loc !== place2;
+        });
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
+      }
+    }
+    // Phase 56by Job D: owner counts over people.
+    {
+      if (/^how many people (own something|own a thing|are owners)\??$/i.test(raw)) {
+        const owners = new Set((this.factEntries || []).filter(f => f && f.relation === 'owner').map(f => String(f.object || '').trim().toLowerCase()));
+        return _bpReply(owners.size ? _bpNum(owners.size) : 'none');
+      }
+      if (/^how many people own nothing\??$/i.test(raw)) {
+        const owners = new Set((this.factEntries || []).filter(f => f && f.relation === 'owner').map(f => String(f.object || '').trim().toLowerCase()));
+        const total = _bpPeople().size;
+        return _bpReply(_bpNum(total - owners.size));
+      }
+      let _m = /^how many people own (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const thing = String(_m[1]).trim().toLowerCase();
+        const owners = new Set((this.factEntries || []).filter(f => f && f.relation === 'owner' && String(f.subject || '').trim().toLowerCase() === thing).map(f => String(f.object || '').trim().toLowerCase()));
+        return _bpReply(owners.size ? _bpNum(owners.size) : 'none');
+      }
+    }
+    // Phase 56by Job E: things owned by a person.
+    {
+      let _m = /^which things does (.+?) own\??$/i.exec(raw);
+      if (_m) {
+        const person = String(_m[1]).trim().toLowerCase();
+        const things = (this.factEntries || []).filter(f => f && f.relation === 'owner' && String(f.object || '').trim().toLowerCase() === person).map(f => String(f.subject).trim());
+        return _bpReply(things.length ? _bpFmt(things) : 'none');
+      }
+    }
+
+    // Phase 56by Job G: comparison without the word stones.
+    {
+      let _m = /^which holds (more|fewer|less)(?: stones)?, (.+?) or (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const kind = String(_m[1]).trim().toLowerCase();
+        const a = String(_m[2]).trim();
+        const b = String(_m[3]).trim();
+        if (_bpHasQty(a) && _bpHasQty(b)) {
+          const qa = _bpQty(a), qb = _bpQty(b);
+          if (qa === qb) return _bpReply('neither, they both hold ' + _bpNum(qa) + ' stones');
+          if (kind === 'more') return _bpReply(qa > qb ? a : b);
+          return _bpReply(qa < qb ? a : b);
+        }
       }
     }
     // Phase 56bw Job C: multiplication and division (words only).
