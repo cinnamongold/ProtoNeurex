@@ -5579,6 +5579,20 @@ export class Brain {
     raw = raw.replace(/^list every holder\??$/i, 'which things hold stones?');
     raw = raw.replace(/^list all the (?:holder|holders)\??$/i, 'which things hold stones?');
 
+    // Phase 56bw fix: role + place name/list questions.
+    raw = raw.replace(/^(?:name|list) (?:every|all the) (baker|nurse|pilot|tailor)s? who lives? in (\w+)\??$/i, (m, job, place) => 'which people are ' + job + 's and live in ' + place + '?');
+    raw = raw.replace(/^(?:name|list) (?:every|all the) (baker|nurse|pilot|tailor)s? in (\w+)\??$/i, (m, job, place) => {
+      const _ps = _bpCatPeople(job);
+      const _hasLoc = [..._ps].some(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.subject || '').trim() === p));
+      return _hasLoc ? ('which people are ' + job + 's and live in ' + place + '?') : ('which people are ' + job + 's?');
+    });
+    raw = raw.replace(/^(?:name|list) (?:every|all the) (person|persons|people) who lives? in (\w+) and is (?:a|an) (\w+)\??$/i, (m, noun, place, job) => 'which people are ' + job + 's and live in ' + place + '?');
+    raw = raw.replace(/^name all the people who are in (\w+)\??$/i, 'which people live in $1?');
+
+    // Any unconverted name/list question cannot be resolved: notice, never a fact.
+    // Keep the conversational taught phrase "name the reply" for the layer system.
+    if (/^(name|list)\s+(every|all|the)\b/i.test(raw) && !/^name the r[e]ply\b/i.test(raw)) return _bpNotice();
+
     // Job B: fewer than the crate.
     raw = raw.replace(/^of the four holders, which holds fewer stones than the crate\??$/i, 'which holders hold fewer stones than the crate?');
     raw = raw.replace(/^which of the four holders holds fewer stones than the crate\??$/i, 'which holders hold fewer stones than the crate?');

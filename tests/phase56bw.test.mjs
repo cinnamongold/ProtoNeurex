@@ -74,6 +74,35 @@ test('phase 56bw job A: name/list family', () => {
     assert.equal(b.respond('list every things that hold nine stones', { seed }).text, 'the crate', 'seed ' + seed);
 
     assert.equal(b.respond('name every baker in turku', { seed }).text, 'none', 'seed ' + seed);
+
+    // role plus place must resolve the set, not a fact.
+    assert.equal(b.respond('name every tailor who lives in turku', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('list every nurse who lives in bergen', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('name every baker who lives in turku', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('name every pilot who lives in turku', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('list every tailor in bergen', { seed }).text, 'hari', 'seed ' + seed);
+    assert.equal(b.respond('name every baker who lives in bergen', { seed }).text, 'ravi', 'seed ' + seed);
+    assert.equal(b.respond('name every nurse who lives in turku', { seed }).text, 'nina', 'seed ' + seed);
+    assert.equal(b.respond('list every pilot in bergen', { seed }).text, 'otto', 'seed ' + seed);
+    assert.equal(b.respond('name all the people who are in turku', { seed }).text, 'milan and nina', 'seed ' + seed);
+    assert.equal(b.respond('name every person who lives in bergen and is a baker', { seed }).text, 'ravi', 'seed ' + seed);
+  }
+});
+
+test('phase 56bw job A general: unresolved name/list questions give notice', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    for (const q of [
+      'name every thing that is green and made of wood',
+      'name every person who is not a baker',
+      'list every thing that holds one stone',
+      'name every person in the store',
+      'list every building',
+      'name every holder in bergen'
+    ]) {
+      const x = b.respond(q, { seed }).text;
+      assert.ok(x === NOTICE || !/\b(is|are|lives|holds|made|green)\b/i.test(x), 'seed ' + seed + ' got ' + x);
+    }
   }
 });
 
