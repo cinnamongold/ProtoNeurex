@@ -99,7 +99,7 @@ test('phase 56bq job E: conditions not dropped', () => {
   for (const seed of SEEDS) {
     const b = setup();
     const notice = 'The system doesn\'t know how to respond. Double-tap to teach it';
-    assert.equal(b.respond('how many stones would the crate hold with two more?', { seed }).text, notice, 'seed ' + seed);
+    assert.equal(b.respond('how many stones would the crate hold with two more?', { seed }).text, 'eleven', 'seed ' + seed);
     assert.equal(b.respond('if the crate had two more stones, how many would it hold?', { seed }).text, notice, 'seed ' + seed);
     assert.equal(b.respond('if the crate gave four stones to the box, how many would the box hold?', { seed }).text, notice, 'seed ' + seed);
     assert.equal(b.respond('the crate gives four stones to the box, how many does the box have?', { seed }).text, notice, 'seed ' + seed);

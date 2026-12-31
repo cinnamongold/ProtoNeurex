@@ -5307,7 +5307,7 @@ export class Brain {
     let raw = originalRaw;
     raw = normalizeAskForm(raw);
     // Phase 56bo Job A: "same place as X" location queries.
-    let _spM = /^how many people live in the same place as (.+?)\??$/i.exec(raw) || /^who lives in the same place as (.+?)\??$/i.exec(raw);
+    let _spM = /^how many people live in the same place as (.+?)\??$/i.exec(raw) || /^who lives in the same place as (.+?)\??$/i.exec(raw) || /^which people live in the same place as (.+?)\??$/i.exec(raw);
     if (_spM) {
       const _person = String(_spM[1]).trim();
       const _locFact = (this.factEntries || []).find(f => f && f.relation === 'location' && String(f.subject || '').trim().toLowerCase() === _person.toLowerCase());
@@ -5452,7 +5452,7 @@ export class Brain {
       raw = raw.replace(/\bwooden\b/gi, 'made of wood');
       raw = raw.replace(/\btin\b/gi, 'made of tin');
     }
-    if (/\bif\b/i.test(raw) || /\bgave\b/i.test(raw) || /\bgives\b/i.test(raw) || /\bwould\b[^?]*\bhold\b/i.test(raw)) return _bpNotice();
+    if (/\bif\b/i.test(raw) || /\bgave\b/i.test(raw) || /\bgives\b/i.test(raw) || (/\bwould\b[^?]*\bhold\b/i.test(raw) && !/\bwould\b[^?]*\bhold\b[^?]*\bwith\b[^?]*\bmore\b/i.test(raw))) return _bpNotice();
 
     // Phase 56bs normalizations.
     raw = raw.replace(/^how many of the (things|people)\b/i, 'how many $1');
@@ -5912,6 +5912,156 @@ export class Brain {
       raw = raw.replace(/^how many stones are in the things\?$/i, 'how many stones do the holders hold?');
       raw = raw.replace(/^how many stones are in the store in total\?$/i, 'how many stones do the holders hold?');
     }
+    // Phase 56df normalizations.
+    {
+      // Job A: more wordings for has a job in a place.
+      raw = raw.replace(/^(how many|which) people who live in (\w+) have a job\??$/i, '$1 people in $2 have a job');
+      raw = raw.replace(/^(how many|which) people living in (\w+) have a job\??$/i, '$1 people in $2 have a job');
+      raw = raw.replace(/^(how many|which) people from (\w+) have a job\??$/i, '$1 people in $2 have a job');
+      raw = raw.replace(/^(how many|which) people have a job in (\w+)\??$/i, '$1 people in $2 have a job');
+      raw = raw.replace(/^(how many|which) people in (\w+) have jobs\??$/i, '$1 people in $2 have a job');
+
+      // Job B: store no-job forms map to the global no-job question.
+      raw = raw.replace(/^how many people in the store have no job\??$/i, 'how many people have no job?');
+      raw = raw.replace(/^which people in the store have no job\??$/i, 'which people have no job?');
+
+      // Job D: place and store wording.
+      raw = raw.replace(/^which people live in the same place as (.+?)\??$/i, 'who lives in the same place as $1?');
+      raw = raw.replace(/^what places are there\??$/i, 'which places do people live in?');
+      raw = raw.replace(/^what things are in the store\??$/i, 'which things are there?');
+      raw = raw.replace(/^which is (bigger|larger), (.+?) or (.+?)\??$/i, 'which holds more, $2 or $3?');
+      raw = raw.replace(/^which is smaller, (.+?) or (.+?)\??$/i, 'which holds fewer, $1 or $2?');
+
+      // Job E: job question wording (keep 'what' form article in existing tests).
+
+      // Job F: holder totals and hypothetical counts.
+      raw = raw.replace(/^how many stones do all the holders hold\??$/i, 'how many stones do the holders hold?');
+      raw = raw.replace(/^how many stones are (.+?) holding\??$/i, 'how many stones do $1 hold together?');
+    }
+    // Phase 56df handlers.
+    {
+      // Job B: people in a place (or store) with no job.
+      let _dfNoJob = /^(how many|which) people in (\w+) have no job\??$/i.exec(raw);
+      if (_dfNoJob) {
+        const isCount = /^how many/i.test(raw);
+        const place = String(_dfNoJob[2]).trim().toLowerCase();
+        const placeKnown = (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === place);
+        if (place === 'store') {
+          // fall through to the global no-job question by rewriting
+          raw = isCount ? 'how many people have no job?' : 'which people have no job?';
+        } else if (!placeKnown) {
+          return isCount ? _bpReply('none') : _bpNotice();
+        } else {
+          const locOrder = [];
+          const seen = new Set();
+          for (const f of (this.factEntries || [])) {
+            if (f && f.relation === 'location') {
+              const s = String(f.subject).trim();
+              if (!seen.has(s)) { seen.add(s); locOrder.push(s); }
+            }
+          }
+          const jobPeople = new Set((this.factEntries || []).filter(f => f && f.relation === 'category').map(f => String(f.subject).trim()));
+          const res = locOrder.filter(p => {
+            if (!_bpPeople().has(p)) return false;
+            const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+            return f && String(f.object || '').trim().toLowerCase() === place && !jobPeople.has(p);
+          });
+          return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
+        }
+      }
+    }
+    if (/^how many people have no job\?$/i.test(raw) || /^which people have no job\?$/i.test(raw)) {
+      // already handled by existing blocks below; do nothing here
+    }
+    // Job C: people in two or more places who have a job.
+    {
+      let _dfJobPlaces = /^(how many|which) people in (.+?) have a job\??$/i.exec(raw);
+      if (_dfJobPlaces && /\b(and|or)\b/i.test(_dfJobPlaces[2])) {
+        const isCount = /^how many/i.test(raw);
+        const placesRaw = String(_dfJobPlaces[2]).trim();
+        const places = placesRaw.split(/,|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
+        const allPlaces = new Set((this.factEntries || []).filter(f => f && f.relation === 'location').map(f => String(f.object || '').trim().toLowerCase()));
+        const placeKnown = places.some(p => allPlaces.has(p));
+        if (!placeKnown) {
+          return isCount ? _bpReply('none') : _bpNotice();
+        }
+        const placeSet = new Set(places);
+        const jobPeople = new Set((this.factEntries || []).filter(f => f && f.relation === 'category').map(f => String(f.subject).trim()));
+        const locOrder = [];
+        const seen = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const s = String(f.subject).trim();
+            if (!seen.has(s)) { seen.add(s); locOrder.push(s); }
+          }
+        }
+        const res = locOrder.filter(p => {
+          if (!_bpPeople().has(p)) return false;
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          return f && placeSet.has(String(f.object || '').trim().toLowerCase()) && jobPeople.has(p);
+        });
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
+      }
+    }
+    // Job E: name a job.
+    {
+      if (/^name a job\??$/i.test(raw)) {
+        const jobs = [];
+        const seen = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'category') {
+            const job = String(f.object || '').trim();
+            if (job && !seen.has(job.toLowerCase())) { seen.add(job.toLowerCase()); jobs.push(job); }
+          }
+        }
+        return _bpReply(jobs.length ? jobs[0] : _bpNotice());
+      }
+    }
+    // Job E: what job does X have (preserve article).
+    {
+      let _dfWhatJob = /^what job does (.+?) have\??$/i.exec(raw);
+      if (_dfWhatJob) {
+        const _subj = String(_dfWhatJob[1]).trim();
+        const _cf = (this.factEntries || []).find(f => f && f.relation === 'category' && String(f.subject || '').trim().toLowerCase() === _subj.toLowerCase());
+        if (_cf) return _bpReply(String(_cf.object || '').trim());
+        const _knownPerson = [..._bpPeople()].some(p => p.toLowerCase() === _subj.toLowerCase());
+        return _knownPerson ? _bpReply('none') : _bpNotice();
+      }
+    }
+    // Job E: people with the same job.
+    {
+      if (/^which people have the same job\??$/i.test(raw)) {
+        const groups = new Map();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'category') {
+            const job = String(f.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '');
+            const subj = String(f.subject).trim();
+            if (!groups.has(job)) groups.set(job, []);
+            groups.get(job).push(subj);
+          }
+        }
+        const shared = new Set();
+        for (const people of groups.values()) {
+          if (people.length > 1) people.forEach(p => shared.add(p));
+        }
+        const res = [..._bpPeople()].filter(p => shared.has(p));
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+    }
+    // Job F: hypothetical holder counts.
+    {
+      let _dfHyp = /^how many stones would (.+?) hold with (one|two|three|four|five|six|seven|eight|nine|ten|\d+) more\??$/i.exec(raw);
+      if (_dfHyp) {
+        const subj = String(_dfHyp[1]).trim();
+        const word = String(_dfHyp[2]).trim().toLowerCase();
+        const numWords = { one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10 };
+        const n = numWords[word] || Number(word);
+        if (_bpHasQty(subj) && Number.isFinite(n)) {
+          return _bpReply(_bpNum(_bpQty(subj) + n));
+        }
+        return _bpNotice();
+      }
+    }
     // Phase 56bu handlers.
 
     // list all people.
@@ -6069,7 +6219,8 @@ export class Brain {
         const _subj = String(_m[1]).trim();
         const _cf = (this.factEntries || []).find(f => f && f.relation === 'category' && String(f.subject || '').trim().toLowerCase() === _subj.toLowerCase());
         if (_cf) return _bpReply(String(_cf.object || '').trim().replace(/^(a|an|the)\s+/i, ''));
-        return _bpNotice();
+        const _knownPerson = [..._bpPeople()].some(p => p.toLowerCase() === _subj.toLowerCase());
+        return _knownPerson ? _bpReply('none') : _bpNotice();
       }
     }
     // Phase 56bx Job E: things that hold nothing.
