@@ -5453,6 +5453,16 @@ export class Brain {
     // Phase 56br normalizations.
     raw = raw.replace(/^how many people are not (.+?) or (.+?)\??$/i, 'how many people are neither $1 nor $2?');
     raw = raw.replace(/^which people are not (.+?) or (.+?)\??$/i, 'which people are neither $1 nor $2?');
+    // Job D: things not made of A or B -> neither (computed).
+    raw = raw.replace(/^how many things are not made of (.+?) or (.+?)\??$/i, 'how many things are not made of $1 and not made of $2?');
+    raw = raw.replace(/^which things are not made of (.+?) or (.+?)\??$/i, 'which things are not made of $1 and not made of $2?');
+    raw = raw.replace(/^how many things are neither made of (.+?) nor (.+?)\??$/i, 'how many things are not made of $1 and not made of $2?');
+    raw = raw.replace(/^which things are neither made of (.+?) nor (.+?)\??$/i, 'which things are not made of $1 and not made of $2?');
+    // Job E: jobs in a place.
+    raw = raw.replace(/^which jobs are there in (.+?)\??$/i, 'which jobs do people in $1 have?');
+    // Job F: owner lists.
+    raw = raw.replace(/^who are the owners\??$/i, 'which people are owners?');
+    raw = raw.replace(/^which owners are there\??$/i, 'which people are owners?');
     raw = raw.replace(/^who is neither (.+?) nor (.+?)\??$/i, 'which people are neither $1 nor $2?');
     raw = raw.replace(/^who is not (.+?) or (.+?)\??$/i, 'which people are neither $1 nor $2?');
     {
@@ -6763,7 +6773,7 @@ export class Brain {
     const _gRealThings = [...new Set((this.factEntries || []).filter(f => f && f.subject).map(f => String(f.subject || '').trim()))].filter(s => !_gRealPeople.has(s));
     // G1: which things live in a place.
     {
-      let _m = /^(which things|which thing|how many things) (?:live|lives) in (\w+)\??$/i.exec(raw);
+      let _m = /^(which things|which thing|how many things) (?:live|lives|are) in (\w+)\??$/i.exec(raw);
       if (_m) {
         const isCount = /^how many/i.test(raw);
         const place = String(_m[2]).trim().toLowerCase();
@@ -6826,6 +6836,34 @@ export class Brain {
         return _bpReply(cnt ? _bpNum(cnt) : 'none');
       }
     }
+    // Job G: people living in multiple places (union, people only).
+    {
+      let _m = /^who lives in (\w+) and (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const places = [String(_m[1]).trim().toLowerCase(), String(_m[2]).trim().toLowerCase()];
+        const locOf = new Map();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const person = String(f.subject || '').trim();
+            if (!_bpPeople().has(person)) continue;
+            locOf.set(person, String(f.object || '').trim().toLowerCase());
+          }
+        }
+        if (locOf.size === 0) return _bpNotice();
+        const ordered = [];
+        const seen = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const person = String(f.subject || '').trim();
+            if (!_bpPeople().has(person)) continue;
+            if (seen.has(person)) continue;
+            if (!places.includes(locOf.get(person))) continue;
+            if (!ordered.includes(person)) { ordered.push(person); seen.add(person); }
+          }
+        }
+        return _bpReply(ordered.length ? _bpFmt(ordered) : 'none');
+      }
+    }
     // G2: which people hold stones.
     {
       if (/^which people hold stones\??$/i.test(raw) || /^how many people hold stones\??$/i.test(raw)) {
@@ -6835,6 +6873,25 @@ export class Brain {
         const holderSet = new Set([..._gRealPeople].filter(p => (this.factEntries || []).some(f => f && f.relation === 'quantity' && f.quantityUnit === 'stone' && String(f.subject || '').trim() === p)));
         const ordered = [..._gRealPeople].filter(p => holderSet.has(p));
         return _bpReply(isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none'));
+      }
+    }
+    // Job C: people holding more/fewer stones than a reference.
+    {
+      let _m = /^which people hold (more|fewer) stones than (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const mode = String(_m[1]).toLowerCase();
+        const ref = String(_m[2]).trim();
+        const refQty = _bpQty(ref);
+        const anyPersonHold = [..._gRealPeople].some(p => (this.factEntries || []).some(f => f && f.relation === 'quantity' && f.quantityUnit === 'stone' && String(f.subject || '').trim() === p));
+        if (!anyPersonHold || refQty === null) return _bpNotice();
+        const res = [..._gRealPeople].filter(p => {
+          const qf = (this.factEntries || []).find(f => f && f.relation === 'quantity' && f.quantityUnit === 'stone' && String(f.subject || '').trim() === p);
+          if (!qf) return false;
+          const q = Number(qf.quantityValue);
+          return mode === 'more' ? q > refQty : q < refQty;
+        });
+        const ordered = [..._gRealPeople].filter(p => res.includes(p));
+        return _bpReply(ordered.length ? _bpFmt(ordered) : 'none');
       }
     }
     // things hold stones (people excluded).
@@ -7331,8 +7388,16 @@ export class Brain {
     // Job C: owner phrasing.
     {
       if (/^which people are owners\??$/i.test(raw) || /^which person is an owner\??$/i.test(raw)) {
-        const owners = new Set((this.factEntries || []).filter(f => f && f.relation === 'owner').map(f => String(f.object || '').trim().toLowerCase()));
-        const res = [..._bpPeople()].filter(p => owners.has(p.toLowerCase()));
+        const ownerSet = new Set((this.factEntries || []).filter(f => f && f.relation === 'owner').map(f => String(f.object || '').trim().toLowerCase()));
+        const ordered = [];
+        const seen = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'owner') {
+            const person = String(f.object || '').trim();
+            if (ownerSet.has(person.toLowerCase()) && !seen.has(person.toLowerCase())) { seen.add(person.toLowerCase()); ordered.push(person); }
+          }
+        }
+        const res = ordered.filter(p => _bpPeople().has(p));
         return _bpReply(res.length ? _bpFmt(res) : 'none');
       }
       let _m = /^is (.+?) an owner\??$/i.exec(raw);
