@@ -5665,7 +5665,37 @@ export class Brain {
     raw = raw.replace(/^what material is (.+?)\??$/i, 'what material is $1 made of?');
     raw = raw.replace(/^where do people live\??$/i, 'which places do people live in?');
     raw = raw.replace(/^what place does (.+?) live in\??$/i, 'which place does $1 live in?');
+    // Phase 56dl conversions.
+    // Job A: having a colour (handled by new handlers below; conversions for list wording).
+    // Job B: owner count forms.
+    raw = raw.replace(/^which things does someone own\??$/i, 'which things have an owner?');
+    // Job C: plural property wordings for the things.
+    raw = raw.replace(/^what colou?r are the things\??$/i, 'what colours are there?');
+    raw = raw.replace(/^which colou?r are the things\??$/i, 'what colours are there?');
+    raw = raw.replace(/^what are the colou?rs of the things\??$/i, 'what colours are there?');
+    raw = raw.replace(/^what materials do the things have\??$/i, 'which materials are there?');
+    raw = raw.replace(/^which materials do the things have\??$/i, 'which materials are there?');
+    raw = raw.replace(/^what material are the things\??$/i, 'which materials are there?');
+    raw = raw.replace(/^what are the materials of the things\??$/i, 'which materials are there?');
+    raw = raw.replace(/^what are the things made of\??$/i, 'which materials are there?');
+    raw = raw.replace(/^which material is (.+?)\??$/i, 'what material is $1 made of?');
+    // Job D: stone totals with other tail words.
+    raw = raw.replace(/^how many stones do the things hold in total\??$/i, 'how many stones do the holders hold?');
+    raw = raw.replace(/^how many stones do all the things hold together\??$/i, 'how many stones do the holders hold?');
+    raw = raw.replace(/^how many stones do the holders hold all together\??$/i, 'how many stones do the holders hold?');
+    raw = raw.replace(/^how many stones do the holders have all together\??$/i, 'how many stones do the holders hold?');
+    // Job E: jobs of the people, plural wordings.
+    raw = raw.replace(/^which jobs do people have\??$/i, 'what jobs do people have?');
+    raw = raw.replace(/^what jobs do the people have\??$/i, 'what jobs do people have?');
+    raw = raw.replace(/^which jobs do the people have\??$/i, 'what jobs do people have?');
+    raw = raw.replace(/^how many jobs do the people have\??$/i, 'how many jobs do people have?');
+    raw = raw.replace(/^what jobs do the people in (.+?) and (.+?) have\??$/i, 'what jobs do people in $1 and $2 have?');
+    raw = raw.replace(/^how many jobs do the people in (.+?) have\??$/i, 'how many jobs do people in $1 have?');
+    // Job F: job with place after it (handled by new handler; conversion for oslo handled there).
+    // Job G: subject bleed (handled by new handlers returning notice).
+    // Job H: not green list (handled by new handler).
     // Any unconverted name/list question cannot be resolved: notice, never a fact.
+    if (/^(name|list)\s+(every|all|the)\b/i.test(raw) && !/^name the r[e]ply\b/i.test(raw)) return _bpNotice();
     // Keep the conversational taught phrase "name the reply" for the layer system.
     if (/^(name|list)\s+(every|all|the)\b/i.test(raw) && !/^name the r[e]ply\b/i.test(raw)) return _bpNotice();
 
@@ -6679,6 +6709,62 @@ export class Brain {
         if (_bpThings().includes(subj) || _bpPeople().has(subj)) {
           return _bpReply(_bpColor(subj) === 'green' ? 'yes' : 'no');
         }
+      }
+    }
+    // Phase 56dl handlers.
+    // Job A: having a colour.
+    {
+      if (/^which things have (?:a )?colou?rs?\??$/i.test(raw)) {
+        const res = _bpThings().filter(s => _bpColor(s) !== null);
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+      if (/^how many things have (?:a )?colou?rs?\??$/i.test(raw)) {
+        const res = _bpThings().filter(s => _bpColor(s) !== null);
+        return _bpReply(res.length ? _bpNum(res.length) : 'none');
+      }
+      if (/^which things have no colou?rs?\??$/i.test(raw) || /^which things do not have (?:a )?colou?rs?\??$/i.test(raw)) {
+        const res = _bpThings().filter(s => _bpColor(s) === null);
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+      if (/^how many things have no colou?rs?\??$/i.test(raw) || /^how many things do not have (?:a )?colou?rs?\??$/i.test(raw)) {
+        const res = _bpThings().filter(s => _bpColor(s) === null);
+        return _bpReply(res.length ? _bpNum(res.length) : 'none');
+      }
+    }
+    // Job B: having an owner count.
+    {
+      if (/^how many things have an owner\??$/i.test(raw) || /^how many things does someone own\??$/i.test(raw)) {
+        const owned = [...new Set((this.factEntries || []).filter(f => f && f.relation === 'owner').map(f => String(f.subject).trim()))];
+        return _bpReply(owned.length ? _bpNum(owned.length) : 'none');
+      }
+    }
+    // Job F: a job question with a place after it.
+    {
+      let _m = /^(which|what) job does (.+?) have in (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const whichWhat = String(_m[1]).toLowerCase();
+        const person = String(_m[2]).trim();
+        const place = String(_m[3]).trim().toLowerCase();
+        const locFact = (this.factEntries || []).find(f => f && f.relation === 'location' && String(f.subject || '').trim().toLowerCase() === person.toLowerCase());
+        const jobFact = (this.factEntries || []).find(f => f && f.relation === 'category' && String(f.subject || '').trim().toLowerCase() === person.toLowerCase());
+        const personLoc = locFact ? String(locFact.object || '').trim().toLowerCase() : null;
+        if (personLoc !== place) return _bpNotice();
+        if (!jobFact) return _bpNotice();
+        const job = String(jobFact.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '');
+        return _bpReply('a ' + job);
+      }
+    }
+    // Job G: subject bleed -> notice.
+    {
+      if (/^which things live in (\w+)\??$/i.test(raw)) return _bpNotice();
+      if (/^which people hold stones\??$/i.test(raw)) return _bpNotice();
+      if (/^which thing holds the crate stones\??$/i.test(raw)) return _bpNotice();
+    }
+    // Job H: which things are not green.
+    {
+      if (/^which things are not green\??$/i.test(raw)) {
+        const res = _bpThings().filter(s => _bpColor(s) !== null && _bpColor(s) !== 'green');
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
       }
     }
     // Phase 56bu handlers.
