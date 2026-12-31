@@ -6030,6 +6030,56 @@ export class Brain {
         return 'which holds fewer, ' + a + ' or ' + b + '?';
       });
     }
+    // Phase 56dh normalizations.
+    {
+      // Job A: ownership count wording.
+      raw = raw.replace(/^how many people own things\??$/i, 'how many people own something?');
+
+      // Job B: doesn't / does not / doesnt, and plural job wordings.
+      raw = raw.replace(/^who (?:doesn't|doesnt|does not) have a job\??$/i, 'which people have no job?');
+      raw = raw.replace(/^which people have jobs in (\w+)\??$/i, 'which people in $1 have a job');
+      raw = raw.replace(/^how many people have jobs in (\w+)\??$/i, 'how many people in $1 have a job');
+
+      // Job C: no job in a place, both wordings.
+      raw = raw.replace(/^how many people have no job in (\w+)\??$/i, 'how many people in $1 have no job?');
+      raw = raw.replace(/^which people have no job in (\w+)\??$/i, 'which people in $1 have no job?');
+      raw = raw.replace(/^who has no job in (\w+)\??$/i, 'which people in $1 have no job?');
+
+      // Job D: a job in two places.
+      raw = raw.replace(/^(which people|how many people) have a job in (.+?)\??$/i, (m, wh, places) => (/^how/i.test(wh) ? 'how many people in ' + places + ' have a job' : 'which people in ' + places + ' have a job'));
+
+      // Job E: people who work in two places, and "who in a place works".
+      raw = raw.replace(/^(who|which people|how many people) works? in (.+?)\??$/i, (m, wh, places) => {
+        if (!/\b(and|or)\b/i.test(places)) return m;
+        const hasJobThere = places.split(/,|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).some(p => (this.factEntries || []).some(f => {
+          if (!f || f.relation !== 'category') return false;
+          const subj = String(f.subject || '').trim();
+          const loc = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === subj);
+          return !!loc && String(loc.object || '').trim().toLowerCase() === p;
+        }));
+        if (!hasJobThere) return m;
+        const head = /^how/i.test(wh) ? 'how many people' : 'which people';
+        return head + ' in ' + places + ' have a job';
+      });
+      raw = raw.replace(/^who in (\w+) works\??$/i, (m, place) => {
+        const p = place.toLowerCase();
+        const hasJobThere = (this.factEntries || []).some(f => {
+          if (!f || f.relation !== 'category') return false;
+          const subj = String(f.subject || '').trim();
+          const loc = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === subj);
+          return !!loc && String(loc.object || '').trim().toLowerCase() === p;
+        });
+        return hasJobThere ? ('which people in ' + place + ' have a job') : m;
+      });
+
+      // Job G: job list and store-things wordings.
+      raw = raw.replace(/^(what|which) things does the store have\??$/i, 'which things are there?');
+      raw = raw.replace(/^(what|which) jobs are there\??$/i, 'which jobs are there?');
+
+      // Job H: holder superlative and same-hold wordings.
+      raw = raw.replace(/^which holders? holds? the (most|least)(?: stones)?\??$/i, 'which holders hold the $1 stones?');
+      raw = raw.replace(/^do (?:the )?(.+?) and (?:the )?(.+?) hold the same(?: number of stones)?\??$/i, 'do the $1 and the $2 hold the same number of stones?');
+    }
     // Phase 56df handlers.
     {
       // Job B: people in a place (or store) with no job.
@@ -6302,6 +6352,82 @@ export class Brain {
         }
       }
     }
+    // Phase 56dh handlers.
+    // Job A: ownership counts.
+    {
+      if (/^how many people own things\??$/i.test(raw)) {
+        const owners = new Set((this.factEntries || []).filter(f => f && f.relation === 'owner').map(f => String(f.object || '').trim().toLowerCase()));
+        return _bpReply(owners.size ? _bpNum(owners.size) : 'none');
+      }
+    }
+    // Job F: name a ... family.
+    {
+      if (/^name two materials\??$/i.test(raw)) {
+        const mats = [];
+        const seen = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'material') {
+            const m = String(f.object || '').trim().toLowerCase();
+            if (m && !seen.has(m)) { seen.add(m); mats.push(m); }
+          }
+        }
+        if (mats.length >= 2) return _bpReply(_bpFmt(mats.slice(0, 2)));
+        return _bpNotice();
+      }
+      if (/^name three materials\??$/i.test(raw)) {
+        const mats = [];
+        const seen = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'material') {
+            const m = String(f.object || '').trim().toLowerCase();
+            if (m && !seen.has(m)) { seen.add(m); mats.push(m); }
+          }
+        }
+        if (mats.length >= 3) return _bpReply(_bpFmt(mats.slice(0, 3)));
+        return _bpNotice();
+      }
+      if (/^name a colour and a job\??$/i.test(raw)) return _bpNotice();
+      if (/^name a store\??$/i.test(raw)) return _bpNotice();
+    }
+    // Job G: job list.
+    {
+      if (/^(which|what) jobs are there\??$/i.test(raw)) {
+        const jobs = [];
+        const seen = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'category') {
+            const j = String(f.object || '').trim();
+            if (j && !seen.has(j.toLowerCase())) { seen.add(j.toLowerCase()); jobs.push(j); }
+          }
+        }
+        return _bpReply(jobs.length ? _bpFmt(jobs) : _bpNotice());
+      }
+    }
+    // Job H: holder superlatives and same-hold yes/no.
+    {
+      if (/^which holders? holds? the (most|least)(?: stones)?\??$/i.test(raw)) {
+        const holders = _bpThings().filter(s => _bpHasQty(s));
+        if (!holders.length) return _bpNotice();
+        const target = /most/i.test(raw) ? Math.max(...holders.map(s => _bpQty(s))) : Math.min(...holders.map(s => _bpQty(s)));
+        const res = holders.filter(s => _bpQty(s) === target);
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+      if (/^which holders hold the same amount\??$/i.test(raw)) {
+        const holders = _bpThings().filter(s => _bpHasQty(s));
+        const counts = new Map();
+        for (const h of holders) counts.set(_bpQty(h), (counts.get(_bpQty(h)) || 0) + 1);
+        const res = holders.filter(h => (counts.get(_bpQty(h)) || 0) > 1);
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+      let _hm = /^do (.+?) and (.+?) hold the same(?: number of stones)?\??$/i.exec(raw);
+      if (_hm) {
+        const a = String(_hm[1]).trim();
+        const b = String(_hm[2]).trim();
+        if (_bpHasQty(a) && _bpHasQty(b)) return _bpReply(_bpQty(a) === _bpQty(b) ? 'yes' : 'no');
+        return _bpNotice();
+      }
+    }
+
     // Phase 56bu handlers.
 
     // list all people.
