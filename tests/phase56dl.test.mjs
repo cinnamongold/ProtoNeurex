@@ -144,3 +144,49 @@ test('phase 56dl job H: not green', () => {
     assert.equal(b.respond('how many things are not made of wood?', { seed }).text, 'two', 'seed ' + seed);
   }
 });
+
+test('phase 56dl job G2: things live in a place (taught)', () => {
+  for (const seed of SEEDS) {
+    const b = new Brain({ seed: 1 });
+    for (const line of BASE_STORE) b.respond(line, { seed: 7 });
+    b.respond('the kettle lives in bergen', { seed: 7 });
+    assert.equal(b.respond('which things live in bergen?', { seed }).text, 'the kettle', 'seed ' + seed);
+    assert.equal(b.respond('which thing lives in bergen?', { seed }).text, 'the kettle', 'seed ' + seed);
+    assert.equal(b.respond('how many things live in bergen?', { seed }).text, 'one', 'seed ' + seed);
+    assert.equal(b.respond('which things live in turku?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many things live in turku?', { seed }).text, 'none', 'seed ' + seed);
+    // guards
+    assert.equal(b.respond('who lives in bergen?', { seed }).text, 'selma, ravi, petra and otto', 'seed ' + seed);
+    assert.equal(b.respond('how many people are in bergen?', { seed }).text, 'four', 'seed ' + seed);
+    assert.equal(b.respond('which people live in bergen?', { seed }).text, 'selma, ravi, petra and otto', 'seed ' + seed);
+  }
+});
+
+test('phase 56dl job G3: people hold stones (taught)', () => {
+  for (const seed of SEEDS) {
+    const b1 = new Brain({ seed: 1 });
+    for (const line of BASE_STORE) b1.respond(line, { seed: 7 });
+    b1.respond('ravi holds four stones', { seed: 7 });
+    assert.equal(b1.respond('which people hold stones?', { seed }).text, 'ravi', 'seed ' + seed);
+    assert.equal(b1.respond('how many people hold stones?', { seed }).text, 'one', 'seed ' + seed);
+    assert.equal(b1.respond('which things hold stones?', { seed }).text, 'the crate, the box, the basket and the barrel', 'seed ' + seed);
+    assert.equal(b1.respond('how many things hold stones?', { seed }).text, 'four', 'seed ' + seed);
+
+    const b2 = new Brain({ seed: 1 });
+    for (const line of BASE_STORE) b2.respond(line, { seed: 7 });
+    b2.respond('ravi holds four stones', { seed: 7 });
+    b2.respond('nina holds two stones', { seed: 7 });
+    assert.equal(b2.respond('which people hold stones?', { seed }).text, 'ravi and nina', 'seed ' + seed);
+    assert.equal(b2.respond('how many people hold stones?', { seed }).text, 'two', 'seed ' + seed);
+  }
+});
+
+test('phase 56dl job G4: thing holds thing stones (taught)', () => {
+  for (const seed of SEEDS) {
+    const b = new Brain({ seed: 1 });
+    for (const line of BASE_STORE) b.respond(line, { seed: 7 });
+    b.respond('the box holds the crate stones', { seed: 7 });
+    assert.equal(b.respond('which thing holds the crate stones?', { seed }).text, 'the box', 'seed ' + seed);
+    assert.equal(b.respond('how many things hold the crate stones?', { seed }).text, 'one', 'seed ' + seed);
+  }
+});

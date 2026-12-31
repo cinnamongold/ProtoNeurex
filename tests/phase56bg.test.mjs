@@ -51,7 +51,7 @@ test('phase 56bg job A: arithmetic on quantities', () => {
     assert.equal(b.respond('how many things hold more stones than the crate?', { seed }).text, 'none', 'seed ' + seed);
     assert.equal(b.respond('how many things are in bergen?', { seed }).text, 'four', 'seed ' + seed);
     assert.equal(b.respond('how many people live in bergen?', { seed }).text, 'four', 'seed ' + seed);
-    assert.equal(b.respond('how many things live in bergen?', { seed }).text, 'four', 'seed ' + seed);
+    assert.equal(b.respond('how many things live in bergen?', { seed }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
   }
 });
 

@@ -5339,7 +5339,10 @@ export class Brain {
     }
 
     // Phase 56bp: property-filtered counts and list forms.
-    const _bpPeople = () => new Set((this.factEntries || []).filter(f => f && (f.relation === 'category' || f.relation === 'location')).map(f => String(f.subject).trim()));
+    const _bpPeople = () => {
+      const _isThing = (s) => (this.factEntries || []).some(f => f && (f.relation === 'material' || f.relation === 'color') && String(f.subject || '').trim() === s);
+      return new Set((this.factEntries || []).filter(f => f && (f.relation === 'category' || f.relation === 'location')).map(f => String(f.subject).trim()).filter(s => !_isThing(s)));
+    };
     const _bpCatPeople = (cat) => new Set((this.factEntries || []).filter(f => f && f.relation === 'category' && String(f.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '') === String(cat).trim().toLowerCase().replace(/^(a|an|the)\s+/, '').replace(/s$/, '')).map(f => String(f.subject).trim()));
     const _bpThings = () => [...new Set((this.factEntries || []).filter(f => f && f.subject).map(f => String(f.subject).trim()))].filter(s => !_bpPeople().has(s));
     const _bpMaterial = (subj) => { const f = (this.factEntries || []).find(x => x && x.relation === 'material' && String(x.subject || '').trim().toLowerCase() === String(subj).trim().toLowerCase()); return f ? String(f.object || '').trim().toLowerCase() : null; };
@@ -5697,7 +5700,6 @@ export class Brain {
     // Any unconverted name/list question cannot be resolved: notice, never a fact.
     if (/^(name|list)\s+(every|all|the)\b/i.test(raw) && !/^name the r[e]ply\b/i.test(raw)) return _bpNotice();
     // Keep the conversational taught phrase "name the reply" for the layer system.
-    if (/^(name|list)\s+(every|all|the)\b/i.test(raw) && !/^name the r[e]ply\b/i.test(raw)) return _bpNotice();
 
     // Job B: fewer than the crate.
     raw = raw.replace(/^of the four holders, which holds fewer stones than the crate\??$/i, 'which holders hold fewer stones than the crate?');
@@ -6754,11 +6756,114 @@ export class Brain {
         return _bpReply('a ' + job);
       }
     }
-    // Job G: subject bleed -> notice.
+    // Job G: computed handlers (no hardcoded notice).
+    // Real people: subjects with category/location fact and no material/color fact.
+    const _gIsThing = (s) => (this.factEntries || []).some(f => f && (f.relation === 'material' || f.relation === 'color') && String(f.subject || '').trim() === s);
+    const _gRealPeople = new Set((this.factEntries || []).filter(f => f && (f.relation === 'category' || f.relation === 'location')).map(f => String(f.subject || '').trim()).filter(s => !_gIsThing(s)));
+    const _gRealThings = [...new Set((this.factEntries || []).filter(f => f && f.subject).map(f => String(f.subject || '').trim()))].filter(s => !_gRealPeople.has(s));
+    // G1: which things live in a place.
     {
-      if (/^which things live in (\w+)\??$/i.test(raw)) return _bpNotice();
-      if (/^which people hold stones\??$/i.test(raw)) return _bpNotice();
-      if (/^which thing holds the crate stones\??$/i.test(raw)) return _bpNotice();
+      let _m = /^(which things|which thing|how many things) (?:live|lives) in (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const place = String(_m[2]).trim().toLowerCase();
+        const thingLocs = (this.factEntries || []).filter(f => f && f.relation === 'location' && !_gRealPeople.has(String(f.subject || '').trim()));
+        if (!thingLocs.length) return _bpNotice();
+        const resSet = new Set(thingLocs.filter(f => String(f.object || '').trim().toLowerCase() === place).map(f => String(f.subject).trim()));
+        const ordered = _gRealThings.filter(s => resSet.has(s));
+        return _bpReply(isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none'));
+      }
+    }
+    // people location (computed, people only, last fact wins).
+    {
+      let _m = /^(who|which people) (?:live|lives|are) in (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const place = String(_m[2]).trim().toLowerCase();
+        const locOf = new Map();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const person = String(f.subject || '').trim();
+            if (!_bpPeople().has(person)) continue;
+            locOf.set(person, String(f.object || '').trim().toLowerCase());
+          }
+        }
+        const anyLoc = locOf.size > 0;
+        if (!anyLoc) return _bpNotice();
+        const res = [];
+        for (const [person, pl] of locOf) {
+          if (pl === place) res.push(person);
+        }
+        // preserve place-grouped order: iterate location facts in order for that place
+        const ordered = [];
+        const seen = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const person = String(f.subject || '').trim();
+            if (!_bpPeople().has(person)) continue;
+            if (seen.has(person)) continue;
+            if (locOf.get(person) !== place) continue;
+            // only push first time person appears in fact order
+            if (!ordered.includes(person)) { ordered.push(person); seen.add(person); }
+          }
+        }
+        return _bpReply(ordered.length ? _bpFmt(ordered) : 'none');
+      }
+    }
+    {
+      let _m = /^how many people (?:live|are) in (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const place = String(_m[1]).trim().toLowerCase();
+        const locOf = new Map();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const person = String(f.subject || '').trim();
+            if (!_bpPeople().has(person)) continue;
+            locOf.set(person, String(f.object || '').trim().toLowerCase());
+          }
+        }
+        if (locOf.size === 0) return _bpNotice();
+        const cnt = [...locOf.values()].filter(v => v === place).length;
+        return _bpReply(cnt ? _bpNum(cnt) : 'none');
+      }
+    }
+    // G2: which people hold stones.
+    {
+      if (/^which people hold stones\??$/i.test(raw) || /^how many people hold stones\??$/i.test(raw)) {
+        const isCount = /^how many/i.test(raw);
+        const anyPersonHold = [..._gRealPeople].some(p => (this.factEntries || []).some(f => f && f.relation === 'quantity' && f.quantityUnit === 'stone' && String(f.subject || '').trim() === p));
+        if (!anyPersonHold) return _bpNotice();
+        const holderSet = new Set([..._gRealPeople].filter(p => (this.factEntries || []).some(f => f && f.relation === 'quantity' && f.quantityUnit === 'stone' && String(f.subject || '').trim() === p)));
+        const ordered = [..._gRealPeople].filter(p => holderSet.has(p));
+        return _bpReply(isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none'));
+      }
+    }
+    // things hold stones (people excluded).
+    {
+      if (/^which things hold stones\??$/i.test(raw)) {
+        const res = _gRealThings.filter(s => _bpHasQty(s));
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+      if (/^how many things hold stones\??$/i.test(raw)) {
+        const res = _gRealThings.filter(s => _bpHasQty(s));
+        return _bpReply(res.length ? _bpNum(res.length) : 'none');
+      }
+    }
+    // G3: which thing holds the <thing> stones.
+    {
+      let _m = /^(which thing|how many things) hold(?:s)? the (.+?) stones\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const thing = String(_m[2]).trim().toLowerCase();
+        if (/^(most|fewest|more|fewer|least|any|all)$/.test(thing)) {
+          // fall through to the superlative handlers
+        } else {
+          const holders = (this.factEntries || []).filter(f => f && f.relation === 'action' && String(f.verb || '').toLowerCase() === 'hold' && String(f.object || '').trim().toLowerCase() === (thing + ' stones'));
+          if (!holders.length) return _bpNotice();
+          const holderSet = new Set(holders.map(f => String(f.subject).trim()));
+          const ordered = _gRealThings.filter(s => holderSet.has(s));
+          return _bpReply(isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none'));
+        }
+      }
     }
     // Job H: which things are not green.
     {
