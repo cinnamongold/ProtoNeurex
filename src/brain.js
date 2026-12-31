@@ -5617,6 +5617,11 @@ export class Brain {
 
     // Phase 56ca: convert name the colour of X before the name/list notice check.
     raw = raw.replace(/^name the colou?r of (.+?)\??$/i, 'what colour is $1?');
+    // Phase 56di: convert list/name jobs and things before the name/list notice check.
+    raw = raw.replace(/^list (?:all )?(?:the )?jobs\??$/i, 'which jobs are there?');
+    raw = raw.replace(/^name (?:the )?jobs\??$/i, 'which jobs are there?');
+    raw = raw.replace(/^list (?:all )?(?:the )?things\??$/i, 'which things are there?');
+    raw = raw.replace(/^name (?:all )?(?:the )?things\??$/i, 'which things are there?');
     // Any unconverted name/list question cannot be resolved: notice, never a fact.
     // Keep the conversational taught phrase "name the reply" for the layer system.
     if (/^(name|list)\s+(every|all|the)\b/i.test(raw) && !/^name the r[e]ply\b/i.test(raw)) return _bpNotice();
@@ -6079,6 +6084,32 @@ export class Brain {
       // Job H: holder superlative and same-hold wordings.
       raw = raw.replace(/^which holders? holds? the (most|least)(?: stones)?\??$/i, 'which holders hold the $1 stones?');
       raw = raw.replace(/^do (?:the )?(.+?) and (?:the )?(.+?) hold the same(?: number of stones)?\??$/i, 'do the $1 and the $2 hold the same number of stones?');
+
+      // Phase 56di normalizations.
+      // Job A: share a job wordings.
+      raw = raw.replace(/^which people share (?:a )?jobs?\??$/i, 'which people have the same job?');
+      raw = raw.replace(/^which people do the same job\??$/i, 'which people have the same job?');
+      raw = raw.replace(/^who shares (?:a |the same )?job(?: with (.+?))?\??$/i, (m, p) => p ? ('which people have the same job as ' + p.trim()) : 'which people have the same job?');
+      raw = raw.replace(/^which people share a job with (.+?)\??$/i, 'which people have the same job as $1');
+      raw = raw.replace(/^who does the same job as (.+?)\??$/i, 'who has the same job as $1');
+      // Job B: how many share a job.
+      raw = raw.replace(/^how many people (?:share|do) (?:the )?same job(?:s)?\??$/i, 'how many people have the same job?');
+      raw = raw.replace(/^how many people share a job\??$/i, 'how many people have the same job?');
+      raw = raw.replace(/^how many people share the same job\??$/i, 'how many people have the same job?');
+      raw = raw.replace(/^how many people do the same job as (.+?)\??$/i, 'how many people have the same job as $1');
+      // Job C: same-job yes/no.
+      raw = raw.replace(/^does (.+?) have the same job as (.+?)\??$/i, 'do $1 and $2 have the same job?');
+      // Job D: job list wordings.
+      raw = raw.replace(/^list (?:all (?:the )?)?jobs\??$/i, 'which jobs are there?');
+      raw = raw.replace(/^name the jobs\??$/i, 'which jobs are there?');
+      raw = raw.replace(/^what are the jobs\??$/i, 'which jobs are there?');
+      raw = raw.replace(/^what jobs do people have\??$/i, 'which jobs are there?');
+      raw = raw.replace(/^how many jobs do people have\??$/i, 'how many jobs are there?');
+      // Job E: things list wordings.
+      raw = raw.replace(/^list (?:all (?:the )?)?things\??$/i, 'which things are there?');
+      raw = raw.replace(/^name (?:all (?:the )?)?things\??$/i, 'which things are there?');
+      // Job F: fewest wordings.
+      raw = raw.replace(/^which (?:thing|holder) holds the fewest(?: stones)?\??$/i, 'which holders hold the least stones?');
     }
     // Phase 56df handlers.
     {
@@ -6256,13 +6287,25 @@ export class Brain {
         const isCount = /^how many/i.test(raw);
         const isWho = /^who/i.test(raw);
         const person = String(_m[2]).trim();
-        const jobFact = (this.factEntries || []).find(f => f && f.relation === 'category' && String(f.subject || '').trim().toLowerCase() === person.toLowerCase());
-        const job = jobFact ? String(jobFact.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '') : null;
-        if (!job) {
+        const personJobs = new Set((this.factEntries || []).filter(f => f && f.relation === 'category' && String(f.subject || '').trim().toLowerCase() === person.toLowerCase()).map(f => String(f.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '')));
+        const knownPerson = _bpPeople().has(person) || [..._bpPeople()].some(p => p.toLowerCase() === person.toLowerCase());
+        if (!knownPerson) {
           // unknown person -> notice for list, none for count
-          return isCount ? _bpReply('none') : (isWho ? _bpNotice() : _bpNotice());
+          return isCount ? _bpReply('none') : _bpNotice();
         }
-        const same = (this.factEntries || []).filter(f => f && f.relation === 'category' && String(f.subject || '').trim().toLowerCase() !== person.toLowerCase() && String(f.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '') === job).map(f => String(f.subject).trim());
+        if (!personJobs.size) {
+          return isCount ? _bpReply('none') : _bpReply('none');
+        }
+        const sameSet = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'category') {
+            const subj = String(f.subject || '').trim();
+            if (subj.toLowerCase() === person.toLowerCase()) continue;
+            const job = String(f.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '');
+            if (personJobs.has(job)) sameSet.add(subj);
+          }
+        }
+        const same = [...sameSet];
         // preserve fact order
         const locOrder = [];
         const seen = new Set();
@@ -6425,6 +6468,44 @@ export class Brain {
         const b = String(_hm[2]).trim();
         if (_bpHasQty(a) && _bpHasQty(b)) return _bpReply(_bpQty(a) === _bpQty(b) ? 'yes' : 'no');
         return _bpNotice();
+      }
+    }
+
+    // Phase 56di handlers.
+    // Job B: how many people share a job (global).
+    {
+      if (/^how many people have the same job\??$/i.test(raw)) {
+        const groups = new Map();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'category') {
+            const job = String(f.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '');
+            const subj = String(f.subject).trim();
+            if (!groups.has(job)) groups.set(job, []);
+            groups.get(job).push(subj);
+          }
+        }
+        const shared = new Set();
+        for (const people of groups.values()) {
+          if (people.length > 1) people.forEach(p => shared.add(p));
+        }
+        return _bpReply(shared.size ? _bpNum(shared.size) : 'none');
+      }
+    }
+    // Job C: do two people have the same job?
+    {
+      let _m = /^do (.+?) and (.+?) have the same job\??$/i.exec(raw);
+      if (_m) {
+        const a = String(_m[1]).trim();
+        const b = String(_m[2]).trim();
+        const people = _bpPeople();
+        if (!people.has(a) || !people.has(b)) return _bpNotice();
+        const _jobs = (p) => new Set((this.factEntries || []).filter(x => x && x.relation === 'category' && String(x.subject || '').trim().toLowerCase() === p.toLowerCase()).map(x => String(x.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '')));
+        const ja = _jobs(a);
+        const jb = _jobs(b);
+        if (!ja.size || !jb.size) return _bpReply('no');
+        let same = false;
+        for (const j of ja) if (jb.has(j)) { same = true; break; }
+        return _bpReply(same ? 'yes' : 'no');
       }
     }
 
