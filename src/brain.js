@@ -5659,7 +5659,235 @@ export class Brain {
     raw = raw.replace(/^how many people are in (.+?) (in total|altogether|together|in all|all together)\??$/i, 'how many people are in $1?');
     raw = raw.replace(/^how many people live in (.+?) (together|in total|altogether|in all|all together)\??$/i, 'how many people live in $1?');
 
+    // Phase 56dd handlers.
+    {
+      const _peopleInPlace = (place) => {
+        const seen = new Set(); const res = [];
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === place) {
+            const p = String(f.subject).trim();
+            if (!_bpPeople().has(p)) continue;
+            if (!seen.has(p)) { seen.add(p); res.push(p); }
+          }
+        }
+        return res;
+      };
+      const _ownedCount = (p) => (this.factEntries || []).filter(f => f && f.relation === 'owner' && String(f.object || '').trim() === p).length;
+
+      // Job A: job word before the place.
+      {
+        let _m = /^which (bakers?|nurses?|pilots?|tailors?) are in (\w+)\??$/i.exec(raw);
+        if (_m) {
+          const job = String(_m[1]).trim().toLowerCase().replace(/s$/, '');
+          const place = String(_m[2]).trim().toLowerCase();
+          const catPeople = _bpCatPeople(job);
+          const res = _peopleInPlace(place).filter(p => catPeople.has(p));
+          return _bpReply(res.length ? _bpFmt(res) : 'none');
+        }
+      }
+      // Job B: in the store with a job or a place.
+      {
+        let _m = /^how many people in the store are (bakers?|nurses?|pilots?|tailors?)\??$/i.exec(raw);
+        if (_m) {
+          const job = String(_m[1]).trim().toLowerCase().replace(/s$/, '');
+          const catPeople = _bpCatPeople(job);
+          const res = [..._bpPeople()].filter(p => catPeople.has(p));
+          return _bpReply(_bpNum(res.length));
+        }
+      }
+      {
+        let _m = /^which people in the store are (bakers?|nurses?|pilots?|tailors?)\??$/i.exec(raw);
+        if (_m) {
+          const job = String(_m[1]).trim().toLowerCase().replace(/s$/, '');
+          const catPeople = _bpCatPeople(job);
+          const res = [..._bpPeople()].filter(p => catPeople.has(p));
+          return _bpReply(res.length ? _bpFmt(res) : 'none');
+        }
+      }
+      {
+        let _m = /^how many people in the store live in (\w+)\??$/i.exec(raw);
+        if (_m) {
+          const place = String(_m[1]).trim().toLowerCase();
+          const res = _peopleInPlace(place);
+          return _bpReply(_bpNum(res.length));
+        }
+      }
+      {
+        let _m = /^which people in the store live in (\w+)\??$/i.exec(raw);
+        if (_m) {
+          const place = String(_m[1]).trim().toLowerCase();
+          const res = _peopleInPlace(place);
+          return _bpReply(res.length ? _bpFmt(res) : 'none');
+        }
+      }
+      // Job C: holder property forms.
+      {
+        if (/^which holders hold some stones\??$/i.test(raw)) {
+          const res = _bpThings().filter(s => _bpHasQty(s));
+          return _bpReply(res.length ? _bpFmt(res) : 'none');
+        }
+      }
+      {
+        if (/^which things are holders\??$/i.test(raw)) {
+          const res = _bpThings().filter(s => _bpHasQty(s));
+          return _bpReply(res.length ? _bpFmt(res) : 'none');
+        }
+      }
+      {
+        if (/^how many things are holders\??$/i.test(raw)) {
+          const res = _bpThings().filter(s => _bpHasQty(s));
+          return _bpReply(_bpNum(res.length));
+        }
+      }
+      {
+        if (/^which holders hold the most stones\??$/i.test(raw)) {
+          const holders = _bpThings().filter(s => _bpHasQty(s));
+          const max = Math.max(...holders.map(s => _bpQty(s)));
+          const res = holders.filter(s => _bpQty(s) === max);
+          return _bpReply(res.length ? _bpFmt(res) : 'none');
+        }
+      }
+      {
+        if (/^how many holders hold the most stones\??$/i.test(raw)) {
+          const holders = _bpThings().filter(s => _bpHasQty(s));
+          const max = Math.max(...holders.map(s => _bpQty(s)));
+          const res = holders.filter(s => _bpQty(s) === max);
+          return _bpReply(_bpNum(res.length));
+        }
+      }
+      {
+        if (/^how many holders hold the fewest stones\??$/i.test(raw)) {
+          const holders = _bpThings().filter(s => _bpHasQty(s));
+          const min = Math.min(...holders.map(s => _bpQty(s)));
+          const res = holders.filter(s => _bpQty(s) === min);
+          return _bpReply(_bpNum(res.length));
+        }
+      }
+      {
+        let _m = /^how many stones (do the holders hold in total|are there in the holders in total|are in all the holders)\??$/i.exec(raw);
+        if (_m) {
+          const holders = _bpThings().filter(s => _bpHasQty(s));
+          const total = holders.reduce((a, s) => a + _bpQty(s), 0);
+          return _bpReply(_bpNum(total));
+        }
+      }
+      {
+        if (/^which things hold stones in the store\??$/i.test(raw)) {
+          const res = _bpThings().filter(s => _bpHasQty(s));
+          return _bpReply(res.length ? _bpFmt(res) : 'none');
+        }
+      }
+      {
+        if (/^how many things hold stones in the store\??$/i.test(raw)) {
+          const res = _bpThings().filter(s => _bpHasQty(s));
+          return _bpReply(_bpNum(res.length));
+        }
+      }
+      // Job D: who owns what, with a place.
+      {
+        let _m = /^how many people own something in (\w+)\??$/i.exec(raw);
+        if (_m) {
+          const place = String(_m[1]).trim().toLowerCase();
+          const ownedPeople = new Set((this.factEntries || []).filter(f => f && f.relation === 'owner').map(f => String(f.object).trim()));
+          const res = _peopleInPlace(place).filter(p => ownedPeople.has(p));
+          return _bpReply(_bpNum(res.length));
+        }
+      }
+      {
+        let _m = /^which people own something in (\w+)\??$/i.exec(raw);
+        if (_m) {
+          const place = String(_m[1]).trim().toLowerCase();
+          const ownedPeople = new Set((this.factEntries || []).filter(f => f && f.relation === 'owner').map(f => String(f.object).trim()));
+          const res = _peopleInPlace(place).filter(p => ownedPeople.has(p));
+          return _bpReply(res.length ? _bpFmt(res) : 'none');
+        }
+      }
+      {
+        if (/^which things do people own\??$/i.test(raw)) {
+          const res = [...new Set((this.factEntries || []).filter(f => f && f.relation === 'owner').map(f => String(f.subject).trim()))];
+          return _bpReply(res.length ? _bpFmt(res) : 'none');
+        }
+      }
+      {
+        if (/^how many things do people own\??$/i.test(raw)) {
+          const res = [...new Set((this.factEntries || []).filter(f => f && f.relation === 'owner').map(f => String(f.subject).trim()))];
+          return _bpReply(_bpNum(res.length));
+        }
+      }
+      // Job E: how many things someone owns, exactly.
+      {
+        if (/^which people own exactly one thing\??$/i.test(raw) || /^who owns one thing\??$/i.test(raw)) {
+          const res = [..._bpPeople()].filter(p => _ownedCount(p) === 1);
+          return _bpReply(res.length ? _bpFmt(res) : 'none');
+        }
+      }
+      {
+        if (/^how many people own exactly one thing\??$/i.test(raw)) {
+          const res = [..._bpPeople()].filter(p => _ownedCount(p) === 1);
+          return _bpReply(_bpNum(res.length));
+        }
+      }
+      {
+        if (/^which people own two things\??$/i.test(raw)) {
+          const res = [..._bpPeople()].filter(p => _ownedCount(p) === 2);
+          return _bpReply(res.length ? _bpFmt(res) : 'none');
+        }
+      }
+      {
+        if (/^how many people own two things\??$/i.test(raw)) {
+          const res = [..._bpPeople()].filter(p => _ownedCount(p) === 2);
+          return _bpReply(_bpNum(res.length));
+        }
+      }
+      {
+        if (/^which people own at least one thing\??$/i.test(raw)) {
+          const res = [..._bpPeople()].filter(p => _ownedCount(p) >= 1);
+          return _bpReply(res.length ? _bpFmt(res) : 'none');
+        }
+      }
+      {
+        if (/^how many people own at least one thing\??$/i.test(raw)) {
+          const res = [..._bpPeople()].filter(p => _ownedCount(p) >= 1);
+          return _bpReply(_bpNum(res.length));
+        }
+      }
+      {
+        if (/^which people own no things\??$/i.test(raw)) {
+          const res = [..._bpPeople()].filter(p => _ownedCount(p) === 0);
+          return _bpReply(res.length ? _bpFmt(res) : 'none');
+        }
+      }
+      {
+        if (/^how many people own no things\??$/i.test(raw)) {
+          const res = [..._bpPeople()].filter(p => _ownedCount(p) === 0);
+          return _bpReply(_bpNum(res.length));
+        }
+      }
+      // Job F: place list with an empty place.
+      {
+        let _m = /^how many people (?:are in|live in) (.+?)(?: in total)?\??$/i.exec(raw);
+        if (_m) {
+          const placesRaw = String(_m[1]).trim();
+          const places = placesRaw.split(/,|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
+          const allPlaces = new Set((this.factEntries || []).filter(f => f && f.relation === 'location').map(f => String(f.object || '').trim().toLowerCase()));
+          if (places.length >= 2 && places.every(p => /^\w+$/.test(p)) && places.some(p => allPlaces.has(p))) {
+            const placeSet = new Set(places);
+            const people = new Set();
+            for (const f of (this.factEntries || [])) {
+              if (f && f.relation === 'location') {
+                const p = String(f.subject).trim();
+                if (!_bpPeople().has(p)) continue;
+                const loc = String(f.object || '').trim().toLowerCase();
+                if (placeSet.has(loc)) people.add(p);
+              }
+            }
+            return _bpReply(_bpNum(people.size));
+          }
+        }
+      }
+    }
     // Phase 56bu handlers.
+
     // list all people.
     {
       if (/^which people are there\??$/i.test(raw)) {
