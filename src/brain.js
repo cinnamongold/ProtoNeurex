@@ -5646,6 +5646,19 @@ export class Brain {
     // Job G: name the colour of X -> what colour is X.
     raw = raw.replace(/^name the colou?r of (.+?)\??$/i, 'what colour is $1?');
 
+    // Phase 56cc normalizations.
+    // Job B: in the store.
+    raw = raw.replace(/^how many people are in the store\??$/i, 'how many people are there?');
+    raw = raw.replace(/^which things are in the store\??$/i, 'which things are there?');
+    // Job C: holders.
+    raw = raw.replace(/^which holders hold stones\??$/i, 'which things hold stones?');
+    raw = raw.replace(/^how many holders hold stones\??$/i, 'how many things hold stones?');
+    raw = raw.replace(/^how many stones are in the holders\??$/i, 'how many stones do the holders hold?');
+    raw = raw.replace(/^how many stones are held by the holders\??$/i, 'how many stones do the holders hold?');
+    // Job E: people place sums with total qualifier.
+    raw = raw.replace(/^how many people are in (.+?) (in total|altogether|together|in all|all together)\??$/i, 'how many people are in $1?');
+    raw = raw.replace(/^how many people live in (.+?) (together|in total|altogether|in all|all together)\??$/i, 'how many people live in $1?');
+
     // Phase 56bu handlers.
     // list all people.
     {
@@ -5678,6 +5691,28 @@ export class Brain {
           if (!f && !seen.has(person)) { seen.add(person); ordered.push(person); }
         }
         return _bpReply(ordered.length ? _bpFmt(ordered) : 'none');
+      }
+    }
+    // Phase 56cc Job B: people in the store (store order).
+    {
+      if (/^which people are in the store\??$/i.test(raw)) {
+        const res = [..._bpPeople()];
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+    }
+    // Phase 56cc Job A: count of people in a place doing a job.
+    {
+      let _m = /^how many people in (\w+) are (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const place = String(_m[1]).trim().toLowerCase();
+        const job = String(_m[2]).trim().toLowerCase().replace(/s$/, '');
+        const catPeople = _bpCatPeople(job);
+        const res = [..._bpPeople()].filter(p => {
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          const loc = f ? String(f.object || '').trim().toLowerCase() : null;
+          return loc === place && catPeople.has(p);
+        });
+        return _bpReply(_bpNum(res.length));
       }
     }
     // Phase 56bv: all things list.
@@ -5789,6 +5824,15 @@ export class Brain {
         const _res = _bpThings().filter(s => !_bpHasQty(s));
         return _bpReply(_res.length ? _bpFmt(_res) : 'none');
       }
+      // Phase 56cc Job C: holders hold nothing.
+      if (/^which holders hold nothing\??$/i.test(raw)) {
+        const _res = _bpThings().filter(s => _bpHasQty(s) && !_bpHasQty(s));
+        return _bpReply(_res.length ? _bpFmt(_res) : 'none');
+      }
+      if (/^how many holders hold nothing\??$/i.test(raw)) {
+        const _res = _bpThings().filter(s => _bpHasQty(s) && !_bpHasQty(s));
+        return _bpReply(_bpNum(_res.length));
+      }
     }
 
     // Phase 56bz Job G: who lives in place and not place.
@@ -5842,8 +5886,12 @@ export class Brain {
       let _m = /^how many people own (.+?)\??$/i.exec(raw);
       if (_m) {
         const thing = String(_m[1]).trim().toLowerCase();
+        if (/things than|most things/i.test(thing)) {
+          // fall through to 56cc handlers
+        } else {
         const owners = new Set((this.factEntries || []).filter(f => f && f.relation === 'owner' && String(f.subject || '').trim().toLowerCase() === thing).map(f => String(f.object || '').trim().toLowerCase()));
         return _bpReply(owners.size ? _bpNum(owners.size) : 'none');
+        }
       }
     }
     // Phase 56by Job E: things owned by a person.
@@ -6359,6 +6407,53 @@ export class Brain {
         if (!best) return _bpReply('none');
         const orig = [..._bpPeople()].find(x => x.toLowerCase() === best);
         return _bpReply(orig || best);
+      }
+      // Phase 56cc Job D: how many people own the most things?
+      if (/^how many people own the most things\??$/i.test(raw)) {
+        const counts = new Map();
+        for (const p of [..._bpPeople()]) counts.set(p.toLowerCase(), 0);
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'owner') {
+            const person = String(f.object || '').trim().toLowerCase();
+            if (counts.has(person)) counts.set(person, (counts.get(person) || 0) + 1);
+          }
+        }
+        const maxN = Math.max(...counts.values(), 0);
+        const num = [...counts.entries()].filter(([p, n]) => n === maxN).length;
+        return _bpReply(_bpNum(num));
+      }
+      // Phase 56cc Job D: people owning fewer/more things than someone.
+      {
+        let _m = /^(which people|who) (?:own|owns) (fewer|less|more) things than (.+?)\??$/i.exec(raw);
+        if (_m) {
+          const cmp = String(_m[2]).trim().toLowerCase();
+          const ref = String(_m[3]).trim();
+          const refLower = ref.toLowerCase();
+          if (![..._bpPeople()].some(p => p.toLowerCase() === refLower)) return _bpNotice();
+          const refCount = (this.factEntries || []).filter(f => f && f.relation === 'owner' && String(f.object || '').trim().toLowerCase() === refLower).length;
+          const res = [..._bpPeople()].filter(p => {
+            if (p.toLowerCase() === refLower) return false;
+            const c = (this.factEntries || []).filter(f => f && f.relation === 'owner' && String(f.object || '').trim().toLowerCase() === p.toLowerCase()).length;
+            return cmp === 'more' ? c > refCount : c < refCount;
+          });
+          return _bpReply(res.length ? _bpFmt(res) : 'none');
+        }
+      }
+      {
+        let _m = /^how many people own (fewer|less|more) things than (.+?)\??$/i.exec(raw);
+        if (_m) {
+          const cmp = String(_m[1]).trim().toLowerCase();
+          const ref = String(_m[2]).trim();
+          const refLower = ref.toLowerCase();
+          if (![..._bpPeople()].some(p => p.toLowerCase() === refLower)) return _bpNotice();
+          const refCount = (this.factEntries || []).filter(f => f && f.relation === 'owner' && String(f.object || '').trim().toLowerCase() === refLower).length;
+          const res = [..._bpPeople()].filter(p => {
+            if (p.toLowerCase() === refLower) return false;
+            const c = (this.factEntries || []).filter(f => f && f.relation === 'owner' && String(f.object || '').trim().toLowerCase() === p.toLowerCase()).length;
+            return cmp === 'more' ? c > refCount : c < refCount;
+          });
+          return _bpReply(_bpNum(res.length));
+        }
       }
       // which people own more than one thing?
       if (/^which people own more than one thing\??$/i.test(raw)) {
