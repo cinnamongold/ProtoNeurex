@@ -3754,9 +3754,15 @@ export class Brain {
     const generic = msg.kind !== 'tool' && msg.kind !== 'teaching' && msg.kind !== 'corrected';
     if (generic) {
       const ack = this._conversationComposeAck(raw);
+      const _echo = (!ack && fact && fact.relation === 'comparison') ? String(raw).trim() : null;
       if (ack) {
         msg.kind = 'generated'; msg.subtype = 'conversation-pickup'; msg.replyKind = 'acknowledge';
       delete msg.replyKindCanonical; msg.text = ack; msg.abstained = false; msg.refused = false; delete msg.conflict;
+      delete msg.factQuery; delete msg.systemNotice;
+      msg.experienceId = rec.id; msg.provenance = [rec.id];
+      } else if (_echo) {
+        msg.kind = 'generated'; msg.subtype = 'conversation-pickup'; msg.replyKind = 'acknowledge';
+      delete msg.replyKindCanonical; msg.text = _echo; msg.abstained = false; msg.refused = false; delete msg.conflict;
       delete msg.factQuery; delete msg.systemNotice;
       msg.experienceId = rec.id; msg.provenance = [rec.id];
       } else {
@@ -3773,6 +3779,12 @@ export class Brain {
           facts: this.factSummary(), factMatches: [], conversational: { pickup: true, fact: summary }
         };
         this._rememberOutput(ack);
+      } else if (_echo) {
+        this.lastDiagnostics = {
+          turn: this.seq, seed: null, status: 'ok', statusText: _echo, candidates: [],
+          facts: this.factSummary(), factMatches: [], conversational: { pickup: true, fact: summary }
+        };
+        this._rememberOutput(_echo);
       } else {
         this.lastDiagnostics = {
           turn: this.seq, seed: null, status: 'ok', statusText: SYSTEM_NOTICE_TEXT, candidates: [],
@@ -5929,14 +5941,94 @@ export class Brain {
       raw = raw.replace(/^which people live in the same place as (.+?)\??$/i, 'who lives in the same place as $1?');
       raw = raw.replace(/^what places are there\??$/i, 'which places do people live in?');
       raw = raw.replace(/^what things are in the store\??$/i, 'which things are there?');
-      raw = raw.replace(/^which is (bigger|larger), (.+?) or (.+?)\??$/i, 'which holds more, $2 or $3?');
-      raw = raw.replace(/^which is smaller, (.+?) or (.+?)\??$/i, 'which holds fewer, $1 or $2?');
+      raw = raw.replace(/^which is (bigger|larger), (.+?) or (.+?)\??$/i, (m, cmp, a, b) => {
+        const q = parseComparisonQuestion(m);
+        const inf = q ? answerComparisonQuestion(this.factEntries, q) : null;
+        if (inf && (inf.status === 'answer' || inf.status === 'tie')) return m;
+        return 'which holds more, ' + a + ' or ' + b + '?';
+      });
+      raw = raw.replace(/^which is smaller, (.+?) or (.+?)\??$/i, (m, a, b) => {
+        const q = parseComparisonQuestion(m);
+        const inf = q ? answerComparisonQuestion(this.factEntries, q) : null;
+        if (inf && (inf.status === 'answer' || inf.status === 'tie')) return m;
+        return 'which holds fewer, ' + a + ' or ' + b + '?';
+      });
 
       // Job E: job question wording (keep 'what' form article in existing tests).
 
       // Job F: holder totals and hypothetical counts.
       raw = raw.replace(/^how many stones do all the holders hold\??$/i, 'how many stones do the holders hold?');
       raw = raw.replace(/^how many stones are (.+?) holding\??$/i, 'how many stones do $1 hold together?');
+    }
+    // Phase 56dg normalizations.
+    {
+      // Job A: place + job forms.
+      raw = raw.replace(/^which people live in (\w+) and have a job\??$/i, 'which people in $1 have a job');
+      raw = raw.replace(/^how many people live in (\w+) and have a job\??$/i, 'how many people in $1 have a job');
+      raw = raw.replace(/^which people live in (\w+) and have no job\??$/i, 'which people in $1 have no job');
+      raw = raw.replace(/^how many people live in (\w+) and have no job\??$/i, 'how many people in $1 have no job');
+      raw = raw.replace(/^who in (\w+) has a job\??$/i, 'which people in $1 have a job');
+      raw = raw.replace(/^who in (\w+) has no job\??$/i, 'which people in $1 have no job');
+
+      // Job B: work in a place (only when jobs exist in that place).
+      raw = raw.replace(/^which people work in (\w+)\??$/i, (m, place) => {
+        const p = place.toLowerCase();
+        const hasJobThere = (this.factEntries || []).some(f => {
+          if (!f || f.relation !== 'category') return false;
+          const subj = String(f.subject || '').trim();
+          const loc = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === subj);
+          return loc && String(loc.object || '').trim().toLowerCase() === p;
+        });
+        return hasJobThere ? ('which people in ' + place + ' have a job') : m;
+      });
+      raw = raw.replace(/^who works in (\w+)\??$/i, (m, place) => {
+        const p = place.toLowerCase();
+        const hasJobThere = (this.factEntries || []).some(f => {
+          if (!f || f.relation !== 'category') return false;
+          const subj = String(f.subject || '').trim();
+          const loc = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === subj);
+          return loc && String(loc.object || '').trim().toLowerCase() === p;
+        });
+        return hasJobThere ? ('which people in ' + place + ' have a job') : m;
+      });
+      raw = raw.replace(/^how many people work in (\w+)\??$/i, (m, place) => {
+        const p = place.toLowerCase();
+        const hasJobThere = (this.factEntries || []).some(f => {
+          if (!f || f.relation !== 'category') return false;
+          const subj = String(f.subject || '').trim();
+          const loc = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === subj);
+          return loc && String(loc.object || '').trim().toLowerCase() === p;
+        });
+        return hasJobThere ? ('how many people in ' + place + ' have a job') : m;
+      });
+
+      // Job D: store wording.
+      raw = raw.replace(/^what things are there\??$/i, 'which things are there?');
+      raw = raw.replace(/^how many things does the store have\??$/i, 'how many things are in the store?');
+
+      // Job E: holder sum wording.
+      raw = raw.replace(/^how many stones are the holders holding\??$/i, 'how many stones do the holders hold?');
+      raw = raw.replace(/^how many stones are all the holders holding\??$/i, 'how many stones do the holders hold?');
+      raw = raw.replace(/^how many stones do the holders hold together\??$/i, 'how many stones do the holders hold?');
+      raw = raw.replace(/^how many stones do all the holders hold together\??$/i, 'how many stones do the holders hold?');
+
+      // Job F: multi-place no job.
+      raw = raw.replace(/^which people in (.+?) have no job\??$/i, (m, places) => /\b(and|or)\b/i.test(places) ? 'which people have no job?' : m);
+      raw = raw.replace(/^how many people in (.+?) have no job\??$/i, (m, places) => /\b(and|or)\b/i.test(places) ? 'how many people have no job?' : m);
+
+      // Job G: keep size questions when a real size fact exists.
+      raw = raw.replace(/^which is (bigger|larger), (.+?) or (.+?)\??$/i, (m, cmp, a, b) => {
+        const q = parseComparisonQuestion(m);
+        const inf = q ? answerComparisonQuestion(this.factEntries, q) : null;
+        if (inf && (inf.status === 'answer' || inf.status === 'tie')) return m;
+        return 'which holds more, ' + a + ' or ' + b + '?';
+      });
+      raw = raw.replace(/^which is smaller, (.+?) or (.+?)\??$/i, (m, a, b) => {
+        const q = parseComparisonQuestion(m);
+        const inf = q ? answerComparisonQuestion(this.factEntries, q) : null;
+        if (inf && (inf.status === 'answer' || inf.status === 'tie')) return m;
+        return 'which holds fewer, ' + a + ' or ' + b + '?';
+      });
     }
     // Phase 56df handlers.
     {
@@ -6060,6 +6152,154 @@ export class Brain {
           return _bpReply(_bpNum(_bpQty(subj) + n));
         }
         return _bpNotice();
+      }
+    }
+    // Phase 56dg handlers.
+    // Job C: name a thing / material / jobs / animal.
+    {
+      if (/^name a thing\??$/i.test(raw)) {
+        const things = _bpThings();
+        return _bpReply(things.length ? things[0] : _bpNotice());
+      }
+      if (/^name a material\??$/i.test(raw)) {
+        const mats = [];
+        const seen = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'material') {
+            const m = String(f.object || '').trim().toLowerCase();
+            if (m && !seen.has(m)) { seen.add(m); mats.push(m); }
+          }
+        }
+        return _bpReply(mats.length ? mats[0] : _bpNotice());
+      }
+      if (/^name two jobs\??$/i.test(raw)) {
+        const jobs = [];
+        const seen = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'category') {
+            const j = String(f.object || '').trim();
+            if (j && !seen.has(j.toLowerCase())) { seen.add(j.toLowerCase()); jobs.push(j); }
+          }
+        }
+        if (jobs.length >= 2) return _bpReply(jobs[0] + ' and ' + jobs[1]);
+        return _bpNotice();
+      }
+      if (/^name one job\??$/i.test(raw)) {
+        const jobs = [];
+        const seen = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'category') {
+            const j = String(f.object || '').trim();
+            if (j && !seen.has(j.toLowerCase())) { seen.add(j.toLowerCase()); jobs.push(j); }
+          }
+        }
+        return _bpReply(jobs.length ? jobs[0] : _bpNotice());
+      }
+      if (/^name an animal\??$/i.test(raw)) {
+        return _bpNotice();
+      }
+    }
+    // Job F: same job as a person, and same job within a place.
+    {
+      let _m = /^(which people|who|how many people) (?:have|has) the same job as (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const isWho = /^who/i.test(raw);
+        const person = String(_m[2]).trim();
+        const jobFact = (this.factEntries || []).find(f => f && f.relation === 'category' && String(f.subject || '').trim().toLowerCase() === person.toLowerCase());
+        const job = jobFact ? String(jobFact.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '') : null;
+        if (!job) {
+          // unknown person -> notice for list, none for count
+          return isCount ? _bpReply('none') : (isWho ? _bpNotice() : _bpNotice());
+        }
+        const same = (this.factEntries || []).filter(f => f && f.relation === 'category' && String(f.subject || '').trim().toLowerCase() !== person.toLowerCase() && String(f.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '') === job).map(f => String(f.subject).trim());
+        // preserve fact order
+        const locOrder = [];
+        const seen = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const s = String(f.subject).trim();
+            if (!seen.has(s)) { seen.add(s); locOrder.push(s); }
+          }
+        }
+        const ordered = locOrder.filter(p => same.includes(p));
+        const res = ordered.length ? ordered : same;
+        if (isCount) return _bpReply(res.length ? _bpNum(res.length) : 'none');
+        if (!res.length) return _bpReply('none');
+        return _bpReply(_bpFmt(res));
+      }
+      let _m2 = /^which people in (\w+) have the same job\??$/i.exec(raw);
+      if (_m2) {
+        const place = String(_m2[1]).trim().toLowerCase();
+        const groups = new Map();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'category') {
+            const job = String(f.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '');
+            const subj = String(f.subject).trim();
+            const locFact = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === subj);
+            const loc = locFact ? String(locFact.object || '').trim().toLowerCase() : null;
+            if (loc !== place) continue;
+            if (!groups.has(job)) groups.set(job, []);
+            groups.get(job).push(subj);
+          }
+        }
+        const shared = new Set();
+        for (const people of groups.values()) {
+          if (people.length > 1) people.forEach(p => shared.add(p));
+        }
+        const res = [..._bpPeople()].filter(p => {
+          const locFact = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          return locFact && String(locFact.object || '').trim().toLowerCase() === place && shared.has(p);
+        });
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+    }
+    // Job G: size facts beat stone counts.
+    {
+      let _m = /^which is (bigger|larger|smaller), (.+?) or (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const cmp = String(_m[1]).toLowerCase();
+        const a = String(_m[2]).trim();
+        const b = String(_m[3]).trim();
+        const q = parseComparisonQuestion(raw);
+        const inf = q ? answerComparisonQuestion(this.factEntries, q) : null;
+        if (inf && inf.status === 'answer') {
+          return _bpReply(inf.positive ? a : b);
+        }
+      }
+      let _m2 = /^is (.+?) (?:bigger|larger) than (.+?)\??$/i.exec(raw);
+      if (_m2) {
+        const a = String(_m2[1]).trim();
+        const b = String(_m2[2]).trim();
+        const q = parseComparisonQuestion(raw);
+        const inf = q ? answerComparisonQuestion(this.factEntries, q) : null;
+        if (inf && inf.status === 'answer') {
+          const _passive = (inf.recordIds || []).length > 0 && (inf.recordIds || []).every(id => {
+            const _f = (this.factEntries || []).find(x => x && x.recordId === id);
+            return !!_f && _f.source === 'conversation-passive';
+          });
+          if (_passive) return _bpReply(inf.positive ? 'yes' : 'no');
+          // else fall through to comparison engine
+        } else if (_bpHasQty(a) && _bpHasQty(b)) {
+          return _bpReply(_bpQty(a) > _bpQty(b) ? 'yes' : 'no');
+        }
+      }
+      let _m3 = /^is (.+?) smaller than (.+?)\??$/i.exec(raw);
+      if (_m3) {
+        const a = String(_m3[1]).trim();
+        const b = String(_m3[2]).trim();
+        const q = parseComparisonQuestion(raw);
+        const inf = q ? answerComparisonQuestion(this.factEntries, q) : null;
+        if (inf && inf.status === 'answer') {
+          const _passive = (inf.recordIds || []).length > 0 && (inf.recordIds || []).every(id => {
+            const _f = (this.factEntries || []).find(x => x && x.recordId === id);
+            return !!_f && _f.source === 'conversation-passive';
+          });
+          if (_passive) return _bpReply(inf.positive ? 'yes' : 'no');
+          // else fall through to comparison engine
+        } else if (_bpHasQty(a) && _bpHasQty(b)) {
+          return _bpReply(_bpQty(a) < _bpQty(b) ? 'yes' : 'no');
+        }
       }
     }
     // Phase 56bu handlers.
@@ -6572,7 +6812,7 @@ export class Brain {
         const a = String(_m[1]).trim(); const b = String(_m[2]).trim();
         if (_bpHasQty(a) && _bpHasQty(b)) return _bpReply(_bpQty(a) < _bpQty(b) ? 'yes' : 'no');
       }
-      let _m2 = /^is (.+?) larger than (.+?)\??$/i.exec(raw);
+      let _m2 = /^is (.+?) (?:bigger|larger) than (.+?)\??$/i.exec(raw);
       if (_m2) {
         const a = String(_m2[1]).trim(); const b = String(_m2[2]).trim();
         if (_bpHasQty(a) && _bpHasQty(b)) return _bpReply(_bpQty(a) > _bpQty(b) ? 'yes' : 'no');
