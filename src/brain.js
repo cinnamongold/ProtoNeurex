@@ -5886,6 +5886,34 @@ export class Brain {
         }
       }
     }
+    // Phase 56de normalizations.
+    {
+      raw = raw.replace(/^who is in the store\?$/i, 'which people are in the store?');
+      raw = raw.replace(/^what is in the store\?$/i, 'which things are there?');
+      raw = raw.replace(/^who is there\?$/i, 'which people are there?');
+      raw = raw.replace(/^what is there\?$/i, 'which things are there?');
+
+      raw = raw.replace(/^how many people in the store have a job\?$/i, 'how many people have a job?');
+      raw = raw.replace(/^which people in the store have a job\?$/i, 'which people have a job?');
+      raw = raw.replace(/^how many people in (\w+) have a job\?$/i, (m, place) => place.toLowerCase() === 'store' ? 'how many people have a job?' : 'how many people live in ' + place + '?');
+      raw = raw.replace(/^which people in (\w+) have a job\?$/i, (m, place) => place.toLowerCase() === 'store' ? 'which people have a job?' : 'which people live in ' + place + '?');
+
+      raw = raw.replace(/^which people in the store are not (\w+)\?$/i, 'which people are not $1?');
+      raw = raw.replace(/^how many people in the store are not (\w+)\?$/i, 'how many people are not $1?');
+
+      raw = raw.replace(/^how many people in the store own something\?$/i, 'how many people own something?');
+      raw = raw.replace(/^which people in the store own something\?$/i, 'which people own something?');
+      raw = raw.replace(/^how many people own nothing in (\w+)\?$/i, 'how many people in $1 own nothing?');
+      raw = raw.replace(/^who owns nothing in (\w+)\?$/i, 'which people in $1 own nothing?');
+      raw = raw.replace(/^which people own nothing in (\w+)\?$/i, 'which people in $1 own nothing?');
+
+      raw = raw.replace(/^which holders hold exactly (\w+) stones\?$/i, 'which things hold exactly $1 stones?');
+      raw = raw.replace(/^how many holders hold exactly (\w+) stones\?$/i, 'how many things hold exactly $1 stones?');
+      raw = raw.replace(/^which holders hold fewer than the crate\?$/i, 'which things hold fewer stones than the crate?');
+      raw = raw.replace(/^how many stones are in the store\?$/i, 'how many stones do the holders hold?');
+      raw = raw.replace(/^how many stones are in the things\?$/i, 'how many stones do the holders hold?');
+      raw = raw.replace(/^how many stones are in the store in total\?$/i, 'how many stones do the holders hold?');
+    }
     // Phase 56bu handlers.
 
     // list all people.
@@ -6375,18 +6403,17 @@ export class Brain {
       }
       if (/^who owns the most things\??$/i.test(raw)) {
         const counts = new Map();
+        for (const p of [..._bpPeople()]) counts.set(p.toLowerCase(), 0);
         for (const f of (this.factEntries || [])) {
           if (f && f.relation === 'owner') {
             const person = String(f.object || '').trim().toLowerCase();
-            counts.set(person, (counts.get(person) || 0) + 1);
+            if (counts.has(person)) counts.set(person, (counts.get(person) || 0) + 1);
           }
         }
-        let best = null; let bestN = -1;
-        for (const [p, n] of counts) { if (n > bestN) { bestN = n; best = p; } }
-        if (!best) return _bpReply('none');
-        // return original casing from people list
-        const orig = [..._bpPeople()].find(x => x.toLowerCase() === best);
-        return _bpReply(orig || best);
+        const maxN = Math.max(...counts.values(), 0);
+        if (maxN === 0) return _bpReply('none');
+        const res = [..._bpPeople()].filter(p => (counts.get(p.toLowerCase()) || 0) === maxN);
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
       }
     }
     // Job D: less/fewer and larger/smaller comparisons.
@@ -6624,17 +6651,17 @@ export class Brain {
       // which people own the most things?
       if (/^which people own the most things\??$/i.test(raw)) {
         const counts = new Map();
+        for (const p of [..._bpPeople()]) counts.set(p.toLowerCase(), 0);
         for (const f of (this.factEntries || [])) {
           if (f && f.relation === 'owner') {
             const person = String(f.object || '').trim().toLowerCase();
-            counts.set(person, (counts.get(person) || 0) + 1);
+            if (counts.has(person)) counts.set(person, (counts.get(person) || 0) + 1);
           }
         }
-        let best = null; let bestN = -1;
-        for (const [p, n] of counts) { if (n > bestN) { bestN = n; best = p; } }
-        if (!best) return _bpReply('none');
-        const orig = [..._bpPeople()].find(x => x.toLowerCase() === best);
-        return _bpReply(orig || best);
+        const maxN = Math.max(...counts.values(), 0);
+        if (maxN === 0) return _bpReply('none');
+        const res = [..._bpPeople()].filter(p => (counts.get(p.toLowerCase()) || 0) === maxN);
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
       }
       // Phase 56cc Job D: how many people own the most things?
       if (/^how many people own the most things\??$/i.test(raw)) {
