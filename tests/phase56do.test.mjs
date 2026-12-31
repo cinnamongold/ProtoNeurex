@@ -55,6 +55,9 @@ test('phase 56do job B: and not for places', () => {
     assert.equal(b.respond('which people live in turku and not bergen?', { seed }).text, 'milan and nina', 'seed ' + seed);
     assert.equal(b.respond('who is in turku and not oslo?', { seed }).text, 'milan and nina', 'seed ' + seed);
     assert.equal(b.respond('which people work in bergen and not turku?', { seed }).text, 'ravi and otto', 'seed ' + seed);
+    assert.equal(b.respond('who lives in bergen and not turku?', { seed }).text, 'selma, ravi, petra and otto', 'seed ' + seed);
+    assert.equal(b.respond('who lives in turku and not bergen?', { seed }).text, 'milan and nina', 'seed ' + seed);
+    assert.equal(b.respond('who lives in turku and not oslo?', { seed }).text, 'milan and nina', 'seed ' + seed);
   }
 });
 
@@ -72,5 +75,30 @@ test('phase 56do job D: singular thing property conjunction', () => {
     assert.equal(b.respond('which thing is green and made of wood?', { seed }).text, 'the gate', 'seed ' + seed);
     assert.equal(b.respond('which thing is made of wood and green?', { seed }).text, 'the gate', 'seed ' + seed);
     assert.equal(b.respond('which thing is green and thick?', { seed }).text, NOTICE, 'seed ' + seed);
+  }
+});
+
+test('phase 56do fix F2: and not work', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('which people live in bergen and not work?', { seed }).text, 'selma and petra', 'seed ' + seed);
+    assert.equal(b.respond('which people live in turku and not work?', { seed }).text, 'milan', 'seed ' + seed);
+    assert.equal(b.respond('how many people live in bergen and not work?', { seed }).text, 'two', 'seed ' + seed);
+    assert.equal(b.respond('which people have a job and not live in turku?', { seed }).text, 'ravi and otto', 'seed ' + seed);
+    assert.equal(b.respond('which people live in bergen and have a job?', { seed }).text, 'ravi and otto', 'seed ' + seed);
+  }
+});
+
+test('phase 56do fix F3: category conjunction', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('which people are bakers and not nurses?', { seed }).text, 'ravi', 'seed ' + seed);
+    assert.equal(b.respond('how many people are bakers and not nurses?', { seed }).text, 'one', 'seed ' + seed);
+    assert.equal(b.respond('which people are bakers but not nurses?', { seed }).text, 'ravi', 'seed ' + seed);
+    assert.equal(b.respond('which people are nurses and not bakers?', { seed }).text, 'nina', 'seed ' + seed);
+    assert.equal(b.respond('who is a baker and not a nurse?', { seed }).text, 'ravi', 'seed ' + seed);
+    assert.equal(b.respond('which people in bergen and turku have a job?', { seed }).text, 'ravi, nina and otto', 'seed ' + seed);
+    assert.equal(b.respond('which people are bakers?', { seed }).text, 'ravi', 'seed ' + seed);
+    assert.equal(b.respond('which job does selma have?', { seed }).text, 'none', 'seed ' + seed);
   }
 });

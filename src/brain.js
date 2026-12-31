@@ -6232,6 +6232,23 @@ export class Brain {
     raw = raw.replace(/^which people are not in (\w+) and (\w+)\??$/i, 'which people live in neither $1 nor $2?');
     raw = raw.replace(/^how many people are not in (\w+) and (\w+)\??$/i, 'how many people live in neither $1 nor $2?');
 
+    // Phase 56do fix F1: "who lives in X and not Y".
+    raw = raw.replace(/^who lives in (\w+) and not (\w+)\??$/i, 'which people live in $1 but not $2?');
+    // Phase 56do fix F2: "and not work" means no job.
+    raw = raw.replace(/^which people live in (\w+) and not (?:work|have a job)\??$/i, 'which people in $1 have no job?');
+    raw = raw.replace(/^how many people live in (\w+) and not (?:work|have a job)\??$/i, 'how many people in $1 have no job?');
+    raw = raw.replace(/^who lives in (\w+) and not (?:work|have a job)\??$/i, 'which people in $1 have no job?');
+    raw = raw.replace(/^which people live in (\w+) but not (?:work|have a job)\??$/i, 'which people in $1 have no job?');
+    raw = raw.replace(/^how many people live in (\w+) but not (?:work|have a job)\??$/i, 'how many people in $1 have no job?');
+    raw = raw.replace(/^who lives in (\w+) but not (?:work|have a job)\??$/i, 'which people in $1 have no job?');
+    raw = raw.replace(/^which people have a job and not live in (\w+)\??$/i, 'which people have a job and not live in $1?');
+    raw = raw.replace(/^how many people have a job and not live in (\w+)\??$/i, 'how many people have a job and not live in $1?');
+    raw = raw.replace(/^who has a job and not live in (\w+)\??$/i, 'which people have a job and not live in $1?');
+    // Phase 56do fix F3: people category conjunction with "and not" -> "but not".
+    raw = raw.replace(/^which people are (.+?) and not (.+?)\??$/i, 'which people are $1 but not $2?');
+    raw = raw.replace(/^how many people are (.+?) and not (.+?)\??$/i, 'how many people are $1 but not $2?');
+    raw = raw.replace(/^who is (.+?) and not (.+?)\??$/i, 'which people are $1 but not $2?');
+
     // Phase 56df handlers.
     {
       // Job B: people in a place (or store) with no job.
@@ -6899,6 +6916,27 @@ export class Brain {
         }
       }
     }
+    // Phase 56do fix F2: people with a job who do not live in a place.
+    {
+      let _m = /^(how many|which) people have a job and not live in (\w+)\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const place = String(_m[2]).trim().toLowerCase();
+        const jobPeople = new Set((this.factEntries || []).filter(f => f && f.relation === 'category').map(f => String(f.subject).trim()));
+        const locOf = new Map();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const p = String(f.subject).trim();
+            if (!locOf.has(p)) locOf.set(p, String(f.object || '').trim().toLowerCase());
+          }
+        }
+        const res = [...jobPeople].filter(p => locOf.has(p) && locOf.get(p) !== place);
+        const ordered = [..._bpPeople()].filter(p => res.includes(p));
+        return _bpReply(isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none'));
+      }
+    }
+
+
     // G2: which people hold stones.
     {
       if (/^which people hold stones\??$/i.test(raw) || /^how many people hold stones\??$/i.test(raw)) {
@@ -9293,8 +9331,8 @@ export class Brain {
     let _bnM = /^(how many|which) people are (.+?) but not (.+?)\??$/i.exec(raw);
     if (_bnM) {
       const _isCount = /^how many/i.test(raw);
-      const _c1 = String(_bnM[2]).trim().toLowerCase().replace(/s$/, '');
-      const _c2 = String(_bnM[3]).trim().toLowerCase().replace(/s$/, '');
+      const _c1 = String(_bnM[2]).trim().toLowerCase().replace(/^(a|an|the)\s+/, '').replace(/s$/, '');
+      const _c2 = String(_bnM[3]).trim().toLowerCase().replace(/^(a|an|the)\s+/, '').replace(/s$/, '');
       const _catPeople = (cat) => new Set((this.factEntries || []).filter(f => f && f.relation === 'category' && String(f.object || '').trim().toLowerCase().replace(/^(a|an|the)\s+/, '') === cat).map(f => String(f.subject).trim()));
       const _p1 = _catPeople(_c1);
       const _p2 = _catPeople(_c2);
