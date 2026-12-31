@@ -5895,8 +5895,6 @@ export class Brain {
 
       raw = raw.replace(/^how many people in the store have a job\?$/i, 'how many people have a job?');
       raw = raw.replace(/^which people in the store have a job\?$/i, 'which people have a job?');
-      raw = raw.replace(/^how many people in (\w+) have a job\?$/i, (m, place) => place.toLowerCase() === 'store' ? 'how many people have a job?' : 'how many people live in ' + place + '?');
-      raw = raw.replace(/^which people in (\w+) have a job\?$/i, (m, place) => place.toLowerCase() === 'store' ? 'which people have a job?' : 'which people live in ' + place + '?');
 
       raw = raw.replace(/^which people in the store are not (\w+)\?$/i, 'which people are not $1?');
       raw = raw.replace(/^how many people in the store are not (\w+)\?$/i, 'how many people are not $1?');
@@ -7645,6 +7643,33 @@ export class Brain {
           return f && String(f.object || '').trim().toLowerCase() === place && jobPeople.has(p);
         });
         return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+    }
+    // Phase 56de Job C: people in a place who have a job.
+    {
+      let _m = /^(how many|which) people in (\w+) have a job\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const place = String(_m[2]).trim().toLowerCase();
+        const placeKnown = (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === place);
+        if (!placeKnown) {
+          return _bpReply(isCount ? 'none' : SYSTEM_NOTICE_TEXT);
+        }
+        const jobPeople = new Set((this.factEntries || []).filter(f => f && f.relation === 'category').map(f => String(f.subject).trim()));
+        const _locOrder = [];
+        const _seenLoc = new Set();
+        for (const f of (this.factEntries || [])) {
+          if (f && f.relation === 'location') {
+            const s = String(f.subject).trim();
+            if (!_seenLoc.has(s)) { _seenLoc.add(s); _locOrder.push(s); }
+          }
+        }
+        const res = _locOrder.filter(p => {
+          if (!_bpPeople().has(p)) return false;
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          return f && String(f.object || '').trim().toLowerCase() === place && jobPeople.has(p);
+        });
+        return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
       }
     }
     // Phase 56bq Job A: people property filters (order-independent, count/list agree).

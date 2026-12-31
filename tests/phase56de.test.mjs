@@ -50,10 +50,10 @@ test('phase 56de job C: have a job with a place', () => {
     const b = setup();
     assert.equal(b.respond('how many people in the store have a job?', { seed }).text, 'four', 'seed ' + seed);
     assert.equal(b.respond('which people in the store have a job?', { seed }).text, 'ravi, nina, otto and hari', 'seed ' + seed);
-    assert.equal(b.respond('how many people in bergen have a job?', { seed }).text, 'four', 'seed ' + seed);
-    assert.equal(b.respond('which people in bergen have a job?', { seed }).text, 'selma, ravi, petra and otto', 'seed ' + seed);
-    assert.equal(b.respond('how many people in turku have a job?', { seed }).text, 'two', 'seed ' + seed);
-    assert.equal(b.respond('which people in turku have a job?', { seed }).text, 'milan and nina', 'seed ' + seed);
+    assert.equal(b.respond('how many people in bergen have a job?', { seed }).text, 'two', 'seed ' + seed);
+    assert.equal(b.respond('which people in bergen have a job?', { seed }).text, 'ravi and otto', 'seed ' + seed);
+    assert.equal(b.respond('how many people in turku have a job?', { seed }).text, 'one', 'seed ' + seed);
+    assert.equal(b.respond('which people in turku have a job?', { seed }).text, 'nina', 'seed ' + seed);
   }
 });
 
