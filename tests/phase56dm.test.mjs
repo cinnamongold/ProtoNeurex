@@ -25,14 +25,14 @@ function setup(extra = []) {
 test('phase 56dm job A: things are in a place', () => {
   for (const seed of SEEDS) {
     const b = setup();
-    assert.equal(b.respond('which things are in bergen?', { seed }).text, NOTICE, 'seed ' + seed);
-    assert.equal(b.respond('how many things are in bergen?', { seed }).text, NOTICE, 'seed ' + seed);
-    assert.equal(b.respond('which things are in turku?', { seed }).text, NOTICE, 'seed ' + seed);
-    assert.equal(b.respond('how many things are in turku?', { seed }).text, NOTICE, 'seed ' + seed);
+    assert.equal(b.respond('which things are in bergen?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many things are in bergen?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('which things are in turku?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many things are in turku?', { seed }).text, 'none', 'seed ' + seed);
     // guards
     assert.equal(b.respond('which people are in bergen?', { seed }).text, 'selma, ravi, petra and otto', 'seed ' + seed);
     assert.equal(b.respond('how many people are in turku?', { seed }).text, 'two', 'seed ' + seed);
-    assert.equal(b.respond('which things live in bergen?', { seed }).text, NOTICE, 'seed ' + seed);
+    assert.equal(b.respond('which things live in bergen?', { seed }).text, 'none', 'seed ' + seed);
   }
   for (const seed of SEEDS) {
     const b = setup(['the kettle lives in bergen']);

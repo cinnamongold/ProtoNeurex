@@ -102,3 +102,67 @@ test('phase 56do fix F3: category conjunction', () => {
     assert.equal(b.respond('which job does selma have?', { seed }).text, 'none', 'seed ' + seed);
   }
 });
+
+test('phase 56dp A: do not hold people lists', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('which people do not hold stones?', { seed }).text, 'selma, milan, ravi, nina, petra and otto', 'seed ' + seed);
+    assert.equal(b.respond('how many people do not hold stones?', { seed }).text, 'six', 'seed ' + seed);
+    assert.equal(b.respond('who does not hold stones?', { seed }).text, 'selma, milan, ravi, nina, petra and otto', 'seed ' + seed);
+    assert.equal(b.respond('which people do not hold four stones?', { seed }).text, 'selma, milan, ravi, nina, petra and otto', 'seed ' + seed);
+  }
+});
+
+test('phase 56dp B: plural who are', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('who are bakers and not nurses?', { seed }).text, 'ravi', 'seed ' + seed);
+    assert.equal(b.respond('who are bakers but not nurses?', { seed }).text, 'ravi', 'seed ' + seed);
+    assert.equal(b.respond('who are nurses and not bakers?', { seed }).text, 'nina', 'seed ' + seed);
+  }
+});
+
+test('phase 56dp C: who lives but not', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('who lives in bergen but not turku?', { seed }).text, 'selma, ravi, petra and otto', 'seed ' + seed);
+    assert.equal(b.respond('who lives in turku but not bergen?', { seed }).text, 'milan and nina', 'seed ' + seed);
+    assert.equal(b.respond('who is in turku but not oslo?', { seed }).text, 'milan and nina', 'seed ' + seed);
+    assert.equal(b.respond('who is in bergen but not turku?', { seed }).text, 'selma, ravi, petra and otto', 'seed ' + seed);
+    assert.equal(b.respond('who works in turku but not bergen?', { seed }).text, 'nina', 'seed ' + seed);
+  }
+});
+
+test('phase 56dp D: not made of wood and tin', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('which things are not made of wood and tin?', { seed }).text, 'the mill', 'seed ' + seed);
+  }
+});
+
+test('phase 56dp E: in bergen and not a baker', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('which people are in bergen and not a baker?', { seed }).text, 'selma, petra and otto', 'seed ' + seed);
+    assert.equal(b.respond('how many people are in bergen and not a baker?', { seed }).text, 'three', 'seed ' + seed);
+  }
+});
+
+test('phase 56dp F: things in bergen', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('which things are in bergen?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many things are in bergen?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('which things live in bergen?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many things live in bergen?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('which thing lives in bergen?', { seed }).text, 'none', 'seed ' + seed);
+  }
+  for (const seed of SEEDS) {
+    const b = setup(['the mill is in bergen']);
+    assert.equal(b.respond('which things are in bergen?', { seed }).text, 'the mill', 'seed ' + seed);
+    assert.equal(b.respond('how many things are in bergen?', { seed }).text, 'one', 'seed ' + seed);
+    assert.equal(b.respond('which things live in bergen?', { seed }).text, 'the mill', 'seed ' + seed);
+    assert.equal(b.respond('how many things live in bergen?', { seed }).text, 'one', 'seed ' + seed);
+    assert.equal(b.respond('which thing lives in bergen?', { seed }).text, 'the mill', 'seed ' + seed);
+  }
+});

@@ -45,8 +45,8 @@ test('phase 56bh job A: count by category', () => {
     assert.equal(b2.respond('how many people are bakers?', { seed }).text, 'two', 'seed ' + seed);
     assert.equal(b.respond('how many things are plumbers?', { seed }).text, 'none', 'seed ' + seed);
     assert.equal(b.respond('how many things are green?', { seed }).text, 'one', 'seed ' + seed);
-    assert.equal(b.respond('how many things live in turku?', { seed }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
-    assert.equal(b.respond('how many things are in bergen?', { seed }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
+    assert.equal(b.respond('how many things live in turku?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many things are in bergen?', { seed }).text, 'none', 'seed ' + seed);
   }
 });
 

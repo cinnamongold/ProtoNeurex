@@ -122,8 +122,8 @@ test('phase 56dl job F: job with place after', () => {
 test('phase 56dl job G: subject bleed', () => {
   for (const seed of SEEDS) {
     const b = setup();
-    assert.equal(b.respond('which things live in bergen?', { seed }).text, NOTICE, 'seed ' + seed);
-    assert.equal(b.respond('which things live in turku?', { seed }).text, NOTICE, 'seed ' + seed);
+    assert.equal(b.respond('which things live in bergen?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('which things live in turku?', { seed }).text, 'none', 'seed ' + seed);
     assert.equal(b.respond('which people hold stones?', { seed }).text, NOTICE, 'seed ' + seed);
     assert.equal(b.respond('which thing holds the crate stones?', { seed }).text, NOTICE, 'seed ' + seed);
     // guards

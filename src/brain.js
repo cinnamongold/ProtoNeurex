@@ -6249,6 +6249,31 @@ export class Brain {
     raw = raw.replace(/^how many people are (.+?) and not (.+?)\??$/i, 'how many people are $1 but not $2?');
     raw = raw.replace(/^who is (.+?) and not (.+?)\??$/i, 'which people are $1 but not $2?');
 
+    // Phase 56dp normalizations.
+    // B: plural "who are ... and/but not ...".
+    raw = raw.replace(/^who are (.+?) and not (.+?)\??$/i, 'which people are $1 but not $2?');
+    raw = raw.replace(/^who are (.+?) but not (.+?)\??$/i, 'which people are $1 but not $2?');
+    // C: "but not" place wording on the same subject -> final handler form.
+    raw = raw.replace(/^who lives in (\w+) but not (\w+)\??$/i, 'which people live in $1 but not $2?');
+    raw = raw.replace(/^who is in (\w+) but not (\w+)\??$/i, 'which people live in $1 but not $2?');
+    raw = raw.replace(/^who works in (\w+) but not (\w+)\??$/i, 'which people in $1 and not $2 have a job');
+    // E: "are in X and not Y" -> "live in X but not Y".
+    raw = raw.replace(/^which people are in (\w+) and not (.+?)\??$/i, 'which people live in $1 but not $2?');
+    raw = raw.replace(/^how many people are in (\w+) and not (.+?)\??$/i, 'how many people live in $1 but not $2?');
+    raw = raw.replace(/^who is in (\w+) and not (.+?)\??$/i, 'which people live in $1 but not $2?');
+    raw = raw.replace(/^which people live in (\w+) and not (.+?)\??$/i, 'which people live in $1 but not $2?');
+    raw = raw.replace(/^how many people live in (\w+) and not (.+?)\??$/i, 'how many people live in $1 but not $2?');
+    raw = raw.replace(/^who lives in (\w+) and not (.+?)\??$/i, 'which people live in $1 but not $2?');
+    // A: "do not hold stones" people lists.
+    raw = raw.replace(/^who (?:does not hold|do not hold) stones\??$/i, 'which people hold no stones?');
+    raw = raw.replace(/^who (?:does not hold|do not hold) (\w+) stones\??$/i, 'which people hold no $1 stones?');
+    raw = raw.replace(/^which people do not hold stones\??$/i, 'which people hold no stones?');
+    raw = raw.replace(/^how many people do not hold stones\??$/i, 'how many people hold no stones?');
+    raw = raw.replace(/^which people do not hold (\w+) stones\??$/i, 'which people hold no $1 stones?');
+    raw = raw.replace(/^how many people do not hold (\w+) stones\??$/i, 'how many people hold no $1 stones?');
+    // D: distribute negation in "not made of X and Y" -> neither.
+    raw = raw.replace(/not made of (.+?) and (.+?)(\??)$/i, 'not made of $1 and not $2$3');
+
     // Phase 56df handlers.
     {
       // Job B: people in a place (or store) with no job.
@@ -6809,7 +6834,7 @@ export class Brain {
         const isCount = /^how many/i.test(raw);
         const place = String(_m[2]).trim().toLowerCase();
         const thingLocs = (this.factEntries || []).filter(f => f && f.relation === 'location' && !_gRealPeople.has(String(f.subject || '').trim()));
-        if (!thingLocs.length) return _bpNotice();
+        if (!thingLocs.length) return _bpReply('none');
         const resSet = new Set(thingLocs.filter(f => String(f.object || '').trim().toLowerCase() === place).map(f => String(f.subject).trim()));
         const ordered = _gRealThings.filter(s => resSet.has(s));
         return _bpReply(isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none'));
@@ -6932,6 +6957,28 @@ export class Brain {
         }
         const res = [...jobPeople].filter(p => locOf.has(p) && locOf.get(p) !== place);
         const ordered = [..._bpPeople()].filter(p => res.includes(p));
+        return _bpReply(isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none'));
+      }
+    }
+
+
+    // Phase 56dp Job A: people who do not hold stones.
+    {
+      const _nw = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
+      let _m = /^(how many (?:people)?|which people|who) hold no (\w+) stones\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const n = _nw[String(_m[2]).toLowerCase()] || Number(_m[2]);
+        const _locPeople = [...new Set((this.factEntries || []).filter(f => f && f.relation === 'location').map(f => String(f.subject || '').trim()).filter(s => _bpPeople().has(s)))];
+      const res = _locPeople.filter(p => { const q = _bpQty(p); return q === null || q !== n; });
+      const ordered = _locPeople.filter(p => res.includes(p));
+        return _bpReply(isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none'));
+      }
+      if (/^(how many (?:people)?|which people|who) hold no stones\??$/i.test(raw)) {
+        const isCount = /^how many/i.test(raw);
+        const _locPeople = [...new Set((this.factEntries || []).filter(f => f && f.relation === 'location').map(f => String(f.subject || '').trim()).filter(s => _bpPeople().has(s)))];
+        const res = _locPeople.filter(p => !_bpHasQty(p));
+        const ordered = _locPeople.filter(p => res.includes(p));
         return _bpReply(isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none'));
       }
     }
