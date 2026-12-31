@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Brain } from '../src/brain.js';
+
+const BASE_STORE = [
+  'ravi is a baker', 'nina is a nurse', 'otto is a pilot', 'hari is a tailor',
+  'selma lives in bergen', 'milan lives in turku', 'ravi lives in bergen', 'nina lives in turku',
+  'the gate is green', 'the gate is made of wood', 'the kettle is made of tin',
+  'the crate holds nine stones', 'the box holds four stones', 'the basket holds two stones',
+  'the barrel holds four stones', 'the morning fog is thick', 'petra is the owner of the mill',
+  'petra lives in bergen', 'the mill is made of stone', 'otto lives in bergen'
+];
+
+const SEEDS = [1, 2, 3, 4, 5, 6];
+
+const NOTICE = "The system doesn't know how to respond. Double-tap to teach it";
+
+function setup(extra = []) {
+  const b = new Brain({ seed: 1 });
+  for (const line of BASE_STORE) b.respond(line, { seed: 7 });
+  for (const line of extra) b.respond(line, { seed: 7 });
+  return b;
+}
+
+test('phase 56do job A: people-only stone superlatives', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('which people hold the most stones?', { seed }).text, NOTICE, 'seed ' + seed);
+    assert.equal(b.respond('which people hold the fewest stones?', { seed }).text, NOTICE, 'seed ' + seed);
+    assert.equal(b.respond('which people hold the same number of stones?', { seed }).text, NOTICE, 'seed ' + seed);
+    assert.equal(b.respond('how many people hold the most stones?', { seed }).text, NOTICE, 'seed ' + seed);
+    assert.equal(b.respond('how many people hold the fewest stones?', { seed }).text, NOTICE, 'seed ' + seed);
+    assert.equal(b.respond('how many people hold the same number of stones?', { seed }).text, NOTICE, 'seed ' + seed);
+  }
+  for (const seed of SEEDS) {
+    const b = setup(['ravi holds four stones', 'nina holds four stones']);
+    assert.equal(b.respond('which people hold the most stones?', { seed }).text, 'ravi and nina', 'seed ' + seed);
+    assert.equal(b.respond('which people hold the fewest stones?', { seed }).text, 'ravi and nina', 'seed ' + seed);
+    assert.equal(b.respond('which people hold the same number of stones?', { seed }).text, 'ravi and nina', 'seed ' + seed);
+    assert.equal(b.respond('how many people hold the most stones?', { seed }).text, 'two', 'seed ' + seed);
+    assert.equal(b.respond('how many people hold the fewest stones?', { seed }).text, 'two', 'seed ' + seed);
+    assert.equal(b.respond('how many people hold the same number of stones?', { seed }).text, 'two', 'seed ' + seed);
+  }
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('who holds the most stones?', { seed }).text, 'the crate', 'seed ' + seed);
+    assert.equal(b.respond('which thing holds the most stones?', { seed }).text, 'the crate', 'seed ' + seed);
+  }
+});
+
+test('phase 56do job B: and not for places', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('which people live in bergen and not turku?', { seed }).text, 'selma, ravi, petra and otto', 'seed ' + seed);
+    assert.equal(b.respond('which people live in turku and not bergen?', { seed }).text, 'milan and nina', 'seed ' + seed);
+    assert.equal(b.respond('who is in turku and not oslo?', { seed }).text, 'milan and nina', 'seed ' + seed);
+    assert.equal(b.respond('which people work in bergen and not turku?', { seed }).text, 'ravi and otto', 'seed ' + seed);
+  }
+});
+
+test('phase 56do job C: do not live in X and Y', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('which people do not live in bergen and turku?', { seed }).text, 'hari', 'seed ' + seed);
+    assert.equal(b.respond('how many people do not live in bergen and turku?', { seed }).text, 'one', 'seed ' + seed);
+  }
+});
+
+test('phase 56do job D: singular thing property conjunction', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('which thing is green and made of wood?', { seed }).text, 'the gate', 'seed ' + seed);
+    assert.equal(b.respond('which thing is made of wood and green?', { seed }).text, 'the gate', 'seed ' + seed);
+    assert.equal(b.respond('which thing is green and thick?', { seed }).text, NOTICE, 'seed ' + seed);
+  }
+});

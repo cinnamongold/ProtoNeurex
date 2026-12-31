@@ -6218,6 +6218,20 @@ export class Brain {
       raw = raw.replace(/^how many stones do (.+?) have\??$/i, 'how many stones do $1 hold?');
       raw = raw.replace(/^(.+?) holds? how many stones\??$/i, 'how many stones do $1 hold?');
     }
+    // Phase 56do Job B: "and not" for places -> reuse the "but not" place handler.
+    raw = raw.replace(/^which people live in (\w+) and not (\w+)\??$/i, 'which people live in $1 but not $2?');
+    raw = raw.replace(/^how many people live in (\w+) and not (\w+)\??$/i, 'how many people live in $1 but not $2?');
+    raw = raw.replace(/^who (?:is|are) in (\w+) and not (\w+)\??$/i, 'which people live in $1 but not $2?');
+    raw = raw.replace(/^which people are in (\w+) and not (\w+)\??$/i, 'which people live in $1 but not $2?');
+    raw = raw.replace(/^how many people are in (\w+) and not (\w+)\??$/i, 'how many people live in $1 but not $2?');
+
+    // Phase 56do Job C: "do not live in X and Y" reads as neither (matching or wording).
+    raw = raw.replace(/^which people do not live in (\w+) and (\w+)\??$/i, 'which people live in neither $1 nor $2?');
+    raw = raw.replace(/^how many people do not live in (\w+) and (\w+)\??$/i, 'how many people live in neither $1 nor $2?');
+    raw = raw.replace(/^who does not live in (\w+) and (\w+)\??$/i, 'which people live in neither $1 nor $2?');
+    raw = raw.replace(/^which people are not in (\w+) and (\w+)\??$/i, 'which people live in neither $1 nor $2?');
+    raw = raw.replace(/^how many people are not in (\w+) and (\w+)\??$/i, 'how many people live in neither $1 nor $2?');
+
     // Phase 56df handlers.
     {
       // Job B: people in a place (or store) with no job.
@@ -6894,6 +6908,40 @@ export class Brain {
         const holderSet = new Set([..._gRealPeople].filter(p => (this.factEntries || []).some(f => f && f.relation === 'quantity' && f.quantityUnit === 'stone' && String(f.subject || '').trim() === p)));
         const ordered = [..._gRealPeople].filter(p => holderSet.has(p));
         return _bpReply(isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none'));
+      }
+    }
+    // Phase 56do Job A: people-only stone superlatives (computed).
+    {
+      const _doPeopleSuperlative = (isCount, mode) => {
+        const anyPersonHold = [..._bpPeople()].some(p => (this.factEntries || []).some(f => f && f.relation === 'quantity' && f.quantityUnit === 'stone' && String(f.subject || '').trim() === p));
+        if (!anyPersonHold) return _bpNotice();
+        const holders = [..._bpPeople()].filter(p => (this.factEntries || []).some(f => f && f.relation === 'quantity' && f.quantityUnit === 'stone' && String(f.subject || '').trim() === p));
+        if (mode === 'most') {
+          const target = Math.max(...holders.map(p => _bpQty(p)));
+          const res = holders.filter(p => _bpQty(p) === target);
+          const ordered = [..._bpPeople()].filter(p => res.includes(p));
+          return _bpReply(isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none'));
+        }
+        if (mode === 'fewest') {
+          const target = Math.min(...holders.map(p => _bpQty(p)));
+          const res = holders.filter(p => _bpQty(p) === target);
+          const ordered = [..._bpPeople()].filter(p => res.includes(p));
+          return _bpReply(isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none'));
+        }
+        // same
+        const counts = new Map();
+        for (const h of holders) counts.set(_bpQty(h), (counts.get(_bpQty(h)) || 0) + 1);
+        const res = holders.filter(h => (counts.get(_bpQty(h)) || 0) > 1);
+        const ordered = [..._bpPeople()].filter(p => res.includes(p));
+        return _bpReply(isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none'));
+      };
+      let _psm = /^which people hold (the )?(most|fewest|least|same number of) stones\??$/i.exec(raw)
+           || /^how many people hold (the )?(most|fewest|least|same number of) stones\??$/i.exec(raw);
+      if (_psm) {
+        const isCount = /^how many/i.test(raw);
+        const modeRaw = String(_psm[2]).toLowerCase();
+        const mode = (modeRaw === 'least' || modeRaw === 'fewest') ? 'fewest' : (modeRaw === 'most' ? 'most' : 'same');
+        return _doPeopleSuperlative(isCount, mode);
       }
     }
     // Job C: people holding more/fewer stones than a reference.
@@ -9094,6 +9142,27 @@ export class Brain {
         }
       }
     }
+    // Phase 56do Job D: singular thing property combinations (computed).
+    {
+      let _m = /^(which|how many) thing (?:is|are) (.+?) (and|or|but) (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const left = String(_m[2]).trim();
+        const right = String(_m[4]).trim();
+        if (!/\b(which|how many|things?\s+are|things?\s+hold)\b/i.test(left) && !/\b(which|how many|things?\s+are|things?\s+hold)\b/i.test(right)) {
+          const op = String(_m[3]).toLowerCase();
+          const res = _bpThings().filter(s => {
+            const a = _bpThingProp(s, left);
+            const b = _bpThingProp(s, right);
+            if (a === null || b === null) return false;
+            return op === 'or' ? (a || b) : (a && b);
+          });
+          if (res.length === 1) return _bpReply(_bpFmt(res));
+          return _bpNotice();
+        }
+      }
+    }
+
+
     // Phase 56bq Job D: comparisons against a subject's stone count.
     {
       let _m = /^(how many|which) things hold (.+?) stones (?:than|as) (.+?)\??$/i.exec(raw);
