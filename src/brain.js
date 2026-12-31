@@ -5434,14 +5434,17 @@ export class Brain {
       if (/do not hold stones|hold no stones/.test(p)) return !_bpHasQty(s);
       if (/are not green/.test(p)) return _bpColor(s) !== 'green';
       if (/\bgreen\b/.test(p)) return _bpColor(s) === 'green';
-      if (/are not (?:made of )?wood(?:en)?/.test(p)) return _bpMaterial(s) !== null && _bpMaterial(s) !== 'wood';
-      if (/wood(?:en)?/.test(p)) return _bpMaterial(s) === 'wood';
-      if (/are not (?:made of )?tin/.test(p)) return _bpMaterial(s) !== null && _bpMaterial(s) !== 'tin';
-      if (/\btin\b/.test(p)) return _bpMaterial(s) === 'tin';
-      if (/are not (?:made of )?stone/.test(p)) return _bpMaterial(s) !== null && _bpMaterial(s) !== 'stone';
-      if (/\bstone\b/.test(p)) return _bpMaterial(s) === 'stone';
-      if (/are not (?:made of )?metal/.test(p)) return _bpMaterial(s) !== null && _bpMaterial(s) !== 'metal';
-      if (/\bmetal\b/.test(p)) return _bpMaterial(s) === 'metal';
+      const _matSet = new Set();
+      if (/wood(?:en)?/.test(p)) _matSet.add('wood');
+      if (/\btin\b/.test(p)) _matSet.add('tin');
+      if (/\bstone\b/.test(p)) _matSet.add('stone');
+      if (/\bmetal\b/.test(p)) _matSet.add('metal');
+      if (_matSet.size) {
+        const _isNeg = /not/.test(p);
+        const _m = _bpMaterial(s);
+        if (_isNeg) return _m !== null && ![..._matSet].includes(_m);
+        return _matSet.has(_m);
+      }
       return null;
     };
     // Phase 56br normalizations.
@@ -5529,6 +5532,9 @@ export class Brain {
     // Job A: name town/city -> place.
     raw = raw.replace(/^name (?:a|an|one) (town|city|village)s?\??$/i, 'name a place where people live');
     // name two/three things that hold stones (fix hold vs holds already in handler).
+    // Phase 56dk: protect material list wording from the broad 'list every' rewrite.
+    raw = raw.replace(/^list every materials?$/i, 'which materials are there?');
+    raw = raw.replace(/^name every materials?$/i, 'which materials are there?');
     raw = raw.replace(/^list every (.+)$/i, 'list all the $1');
     raw = raw.replace(/^list all the (bakers?|nurses?|pilots?|tailors?)$/i, 'which people are $1?');
     raw = raw.replace(/^list all the things that hold (\w+) stones$/i, 'which things hold $1 stones?');
@@ -5631,6 +5637,34 @@ export class Brain {
     raw = raw.replace(/^name (?:all )?(?:the )?places\??$/i, 'which places do people live in?');
     raw = raw.replace(/^list (?:all )?(?:the )?owners\??$/i, 'which people own a thing?');
     raw = raw.replace(/^name (?:all )?(?:the )?owners\??$/i, 'which people own a thing?');
+    // Phase 56dk Job A: made-of union and material list wordings.
+    raw = raw.replace(/^what are the materials\??$/i, 'which materials are there?');
+    // Phase 56dk Job B: owner wordings.
+    raw = raw.replace(/^how many things have no owner\??$/i, 'how many things does nobody own?');
+    raw = raw.replace(/^which things have no owner\??$/i, 'which things does nobody own?');
+    raw = raw.replace(/^how many owners live in (\w+)\??$/i, 'how many people own something in $1?');
+    raw = raw.replace(/^which owners live in (\w+)\??$/i, 'which people own something in $1?');
+    raw = raw.replace(/^who owns something in (\w+)\??$/i, 'which people own something in $1?');
+    raw = raw.replace(/^is (.+?) the owner of (.+?)\??$/i, 'does $1 own $2?');
+    raw = raw.replace(/^is anyone the owner of (.+?)\??$/i, 'does anyone own $1?');
+    // Phase 56dk Job C: sharing a job in the other direction.
+    raw = raw.replace(/^who does (.+?) share a job with\??$/i, 'who shares a job with $1?');
+    raw = raw.replace(/^which people does (.+?) share a job with\??$/i, 'which people share a job with $1?');
+    // Phase 56dk Job D: jobs in a place wordings.
+    raw = raw.replace(/^what jobs do people have in (.+?)\??$/i, 'which jobs do people in $1 have?');
+    raw = raw.replace(/^which jobs do the people in (.+?) have\??$/i, 'which jobs do people in $1 have?');
+    raw = raw.replace(/^how many jobs are there in (.+?)\??$/i, 'how many jobs do people in $1 have?');
+    // Phase 56dk Job E: same amount wordings.
+    raw = raw.replace(/^which things hold the same amount of stones\??$/i, 'which things hold the same number of stones?');
+    // Phase 56dk Job F: stone totals with all.
+    raw = raw.replace(/^how many stones do all the holders have\??$/i, 'how many stones do the holders have?');
+    raw = raw.replace(/^how many stones do all holders hold\??$/i, 'how many stones do the holders hold?');
+    raw = raw.replace(/^how many stones do the things hold together\??$/i, 'how many stones do the holders hold?');
+    raw = raw.replace(/^how many stones are held by all the holders\??$/i, 'how many stones do the holders hold?');
+    // Phase 56dk Job G: small single-fact wordings.
+    raw = raw.replace(/^what material is (.+?)\??$/i, 'what material is $1 made of?');
+    raw = raw.replace(/^where do people live\??$/i, 'which places do people live in?');
+    raw = raw.replace(/^what place does (.+?) live in\??$/i, 'which place does $1 live in?');
     // Any unconverted name/list question cannot be resolved: notice, never a fact.
     // Keep the conversational taught phrase "name the reply" for the layer system.
     if (/^(name|list)\s+(every|all|the)\b/i.test(raw) && !/^name the r[e]ply\b/i.test(raw)) return _bpNotice();
@@ -6124,18 +6158,7 @@ export class Brain {
     {
 
       // Job A: material list wordings.
-      raw = raw.replace(/^list (?:all )?(?:the )?materials\??$/i, 'which materials are there?');
-      raw = raw.replace(/^name (?:all )?(?:the )?materials\??$/i, 'which materials are there?');
       raw = raw.replace(/^what materials are there\??$/i, 'which materials are there?');
-      // Job B: colour list wordings.
-      raw = raw.replace(/^list (?:all )?(?:the )?colou?rs?\??$/i, 'what colours are there?');
-      raw = raw.replace(/^name (?:all )?(?:the )?colou?rs?\??$/i, 'what colours are there?');
-      // Job B: place list wordings.
-      raw = raw.replace(/^list (?:all )?(?:the )?places\??$/i, 'which places do people live in?');
-      raw = raw.replace(/^name (?:all )?(?:the )?places\??$/i, 'which places do people live in?');
-      // Job B: owner list wordings.
-      raw = raw.replace(/^list (?:all )?(?:the )?owners\??$/i, 'which people own a thing?');
-      raw = raw.replace(/^name (?:all )?(?:the )?owners\??$/i, 'which people own a thing?');
       // Job C: share-a-job verb forms.
       raw = raw.replace(/^does (.+?) share a job with (.+?)\??$/i, 'do $1 and $2 have the same job?');
       raw = raw.replace(/^do (.+?) and (.+?) share a job\??$/i, 'do $1 and $2 have the same job?');
@@ -6581,9 +6604,11 @@ export class Brain {
       let _m = /^(how many|which) jobs do people in (.+?) have\??$/i.exec(raw);
       if (_m) {
         const isCount = /^how many/i.test(raw);
-        const place = String(_m[2]).trim().toLowerCase();
+        const placesRaw = String(_m[2]).trim();
+        const places = placesRaw.split(/,|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
         const allPlaces = new Set((this.factEntries || []).filter(f => f && f.relation === 'location').map(f => String(f.object || '').trim().toLowerCase()));
-        if (!allPlaces.has(place)) {
+        const knownPlaces = places.filter(p => allPlaces.has(p));
+        if (!knownPlaces.length) {
           return isCount ? _bpReply('none') : _bpNotice();
         }
         const jobs = [];
@@ -6591,7 +6616,7 @@ export class Brain {
         for (const p of [..._bpPeople()]) {
           const locFact = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
           const loc = locFact ? String(locFact.object || '').trim().toLowerCase() : null;
-          if (loc !== place) continue;
+          if (!knownPlaces.includes(loc)) continue;
           const jobFacts = (this.factEntries || []).filter(x => x && x.relation === 'category' && String(x.subject || '').trim() === p);
           for (const jf of jobFacts) {
             const job = String(jf.object || '').trim();
@@ -6623,6 +6648,36 @@ export class Brain {
             const total = parts.reduce((a, p) => a + _bpQty(p), 0);
             return _bpReply(_bpNum(total));
           }
+        }
+      }
+    }
+    // Phase 56dk Job E: same amount count and yes/no.
+    {
+      let _m = /^how many things hold the same (?:amount|number) as (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const ref = String(_m[1]).trim();
+        const refQty = _bpQty(ref);
+        if (!_bpHasQty(ref)) return _bpReply('none');
+        const res = _bpThings().filter(s => _bpHasQty(s) && _bpQty(s) === refQty && s.toLowerCase() !== ref.toLowerCase());
+        return _bpReply(res.length ? _bpNum(res.length) : 'none');
+      }
+    }
+    {
+      let _m = /^do (.+?) and (.+?) hold the same (?:amount|number)\??$/i.exec(raw);
+      if (_m) {
+        const a = String(_m[1]).trim();
+        const b = String(_m[2]).trim();
+        if (!_bpHasQty(a) || !_bpHasQty(b)) return _bpNotice();
+        return _bpReply(_bpQty(a) === _bpQty(b) ? 'yes' : 'no');
+      }
+    }
+    // Phase 56dk Job G: is X green?
+    {
+      let _m = /^is (.+?) green\??$/i.exec(raw);
+      if (_m) {
+        const subj = String(_m[1]).trim();
+        if (_bpThings().includes(subj) || _bpPeople().has(subj)) {
+          return _bpReply(_bpColor(subj) === 'green' ? 'yes' : 'no');
         }
       }
     }
