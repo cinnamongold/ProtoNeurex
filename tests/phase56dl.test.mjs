@@ -101,7 +101,7 @@ test('phase 56dl job E: jobs of the people plural', () => {
     assert.equal(b.respond('what jobs do people have?', { seed }).text, 'a baker, a nurse, a pilot and a tailor', 'seed ' + seed);
     assert.equal(b.respond('how many jobs do people have?', { seed }).text, 'four', 'seed ' + seed);
     assert.equal(b.respond('which jobs do people in bergen have?', { seed }).text, 'a baker and a pilot', 'seed ' + seed);
-    assert.equal(b.respond('which jobs do people in oslo have?', { seed }).text, NOTICE, 'seed ' + seed);
+    assert.equal(b.respond('which jobs do people in oslo have?', { seed }).text, 'none', 'seed ' + seed);
   }
 });
 

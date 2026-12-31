@@ -100,7 +100,7 @@ test('phase 56dm job E: jobs in a place', () => {
     assert.equal(b.respond('which jobs are there in turku?', { seed }).text, 'a nurse', 'seed ' + seed);
     assert.equal(b.respond('how many jobs are there in bergen?', { seed }).text, 'two', 'seed ' + seed);
     assert.equal(b.respond('how many jobs are there in turku?', { seed }).text, 'one', 'seed ' + seed);
-    assert.equal(b.respond('which jobs are there in oslo?', { seed }).text, NOTICE, 'seed ' + seed);
+    assert.equal(b.respond('which jobs are there in oslo?', { seed }).text, 'none', 'seed ' + seed);
     // guards
     assert.equal(b.respond('which jobs do people in bergen have?', { seed }).text, 'a baker and a pilot', 'seed ' + seed);
     assert.equal(b.respond('how many jobs do people in oslo have?', { seed }).text, 'none', 'seed ' + seed);

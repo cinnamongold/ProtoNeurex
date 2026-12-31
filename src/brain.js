@@ -6651,7 +6651,7 @@ export class Brain {
         const allPlaces = new Set((this.factEntries || []).filter(f => f && f.relation === 'location').map(f => String(f.object || '').trim().toLowerCase()));
         const knownPlaces = places.filter(p => allPlaces.has(p));
         if (!knownPlaces.length) {
-          return isCount ? _bpReply('none') : _bpNotice();
+          return _bpReply('none');
         }
         const jobs = [];
         const seen = new Set();
@@ -6838,30 +6838,51 @@ export class Brain {
     }
     // Job G: people living in multiple places (union, people only).
     {
-      let _m = /^who lives in (\w+) and (\w+)\??$/i.exec(raw);
+      let _m = /^(who|which people|which person) (?:live|lives|are|is) in (.+?)\??$/i.exec(raw);
       if (_m) {
-        const places = [String(_m[1]).trim().toLowerCase(), String(_m[2]).trim().toLowerCase()];
-        const locOf = new Map();
-        for (const f of (this.factEntries || [])) {
-          if (f && f.relation === 'location') {
-            const person = String(f.subject || '').trim();
-            if (!_bpPeople().has(person)) continue;
-            locOf.set(person, String(f.object || '').trim().toLowerCase());
+        const placesRaw = String(_m[2]).trim();
+        const places = placesRaw.split(/,|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
+        if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p))) {
+          const locOf = new Map();
+          for (const f of (this.factEntries || [])) {
+            if (f && f.relation === 'location') {
+              const person = String(f.subject || '').trim();
+              if (!_bpPeople().has(person)) continue;
+              locOf.set(person, String(f.object || '').trim().toLowerCase());
+            }
           }
-        }
-        if (locOf.size === 0) return _bpNotice();
-        const ordered = [];
-        const seen = new Set();
-        for (const f of (this.factEntries || [])) {
-          if (f && f.relation === 'location') {
-            const person = String(f.subject || '').trim();
-            if (!_bpPeople().has(person)) continue;
-            if (seen.has(person)) continue;
-            if (!places.includes(locOf.get(person))) continue;
-            if (!ordered.includes(person)) { ordered.push(person); seen.add(person); }
+          const ordered = [];
+          const seen = new Set();
+          for (const f of (this.factEntries || [])) {
+            if (f && f.relation === 'location') {
+              const person = String(f.subject || '').trim();
+              if (!_bpPeople().has(person)) continue;
+              if (seen.has(person)) continue;
+              if (!places.includes(locOf.get(person))) continue;
+              if (!ordered.includes(person)) { ordered.push(person); seen.add(person); }
+            }
           }
+          return _bpReply(ordered.length ? _bpFmt(ordered) : 'none');
         }
-        return _bpReply(ordered.length ? _bpFmt(ordered) : 'none');
+      }
+    }
+    {
+      let _m = /^how many people (?:live|are|is) in (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const placesRaw = String(_m[1]).trim();
+        const places = placesRaw.split(/,|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
+        if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p))) {
+          const locOf = new Map();
+          for (const f of (this.factEntries || [])) {
+            if (f && f.relation === 'location') {
+              const person = String(f.subject || '').trim();
+              if (!_bpPeople().has(person)) continue;
+              locOf.set(person, String(f.object || '').trim().toLowerCase());
+            }
+          }
+          const cnt = [...locOf.values()].filter(v => places.includes(v)).length;
+          return _bpReply(cnt ? _bpNum(cnt) : 'none');
+        }
       }
     }
     // G2: which people hold stones.
@@ -6894,8 +6915,64 @@ export class Brain {
         return _bpReply(ordered.length ? _bpFmt(ordered) : 'none');
       }
     }
+    // Job B: people hold N stones (people only, computed).
+    {
+      let _m = /^which people hold (\w+) stones\??$/i.exec(raw);
+      if (_m) {
+        const _nw = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
+        const n = _nw[String(_m[1]).toLowerCase()] || Number(_m[1]);
+        const anyPersonHold = [..._bpPeople()].some(p => (this.factEntries || []).some(f => f && f.relation === 'quantity' && f.quantityUnit === 'stone' && String(f.subject || '').trim() === p));
+        if (!anyPersonHold) return _bpNotice();
+        const ordered = [..._bpPeople()].filter(p => {
+          const qf = (this.factEntries || []).find(f => f && f.relation === 'quantity' && f.quantityUnit === 'stone' && String(f.subject || '').trim() === p);
+          return !!qf && Number(qf.quantityValue) === n;
+        });
+        return _bpReply(ordered.length ? _bpFmt(ordered) : 'none');
+      }
+      _m = /^how many people hold (\w+) stones\??$/i.exec(raw);
+      if (_m) {
+        const _nw = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
+        const n = _nw[String(_m[1]).toLowerCase()] || Number(_m[1]);
+        const anyPersonHold = [..._bpPeople()].some(p => (this.factEntries || []).some(f => f && f.relation === 'quantity' && f.quantityUnit === 'stone' && String(f.subject || '').trim() === p));
+        if (!anyPersonHold) return _bpNotice();
+        const ordered = [..._bpPeople()].filter(p => {
+          const qf = (this.factEntries || []).find(f => f && f.relation === 'quantity' && f.quantityUnit === 'stone' && String(f.subject || '').trim() === p);
+          return !!qf && Number(qf.quantityValue) === n;
+        });
+        return _bpReply(ordered.length ? _bpNum(ordered.length) : 'none');
+      }
+      _m = /^which people hold (more than|fewer than|more|fewer) (\w+) stones\??$/i.exec(raw);
+      if (_m) {
+        const mode = String(_m[1]).toLowerCase();
+        const _nw = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
+        const n = _nw[String(_m[2]).toLowerCase()] || Number(_m[2]);
+        const anyPersonHold = [..._bpPeople()].some(p => (this.factEntries || []).some(f => f && f.relation === 'quantity' && f.quantityUnit === 'stone' && String(f.subject || '').trim() === p));
+        if (!anyPersonHold) return _bpNotice();
+        const ordered = [..._bpPeople()].filter(p => {
+          const qf = (this.factEntries || []).find(f => f && f.relation === 'quantity' && f.quantityUnit === 'stone' && String(f.subject || '').trim() === p);
+          if (!qf) return false;
+          const q = Number(qf.quantityValue);
+          return mode.includes('more') ? q > n : q < n;
+        });
+        return _bpReply(ordered.length ? _bpFmt(ordered) : 'none');
+      }
+    }
     // things hold stones (people excluded).
     {
+      let _m = /^which things hold (\d+|one|two|three|four|five|six|seven|eight|nine|ten) stones\??$/i.exec(raw);
+      if (_m) {
+        const _nw = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
+        const n = _nw[String(_m[1]).toLowerCase()] || Number(_m[1]);
+        const res = _gRealThings.filter(s => _bpQty(s) === n);
+        return _bpReply(res.length ? _bpFmt(res) : 'none');
+      }
+      _m = /^how many things hold (\d+|one|two|three|four|five|six|seven|eight|nine|ten) stones\??$/i.exec(raw);
+      if (_m) {
+        const _nw = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
+        const n = _nw[String(_m[1]).toLowerCase()] || Number(_m[1]);
+        const res = _gRealThings.filter(s => _bpQty(s) === n);
+        return _bpReply(res.length ? _bpNum(res.length) : 'none');
+      }
       if (/^which things hold stones\??$/i.test(raw)) {
         const res = _gRealThings.filter(s => _bpHasQty(s));
         return _bpReply(res.length ? _bpFmt(res) : 'none');

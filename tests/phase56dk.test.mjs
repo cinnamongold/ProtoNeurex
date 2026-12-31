@@ -88,7 +88,7 @@ test('phase 56dk job D: jobs in a place remaining wordings', () => {
     assert.equal(b.respond('which jobs do people in bergen have?', { seed }).text, 'a baker and a pilot', 'seed ' + seed);
     assert.equal(b.respond('how many jobs do people in turku have?', { seed }).text, 'one', 'seed ' + seed);
     assert.equal(b.respond('how many jobs do people in oslo have?', { seed }).text, 'none', 'seed ' + seed);
-    assert.equal(b.respond('which jobs do people in oslo have?', { seed }).text, NOTICE, 'seed ' + seed);
+    assert.equal(b.respond('which jobs do people in oslo have?', { seed }).text, 'none', 'seed ' + seed);
   }
 });
 
