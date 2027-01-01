@@ -28,8 +28,8 @@ test('phase 56dv block A: property part before comma', () => {
     assert.equal(b.respond('which things are green or thick, or made of wood?', { seed }).text, 'the gate and the morning fog', 'seed ' + seed);
     assert.equal(b.respond('which things are green, thick, or made of wood?', { seed }).text, 'the gate and the morning fog', 'seed ' + seed);
     assert.equal(b.respond('how many things are green, thick, or made of wood?', { seed }).text, 'two', 'seed ' + seed);
-    assert.equal(b.respond('which things are thick, green, or made of wood?', { seed }).text, 'the morning fog and the gate', 'seed ' + seed);
-    assert.equal(b.respond('which things are made of tin, or thick, or green?', { seed }).text, 'the kettle, the morning fog and the gate', 'seed ' + seed);
+    assert.equal(b.respond('which things are thick, green, or made of wood?', { seed }).text, 'the gate and the morning fog', 'seed ' + seed);
+    assert.equal(b.respond('which things are made of tin, or thick, or green?', { seed }).text, 'the gate, the kettle and the morning fog', 'seed ' + seed);
   }
 });
 

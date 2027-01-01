@@ -6406,14 +6406,15 @@ export class Brain {
     // Phase 56dv: collapse repeated 'stones' in comma/or stone unions.
     raw = raw.replace(/^(how many|which) things hold (.+?)\s*\??$/i, (full, q, cond) => {
       const stonesCount = (cond.match(/\bstones\b/gi) || []).length;
-      if (stonesCount < 2) return full;
+      if (stonesCount < 1) return full;
       if (!/\bor\b|,/i.test(cond)) return full;
-      let count = 0;
-      const total = stonesCount;
-      let newCond = cond.replace(/\bstones\b/gi, () => {
-        count += 1;
-        return count === total ? 'stones' : '';
-      });
+      // Only normalize genuine stone-count unions (all parts are bare number words once 'stones' is removed).
+      const _strippedParts = cond.replace(/\bstones\b/gi, '').split(/,|\bor\b/i).map(x => x.trim()).filter(Boolean);
+      if (!_strippedParts.length || !_strippedParts.every(p => /^\w+$/.test(p))) return full;
+      // Remove every 'stones' word, then add a single trailing 'stones' so bare parts behave like stone counts.
+      let newCond = cond.replace(/\bstones\b/gi, '').replace(/\s{2,}/g, ' ').trim();
+      newCond = newCond.replace(/,\s*$/, '').trim();
+      if (!/\bstones\b/i.test(newCond)) newCond = newCond + ' stones';
       newCond = newCond.replace(/\s*,/g, ',').replace(/,\s*/g, ', ').replace(/\s{2,}/g, ' ').trim();
       return q + ' things hold ' + newCond + '?';
     });
@@ -9570,13 +9571,15 @@ export class Brain {
             }
             const _union = [];
             const _seen = new Set();
-            for (const _part of items) {
-              const _pp = _part.replace(/,/g, ' ').trim();
-              for (const _s of _bpThings()) {
-                if (_bpThingProp(_s, _pp) === true && !_seen.has(_s)) {
-                  _seen.add(_s);
-                  _union.push(_s);
-                }
+            for (const _s of _bpThings()) {
+              let _match = false;
+              for (const _part of items) {
+                const _pp = _part.replace(/,/g, ' ').trim();
+                if (_bpThingProp(_s, _pp) === true) { _match = true; break; }
+              }
+              if (_match && !_seen.has(_s)) {
+                _seen.add(_s);
+                _union.push(_s);
               }
             }
             return _bpReply(isCount ? (_union.length ? _bpNum(_union.length) : 'none') : (_union.length ? _bpFmt(_union) : 'none'));
