@@ -5432,11 +5432,33 @@ export class Brain {
     const _bpReply = (ans) => { this._conversationPushUser(originalRaw, now); const _m = this._reply({ kind: 'generated', text: ans, at: now, replyKind: 'answer' }); this._conversationObserve(originalRaw, now); this._conversationAfterCore(originalRaw, _m, { now }); this._rememberOutput(ans); this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: ans, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false }; return _m; };
     const _bpNotice = () => { this._conversationPushUser(originalRaw, now); const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'total-unknown' }); this._conversationObserve(originalRaw, now); this._conversationAfterCore(originalRaw, _m, { now }); this._rememberOutput(SYSTEM_NOTICE_TEXT); this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'total-unknown', support: null, queries: [] } }; return _m; };
     const _bpThingProp = (s, phrase) => {
-      const p = String(phrase || '').trim().toLowerCase();
+      const p = String(phrase || '').trim().toLowerCase().replace(/^(are|is)\s+/i, '');
+      // A phrase may itself be a disjunction ("thick or made of wood").
+      if (/\bor\b/.test(p)) {
+        const _parts = p.split(/\s+or\s+/i).map(x => x.trim()).filter(Boolean);
+        if (_parts.length >= 2) {
+          let _anyTrue = false;
+          let _anyNull = false;
+          for (const _part of _parts) {
+            const _r = _bpThingProp(s, _part);
+            if (_r === true) _anyTrue = true;
+            if (_r === null) _anyNull = true;
+          }
+          if (_anyTrue) return true;
+          if (_anyNull) return null;
+          return false;
+        }
+      }
       if (/hold stones/.test(p) && !/not/.test(p)) return _bpHasQty(s);
       if (/do not hold stones|hold no stones/.test(p)) return !_bpHasQty(s);
-      if (/are not green/.test(p)) return _bpColor(s) !== 'green';
-      if (/\bgreen\b/.test(p)) return _bpColor(s) === 'green';
+      if (/not green/.test(p)) {
+        if (!_bpThings().some(x => _bpColor(x) === 'green')) return null;
+        return _bpColor(s) !== 'green';
+      }
+      if (/\bgreen\b/.test(p)) {
+        if (!_bpThings().some(x => _bpColor(x) === 'green')) return null;
+        return _bpColor(s) === 'green';
+      }
       const _matSet = new Set();
       if (/wood(?:en)?/.test(p)) _matSet.add('wood');
       if (/\btin\b/.test(p)) _matSet.add('tin');
@@ -5445,8 +5467,25 @@ export class Brain {
       if (_matSet.size) {
         const _isNeg = /not/.test(p);
         const _m = _bpMaterial(s);
+        const _anyKnown = _bpThings().some(x => {
+          const mx = _bpMaterial(x);
+          return mx !== null && (_isNeg ? true : _matSet.has(mx));
+        });
+        // For a negated material, known if any thing has one of the materials.
+        const _anyMat = _bpThings().some(x => {
+          const mx = _bpMaterial(x);
+          return mx !== null && _matSet.has(mx);
+        });
+        if (!_anyMat) return null;
         if (_isNeg) return _m !== null && ![..._matSet].includes(_m);
         return _matSet.has(_m);
+      }
+      // thick / property adjective: known if any thing has a matching fact.
+      const _propKnown = _bpThings().some(x => (this.factEntries || []).some(f => f && String(f.subject || '').trim() === x && (f.relation === 'property' || f.relation === 'color' || f.relation === 'material') && String(f.object || '').trim().toLowerCase() === p));
+      // Also generic: any fact whose object matches the phrase.
+      const _genericKnown = _bpThings().some(x => (this.factEntries || []).some(f => f && String(f.subject || '').trim() === x && String(f.object || '').trim().toLowerCase() === p));
+      if (_propKnown || _genericKnown) {
+        return (this.factEntries || []).some(f => f && String(f.subject || '').trim() === s && (((f.relation === 'property' || f.relation === 'color' || f.relation === 'material') && String(f.object || '').trim().toLowerCase() === p) || String(f.object || '').trim().toLowerCase() === p));
       }
       return null;
     };
@@ -6417,7 +6456,7 @@ export class Brain {
       if (_dfJobPlaces && /\b(and|or)\b/i.test(_dfJobPlaces[2])) {
         const isCount = /^how many/i.test(raw);
         const placesRaw = String(_dfJobPlaces[2]).trim();
-        const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
+        const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase().replace(/^(?:in|live in|lives in)\s+/i, '')).filter(Boolean);
         const allPlaces = new Set((this.factEntries || []).filter(f => f && f.relation === 'location').map(f => String(f.object || '').trim().toLowerCase()));
         const placeKnown = places.some(p => allPlaces.has(p));
         if (!placeKnown) {
@@ -6805,7 +6844,7 @@ export class Brain {
       if (_m) {
         const isCount = /^how many/i.test(raw);
         const placesRaw = String(_m[2]).trim();
-        const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
+        const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase().replace(/^(?:in|live in|lives in)\s+/i, '')).filter(Boolean);
         const allPlaces = new Set((this.factEntries || []).filter(f => f && f.relation === 'location').map(f => String(f.object || '').trim().toLowerCase()));
         const knownPlaces = places.filter(p => allPlaces.has(p));
         if (!knownPlaces.length) {
@@ -6999,7 +7038,7 @@ export class Brain {
       let _m = /^(who|which people|which person) (?:live|lives|are|is) in (.+?)\??$/i.exec(raw);
       if (_m) {
         const placesRaw = String(_m[2]).trim();
-        const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
+        const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase().replace(/^(?:in|live in|lives in)\s+/i, '')).filter(Boolean);
         if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p)) && places.every(p => _bpCatPeople(p).size === 0) && places.every(p => !/^(job|work)$/.test(p)) && (raw.includes(',') || places.length >= 3 || /\band\b/i.test(raw) || places.every(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p)))) {
           const locOf = new Map();
           for (const f of (this.factEntries || [])) {
@@ -7028,7 +7067,7 @@ export class Brain {
       let _m = /^how many people (?:live|are|is) in (.+?)\??$/i.exec(raw);
       if (_m) {
         const placesRaw = String(_m[1]).trim();
-        const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
+        const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase().replace(/^(?:in|live in|lives in)\s+/i, '')).filter(Boolean);
         if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p)) && places.every(p => _bpCatPeople(p).size === 0) && places.every(p => !/^(job|work)$/.test(p)) && (raw.includes(',') || places.length >= 3 || /\band\b/i.test(raw) || places.every(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p)))) {
           const locOf = new Map();
           for (const f of (this.factEntries || [])) {
@@ -8448,6 +8487,16 @@ export class Brain {
         const hasAnd = /\band\b/i.test(phrase);
         const items = phrase.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(c => c.trim()).filter(Boolean);
         if (items.length >= 2) {
+          if (hasOr) {
+          for (const _it of items) {
+              const _normItem = String(_it).trim().toLowerCase().replace(/^a\s+/i, '');
+              const _isPerson = new Set([..._bpPeople()].map(p => String(p).toLowerCase())).has(_normItem);
+              const _isSubject = (this.factEntries || []).some(f => String(f.subject || '').trim().toLowerCase() === _normItem || String(f.object || '').trim().toLowerCase() === _normItem);
+              if (_isPerson || _isSubject) continue;
+              const _single = this._singleQuestionAnswer('which people are ' + _it + '?');
+              if (_single === null || _single === SYSTEM_NOTICE_TEXT) return _bpNotice();
+            }
+          }
           if (hasAnd && !hasOr) {
             const sets = items.map(c => _bpCatPeople(c));
             const res = [..._bpPeople()].filter(p => sets.every(set => set.has(p)));
@@ -8799,11 +8848,21 @@ export class Brain {
     }
     // Phase 56bs Job D: or-values for stone counts.
     {
-      let _m = /^(how many|which) things hold (.+?) or (.+?) stones\??$/i.exec(raw);
+      let _m = /^(how many|which) things hold (.+?)\s*,?\s*or (.+?) stones\??$/i.exec(raw);
       if (_m) {
         const isCount = /^how many/i.test(raw);
         const n1 = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
         const n2 = Number(numberWordToDigit(String(_m[3]).trim()) || _m[3].trim());
+        if (/,/.test(raw)) {
+          const _union = [];
+          const _seen = new Set();
+          for (const _n of [n1, n2]) {
+            for (const _s of _bpThings()) {
+              if (_bpHasQty(_s) && _bpQty(_s) === _n && !_seen.has(_s)) { _seen.add(_s); _union.push(_s); }
+            }
+          }
+          return _bpReply(isCount ? _bpNum(_union.length) : (_union.length ? _bpFmt(_union) : 'none'));
+        }
         const res = _bpThings().filter(s => _bpHasQty(s) && (_bpQty(s) === n1 || _bpQty(s) === n2));
         return _bpReply(isCount ? _bpNum(res.length) : (res.length ? _bpFmt(res) : 'none'));
       }
