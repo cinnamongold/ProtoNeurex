@@ -6405,23 +6405,31 @@ export class Brain {
     raw = raw.replace(/^how many things hold (\w+) stones or (\w+) stones\??$/i, 'how many things hold $1 or $2 stones?');
     // Phase 56dv: collapse repeated 'stones' in comma/or stone unions.
     raw = raw.replace(/^(how many|which) things hold (.+?)\s*\??$/i, (full, q, cond) => {
-      const stonesCount = (cond.match(/\bstones\b/gi) || []).length;
+      const stonesCount = (cond.match(/\bstones?\b/gi) || []).length;
       // A bare holding number means the stone count: append 'stones'.
       if (stonesCount < 1) {
-        const _parts = cond.split(/,|\bor\b/i).map(x => x.trim()).filter(Boolean);
+        const _trimmed = cond.trim();
+        const _toks = _trimmed.split(/\s+/).filter(Boolean);
+        const _lastTok = _toks[_toks.length - 1];
+        const _lastIsNum = !!_lastTok && (numberWordToDigit(_lastTok) !== null || /^\d+$/.test(_lastTok));
+        const _parts = _trimmed.split(/,|\bor\b/i).map(x => x.trim()).filter(Boolean);
+        if (_lastIsNum) {
+          // A trailing bare number (plain or after a comparison word) is a stone count.
+          return q + ' things hold ' + _trimmed + ' stones?';
+        }
         if (_parts.length && _parts.every(p => /^\w+$/.test(p)) && _parts.every(p => numberWordToDigit(p) !== null || /^\d+$/.test(p))) {
-          return q + ' things hold ' + cond.trim() + ' stones?';
+          return q + ' things hold ' + _trimmed + ' stones?';
         }
         return full;
       }
       if (!/\bor\b|,/i.test(cond)) return full;
       // Only normalize genuine stone-count unions (all parts are bare number words once 'stones' is removed).
-      const _strippedParts = cond.replace(/\bstones\b/gi, '').split(/,|\bor\b/i).map(x => x.trim()).filter(Boolean);
+      const _strippedParts = cond.replace(/\bstones?\b/gi, '').split(/,|\bor\b/i).map(x => x.trim()).filter(Boolean);
       if (!_strippedParts.length || !_strippedParts.every(p => /^\w+$/.test(p))) return full;
       // Remove every 'stones' word, then add a single trailing 'stones' so bare parts behave like stone counts.
-      let newCond = cond.replace(/\bstones\b/gi, '').replace(/\s{2,}/g, ' ').trim();
+      let newCond = cond.replace(/\bstones?\b/gi, '').replace(/\s{2,}/g, ' ').trim();
       newCond = newCond.replace(/,\s*$/, '').trim();
-      if (!/\bstones\b/i.test(newCond)) newCond = newCond + ' stones';
+      if (!/\bstones?\b/i.test(newCond)) newCond = newCond + ' stones';
       newCond = newCond.replace(/\s*,/g, ',').replace(/,\s*/g, ', ').replace(/\s{2,}/g, ' ').trim();
       return q + ' things hold ' + newCond + '?';
     });
@@ -7275,16 +7283,16 @@ export class Brain {
     }
     // things hold stones (people excluded).
     {
-      let _m = /^which things hold (\d+|one|two|three|four|five|six|seven|eight|nine|ten) stones\??$/i.exec(raw);
+      let _m = /^which things hold (\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten) stones?\??$/i.exec(raw);
       if (_m) {
-        const _nw = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
+        const _nw = {zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
         const n = _nw[String(_m[1]).toLowerCase()] || Number(_m[1]);
         const res = _gRealThings.filter(s => _bpQty(s) === n);
         return _bpReply(res.length ? _bpFmt(res) : 'none');
       }
-      _m = /^how many things hold (\d+|one|two|three|four|five|six|seven|eight|nine|ten) stones\??$/i.exec(raw);
+      _m = /^how many things hold (\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten) stones?\??$/i.exec(raw);
       if (_m) {
-        const _nw = {one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
+        const _nw = {zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
         const n = _nw[String(_m[1]).toLowerCase()] || Number(_m[1]);
         const res = _gRealThings.filter(s => _bpQty(s) === n);
         return _bpReply(res.length ? _bpNum(res.length) : 'none');
@@ -8875,18 +8883,14 @@ export class Brain {
         const isCount = /^how many/i.test(raw);
         const n1 = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
         const n2 = Number(numberWordToDigit(String(_m[3]).trim()) || _m[3].trim());
-        if (/,/.test(raw)) {
-          const _union = [];
-          const _seen = new Set();
-          for (const _n of [n1, n2]) {
-            for (const _s of _bpThings()) {
-              if (_bpHasQty(_s) && _bpQty(_s) === _n && !_seen.has(_s)) { _seen.add(_s); _union.push(_s); }
-            }
+        const _union = [];
+        const _seen = new Set();
+        for (const _n of [n1, n2]) {
+          for (const _s of _bpThings()) {
+            if (_bpHasQty(_s) && _bpQty(_s) === _n && !_seen.has(_s)) { _seen.add(_s); _union.push(_s); }
           }
-          return _bpReply(isCount ? _bpNum(_union.length) : (_union.length ? _bpFmt(_union) : 'none'));
         }
-        const res = _bpThings().filter(s => _bpHasQty(s) && (_bpQty(s) === n1 || _bpQty(s) === n2));
-        return _bpReply(isCount ? _bpNum(res.length) : (res.length ? _bpFmt(res) : 'none'));
+        return _bpReply(isCount ? _bpNum(_union.length) : (_union.length ? _bpFmt(_union) : 'none'));
       }
     }
     // Phase 56bs Job F: people and things counts.
