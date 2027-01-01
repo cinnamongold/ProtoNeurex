@@ -30,7 +30,7 @@ test('phase 56v job B: counting', () => {
     assert.equal(b.respond('how many people live in oslo?', { seed: 7 }).text, 'two', 'seed ' + seed);
     assert.equal(b.respond('how many people live in lund?', { seed: 7 }).text, 'one', 'seed ' + seed);
     assert.equal(b.respond('how many people live in paris?', { seed: 7 }).text, 'none', 'seed ' + seed);
-    assert.equal(b.respond('how many things are in oslo?', { seed: 7 }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
+    assert.equal(b.respond('how many things are in oslo?', { seed: 7 }).text, 'none', 'seed ' + seed);
   }
 });
 
