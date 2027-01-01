@@ -5157,7 +5157,7 @@ export class Brain {
       return _vals.slice(0, -1).join(', ') + ' and ' + _vals[_vals.length - 1];
     }
     if (/\b(%|percent|heavier|lighter|how much|roughly|about|did|will|was|were|actually)\b/i.test(text)) return null;
-    if (/\b(more than|less than)\b/i.test(text) && !/\bhold\b/i.test(text)) return null;
+    if (/\b(more than|less than)\b/i.test(text) && !/\b(holds?|contains?|has|have|carry|carries)\b/i.test(text)) return null;
     // total count of every distinct person/thing known
     if (/^how many (?:people|persons|things|items|objects)(?:\s+and\s+(?:people|persons|things|items|objects))* are there\??$/i.test(text)) {
       const allSubjects = new Set((this.factEntries || []).map(f => f && f.subject).filter(Boolean).map(s => String(s)));
@@ -5216,8 +5216,8 @@ export class Brain {
     if (!isCount && !isSet) return null;
     // strip leading quantifier/subject word to get the predicate, possibly a conjunction
     let core = work.replace(/\?+\s*$/g, '').trim();
-    core = core.replace(/^how many\s+(?:people|persons|person|things|items|objects)?\s*/i, '');
-    core = core.replace(/^(?:who|which|what)\s+(?:people|persons|person|things|items|objects)?\s*/i, '');
+    core = core.replace(/^how many\s+(?:people|persons|person|things|thing|items|objects)?\s*/i, '');
+    core = core.replace(/^(?:who|which|what)\s+(?:people|persons|person|things|thing|items|objects)?\s*/i, '');
     core = core.replace(/\s+/g, ' ').trim();
     if (!core) return null;
     const _locAndParts = /^(?:live|lives)\s+in\s+(.+)$/i.exec(core);
@@ -6408,10 +6408,19 @@ export class Brain {
     raw = raw.replace(/^how many things hold (\w+) stones or (\w+) stones\??$/i, 'how many things hold $1 or $2 stones?');
     // Phase 56dz: "either A or B" reads exactly like "A or B".
     raw = raw.replace(/^((?:how many|which) things hold)\s+either\s+(.+)$/i, '$1 $2');
+    // Phase 56ea Block A: "no more than" / "no fewer than" are at most / at least.
+    raw = raw.replace(/\bno more than\b/gi, 'at most');
+    raw = raw.replace(/\bnot more than\b/gi, 'at most');
+    raw = raw.replace(/\bno fewer than\b/gi, 'at least');
+    raw = raw.replace(/\bnot fewer than\b/gi, 'at least');
     // Phase 56dz: "or more" / "or fewer" mean the comparison, not equality.
     raw = raw.replace(/^((?:how many|which) things hold)\s+(.+?)\s+or\s+(more|fewer|less)\s*\??$/i, (m, q, cond, cmp) => q + ' ' + (cmp.toLowerCase() === 'more' ? 'at least ' : 'at most ') + cond.trim());
+    // Phase 56ea Block B: number before comparison word still keeps the comparison.
+    raw = raw.replace(/^((?:how many|which) things hold)\s+(\w+)\s+or\s+(more|fewer|less)\s+stones\b/i, (m, q, num, cmp) => q + ' ' + (cmp.toLowerCase() === 'more' ? 'at least ' : 'at most ') + num + ' stones');
+    // Phase 56ea: pluralize singular holding questions before stone collapse (simple comparisons only).
+    raw = raw.replace(/^which thing (holds?|contains?|has|have|carries?) (.+)$/i, (m, v, c) => (/\b(more|fewer|less|than|least|most|exactly|at least|at most|no more|no fewer)\b/i.test(c) && !/,|\bor\b/i.test(c) ? ('which things ' + (v.toLowerCase().startsWith('hold') ? 'hold' : v.toLowerCase().startsWith('contain') ? 'contain' : v.toLowerCase().startsWith('carry') ? 'carry' : 'have') + ' ' + c) : m));
     // Phase 56dv: collapse repeated 'stones' in comma/or stone unions.
-    raw = raw.replace(/^(how many|which) things hold (.+?)\s*\??$/i, (full, q, cond) => {
+    raw = raw.replace(/^(how many|which) things (hold|contain|have|carry) (.+?)\s*\??$/i, (full, q, v, cond) => {
       const stonesCount = (cond.match(/\bstones?\b/gi) || []).length;
       // A bare holding number means the stone count: append 'stones'.
       if (stonesCount < 1) {
@@ -6422,10 +6431,10 @@ export class Brain {
         const _parts = _trimmed.split(/,|\bor\b/i).map(x => x.trim()).filter(Boolean);
         if (_lastIsNum) {
           // A trailing bare number (plain or after a comparison word) is a stone count.
-          return q + ' things hold ' + _trimmed + ' stones?';
+          return q + ' things ' + v + ' ' + _trimmed + ' stones?';
         }
         if (_parts.length && _parts.every(p => /^\w+$/.test(p)) && _parts.every(p => numberWordToDigit(p) !== null || /^\d+$/.test(p))) {
-          return q + ' things hold ' + _trimmed + ' stones?';
+          return q + ' things ' + v + ' ' + _trimmed + ' stones?';
         }
         return full;
       }
@@ -6438,7 +6447,7 @@ export class Brain {
       newCond = newCond.replace(/,\s*$/, '').trim();
       if (!/\bstones?\b/i.test(newCond)) newCond = newCond + ' stones';
       newCond = newCond.replace(/\s*,/g, ',').replace(/,\s*/g, ', ').replace(/\s{2,}/g, ' ').trim();
-      return q + ' things hold ' + newCond + '?';
+      return q + ' things ' + v + ' ' + newCond + '?';
     });
     // E: job with a negated job.
     raw = raw.replace(/^which people have a job and are not (.+?)\??$/i, 'which people are job but not $1?');
@@ -8886,7 +8895,7 @@ export class Brain {
     // Phase 56bs Job D: or-values for stone counts.
     {
       let _m = /^(how many|which) things hold (.+?)\s*,?\s*or (.+?) stones\??$/i.exec(raw);
-      if (_m && !/more|fewer|less|than|least|most/i.test(String(_m[2]) + ' ' + String(_m[3]))) {
+      if (_m && !/more|fewer|less|than|least|most|exactly/i.test(String(_m[2]) + ' ' + String(_m[3]))) {
         const isCount = /^how many/i.test(raw);
         const n1 = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
         const n2 = Number(numberWordToDigit(String(_m[3]).trim()) || _m[3].trim());
@@ -9616,7 +9625,7 @@ export class Brain {
       if (_m) {
         const left = String(_m[2]).trim();
         const right = String(_m[4]).trim();
-        if (/\b(which|how many|things\s+are|things\s+hold)\b/i.test(left) || /\b(which|how many|things\s+are|things\s+hold)\b/i.test(right) || /\b(more|fewer|less|than|least|most)\b/i.test(left) || /\b(more|fewer|less|than|least|most)\b/i.test(right)) {
+        if (/\b(which|how many|things\s+are|things\s+hold)\b/i.test(left) || /\b(which|how many|things\s+are|things\s+hold)\b/i.test(right) || /\b(more|fewer|less|than|least|most|exactly)\b/i.test(left) || /\b(more|fewer|less|than|least|most|exactly)\b/i.test(right)) {
           // fall through: this is a compound question, not a property filter
         } else {
         // Phase 56dt: if any part alone gives the notice, the whole question gives the notice.
@@ -10352,7 +10361,7 @@ export class Brain {
       const _holdUnionM = /^(how many|which) things hold (.+)$/i.exec(raw);
       if (_holdUnionM && /\bor\b/i.test(_holdUnionM[2]) && !/live in|have a job|neither/i.test(raw)) {
         const isCount = /^how many/i.test(raw);
-        const cond = String(_holdUnionM[2]).trim();
+        const cond = String(_holdUnionM[2]).trim().replace(/\?+\s*$/, '').trim();
         const parts = cond.split(/\s+or\s+(?!more\b(?!\s+than)|fewer\b(?!\s+than)|less\b(?!\s+than))/i).map(x => x.trim()).filter(Boolean);
         if (parts.length >= 2) {
           const reconstructed = parts.map(p => {
