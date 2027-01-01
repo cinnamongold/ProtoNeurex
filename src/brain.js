@@ -5432,7 +5432,7 @@ export class Brain {
     const _bpReply = (ans) => { this._conversationPushUser(originalRaw, now); const _m = this._reply({ kind: 'generated', text: ans, at: now, replyKind: 'answer' }); this._conversationObserve(originalRaw, now); this._conversationAfterCore(originalRaw, _m, { now }); this._rememberOutput(ans); this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: ans, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false }; return _m; };
     const _bpNotice = () => { this._conversationPushUser(originalRaw, now); const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'total-unknown' }); this._conversationObserve(originalRaw, now); this._conversationAfterCore(originalRaw, _m, { now }); this._rememberOutput(SYSTEM_NOTICE_TEXT); this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'total-unknown', support: null, queries: [] } }; return _m; };
     const _bpThingProp = (s, phrase) => {
-      const p = String(phrase || '').trim().toLowerCase().replace(/^(are|is)\s+/i, '');
+      const p = String(phrase || '').trim().toLowerCase().replace(/^(are|is)\s+/i, '').replace(/,/g, ' or ').replace(/\s+or\s+or\s+/gi, ' or ').replace(/\s+or\s*$/i, '').trim();
       // A phrase may itself be a disjunction ("thick or made of wood").
       if (/\bor\b/.test(p)) {
         const _parts = p.split(/\s+or\s+/i).map(x => x.trim()).filter(Boolean);
@@ -6403,6 +6403,20 @@ export class Brain {
     // D: thing union repeating stones.
     raw = raw.replace(/^which things hold (\w+) stones or (\w+) stones\??$/i, 'which things hold $1 or $2 stones?');
     raw = raw.replace(/^how many things hold (\w+) stones or (\w+) stones\??$/i, 'how many things hold $1 or $2 stones?');
+    // Phase 56dv: collapse repeated 'stones' in comma/or stone unions.
+    raw = raw.replace(/^(how many|which) things hold (.+?)\s*\??$/i, (full, q, cond) => {
+      const stonesCount = (cond.match(/\bstones\b/gi) || []).length;
+      if (stonesCount < 2) return full;
+      if (!/\bor\b|,/i.test(cond)) return full;
+      let count = 0;
+      const total = stonesCount;
+      let newCond = cond.replace(/\bstones\b/gi, () => {
+        count += 1;
+        return count === total ? 'stones' : '';
+      });
+      newCond = newCond.replace(/\s*,/g, ',').replace(/,\s*/g, ', ').replace(/\s{2,}/g, ' ').trim();
+      return q + ' things hold ' + newCond + '?';
+    });
     // E: job with a negated job.
     raw = raw.replace(/^which people have a job and are not (.+?)\??$/i, 'which people are job but not $1?');
     raw = raw.replace(/^how many people have a job and are not (.+?)\??$/i, 'how many people are job but not $1?');
@@ -9534,6 +9548,43 @@ export class Brain {
         return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
       }
     }
+    // Phase 56dv: comma property unions of three or more parts for things (part order).
+    {
+      let _m = /^(how many|which) things are (.+?)\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const phrase = String(_m[2]).trim();
+        if (/,/.test(phrase)) {
+          const items = phrase.split(/,\s*(?:or\s+)?|\s+or\s+/i).map(c => c.trim()).filter(Boolean);
+          if (items.length >= 3) {
+            for (const _it of items) {
+              const _pp = _it.replace(/,/g, ' ').trim();
+              const _atoms = /\bor\b/i.test(_pp) ? _pp.split(/\s+or\s+/i) : [_pp];
+              for (const _a of _atoms) {
+                const _ap = String(_a).trim();
+                if (!_ap) continue;
+                if (_bpThings().length > 0 && _bpThings().every(s => _bpThingProp(s, _ap) === null)) {
+                  return _bpNotice();
+                }
+              }
+            }
+            const _union = [];
+            const _seen = new Set();
+            for (const _part of items) {
+              const _pp = _part.replace(/,/g, ' ').trim();
+              for (const _s of _bpThings()) {
+                if (_bpThingProp(_s, _pp) === true && !_seen.has(_s)) {
+                  _seen.add(_s);
+                  _union.push(_s);
+                }
+              }
+            }
+            return _bpReply(isCount ? (_union.length ? _bpNum(_union.length) : 'none') : (_union.length ? _bpFmt(_union) : 'none'));
+          }
+        }
+      }
+    }
+
     // Phase 56bq Job C: generic thing property combinations.
     {
       let _m = /^(how many|which) things (.+?) (and|or|but) (.+?)\??$/i.exec(raw);
@@ -9546,10 +9597,15 @@ export class Brain {
         // Phase 56dt: if any part alone gives the notice, the whole question gives the notice.
         for (const _ph of [left, right]) {
           const _pp = String(_ph).trim();
-          if (/,/.test(_pp) || /\bor\b/i.test(_pp)) continue;
-          const _allNull = _bpThings().length > 0 && _bpThings().every(s => _bpThingProp(s, _pp) === null);
-          if (_allNull) {
-            return _bpNotice();
+          if (/,/.test(_pp)) continue;
+          const _atoms = /\bor\b/i.test(_pp) ? _pp.split(/\s+or\s+/i) : [_pp];
+          for (const _atom of _atoms) {
+            const _ap = String(_atom).trim();
+            if (!_ap) continue;
+            const _allNull = _bpThings().length > 0 && _bpThings().every(s => _bpThingProp(s, _ap) === null);
+            if (_allNull) {
+              return _bpNotice();
+            }
           }
         }
         const isCount = /^how many/i.test(raw);
