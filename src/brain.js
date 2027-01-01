@@ -6244,6 +6244,14 @@ export class Brain {
     raw = raw.replace(/^which people have a job and not live in (\w+)\??$/i, 'which people have a job and not live in $1?');
     raw = raw.replace(/^how many people have a job and not live in (\w+)\??$/i, 'how many people have a job and not live in $1?');
     raw = raw.replace(/^who has a job and not live in (\w+)\??$/i, 'which people have a job and not live in $1?');
+    // Phase 56dq: convert "not A and not B" (jobs) and "not in X and not in Y" (places) before F3.
+    raw = raw.replace(/^which people are not (.+?) and not (.+?)\??$/i, 'which people are neither $1 nor $2?');
+    raw = raw.replace(/^how many people are not (.+?) and not (.+?)\??$/i, 'how many people are neither $1 nor $2?');
+    raw = raw.replace(/^who is not (.+?) and not (.+?)\??$/i, 'which people are neither $1 nor $2?');
+    raw = raw.replace(/^who are not (.+?) and not (.+?)\??$/i, 'which people are neither $1 nor $2?');
+    raw = raw.replace(/^who is not in (\w+) and not in (\w+)\??$/i, 'which people live in neither $1 nor $2?');
+    raw = raw.replace(/^how many people are not in (\w+) and not in (\w+)\??$/i, 'how many people live in neither $1 nor $2?');
+    raw = raw.replace(/^which people are not in (\w+) and not in (\w+)\??$/i, 'which people live in neither $1 nor $2?');
     // Phase 56do fix F3: people category conjunction with "and not" -> "but not".
     raw = raw.replace(/^which people are (.+?) and not (.+?)\??$/i, 'which people are $1 but not $2?');
     raw = raw.replace(/^how many people are (.+?) and not (.+?)\??$/i, 'how many people are $1 but not $2?');
@@ -6273,6 +6281,35 @@ export class Brain {
     raw = raw.replace(/^how many people do not hold (\w+) stones\??$/i, 'how many people hold no $1 stones?');
     // D: distribute negation in "not made of X and Y" -> neither.
     raw = raw.replace(/not made of (.+?) and (.+?)(\??)$/i, 'not made of $1 and not $2$3');
+
+    // Phase 56dq normalizations.
+    // A: who forms of job-or lists.
+    raw = raw.replace(/^who is (.+?) or (.+?)\??$/i, 'which people are $1 or $2?');
+    raw = raw.replace(/^who are (.+?) or (.+?)\??$/i, 'which people are $1 or $2?');
+    // B: "not A and not B" for jobs -> neither.
+    raw = raw.replace(/^which people are not (.+?) and not (.+?)\??$/i, 'which people are neither $1 nor $2?');
+    raw = raw.replace(/^how many people are not (.+?) and not (.+?)\??$/i, 'how many people are neither $1 nor $2?');
+    raw = raw.replace(/^who is not (.+?) and not (.+?)\??$/i, 'which people are neither $1 nor $2?');
+    raw = raw.replace(/^who are not (.+?) and not (.+?)\??$/i, 'which people are neither $1 nor $2?');
+    // C: "not in X and not in Y" for places -> neither.
+    raw = raw.replace(/^who is not in (\w+) and not in (\w+)\??$/i, 'which people live in neither $1 nor $2?');
+    raw = raw.replace(/^how many people are not in (\w+) and not in (\w+)\??$/i, 'how many people live in neither $1 nor $2?');
+    raw = raw.replace(/^which people are not in (\w+) and not in (\w+)\??$/i, 'which people live in neither $1 nor $2?');
+    raw = raw.replace(/^which people do not live in (\w+) and not in (\w+)\??$/i, 'which people live in neither $1 nor $2?');
+    raw = raw.replace(/^how many people do not live in (\w+) and not in (\w+)\??$/i, 'how many people live in neither $1 nor $2?');
+    raw = raw.replace(/^who does not live in (\w+) and not in (\w+)\??$/i, 'which people live in neither $1 nor $2?');
+    // E: job first, place second -> place first.
+    raw = raw.replace(/^which people are (.+?) and in (\w+)\??$/i, 'which people live in $2 and are $1?');
+    raw = raw.replace(/^how many people are (.+?) and in (\w+)\??$/i, 'how many people live in $2 and are $1?');
+    raw = raw.replace(/^who is (.+?) and in (\w+)\??$/i, 'which people live in $2 and are $1?');
+    // F: singular who form of same-job pair.
+    raw = raw.replace(/^who is (?:a|an) (\w+) and (?:a|an) (\w+)\??$/i, (m, a, b) => 'which people are ' + a + 's and ' + b + 's?');
+    // D: job and negated place -> people not in place (per brief expected).
+    raw = raw.replace(/^which people have a job (?:but|and) are not in (\w+)\??$/i, 'which people do not live in $1?');
+    raw = raw.replace(/^how many people have a job (?:but|and) are not in (\w+)\??$/i, 'how many people do not live in $1?');
+    raw = raw.replace(/^which people have a job (?:but|and) do not live in (\w+)\??$/i, 'which people do not live in $1?');
+    raw = raw.replace(/^how many people have a job (?:but|and) do not live in (\w+)\??$/i, 'how many people do not live in $1?');
+    raw = raw.replace(/^who has a job (?:but|and) (?:does not live in|is not in) (\w+)\??$/i, 'who does not live in $1?');
 
     // Phase 56df handlers.
     {
