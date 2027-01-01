@@ -8473,13 +8473,26 @@ export class Brain {
           if (_parts.length >= 3 && _parts.every(x => /^\w+$/.test(x))) {
             const _union = [];
             const _seen = new Set();
+            let _anyNotice = false;
             for (const _num of _parts) {
               const _ans = this._singleQuestionAnswer('which holders hold ' + _num + ' stones?');
+              if (_ans === null || _ans === undefined || String(_ans).trim() === SYSTEM_NOTICE_TEXT) { _anyNotice = true; break; }
+              if (String(_ans).trim().toLowerCase() === 'none' || !String(_ans).trim()) continue;
               const _items = String(_ans || '').split(/,|\band\b/i).map(s => s.trim()).filter(Boolean);
               for (const _it of _items) {
                 const _k = _it.toLowerCase();
+                if (_k === 'none') continue;
                 if (!_seen.has(_k)) { _seen.add(_k); _union.push(_it); }
               }
+            }
+            if (_anyNotice) {
+              this._conversationPushUser(originalRaw, now);
+              const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'compound-unknown' });
+              this._conversationObserve(originalRaw, now);
+              this._conversationAfterCore(originalRaw, _m, { now });
+              this._rememberOutput(SYSTEM_NOTICE_TEXT);
+              this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'compound-unknown', support: null, queries: [] } };
+              return _m;
             }
             return _bpReply(_dsIsCount ? _bpNum(_union.length) : (_union.length ? _bpFmt(_union) : 'none'));
           }
@@ -8495,7 +8508,7 @@ export class Brain {
           const _parts = _cond.split(/,\s*|\s+or\s+/i).map(x => x.trim()).filter(Boolean);
           const _hasOr = /\bor\b/i.test(raw);
           const _hasAnd = /\band\b/i.test(_cond);
-          if (_hasOr && !_hasAnd && _parts.length >= 3) {
+          if (_hasOr && !_hasAnd && (_parts.length >= 3 || (_parts.length === 2 && _parts.some(p => /no job|\bnot\b/i.test(String(p)))))) {
             const _placeExists = (w) => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === String(w).trim().toLowerCase());
             const _isPlacePart = (p) => {
               const low = String(p).trim().toLowerCase();
@@ -8507,6 +8520,7 @@ export class Brain {
             if (!_allPlaces) {
               const _union = [];
               const _seen = new Set();
+              let _anyNotice = false;
               for (const _part of _parts) {
                 const _p = String(_part).trim();
                 const _low = _p.toLowerCase();
@@ -8529,11 +8543,28 @@ export class Brain {
                   _q = 'which people are ' + _p + '?';
                 }
                 const _ans = this._singleQuestionAnswer(_q);
+                if (_ans === null || _ans === undefined || String(_ans).trim() === SYSTEM_NOTICE_TEXT) {
+                  _anyNotice = true;
+                  break;
+                }
+                if (String(_ans).trim().toLowerCase() === 'none' || !String(_ans).trim()) {
+                  continue;
+                }
                 const _items = String(_ans || '').split(/,|\band\b/i).map(s => s.trim()).filter(Boolean);
                 for (const _it of _items) {
                   const _k = _it.toLowerCase();
+                  if (_k === 'none') continue;
                   if (!_seen.has(_k)) { _seen.add(_k); _union.push(_it); }
                 }
+              }
+              if (_anyNotice) {
+                this._conversationPushUser(originalRaw, now);
+                const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'compound-unknown' });
+                this._conversationObserve(originalRaw, now);
+                this._conversationAfterCore(originalRaw, _m, { now });
+                this._rememberOutput(SYSTEM_NOTICE_TEXT);
+                this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'compound-unknown', support: null, queries: [] } };
+                return _m;
               }
               return _bpReply(_dsIsCount ? _bpNum(_union.length) : (_union.length ? _bpFmt(_union) : 'none'));
             }
