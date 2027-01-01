@@ -8883,14 +8883,18 @@ export class Brain {
         const isCount = /^how many/i.test(raw);
         const n1 = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
         const n2 = Number(numberWordToDigit(String(_m[3]).trim()) || _m[3].trim());
-        const _union = [];
-        const _seen = new Set();
-        for (const _n of [n1, n2]) {
-          for (const _s of _bpThings()) {
-            if (_bpHasQty(_s) && _bpQty(_s) === _n && !_seen.has(_s)) { _seen.add(_s); _union.push(_s); }
+        if (/,/.test(raw)) {
+          const _union = [];
+          const _seen = new Set();
+          for (const _n of [n1, n2]) {
+            for (const _s of _bpThings()) {
+              if (_bpHasQty(_s) && _bpQty(_s) === _n && !_seen.has(_s)) { _seen.add(_s); _union.push(_s); }
+            }
           }
+          return _bpReply(isCount ? _bpNum(_union.length) : (_union.length ? _bpFmt(_union) : 'none'));
         }
-        return _bpReply(isCount ? _bpNum(_union.length) : (_union.length ? _bpFmt(_union) : 'none'));
+        const res = _bpThings().filter(s => _bpHasQty(s) && (_bpQty(s) === n1 || _bpQty(s) === n2));
+        return _bpReply(isCount ? _bpNum(res.length) : (res.length ? _bpFmt(res) : 'none'));
       }
     }
     // Phase 56bs Job F: people and things counts.
