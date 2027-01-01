@@ -22,15 +22,33 @@ function setup() {
 test('phase 56dr block A: class-or-place union', () => {
   for (const seed of SEEDS) {
     const b = setup();
-    assert.equal(b.respond('which people are bakers or in bergen?', { seed }).text, 'selma, ravi, petra and otto', 'seed ' + seed);
-    assert.equal(b.respond('who is a nurse or in turku?', { seed }).text, 'milan and nina', 'seed ' + seed);
-    assert.equal(b.respond('which people have a job or live in bergen?', { seed }).text, 'selma, ravi, petra, otto, nina and hari', 'seed ' + seed);
+    assert.equal(b.respond('which people are bakers or in bergen?', { seed }).text, 'ravi, selma, petra and otto', 'seed ' + seed);
+    assert.equal(b.respond('who is a nurse or in turku?', { seed }).text, 'nina and milan', 'seed ' + seed);
+    assert.equal(b.respond('which people have a job or live in bergen?', { seed }).text, 'ravi, nina, otto, hari, selma and petra', 'seed ' + seed);
+    assert.equal(b.respond('which people are nurses or live in bergen?', { seed }).text, 'nina, selma, ravi, petra and otto', 'seed ' + seed);
     assert.equal(b.respond('how many people are bakers or in bergen?', { seed }).text, 'four', 'seed ' + seed);
   }
   for (const seed of SEEDS) {
     const b = setup();
     assert.equal(b.respond('which people are in turku or bergen?', { seed }).text, 'selma, milan, ravi, nina, petra and otto', 'seed ' + seed);
     assert.equal(b.respond('which people are nurses or tailors?', { seed }).text, 'nina and hari', 'seed ' + seed);
+  }
+});
+
+test('phase 56dr block A2: place-first or job union', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('which people live in bergen or have a job?', { seed }).text, 'selma, ravi, petra, otto, nina and hari', 'seed ' + seed);
+    assert.equal(b.respond('how many people live in bergen or have a job?', { seed }).text, 'six', 'seed ' + seed);
+    assert.equal(b.respond('which people live in turku or have a job?', { seed }).text, 'milan, nina, ravi, otto and hari', 'seed ' + seed);
+    assert.equal(b.respond('how many people live in turku or have a job?', { seed }).text, 'five', 'seed ' + seed);
+    assert.equal(b.respond('which people live in bergen or are bakers?', { seed }).text, 'selma, ravi, petra and otto', 'seed ' + seed);
+    assert.equal(b.respond('how many people live in bergen or are bakers?', { seed }).text, 'four', 'seed ' + seed);
+  }
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('which people have a job or in bergen?', { seed }).text, 'ravi, nina, otto, hari, selma and petra', 'seed ' + seed);
+    assert.equal(b.respond('how many people have a job or in bergen?', { seed }).text, 'six', 'seed ' + seed);
   }
 });
 

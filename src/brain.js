@@ -6344,6 +6344,9 @@ export class Brain {
     raw = raw.replace(/^how many people have a job or live in (\w+)\??$/i, 'how many people are job or live in $1?');
     raw = raw.replace(/^who has a job or live in (\w+)\??$/i, 'which people are job or live in $1?');
     raw = raw.replace(/^who has a job or in (\w+)\??$/i, 'which people are job or live in $1?');
+    raw = raw.replace(/^which people have a job or in (\w+)\??$/i, 'which people are job or live in $1?');
+    raw = raw.replace(/^how many people have a job or in (\w+)\??$/i, 'how many people are job or live in $1?');
+    raw = raw.replace(/^who has a job or in (\w+)\??$/i, 'which people are job or live in $1?');
     // B: negated job with a place.
     raw = raw.replace(/^which people are not (.+?) and live in (\w+)\??$/i, 'which people live in $2 but not $1?');
     raw = raw.replace(/^how many people are not (.+?) and live in (\w+)\??$/i, 'how many people live in $2 but not $1?');
@@ -8544,7 +8547,35 @@ export class Brain {
           const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
           return f && String(f.object || '').trim().toLowerCase() === place;
         });
-        const extras = [...catPeople].filter(p => !inPlace.includes(p));
+        const catOrdered = [..._bpPeople()].filter(p => catPeople.has(p));
+        const extras = inPlace.filter(p => !catPeople.has(p));
+        const finalOrdered = [...catOrdered, ...extras];
+        return _bpReply(isCount ? _bpNum(finalOrdered.length) : (finalOrdered.length ? _bpFmt(finalOrdered) : 'none'));
+      }
+    }
+    // Phase 56dr: place-first union (live in X or Y).
+    {
+      let _m = /^(how many|which) people (?:live in|in) (.+?) or (?:are )?(job|work|have a job|bakers?|nurses?|pilots?|tailors?)\??$/i.exec(raw);
+      if (_m) {
+        const isCount = /^how many/i.test(raw);
+        const place = String(_m[2]).trim().toLowerCase();
+        const other = String(_m[3]).trim();
+        const otherNorm = other.toLowerCase().replace(/^(a|an|the)\s+/, '').replace(/s$/, '');
+        let otherPeople;
+        if (otherNorm === 'job' || otherNorm === 'work' || otherNorm === 'have a job') {
+          otherPeople = new Set((this.factEntries || []).filter(f => f && f.relation === 'category').map(f => String(f.subject).trim()));
+        } else if (otherNorm === 'bakers' || otherNorm === 'nurses' || otherNorm === 'pilots' || otherNorm === 'tailors') {
+          otherPeople = _bpCatPeople(other);
+        } else {
+          otherPeople = _bpCatPeople(other);
+        }
+        const _locOrder = [...new Set((this.factEntries || []).filter(f => f && f.relation === 'location').map(f => String(f.subject).trim()))];
+        const inPlace = _locOrder.filter(p => {
+          if (!_bpPeople().has(p)) return false;
+          const f = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === p);
+          return f && String(f.object || '').trim().toLowerCase() === place;
+        });
+        const extras = [..._bpPeople()].filter(p => otherPeople.has(p) && !inPlace.includes(p));
         const finalOrdered = [...inPlace, ...extras];
         return _bpReply(isCount ? _bpNum(finalOrdered.length) : (finalOrdered.length ? _bpFmt(finalOrdered) : 'none'));
       }
