@@ -613,7 +613,8 @@ export function parseQuantityQuestion(text) {
 
   // Aggregate counts of subjects by a quantity predicate.
   if ((m = /^how many (?:people|persons|things|items|objects) (?:hold|contain|have|carry) (.+)$/i.exec(wording))) {
-    const rest = String(m[1]).trim().replace(/^(?:far|much)\s+/i, '');
+    let rest = String(m[1]).trim().replace(/^(?:far|much)\s+/i, '');
+    rest = rest.replace(/^(.+?)\s+or\s+(more|fewer|less)\s*$/i, (_, num, cmp) => (cmp.toLowerCase() === 'more' ? 'at least ' : 'at most ') + num.trim());
     if (/\band\b/i.test(rest)) return null;
     let mm;
     if ((mm = /^(more|fewer|less)\s+(.+?)\s+than\s+(.+)$/i.exec(rest))) {

@@ -5290,6 +5290,9 @@ export class Brain {
         if (isSet) return null;
         return 'none';
       }
+      if (clauses.length === 1 && clauseSubjectSets.length === 1 && clauseSubjectSets[0] && clauseSubjectSets[0].size === 0 && /^(?:hold|holds|contain|contains|has|have|carry|carries)\b/i.test(String(clauses[0]).trim()) && /\b(more|fewer|less|than|least|most|no more|no fewer|not more|not fewer|up to)\b/i.test(String(clauses[0])) ) {
+        return 'none';
+      }
       if (/\b(not|n't)\b/i.test(String(text || ''))) {
         const _hasNegFact = (this.factEntries || []).some(f => f && (f.polarity === 'negative' || /\bnot\b/i.test(String(f.wording || ''))));
         if (!_hasNegFact) {
@@ -6403,6 +6406,10 @@ export class Brain {
     // D: thing union repeating stones.
     raw = raw.replace(/^which things hold (\w+) stones or (\w+) stones\??$/i, 'which things hold $1 or $2 stones?');
     raw = raw.replace(/^how many things hold (\w+) stones or (\w+) stones\??$/i, 'how many things hold $1 or $2 stones?');
+    // Phase 56dz: "either A or B" reads exactly like "A or B".
+    raw = raw.replace(/^((?:how many|which) things hold)\s+either\s+(.+)$/i, '$1 $2');
+    // Phase 56dz: "or more" / "or fewer" mean the comparison, not equality.
+    raw = raw.replace(/^((?:how many|which) things hold)\s+(.+?)\s+or\s+(more|fewer|less)\s*\??$/i, (m, q, cond, cmp) => q + ' ' + (cmp.toLowerCase() === 'more' ? 'at least ' : 'at most ') + cond.trim());
     // Phase 56dv: collapse repeated 'stones' in comma/or stone unions.
     raw = raw.replace(/^(how many|which) things hold (.+?)\s*\??$/i, (full, q, cond) => {
       const stonesCount = (cond.match(/\bstones?\b/gi) || []).length;
@@ -8879,7 +8886,7 @@ export class Brain {
     // Phase 56bs Job D: or-values for stone counts.
     {
       let _m = /^(how many|which) things hold (.+?)\s*,?\s*or (.+?) stones\??$/i.exec(raw);
-      if (_m) {
+      if (_m && !/more|fewer|less|than|least|most/i.test(String(_m[2]) + ' ' + String(_m[3]))) {
         const isCount = /^how many/i.test(raw);
         const n1 = Number(numberWordToDigit(String(_m[2]).trim()) || _m[2].trim());
         const n2 = Number(numberWordToDigit(String(_m[3]).trim()) || _m[3].trim());
@@ -9609,7 +9616,7 @@ export class Brain {
       if (_m) {
         const left = String(_m[2]).trim();
         const right = String(_m[4]).trim();
-        if (/\b(which|how many|things\s+are|things\s+hold)\b/i.test(left) || /\b(which|how many|things\s+are|things\s+hold)\b/i.test(right)) {
+        if (/\b(which|how many|things\s+are|things\s+hold)\b/i.test(left) || /\b(which|how many|things\s+are|things\s+hold)\b/i.test(right) || /\b(more|fewer|less|than|least|most)\b/i.test(left) || /\b(more|fewer|less|than|least|most)\b/i.test(right)) {
           // fall through: this is a compound question, not a property filter
         } else {
         // Phase 56dt: if any part alone gives the notice, the whole question gives the notice.
@@ -10339,6 +10346,36 @@ export class Brain {
       this._rememberOutput(yn);
       this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: yn, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
       return msg;
+    }
+    // Phase 56dz Bug 3: a union of holding conditions applies each part.
+    {
+      const _holdUnionM = /^(how many|which) things hold (.+)$/i.exec(raw);
+      if (_holdUnionM && /\bor\b/i.test(_holdUnionM[2]) && !/live in|have a job|neither/i.test(raw)) {
+        const isCount = /^how many/i.test(raw);
+        const cond = String(_holdUnionM[2]).trim();
+        const parts = cond.split(/\s+or\s+(?!more\b(?!\s+than)|fewer\b(?!\s+than)|less\b(?!\s+than))/i).map(x => x.trim()).filter(Boolean);
+        if (parts.length >= 2) {
+          const reconstructed = parts.map(p => {
+            let pp = /^hold\b/i.test(p) ? p : 'hold ' + p;
+            if (!/\bstones?\b/i.test(pp)) pp = pp + ' stones';
+            return pp;
+          });
+          const sets = reconstructed.map(p => this._quantityClauseSubjects(p));
+          if (sets.every(s => s instanceof Set)) {
+            const union = new Set();
+            for (const s of sets) for (const x of s) union.add(x);
+            const ordered = _bpThings().filter(s => union.has(s));
+            const ans = isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none');
+            this._conversationPushUser(originalRaw, now);
+            const msg = this._reply({ kind: 'generated', text: ans, at: now, replyKind: 'answer' });
+            this._conversationObserve(originalRaw, now);
+            this._conversationAfterCore(originalRaw, msg, { now });
+            this._rememberOutput(ans);
+            this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: ans, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+            return msg;
+          }
+        }
+      }
     }
     let computed = (_hasTaughtWording || _pq) ? null : this._setOrCountReply(raw);
     if (computed != null && /^which\s+person\b/i.test(String(originalRaw || ''))) {
