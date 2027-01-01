@@ -4820,7 +4820,7 @@ export class Brain {
     // Phase 56bk Job D: location facts with OR/AND of places (union).
     const _locM = /^lives?\s+in\s+(.+)$/i.exec(work);
     if (_locM) {
-      const places = String(_locM[1]).split(/\s+(?:or|and)\s+/i).map(x => x.trim().toLowerCase()).filter(Boolean);
+      const places = String(_locM[1]).split(/\s+(?:or|and)\s+/i).map(x => x.trim().toLowerCase().replace(/^(?:in|live in|lives in)\s+/i, '')).filter(Boolean);
       const _supported = places.some(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p));
       if (negated && !_supported) return null;
       if (negated && isCount) {
@@ -6406,7 +6406,14 @@ export class Brain {
     // Phase 56dv: collapse repeated 'stones' in comma/or stone unions.
     raw = raw.replace(/^(how many|which) things hold (.+?)\s*\??$/i, (full, q, cond) => {
       const stonesCount = (cond.match(/\bstones\b/gi) || []).length;
-      if (stonesCount < 1) return full;
+      // A bare holding number means the stone count: append 'stones'.
+      if (stonesCount < 1) {
+        const _parts = cond.split(/,|\bor\b/i).map(x => x.trim()).filter(Boolean);
+        if (_parts.length && _parts.every(p => /^\w+$/.test(p)) && _parts.every(p => numberWordToDigit(p) !== null || /^\d+$/.test(p))) {
+          return q + ' things hold ' + cond.trim() + ' stones?';
+        }
+        return full;
+      }
       if (!/\bor\b|,/i.test(cond)) return full;
       // Only normalize genuine stone-count unions (all parts are bare number words once 'stones' is removed).
       const _strippedParts = cond.replace(/\bstones\b/gi, '').split(/,|\bor\b/i).map(x => x.trim()).filter(Boolean);
