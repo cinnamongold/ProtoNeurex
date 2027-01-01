@@ -8460,6 +8460,87 @@ export class Brain {
         }
       }
     }
+    // Phase 56ds: unions of three or more parts.
+    {
+      const _dsIsCount = /^how many/i.test(raw);
+
+      // Things: "hold two or four or nine stones" and longer.
+      {
+        let _tm = /^(how many|which) things hold (.+?) stones\??$/i.exec(raw);
+        if (_tm) {
+          const _cond = String(_tm[2]).trim();
+          const _parts = _cond.split(/,\s*|\s+or\s+/i).map(x => x.trim()).filter(Boolean);
+          if (_parts.length >= 3 && _parts.every(x => /^\w+$/.test(x))) {
+            const _union = [];
+            const _seen = new Set();
+            for (const _num of _parts) {
+              const _ans = this._singleQuestionAnswer('which holders hold ' + _num + ' stones?');
+              const _items = String(_ans || '').split(/,|\band\b/i).map(s => s.trim()).filter(Boolean);
+              for (const _it of _items) {
+                const _k = _it.toLowerCase();
+                if (!_seen.has(_k)) { _seen.add(_k); _union.push(_it); }
+              }
+            }
+            return _bpReply(_dsIsCount ? _bpNum(_union.length) : (_union.length ? _bpFmt(_union) : 'none'));
+          }
+        }
+      }
+
+      // People: three or more OR-parts (commas allowed), not all places.
+      {
+        let _pm = /^(how many|which) people\b(.*)$/i.exec(raw);
+        if (_pm) {
+          let _cond = String(_pm[2]).trim().replace(/\?+\s*$/, '').trim();
+          _cond = _cond.replace(/^\s*(are|is)\s+/i, '');
+          const _parts = _cond.split(/,\s*|\s+or\s+/i).map(x => x.trim()).filter(Boolean);
+          const _hasOr = /\bor\b/i.test(raw);
+          const _hasAnd = /\band\b/i.test(_cond);
+          if (_hasOr && !_hasAnd && _parts.length >= 3) {
+            const _placeExists = (w) => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === String(w).trim().toLowerCase());
+            const _isPlacePart = (p) => {
+              const low = String(p).trim().toLowerCase();
+              const m = low.match(/^(in|live in|lives in)\s+(\w+)$/i);
+              if (m) return _placeExists(m[2]);
+              return /^\w+$/.test(low) && _placeExists(low);
+            };
+            const _allPlaces = _parts.every(_isPlacePart);
+            if (!_allPlaces) {
+              const _union = [];
+              const _seen = new Set();
+              for (const _part of _parts) {
+                const _p = String(_part).trim();
+                const _low = _p.toLowerCase();
+                let _q;
+                if (/^not\s+live in\s+(\w+)$/i.test(_low)) {
+                  _q = 'which people do not live in ' + _low.match(/^not\s+live in\s+(\w+)$/i)[1] + '?';
+                } else if (/^not\s+in\s+(\w+)$/i.test(_low)) {
+                  _q = 'which people are not in ' + _low.match(/^not\s+in\s+(\w+)$/i)[1] + '?';
+                } else if (/^not\s+(\w+)$/i.test(_low) && _placeExists(_low.replace(/^not\s+/, ''))) {
+                  _q = 'which people are not in ' + _low.replace(/^not\s+/, '') + '?';
+                } else if (/^not\s+/i.test(_low)) {
+                  _q = 'which people are ' + _p + '?';
+                } else if (/^in\s+(\w+)$/i.test(_low)) {
+                  _q = 'which people are ' + _p + '?';
+                } else if (/^\w+$/i.test(_low) && _placeExists(_low)) {
+                  _q = 'which people are in ' + _p + '?';
+                } else if (/^(live in|lives in|have a job|have no job|job|work|has a job|are|is)\b/i.test(_low)) {
+                  _q = 'which people ' + _p + '?';
+                } else {
+                  _q = 'which people are ' + _p + '?';
+                }
+                const _ans = this._singleQuestionAnswer(_q);
+                const _items = String(_ans || '').split(/,|\band\b/i).map(s => s.trim()).filter(Boolean);
+                for (const _it of _items) {
+                  const _k = _it.toLowerCase();
+                  if (!_seen.has(_k)) { _seen.add(_k); _union.push(_it); }
+                }
+              }
+              return _bpReply(_dsIsCount ? _bpNum(_union.length) : (_union.length ? _bpFmt(_union) : 'none'));
+            }
+          }
+        }
+      }
+    }
     // Phase 56br Job A: people category OR and AND unions.
     {
       let _m = /^(how many|which) people are (.+?)\??$/i.exec(raw);
