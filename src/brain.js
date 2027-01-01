@@ -6218,6 +6218,17 @@ export class Brain {
       raw = raw.replace(/^how many stones do (.+?) have\??$/i, 'how many stones do $1 hold?');
       raw = raw.replace(/^(.+?) holds? how many stones\??$/i, 'how many stones do $1 hold?');
     }
+    // Phase 56dq fix: keep reversed job/category + negated place out of the neither-place conversion.
+    raw = raw.replace(/^which people do not live in (\w+) and have a job\??$/i, 'which people have a job and not live in $1?');
+    raw = raw.replace(/^how many people do not live in (\w+) and have a job\??$/i, 'how many people have a job and not live in $1?');
+    raw = raw.replace(/^who does not live in (\w+) and has a job\??$/i, 'which people have a job and not live in $1?');
+    raw = raw.replace(/^which people are not in (\w+) and have a job\??$/i, 'which people have a job and not live in $1?');
+    raw = raw.replace(/^how many people are not in (\w+) and have a job\??$/i, 'how many people have a job and not live in $1?');
+    raw = raw.replace(/^who is not in (\w+) and has a job\??$/i, 'which people have a job and not live in $1?');
+    raw = raw.replace(/^which people are not in (\w+) and are (\w+)s?\??$/i, 'which people are $2 not in $1?');
+    raw = raw.replace(/^how many people are not in (\w+) and are (\w+)s?\??$/i, 'how many people are $2 not in $1?');
+    raw = raw.replace(/^who is not in (\w+) and is (?:a|an) (\w+)\??$/i, 'which people are $2 not in $1?');
+
     // Phase 56do Job B: "and not" for places -> reuse the "but not" place handler.
     raw = raw.replace(/^which people live in (\w+) and not (\w+)\??$/i, 'which people live in $1 but not $2?');
     raw = raw.replace(/^how many people live in (\w+) and not (\w+)\??$/i, 'how many people live in $1 but not $2?');
@@ -6252,6 +6263,14 @@ export class Brain {
     raw = raw.replace(/^who is not in (\w+) and not in (\w+)\??$/i, 'which people live in neither $1 nor $2?');
     raw = raw.replace(/^how many people are not in (\w+) and not in (\w+)\??$/i, 'how many people live in neither $1 nor $2?');
     raw = raw.replace(/^which people are not in (\w+) and not in (\w+)\??$/i, 'which people live in neither $1 nor $2?');
+    // Phase 56dq fix: category + negated place keeps the place condition.
+    raw = raw.replace(/^which people are (\w+)s? and not in (\w+)\??$/i, 'which people are $1 not in $2?');
+    raw = raw.replace(/^how many people are (\w+)s? and not in (\w+)\??$/i, 'how many people are $1 not in $2?');
+    raw = raw.replace(/^who is (?:a|an) (\w+) and not in (\w+)\??$/i, 'which people are $1 not in $2?');
+    raw = raw.replace(/^who are (\w+)s? and not in (\w+)\??$/i, 'which people are $1 not in $2?');
+    raw = raw.replace(/^which people are (\w+)s? but not in (\w+)\??$/i, 'which people are $1 not in $2?');
+    raw = raw.replace(/^how many people are (\w+)s? but not in (\w+)\??$/i, 'how many people are $1 not in $2?');
+
     // Phase 56do fix F3: people category conjunction with "and not" -> "but not".
     raw = raw.replace(/^which people are (.+?) and not (.+?)\??$/i, 'which people are $1 but not $2?');
     raw = raw.replace(/^how many people are (.+?) and not (.+?)\??$/i, 'how many people are $1 but not $2?');
@@ -6304,12 +6323,15 @@ export class Brain {
     raw = raw.replace(/^who is (.+?) and in (\w+)\??$/i, 'which people live in $2 and are $1?');
     // F: singular who form of same-job pair.
     raw = raw.replace(/^who is (?:a|an) (\w+) and (?:a|an) (\w+)\??$/i, (m, a, b) => 'which people are ' + a + 's and ' + b + 's?');
-    // D: job and negated place -> people not in place (per brief expected).
-    raw = raw.replace(/^which people have a job (?:but|and) are not in (\w+)\??$/i, 'which people do not live in $1?');
-    raw = raw.replace(/^how many people have a job (?:but|and) are not in (\w+)\??$/i, 'how many people do not live in $1?');
-    raw = raw.replace(/^which people have a job (?:but|and) do not live in (\w+)\??$/i, 'which people do not live in $1?');
-    raw = raw.replace(/^how many people have a job (?:but|and) do not live in (\w+)\??$/i, 'how many people do not live in $1?');
-    raw = raw.replace(/^who has a job (?:but|and) (?:does not live in|is not in) (\w+)\??$/i, 'who does not live in $1?');
+    // D: job and negated place -> intersect job holders with not-in-place list.
+    raw = raw.replace(/^which people have a job (?:but|and) are not in (\w+)\??$/i, 'which people have a job and not live in $1?');
+    raw = raw.replace(/^how many people have a job (?:but|and) are not in (\w+)\??$/i, 'how many people have a job and not live in $1?');
+    raw = raw.replace(/^which people have a job (?:but|and) do not live in (\w+)\??$/i, 'which people have a job and not live in $1?');
+    raw = raw.replace(/^how many people have a job (?:but|and) do not live in (\w+)\??$/i, 'how many people have a job and not live in $1?');
+    raw = raw.replace(/^who has a job (?:but|and) (?:does not live in|is not in|are not in) (\w+)\??$/i, 'which people have a job and not live in $1?');
+    raw = raw.replace(/^which people have a job (?:but|and) not in (\w+)\??$/i, 'which people have a job and not live in $1?');
+    raw = raw.replace(/^how many people have a job (?:but|and) not in (\w+)\??$/i, 'how many people have a job and not live in $1?');
+    raw = raw.replace(/^who has a job (?:but|and) not in (\w+)\??$/i, 'which people have a job and not live in $1?');
 
     // Phase 56df handlers.
     {
@@ -6992,7 +7014,7 @@ export class Brain {
             if (!locOf.has(p)) locOf.set(p, String(f.object || '').trim().toLowerCase());
           }
         }
-        const res = [...jobPeople].filter(p => locOf.has(p) && locOf.get(p) !== place);
+        const res = [..._bpPeople()].filter(p => jobPeople.has(p) && (!locOf.has(p) || locOf.get(p) !== place));
         const ordered = [..._bpPeople()].filter(p => res.includes(p));
         return _bpReply(isCount ? (ordered.length ? _bpNum(ordered.length) : 'none') : (ordered.length ? _bpFmt(ordered) : 'none'));
       }

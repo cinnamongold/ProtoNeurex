@@ -58,11 +58,49 @@ test('phase 56dq job C: not in X and not in Y for places', () => {
 test('phase 56dq job D: job and negated place', () => {
   for (const seed of SEEDS) {
     const b = setup();
-    assert.equal(b.respond('which people have a job but are not in bergen?', { seed }).text, 'milan, nina and hari', 'seed ' + seed);
-    assert.equal(b.respond('which people have a job and are not in bergen?', { seed }).text, 'milan, nina and hari', 'seed ' + seed);
-    assert.equal(b.respond('which people have a job and do not live in bergen?', { seed }).text, 'milan, nina and hari', 'seed ' + seed);
-    assert.equal(b.respond('who has a job but does not live in bergen?', { seed }).text, 'milan, nina and hari', 'seed ' + seed);
-    assert.equal(b.respond('how many people have a job but are not in bergen?', { seed }).text, 'three', 'seed ' + seed);
+    assert.equal(b.respond('which people have a job but are not in bergen?', { seed }).text, 'nina and hari', 'seed ' + seed);
+    assert.equal(b.respond('which people have a job and are not in bergen?', { seed }).text, 'nina and hari', 'seed ' + seed);
+    assert.equal(b.respond('which people have a job and do not live in bergen?', { seed }).text, 'nina and hari', 'seed ' + seed);
+    assert.equal(b.respond('who has a job but does not live in bergen?', { seed }).text, 'nina and hari', 'seed ' + seed);
+    assert.equal(b.respond('how many people have a job but are not in bergen?', { seed }).text, 'two', 'seed ' + seed);
+    assert.equal(b.respond('which people have a job but are not in turku?', { seed }).text, 'ravi, otto and hari', 'seed ' + seed);
+    assert.equal(b.respond('how many people have a job but are not in turku?', { seed }).text, 'three', 'seed ' + seed);
+    assert.equal(b.respond('which people are bakers and not in bergen?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many people are bakers and not in bergen?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('which people are bakers and not in turku?', { seed }).text, 'ravi', 'seed ' + seed);
+    assert.equal(b.respond('how many people are bakers and not in turku?', { seed }).text, 'one', 'seed ' + seed);
+    assert.equal(b.respond('which people are nurses and not in bergen?', { seed }).text, 'nina', 'seed ' + seed);
+    assert.equal(b.respond('which people are nurses and not in turku?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many people are nurses and not in turku?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('which people are tailors and not in bergen?', { seed }).text, 'hari', 'seed ' + seed);
+    assert.equal(b.respond('which people do not live in bergen and have a job?', { seed }).text, 'nina and hari', 'seed ' + seed);
+    assert.equal(b.respond('which people are not in bergen and have a job?', { seed }).text, 'nina and hari', 'seed ' + seed);
+    assert.equal(b.respond('which people are not in turku and are nurses?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('which people are not in turku and are tailors?', { seed }).text, 'hari', 'seed ' + seed);
+    assert.equal(b.respond('which people are in bergen and have a job?', { seed }).text, 'ravi and otto', 'seed ' + seed);
+    assert.equal(b.respond('which people are in bergen and are not bakers?', { seed }).text, 'selma, petra and otto', 'seed ' + seed);
+  }
+});
+
+test('phase 56dq job D2: reversed order and job not in place', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('which people do not live in bergen and have a job?', { seed }).text, 'nina and hari', 'seed ' + seed);
+    assert.equal(b.respond('how many people do not live in bergen and have a job?', { seed }).text, 'two', 'seed ' + seed);
+    assert.equal(b.respond('which people are not in bergen and have a job?', { seed }).text, 'nina and hari', 'seed ' + seed);
+    assert.equal(b.respond('how many people are not in bergen and have a job?', { seed }).text, 'two', 'seed ' + seed);
+    assert.equal(b.respond('which people are not in turku and are nurses?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many people are not in turku and are nurses?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('which people are not in turku and are tailors?', { seed }).text, 'hari', 'seed ' + seed);
+    assert.equal(b.respond('how many people are not in turku and are tailors?', { seed }).text, 'one', 'seed ' + seed);
+    assert.equal(b.respond('which people are bakers and not in bergen?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many people are bakers and not in bergen?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('which people are bakers and not in turku?', { seed }).text, 'ravi', 'seed ' + seed);
+    assert.equal(b.respond('how many people are bakers and not in turku?', { seed }).text, 'one', 'seed ' + seed);
+    assert.equal(b.respond('which people have a job and not in bergen?', { seed }).text, 'nina and hari', 'seed ' + seed);
+    assert.equal(b.respond('how many people have a job and not in bergen?', { seed }).text, 'two', 'seed ' + seed);
+    assert.equal(b.respond('which people have a job and not in turku?', { seed }).text, 'ravi, otto and hari', 'seed ' + seed);
+    assert.equal(b.respond('how many people have a job and not in turku?', { seed }).text, 'three', 'seed ' + seed);
   }
 });
 

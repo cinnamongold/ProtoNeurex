@@ -84,7 +84,7 @@ test('phase 56do fix F2: and not work', () => {
     assert.equal(b.respond('which people live in bergen and not work?', { seed }).text, 'selma and petra', 'seed ' + seed);
     assert.equal(b.respond('which people live in turku and not work?', { seed }).text, 'milan', 'seed ' + seed);
     assert.equal(b.respond('how many people live in bergen and not work?', { seed }).text, 'two', 'seed ' + seed);
-    assert.equal(b.respond('which people have a job and not live in turku?', { seed }).text, 'ravi and otto', 'seed ' + seed);
+    assert.equal(b.respond('which people have a job and not live in turku?', { seed }).text, 'ravi, otto and hari', 'seed ' + seed);
     assert.equal(b.respond('which people live in bergen and have a job?', { seed }).text, 'ravi and otto', 'seed ' + seed);
   }
 });
