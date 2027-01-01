@@ -57,7 +57,7 @@ test('phase 56br job C: a job and a place in one question', () => {
     assert.equal(b.respond('how many people live in turku or have no job?', { seed }).text, 'four', 'seed ' + seed);
     assert.equal(b.respond('which people live in turku or have no job?', { seed }).text, 'milan, nina, selma and petra', 'seed ' + seed);
     assert.equal(b.respond('how many people are bakers or live in turku?', { seed }).text, 'three', 'seed ' + seed);
-    assert.equal(b.respond('which people are bakers or live in turku?', { seed }).text, 'ravi, milan and nina', 'seed ' + seed);
+    assert.equal(b.respond('which people are bakers or live in turku?', { seed }).text, 'milan, nina and ravi', 'seed ' + seed);
     assert.equal(b.respond('which people have no job and live in bergen?', { seed }).text, 'selma and petra', 'seed ' + seed);
     assert.equal(b.respond('how many people have no job and live in bergen?', { seed }).text, 'two', 'seed ' + seed);
     assert.equal(b.respond('which people live in bergen or turku and have jobs?', { seed }).text, 'ravi, otto and nina', 'seed ' + seed);
