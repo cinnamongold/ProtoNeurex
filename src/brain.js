@@ -5468,7 +5468,7 @@ export class Brain {
     {
       let _m = /^who is not (.+?)\??$/i.exec(raw);
       if (_m && /,/.test(_m[1])) {
-        const items = _m[1].split(/,\s*|\s+or\s+/i).map(c => c.trim()).filter(Boolean);
+        const items = _m[1].split(/,\s*(?:or\s+)?|\s+or\s+/i).map(c => c.trim()).filter(Boolean);
         raw = 'which people are neither ' + items.join(' nor ') + '?';
       }
     }
@@ -5520,7 +5520,7 @@ export class Brain {
       let _m = /^(how many|which) people are not (.+?)\??$/i.exec(raw);
       if (_m && /,/.test(_m[2])) {
         const isCount = /^how many/i.test(raw);
-        const items = _m[2].split(/,\s*|\s+or\s+/i).map(c => c.trim()).filter(Boolean);
+        const items = _m[2].split(/,\s*(?:or\s+)?|\s+or\s+/i).map(c => c.trim()).filter(Boolean);
         raw = (isCount ? 'how many' : 'which') + ' people are neither ' + items.join(' nor ') + '?';
       }
     }
@@ -6141,7 +6141,7 @@ export class Brain {
       // Job E: people who work in two places, and "who in a place works".
       raw = raw.replace(/^(who|which people|how many people) works? in (.+?)\??$/i, (m, wh, places) => {
         if (!/\b(and|or)\b/i.test(places)) return m;
-        const hasJobThere = places.split(/,|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).some(p => (this.factEntries || []).some(f => {
+        const hasJobThere = places.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).some(p => (this.factEntries || []).some(f => {
           if (!f || f.relation !== 'category') return false;
           const subj = String(f.subject || '').trim();
           const loc = (this.factEntries || []).find(x => x && x.relation === 'location' && String(x.subject || '').trim() === subj);
@@ -6417,7 +6417,7 @@ export class Brain {
       if (_dfJobPlaces && /\b(and|or)\b/i.test(_dfJobPlaces[2])) {
         const isCount = /^how many/i.test(raw);
         const placesRaw = String(_dfJobPlaces[2]).trim();
-        const places = placesRaw.split(/,|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
+        const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
         const allPlaces = new Set((this.factEntries || []).filter(f => f && f.relation === 'location').map(f => String(f.object || '').trim().toLowerCase()));
         const placeKnown = places.some(p => allPlaces.has(p));
         if (!placeKnown) {
@@ -6805,7 +6805,7 @@ export class Brain {
       if (_m) {
         const isCount = /^how many/i.test(raw);
         const placesRaw = String(_m[2]).trim();
-        const places = placesRaw.split(/,|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
+        const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
         const allPlaces = new Set((this.factEntries || []).filter(f => f && f.relation === 'location').map(f => String(f.object || '').trim().toLowerCase()));
         const knownPlaces = places.filter(p => allPlaces.has(p));
         if (!knownPlaces.length) {
@@ -6999,8 +6999,8 @@ export class Brain {
       let _m = /^(who|which people|which person) (?:live|lives|are|is) in (.+?)\??$/i.exec(raw);
       if (_m) {
         const placesRaw = String(_m[2]).trim();
-        const places = placesRaw.split(/,|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
-        if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p))) {
+        const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
+        if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p)) && places.every(p => _bpCatPeople(p).size === 0) && places.every(p => !/^(job|work)$/.test(p)) && (raw.includes(',') || places.length >= 3 || /\band\b/i.test(raw) || places.every(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p)))) {
           const locOf = new Map();
           for (const f of (this.factEntries || [])) {
             if (f && f.relation === 'location') {
@@ -7028,8 +7028,8 @@ export class Brain {
       let _m = /^how many people (?:live|are|is) in (.+?)\??$/i.exec(raw);
       if (_m) {
         const placesRaw = String(_m[1]).trim();
-        const places = placesRaw.split(/,|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
-        if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p))) {
+        const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase()).filter(Boolean);
+        if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p)) && places.every(p => _bpCatPeople(p).size === 0) && places.every(p => !/^(job|work)$/.test(p)) && (raw.includes(',') || places.length >= 3 || /\band\b/i.test(raw) || places.every(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p)))) {
           const locOf = new Map();
           for (const f of (this.factEntries || [])) {
             if (f && f.relation === 'location') {
@@ -8446,16 +8446,16 @@ export class Brain {
         const phrase = String(_m[2]).trim();
         const hasOr = /\bor\b/i.test(phrase);
         const hasAnd = /\band\b/i.test(phrase);
-        const items = phrase.split(/,\s*|\s+or\s+|\s+and\s+/i).map(c => c.trim()).filter(Boolean);
+        const items = phrase.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(c => c.trim()).filter(Boolean);
         if (items.length >= 2) {
           if (hasAnd && !hasOr) {
             const sets = items.map(c => _bpCatPeople(c));
             const res = [..._bpPeople()].filter(p => sets.every(set => set.has(p)));
             return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
           }
-          const set = new Set();
-          for (const c of items) for (const p of _bpCatPeople(c)) set.add(p);
-          const ordered = [..._bpPeople()].filter(p => set.has(p));
+          const _seen = new Set();
+          const ordered = [];
+          for (const c of items) for (const p of _bpCatPeople(c)) if (!_seen.has(p)) { _seen.add(p); ordered.push(p); }
           return _bpReply(isCount ? _bpNum(ordered.length) : (ordered.length ? _bpFmt(ordered) : 'none'));
         }
       }
@@ -8469,7 +8469,7 @@ export class Brain {
         let _tm = /^(how many|which) things hold (.+?) stones\??$/i.exec(raw);
         if (_tm) {
           const _cond = String(_tm[2]).trim();
-          const _parts = _cond.split(/,\s*|\s+or\s+/i).map(x => x.trim()).filter(Boolean);
+          const _parts = _cond.split(/,\s*(?:or\s+)?|\s+or\s+/i).map(x => x.trim()).filter(Boolean);
           if (_parts.length >= 3 && _parts.every(x => /^\w+$/.test(x))) {
             const _union = [];
             const _seen = new Set();
@@ -8505,10 +8505,12 @@ export class Brain {
         if (_pm) {
           let _cond = String(_pm[2]).trim().replace(/\?+\s*$/, '').trim();
           _cond = _cond.replace(/^\s*(are|is)\s+/i, '');
-          const _parts = _cond.split(/,\s*|\s+or\s+/i).map(x => x.trim()).filter(Boolean);
+          const _parts = _cond.split(/,\s*(?:or\s+)?|\s+or\s+/i).map(x => x.trim()).filter(Boolean);
           const _hasOr = /\bor\b/i.test(raw);
           const _hasAnd = /\band\b/i.test(_cond);
-          if (_hasOr && !_hasAnd && (_parts.length >= 3 || (_parts.length === 2 && _parts.some(p => /no job|\bnot\b/i.test(String(p)))))) {
+          const _kpSet = new Set([..._bpPeople()].map(x => String(x).trim().toLowerCase()));
+          const _hasKnownPersonPart = _parts.some(p => _kpSet.has(String(p).trim().toLowerCase().replace(/^(in|live in|lives in)\s+/i, '')));
+          if (_hasOr && !_hasAnd && _parts.length >= 2 && !_hasKnownPersonPart) {
             const _placeExists = (w) => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === String(w).trim().toLowerCase());
             const _isPlacePart = (p) => {
               const low = String(p).trim().toLowerCase();
@@ -8537,7 +8539,9 @@ export class Brain {
                   _q = 'which people are ' + _p + '?';
                 } else if (/^\w+$/i.test(_low) && _placeExists(_low)) {
                   _q = 'which people are in ' + _p + '?';
-                } else if (/^(live in|lives in|have a job|have no job|job|work|has a job|are|is)\b/i.test(_low)) {
+                } else if (/^job$/i.test(_low)) {
+                  _q = 'which people have a job?';
+                } else if (/^(live in|lives in|have a job|have no job|work|has a job|are|is)\b/i.test(_low)) {
                   _q = 'which people ' + _p + '?';
                 } else {
                   _q = 'which people are ' + _p + '?';
@@ -9480,6 +9484,15 @@ export class Brain {
         if (/\b(which|how many|things\s+are|things\s+hold)\b/i.test(left) || /\b(which|how many|things\s+are|things\s+hold)\b/i.test(right)) {
           // fall through: this is a compound question, not a property filter
         } else {
+        // Phase 56dt: if any part alone gives the notice, the whole question gives the notice.
+        for (const _ph of [left, right]) {
+          const _pp = String(_ph).trim();
+          if (/,/.test(_pp) || /\bor\b/i.test(_pp)) continue;
+          const _allNull = _bpThings().length > 0 && _bpThings().every(s => _bpThingProp(s, _pp) === null);
+          if (_allNull) {
+            return _bpNotice();
+          }
+        }
         const isCount = /^how many/i.test(raw);
         const op = String(_m[3]).toLowerCase();
         const res = _bpThings().filter(s => {
