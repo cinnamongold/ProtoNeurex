@@ -93,3 +93,12 @@ test('phase 56eb block D: a people union with a part that matches nothing', () =
     assert.equal(b.respond('which people live in oslo?', { seed }).text, 'none', 'seed ' + seed);
   }
 });
+
+test('phase 56eb block E: job-union rows (regression guard)', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('which people have a job or live in bergen?', { seed }).text, 'ravi, nina, otto, hari, selma and petra', 'seed ' + seed);
+    assert.equal(b.respond('which people have a job or in bergen?', { seed }).text, 'ravi, nina, otto, hari, selma and petra', 'seed ' + seed);
+    assert.equal(b.respond('how many people have a job or in bergen?', { seed }).text, 'six', 'seed ' + seed);
+  }
+});

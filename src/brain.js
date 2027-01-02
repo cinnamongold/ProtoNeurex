@@ -8642,7 +8642,7 @@ export class Brain {
                   _q = 'which people are ' + _p + '?';
                 } else if (/^\w+$/i.test(_low) && _placeExists(_low)) {
                   _q = 'which people are in ' + _p + '?';
-                } else if (/^\w+$/i.test(_low)) {
+                } else if (/^\w+$/i.test(_low) && _low !== 'job') {
                   _q = 'which people are ' + _p + '?';
                 } else if (/^job$/i.test(_low)) {
                   _q = 'which people have a job?';
