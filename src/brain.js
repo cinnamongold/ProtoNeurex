@@ -4711,7 +4711,8 @@ export class Brain {
     return { known: false, holds: false };
   }
 
-  _clauseSubjects(clause, isCount = false) {
+  _clauseSubjects(clause, isCount = false, isPeople = false) {
+    let _fallbackUsed = false;
     const c = String(clause || '').trim();
     if (!c) return null;
     const negated = /\b(not|n't|doesn't|don't|didn't|do not|does not|did not)\b/i.test(c);
@@ -4862,7 +4863,7 @@ export class Brain {
       const union = new Set();
       let anyNull = false;
       for (const alt of alts) {
-        const s = this._clauseSubjects(_catOrM[1] + ' ' + alt, isCount);
+        const s = this._clauseSubjects(_catOrM[1] + ' ' + alt, isCount, isPeople);
         if (s === null) { anyNull = true; continue; }
         for (const x of s) union.add(x);
       }
@@ -4903,7 +4904,10 @@ export class Brain {
           }
         }
       }
-      if (!bestRel) return null;
+      if (!bestRel) {
+        if (isPeople && negated) { bestRel = 'category'; _fallbackUsed = true; }
+        else return null;
+      }
       targetRelations.add(bestRel);
     }
     const subjects = new Set();
@@ -4965,12 +4969,32 @@ export class Brain {
       }).filter(Boolean));
       if (isCount && _missingValue && tr !== 'category' && tr !== 'location') return null;
       if (negated) {
-        for (const s of allSubjects) {
+        _fallbackUsed = isPeople && negated && tr === 'category' && !distinctVals.has(qSorted) && distinctVals.size >= 2;
+        if (_fallbackUsed) subjects.clear();
+        const _locOrder = [];
+        const _seenLoc = new Set();
+        for (const f of (entries || [])) {
+          if (f && f.relation === 'location') {
+            const ss = String(f.subject);
+            if (!_seenLoc.has(ss)) { _seenLoc.add(ss); _locOrder.push(ss); }
+          }
+        }
+        const _idx = new Map();
+        _locOrder.forEach((ss, i) => _idx.set(ss, i));
+        let _next = _locOrder.length;
+        const _orderedSubjects = _fallbackUsed ? [...allSubjects].sort((a, b) => {
+          if (!_idx.has(a)) _idx.set(a, _next++);
+          if (!_idx.has(b)) _idx.set(b, _next++);
+          return _idx.get(a) - _idx.get(b);
+        }) : [...allSubjects];
+        for (const s of _orderedSubjects) {
           const hasRel = (entries || []).some(f => f && String(f.subject) === s && f.relation === tr && !excludedRelations.has(f.relation));
-          if (!hasRel) subjects.add(s);
+          if (_fallbackUsed || !hasRel) subjects.add(s);
         }
       }
-      if (!askedSupported) return null;
+      if (!askedSupported) {
+        if (!(isPeople && tr === 'category' && distinctVals.size >= 2)) return null;
+      }
     }
     return subjects;
   }
@@ -5043,8 +5067,7 @@ export class Brain {
   _setOrCountReply(raw) {
     const _rtm = splitTimeModifier(String(raw || '').trim());
     let text = String(_rtm.text || '').trim();
-    // Phase 56eb: 'doctor' is a recognized job with no holders.
-    if (/^(how many|which) people are doctors?\??$/i.test(text)) return 'none';
+    const isPeopleQuery = /^(how many|which|who|what)\s+people\b/i.test(text);
     const _areThereInM = /\bare there in\s+(.+)$/i.exec(text);
     if (_areThereInM) {
       const _place = _areThereInM[1].trim().toLowerCase().replace(/\?+\s*$/, '');
@@ -5228,7 +5251,7 @@ export class Brain {
     if (!clauses.length) return null;
     const clauseSubjectSets = [];
     for (const cl of clauses) {
-      let set = this._clauseSubjects(cl, isCount);
+      let set = this._clauseSubjects(cl, isCount, isPeopleQuery);
       if (clauses.length === 1 && set === null && isCount && /\b(?:not|n't|doesn't|don't|didn't|does not|do not|did not)\b/i.test(cl)) return null;
       if (set !== null && set.size === 0 && /^(?:hold|holds|contain|contains|has|have|carry|carries)\b/i.test(String(cl).trim())) {
         const qs = this._quantityClauseSubjects(cl);
@@ -5289,9 +5312,35 @@ export class Brain {
     }
     if (!matches.length) {
       if (clauses.length > 1) {
-        if (isSet) return null;
+        if (clauseSubjectSets[0] && clauseSubjectSets[0].size === 0) {
+          if (/\bin\b/i.test(String(clauses[0])) && !/\bnot\b/i.test(String(clauses[0]))) return 'none';
+          if (!/\bnot\b/i.test(String(clauses[0])) && /^(are|is)?\s*(bakers?|nurses?|pilots?|tailors?|doctors?|plumbers?)$/i.test(String(clauses[0]).trim().replace(/^(are|is)\s+/i, ''))) return 'none';
+          if (isSet) return null;
+        }
+        let _uc = false;
+        for (let ci = 1; ci < clauses.length; ci++) {
+          const clTokens = this._normPredicateTokens(clauses[ci]);
+          let _rel = null;
+          for (const f of (this.factEntries || [])) {
+            if (!f || !f.subject || !f.wording) continue;
+            const _subject = String(f.subject);
+            const _wording = String(f.wording);
+            if (!_wording.toLowerCase().startsWith(_subject.toLowerCase() + ' ')) continue;
+            const _fTokens = this._normPredicateTokens(_wording.slice(_subject.length).trim());
+            if (_fTokens.length === clTokens.length && _fTokens.slice().sort().join(' ') === clTokens.slice().sort().join(' ')) { _rel = f.relation; break; }
+          }
+          if (!_rel) {
+            if (/\b(bakers?|nurses?|pilots?|tailors?|doctors?|plumbers?)\b/i.test(String(clauses[ci]))) continue;
+            if (/\bin\b/i.test(String(clauses[ci]))) continue;
+            _uc = true; break;
+          }
+          const _supported = (this.factEntries || []).some(f => f && f.relation === _rel);
+          if (!_supported) continue;
+        }
+        if (_uc) return null;
         return 'none';
       }
+      if (isSet && isPeopleQuery && /^(are|is)\s+(bakers?|nurses?|pilots?|tailors?|doctors?|plumbers?)$/i.test(String(clauses[0]).trim()) && clauseSubjectSets.length === 1 && clauseSubjectSets[0] && clauseSubjectSets[0].size === 0) return 'none';
       if (clauses.length === 1 && clauseSubjectSets.length === 1 && clauseSubjectSets[0] && clauseSubjectSets[0].size === 0 && /^(?:hold|holds|contain|contains|has|have|carry|carries)\b/i.test(String(clauses[0]).trim()) && /\b(more|fewer|less|than|least|most|no more|no fewer|not more|not fewer|up to)\b/i.test(String(clauses[0])) ) {
         return 'none';
       }
@@ -5437,7 +5486,14 @@ export class Brain {
     const _bpReply = (ans) => { this._conversationPushUser(originalRaw, now); const _m = this._reply({ kind: 'generated', text: ans, at: now, replyKind: 'answer' }); this._conversationObserve(originalRaw, now); this._conversationAfterCore(originalRaw, _m, { now }); this._rememberOutput(ans); this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: ans, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false }; return _m; };
     const _bpNotice = () => { this._conversationPushUser(originalRaw, now); const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'total-unknown' }); this._conversationObserve(originalRaw, now); this._conversationAfterCore(originalRaw, _m, { now }); this._rememberOutput(SYSTEM_NOTICE_TEXT); this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'total-unknown', support: null, queries: [] } }; return _m; };
     const _bpThingProp = (s, phrase) => {
-      const p = String(phrase || '').trim().toLowerCase().replace(/^(are|is)\s+/i, '').replace(/,/g, ' or ').replace(/\s+or\s+or\s+/gi, ' or ').replace(/\s+or\s*$/i, '').trim();
+      let _p0 = String(phrase || '').trim().toLowerCase().replace(/^(are|is)\s+/i, '').replace(/,/g, ' or ').replace(/\s+or\s+or\s+/gi, ' or ').replace(/\s+or\s*$/i, '').trim();
+      // Treat a bare "N stones" phrase as "hold N stones".
+      const _qtyM = /^(\w+)\s+stones?$/i.exec(_p0);
+      if (_qtyM) {
+        const _n = Number(numberWordToDigit(String(_qtyM[1]).trim()) || _qtyM[1].trim());
+        if (!Number.isNaN(_n)) _p0 = 'hold ' + _qtyM[1].trim() + ' stones';
+      }
+      const p = _p0;
       // A phrase may itself be a disjunction ("thick or made of wood").
       if (/\bor\b/.test(p)) {
         const _parts = p.split(/\s+or\s+/i).map(x => x.trim()).filter(Boolean);
@@ -5452,6 +5508,15 @@ export class Brain {
           if (_anyTrue) return true;
           if (_anyNull) return null;
           return false;
+        }
+      }
+      const _holdQtyM = /^hold (\w+) stones?$/i.exec(p);
+      if (_holdQtyM) {
+        const _n = Number(numberWordToDigit(String(_holdQtyM[1]).trim()) || _holdQtyM[1].trim());
+        if (!Number.isNaN(_n)) {
+          const _known = _bpThings().some(x => _bpHasQty(x) && _bpQty(x) === _n);
+          if (!_known) return null;
+          return _bpHasQty(s) && _bpQty(s) === _n;
         }
       }
       if (/hold stones/.test(p) && !/not/.test(p)) return _bpHasQty(s);
@@ -7089,7 +7154,7 @@ export class Brain {
       if (_m) {
         const placesRaw = String(_m[2]).trim();
         const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase().replace(/^(?:in|live in|lives in)\s+/i, '')).filter(Boolean);
-        if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p)) && places.every(p => _bpCatPeople(p).size === 0) && places.every(p => !/^(job|work)$/.test(p)) && (raw.includes(',') || places.length >= 3 || /\band\b/i.test(raw) || places.every(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p)))) {
+        if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p)) && places.every(p => _bpCatPeople(p).size === 0) && places.every(p => !/^(job|work)$/.test(p)) && !/\bin\s+\w+\s+and\s+in\s+\w+/i.test(raw) && (raw.includes(',') || places.length >= 3 || /\band\b/i.test(raw) || places.every(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p)))) {
           const locOf = new Map();
           for (const f of (this.factEntries || [])) {
             if (f && f.relation === 'location') {
@@ -7118,7 +7183,7 @@ export class Brain {
       if (_m) {
         const placesRaw = String(_m[1]).trim();
         const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase().replace(/^(?:in|live in|lives in)\s+/i, '')).filter(Boolean);
-        if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p)) && places.every(p => _bpCatPeople(p).size === 0) && places.every(p => !/^(job|work)$/.test(p)) && (raw.includes(',') || places.length >= 3 || /\band\b/i.test(raw) || places.every(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p)))) {
+        if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p)) && places.every(p => _bpCatPeople(p).size === 0) && places.every(p => !/^(job|work)$/.test(p)) && !/\bin\s+\w+\s+and\s+in\s+\w+/i.test(raw) && (raw.includes(',') || places.length >= 3 || /\band\b/i.test(raw) || places.every(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p)))) {
           const locOf = new Map();
           for (const f of (this.factEntries || [])) {
             if (f && f.relation === 'location') {
@@ -8709,6 +8774,12 @@ export class Brain {
         const c2 = String(_m[3]).trim();
         const s1 = _bpCatPeople(c1);
         const s2 = _bpCatPeople(c2);
+        const _isPlaceSide = (c) => /\b(in|live in|lives in)\b/i.test(String(c));
+        // An intersection with an empty side is empty, not unknown, but only for
+        // job categories: a place side must fall through to the job+place handler.
+        if ((!s1.size || !s2.size) && !_isPlaceSide(c1) && !_isPlaceSide(c2)) {
+          return _bpReply('none');
+        }
         if (s1.size && s2.size) {
           const res = [...s1].filter(p => s2.has(p) && _bpPeople().has(p));
           return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));
