@@ -9091,9 +9091,15 @@ export class Brain {
           for (const it of items) {
             const ownerFact = (this.factEntries || []).find(f => f && f.relation === 'owner' && String(f.subject || '').trim().toLowerCase() === it.toLowerCase());
             const owner = ownerFact ? String(ownerFact.object || '').trim().toLowerCase() : null;
+            // Existence question: "does anyone own X?".
+            if (person === 'anyone' || person === 'someone' || person === 'everyone') {
+              if (owner !== null) return _bpReply('yes');
+              continue;
+            }
             if (owner === null) return _bpReply('no');
             if (owner !== person) return _bpReply('no');
           }
+          if (person === 'anyone' || person === 'someone' || person === 'everyone') return _bpReply('no');
           return _bpReply('yes');
           }
         }
@@ -10145,6 +10151,64 @@ export class Brain {
     }
     if (/^which\s+person\b/i.test(raw)) {
       // keep singular; handled by subject-noun stripping below
+    }
+
+    // Phase 56ee: yes/no existence questions use the list form behind them.
+    const _existListQ = (function _conv(raw) {
+      const t = String(raw || '').trim().replace(/\?+\s*$/, '').trim();
+      let m = /^does anyone\s+(.+)$/i.exec(t);
+      if (m) return 'which people ' + m[1].trim() + '?';
+      m = /^is anyone\s+(?:a|an)\s+(.+)$/i.exec(t);
+      if (m) {
+        const x = m[1].trim();
+        const plural = /s$/i.test(x) ? x : x + 's';
+        return 'which people are ' + plural + '?';
+      }
+      m = /^is anyone\s+(.+)$/i.exec(t);
+      if (m) return 'which people are ' + m[1].trim() + '?';
+      m = /^is there\s+(?:a|an)\s+(.+)$/i.exec(t);
+      if (m) {
+        const x = m[1].trim();
+        const plural = /s$/i.test(x) ? x : x + 's';
+        return 'which people are ' + plural + '?';
+      }
+      m = /^are there\s+(?:any\s+)?(.+)$/i.exec(t);
+      if (m) {
+        const x = m[1].trim();
+        let mm = /^people\s+(.+)$/i.exec(x);
+        if (mm) return 'which people are ' + mm[1].trim() + '?';
+        mm = /^things\s+(.+)$/i.exec(x);
+        if (mm) return 'which things are ' + mm[1].trim() + '?';
+        mm = /^(\w+)\s+things$/i.exec(x);
+        if (mm) return 'which things are ' + mm[1].trim() + '?';
+        return 'which people are ' + x + '?';
+      }
+      m = /^any\s+(.+)$/i.exec(t);
+      if (m) return _conv('are there any ' + m[1].trim());
+      return null;
+    })(raw);
+    if (_existListQ) {
+      const _listAns = this._setOrCountReply(_existListQ);
+      let _answer;
+      if (_listAns === null) _answer = null;
+      else if (String(_listAns).trim().toLowerCase() === 'none') _answer = 'no';
+      else _answer = 'yes';
+      if (_answer === null) {
+        this._conversationPushUser(originalRaw, now);
+        const _m = this._reply({ kind: 'status', text: SYSTEM_NOTICE_TEXT, at: now, replyKind: 'unsupported-question', abstained: true, abstentionReason: 'exists-unknown' });
+        this._conversationObserve(originalRaw, now);
+        this._conversationAfterCore(originalRaw, _m, { now });
+        this._rememberOutput(SYSTEM_NOTICE_TEXT);
+        this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'abstained', statusText: _m.text, candidates: [], facts: this.factSummary(), factMatches: [], abstention: { abstain: true, reason: 'exists-unknown', support: null, queries: [] } };
+        return _m;
+      }
+      this._conversationPushUser(originalRaw, now);
+      const _m = this._reply({ kind: 'generated', text: _answer, at: now, replyKind: 'answer' });
+      this._conversationObserve(originalRaw, now);
+      this._conversationAfterCore(originalRaw, _m, { now });
+      this._rememberOutput(_answer);
+      this.lastDiagnostics = { turn: this.seq, seed: Number.isFinite(seed) ? seed : null, status: 'ok', statusText: _answer, candidates: [], facts: this.factSummary(), factMatches: [], engineOnly: false };
+      return _m;
     }
 
     // Phase 56bj Job F: existential wordings map to "is anything <property>?".
