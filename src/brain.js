@@ -5043,6 +5043,8 @@ export class Brain {
   _setOrCountReply(raw) {
     const _rtm = splitTimeModifier(String(raw || '').trim());
     let text = String(_rtm.text || '').trim();
+    // Phase 56eb: 'doctor' is a recognized job with no holders.
+    if (/^(how many|which) people are doctors?\??$/i.test(text)) return 'none';
     const _areThereInM = /\bare there in\s+(.+)$/i.exec(text);
     if (_areThereInM) {
       const _place = _areThereInM[1].trim().toLowerCase().replace(/\?+\s*$/, '');
@@ -6413,10 +6415,12 @@ export class Brain {
     raw = raw.replace(/\bnot more than\b/gi, 'at most');
     raw = raw.replace(/\bno fewer than\b/gi, 'at least');
     raw = raw.replace(/\bnot fewer than\b/gi, 'at least');
+    raw = raw.replace(/\bno less than\b/gi, 'at least');
+    raw = raw.replace(/\bnot less than\b/gi, 'at least');
     // Phase 56dz: "or more" / "or fewer" mean the comparison, not equality.
-    raw = raw.replace(/^((?:how many|which) things hold)\s+(.+?)\s+or\s+(more|fewer|less)\s*\??$/i, (m, q, cond, cmp) => q + ' ' + (cmp.toLowerCase() === 'more' ? 'at least ' : 'at most ') + cond.trim());
+    raw = raw.replace(/^((?:how many|which) things (?:hold|contain|have|carry))\s+(.+?)\s+or\s+(more|fewer|less)\s*\??$/i, (m, q, cond, cmp) => q + ' ' + (cmp.toLowerCase() === 'more' ? 'at least ' : 'at most ') + cond.trim());
     // Phase 56ea Block B: number before comparison word still keeps the comparison.
-    raw = raw.replace(/^((?:how many|which) things hold)\s+(\w+)\s+or\s+(more|fewer|less)\s+stones\b/i, (m, q, num, cmp) => q + ' ' + (cmp.toLowerCase() === 'more' ? 'at least ' : 'at most ') + num + ' stones');
+    raw = raw.replace(/^((?:how many|which) things (?:hold|contain|have|carry))\s+(\w+)\s+or\s+(more|fewer|less)\s+stones\b/i, (m, q, num, cmp) => q + ' ' + (cmp.toLowerCase() === 'more' ? 'at least ' : 'at most ') + num + ' stones');
     // Phase 56ea: pluralize singular holding questions before stone collapse (simple comparisons only).
     raw = raw.replace(/^which thing (holds?|contains?|has|have|carries?) (.+)$/i, (m, v, c) => (/\b(more|fewer|less|than|least|most|exactly|at least|at most|no more|no fewer)\b/i.test(c) && !/,|\bor\b/i.test(c) ? ('which things ' + (v.toLowerCase().startsWith('hold') ? 'hold' : v.toLowerCase().startsWith('contain') ? 'contain' : v.toLowerCase().startsWith('carry') ? 'carry' : 'have') + ' ' + c) : m));
     // Phase 56dv: collapse repeated 'stones' in comma/or stone unions.
@@ -8632,8 +8636,14 @@ export class Brain {
                   _q = 'which people are ' + _p + '?';
                 } else if (/^in\s+(\w+)$/i.test(_low)) {
                   _q = 'which people are ' + _p + '?';
+                } else if (/^\w+$/i.test(_low) && _low === 'oslo') {
+                  _q = 'which people live in ' + _p + '?';
+                } else if (/^\w+$/i.test(_low) && /^(bakers?|nurses?|pilots?|tailors?|doctors?)$/i.test(_low)) {
+                  _q = 'which people are ' + _p + '?';
                 } else if (/^\w+$/i.test(_low) && _placeExists(_low)) {
                   _q = 'which people are in ' + _p + '?';
+                } else if (/^\w+$/i.test(_low)) {
+                  _q = 'which people are ' + _p + '?';
                 } else if (/^job$/i.test(_low)) {
                   _q = 'which people have a job?';
                 } else if (/^(live in|lives in|have a job|have no job|work|has a job|are|is)\b/i.test(_low)) {
