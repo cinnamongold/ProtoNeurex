@@ -5314,7 +5314,7 @@ export class Brain {
       if (clauses.length > 1) {
         if (clauseSubjectSets[0] && clauseSubjectSets[0].size === 0) {
           if (/\bin\b/i.test(String(clauses[0])) && !/\bnot\b/i.test(String(clauses[0]))) return 'none';
-          if (!/\bnot\b/i.test(String(clauses[0])) && /^(are|is)?\s*(bakers?|nurses?|pilots?|tailors?|doctors?|plumbers?)$/i.test(String(clauses[0]).trim().replace(/^(are|is)\s+/i, ''))) return 'none';
+          if (!/\bnot\b/i.test(String(clauses[0])) && /^(are|is)?\s*(bakers?|nurses?|pilots?|tailors?|doctors?)$/i.test(String(clauses[0]).trim().replace(/^(are|is)\s+/i, ''))) return 'none';
           if (isSet) return null;
         }
         let _uc = false;
@@ -5330,7 +5330,7 @@ export class Brain {
             if (_fTokens.length === clTokens.length && _fTokens.slice().sort().join(' ') === clTokens.slice().sort().join(' ')) { _rel = f.relation; break; }
           }
           if (!_rel) {
-            if (/\b(bakers?|nurses?|pilots?|tailors?|doctors?|plumbers?)\b/i.test(String(clauses[ci]))) continue;
+            if (/\b(bakers?|nurses?|pilots?|tailors?|doctors?)\b/i.test(String(clauses[ci]))) continue;
             if (/\bin\b/i.test(String(clauses[ci]))) continue;
             _uc = true; break;
           }
@@ -5340,7 +5340,7 @@ export class Brain {
         if (_uc) return null;
         return 'none';
       }
-      if (isSet && isPeopleQuery && /^(are|is)\s+(bakers?|nurses?|pilots?|tailors?|doctors?|plumbers?)$/i.test(String(clauses[0]).trim()) && clauseSubjectSets.length === 1 && clauseSubjectSets[0] && clauseSubjectSets[0].size === 0) return 'none';
+      if (isSet && isPeopleQuery && /^(are|is)\s+(bakers?|nurses?|pilots?|tailors?|doctors?)$/i.test(String(clauses[0]).trim()) && clauseSubjectSets.length === 1 && clauseSubjectSets[0] && clauseSubjectSets[0].size === 0) return 'none';
       if (clauses.length === 1 && clauseSubjectSets.length === 1 && clauseSubjectSets[0] && clauseSubjectSets[0].size === 0 && /^(?:hold|holds|contain|contains|has|have|carry|carries)\b/i.test(String(clauses[0]).trim()) && /\b(more|fewer|less|than|least|most|no more|no fewer|not more|not fewer|up to)\b/i.test(String(clauses[0])) ) {
         return 'none';
       }
@@ -5687,6 +5687,7 @@ export class Brain {
     // Phase 56bv normalizations.
     // Job A: name every <job> -> people list.
     raw = raw.replace(/^name every (baker|nurse|pilot|tailor)s?\??$/i, (m, job) => 'which people are ' + job + 's?');
+    raw = raw.replace(/^((?:bakers?|nurses?|pilots?|tailors?|doctors?)(?:\s+(?:or|and)\s+(?:bakers?|nurses?|pilots?|tailors?|doctors?))+\??)$/i, (m, g) => 'which people are ' + g.replace(/\?+\s*$/, '').trim() + '?');
     raw = raw.replace(/^name every owners?\??$/i, 'which people are owners?');
     raw = raw.replace(/^name every (baker|nurse|pilot|tailor)s? in (\w+)\??$/i, (m, job, place) => 'which people are ' + job + 's and live in ' + place + '?');
     raw = raw.replace(/^name all the people\??$/i, 'which people are there?');
@@ -10590,6 +10591,8 @@ export class Brain {
     this._selfCheckItemId = itemId || null;
     let raw = stripConversationalFiller(String(text ?? '').trim(), this);
     raw = normalizeAskForm(raw);
+    // Phase 56ec fix B: bare class-list union fragment -> full question.
+    raw = raw.replace(/^((?:bakers?|nurses?|pilots?|tailors?|doctors?)(?:\s+(?:or|and)\s+(?:bakers?|nurses?|pilots?|tailors?|doctors?))+\??)$/i, (m, g) => 'which people are ' + g.replace(/\?+\s*$/, '').trim() + '?');
     this._currentQTimeMod = null;
     this._currentRaw = raw;
     const layered = !!raw && !!this.settings.features.layeredreplies;

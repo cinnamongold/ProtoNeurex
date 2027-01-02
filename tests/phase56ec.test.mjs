@@ -79,3 +79,15 @@ test('phase 56ec guards', () => {
     assert.equal(b.respond('which people have a job or live in bergen?', { seed }).text, 'ravi, nina, otto, hari, selma and petra', 'seed ' + seed);
   }
 });
+
+test('phase 56ec block E: bare class-list union fragment', () => {
+  for (const seed of SEEDS) {
+    const b = setup();
+    assert.equal(b.respond('bakers or doctors', { seed }).text, 'ravi', 'seed ' + seed);
+    assert.equal(b.respond('doctors or bakers', { seed }).text, 'ravi', 'seed ' + seed);
+    assert.equal(b.respond('nurses or doctors', { seed }).text, 'nina', 'seed ' + seed);
+    assert.equal(b.respond('doctors or nurses', { seed }).text, 'nina', 'seed ' + seed);
+    assert.equal(b.respond('plumbers or doctors', { seed }).text, "The system doesn't know how to respond. Double-tap to teach it", 'seed ' + seed);
+    assert.equal(b.respond('bakers and nurses', { seed }).text, 'none', 'seed ' + seed);
+  }
+});
