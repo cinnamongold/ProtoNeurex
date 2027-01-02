@@ -7154,7 +7154,7 @@ export class Brain {
       if (_m) {
         const placesRaw = String(_m[2]).trim();
         const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase().replace(/^(?:in|live in|lives in)\s+/i, '')).filter(Boolean);
-        if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p)) && places.every(p => _bpCatPeople(p).size === 0) && places.every(p => !/^(job|work)$/.test(p)) && !/\bin\s+\w+\s+and\s+in\s+\w+/i.test(raw) && (raw.includes(',') || places.length >= 3 || /\band\b/i.test(raw) || places.every(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p)))) {
+        if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p)) && places.every(p => _bpCatPeople(p).size === 0) && places.every(p => !/^(job|work)$/.test(p)) && (!/\bin\s+\w+\s+and\s+in\s+\w+/i.test(raw) || /in\s+(\w+)\s+and\s+in\s+\1/i.test(raw)) && (raw.includes(',') || places.length >= 3 || /\band\b/i.test(raw) || places.every(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p)))) {
           const locOf = new Map();
           for (const f of (this.factEntries || [])) {
             if (f && f.relation === 'location') {
@@ -7183,7 +7183,7 @@ export class Brain {
       if (_m) {
         const placesRaw = String(_m[1]).trim();
         const places = placesRaw.split(/,\s*(?:or\s+)?|\s+or\s+|\s+and\s+/i).map(s => s.trim().toLowerCase().replace(/^(?:in|live in|lives in)\s+/i, '')).filter(Boolean);
-        if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p)) && places.every(p => _bpCatPeople(p).size === 0) && places.every(p => !/^(job|work)$/.test(p)) && !/\bin\s+\w+\s+and\s+in\s+\w+/i.test(raw) && (raw.includes(',') || places.length >= 3 || /\band\b/i.test(raw) || places.every(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p)))) {
+        if (places.length > 1 && places.every(p => !/\s/.test(p)) && places.every(p => /^[a-z]+$/.test(p)) && places.every(p => _bpCatPeople(p).size === 0) && places.every(p => !/^(job|work)$/.test(p)) && (!/\bin\s+\w+\s+and\s+in\s+\w+/i.test(raw) || /in\s+(\w+)\s+and\s+in\s+\1/i.test(raw)) && (raw.includes(',') || places.length >= 3 || /\band\b/i.test(raw) || places.every(p => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === p)))) {
           const locOf = new Map();
           for (const f of (this.factEntries || [])) {
             if (f && f.relation === 'location') {
