@@ -35,7 +35,7 @@ test('phase 56ecfix block B: unknown job words', () => {
   for (const seed of SEEDS) {
     const b = setup();
     for (const job of ['farmers', 'cooks', 'drivers']) {
-      assert.equal(b.respond('which people are ' + job + '?', { seed }).text, 'none', 'seed ' + seed + ' ' + job);
+      assert.equal(b.respond('which people are ' + job + '?', { seed }).text, "The system doesn't know how to respond. Double-tap to teach it", 'seed ' + seed + ' ' + job);
       assert.equal(b.respond('how many people are ' + job + '?', { seed }).text, 'none', 'seed ' + seed + ' ' + job);
     }
     assert.equal(b.respond('which people are not farmers?', { seed }).text, 'selma, milan, ravi, nina, petra, otto and hari', 'seed ' + seed);
