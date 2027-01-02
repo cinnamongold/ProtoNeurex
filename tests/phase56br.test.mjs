@@ -184,7 +184,7 @@ test('phase 56br guards', () => {
     assert.equal(b.respond('how many stones do the tin things hold?', { seed }).text, 'none', 'seed ' + seed);
     assert.equal(b.respond('how many stones do the stone things hold?', { seed }).text, 'none', 'seed ' + seed);
     assert.equal(b.respond('how many stones do the green things hold?', { seed }).text, 'none', 'seed ' + seed);
-    assert.equal(b.respond('how many things are made of metal?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many things are made of metal?', { seed }).text, "The system doesn't know how to respond. Double-tap to teach it", 'seed ' + seed);
     assert.equal(b.respond('how many things hold stones and are green?', { seed }).text, 'none', 'seed ' + seed);
     assert.equal(b.respond('which things hold stones and are green?', { seed }).text, 'none', 'seed ' + seed);
     assert.equal(b.respond('how many things hold stones or are green?', { seed }).text, 'five', 'seed ' + seed);

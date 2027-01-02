@@ -50,7 +50,7 @@ test('phase 56dg job B: who works in a place', () => {
     assert.equal(b.respond('who works in turku?', { seed }).text, 'nina', 'seed ' + seed);
     assert.equal(b.respond('how many people work in turku?', { seed }).text, 'one', 'seed ' + seed);
     assert.equal(b.respond('which people work in oslo?', { seed }).text, NOTICE, 'seed ' + seed);
-    assert.equal(b.respond('how many people work in oslo?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many people work in oslo?', { seed }).text, "The system doesn't know how to respond. Double-tap to teach it", 'seed ' + seed);
     assert.equal(b.respond('which people work?', { seed }).text, 'ravi, nina, otto and hari', 'seed ' + seed);
     assert.equal(b.respond('how many people work?', { seed }).text, 'four', 'seed ' + seed);
     assert.equal(b.respond('how many different jobs are there?', { seed }).text, 'four', 'seed ' + seed);

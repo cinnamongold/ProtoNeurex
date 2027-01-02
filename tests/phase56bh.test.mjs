@@ -43,7 +43,7 @@ test('phase 56bh job A: count by category', () => {
     const b2 = setup(['nina is a baker']);
     assert.equal(b2.respond('how many things are bakers?', { seed }).text, 'two', 'seed ' + seed);
     assert.equal(b2.respond('how many people are bakers?', { seed }).text, 'two', 'seed ' + seed);
-    assert.equal(b.respond('how many things are plumbers?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many things are plumbers?', { seed }).text, "The system doesn't know how to respond. Double-tap to teach it", 'seed ' + seed);
     assert.equal(b.respond('how many things are green?', { seed }).text, 'one', 'seed ' + seed);
     assert.equal(b.respond('how many things live in turku?', { seed }).text, 'none', 'seed ' + seed);
     assert.equal(b.respond('how many things are in bergen?', { seed }).text, 'none', 'seed ' + seed);

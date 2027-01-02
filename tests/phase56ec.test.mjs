@@ -57,7 +57,7 @@ test('phase 56ec block D: no hand-written doctor shortcut', () => {
     assert.equal(b.respond('which people are doctors?', { seed }).text, 'none', 'seed ' + seed);
     assert.equal(b.respond('how many people are doctors?', { seed }).text, 'none', 'seed ' + seed);
     assert.equal(b.respond('which people are plumbers?', { seed }).text, "The system doesn't know how to respond. Double-tap to teach it", 'seed ' + seed);
-    assert.equal(b.respond('how many people are plumbers?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many people are plumbers?', { seed }).text, "The system doesn't know how to respond. Double-tap to teach it", 'seed ' + seed);
   }
 });
 

@@ -43,7 +43,7 @@ test('phase 56y job B: conjunctions in set and count', () => {
 
     // unsupported half abstains
     assert.equal(b.respond('who lives in oslo and works at beta?', { seed: 7 }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
-    assert.equal(b.respond('how many people live in oslo and work at beta?', { seed: 7 }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many people live in oslo and work at beta?', { seed: 7 }).text, "The system doesn't know how to respond. Double-tap to teach it", 'seed ' + seed);
   }
 });
 

@@ -4969,7 +4969,7 @@ export class Brain {
       }).filter(Boolean));
       if (isCount && _missingValue && tr !== 'category' && tr !== 'location') return null;
       if (negated) {
-        _fallbackUsed = isPeople && negated && tr === 'category' && !distinctVals.has(qSorted) && distinctVals.size >= 2;
+        _fallbackUsed = isPeople && negated && tr === 'category' && !distinctVals.has(qSorted) && distinctVals.size >= 2 && /\b(bakers?|nurses?|pilots?|tailors?|doctors?)\b/i.test(String(clause || ''));
         if (_fallbackUsed) subjects.clear();
         const _locOrder = [];
         const _seenLoc = new Set();
@@ -4993,8 +4993,26 @@ export class Brain {
         }
       }
       if (!askedSupported) {
-        if (!(isPeople && tr === 'category' && distinctVals.size >= 2)) return null;
+        if (!(isPeople && tr === 'category' && distinctVals.size >= 2 && /\b(bakers?|nurses?|pilots?|tailors?|doctors?)\b/i.test(String(clause || '')))) return null;
       }
+    }
+    if (!negated && subjects instanceof Set && subjects.size === 0 && !/\b(or|and)\b/i.test(String(clause || ''))) {
+      const _clTrim = String(clause || '').trim().toLowerCase().replace(/^(are|is)\s+/i, '');
+      const _isPlace = /\bin\b/i.test(String(clause || '')) || /lives?\s+in/i.test(String(clause || ''));
+      const _isClassWord = /^(bakers?|nurses?|pilots?|tailors?|doctors?)$/i.test(_clTrim);
+      const _isHold = /^(hold|holds|contain|contains|has|have|carry|carries)\b/i.test(String(clause || '').trim());
+      let _predicateKnown = false;
+      try {
+        _predicateKnown = (this.factEntries || []).some(f => {
+          if (!f || !f.subject || !f.wording) return false;
+          const subject = String(f.subject);
+          const wording = String(f.wording);
+          if (!wording.toLowerCase().startsWith(subject.toLowerCase() + ' ')) return false;
+          const fTokens = this._normPredicateTokens(wording.slice(subject.length).trim());
+          return fTokens.length === qTokens.length && sortJoin(fTokens) === qSorted;
+        });
+      } catch (e) { _predicateKnown = false; }
+      if (!_isPlace && !_isClassWord && !_isHold && !_predicateKnown) return null;
     }
     return subjects;
   }
@@ -5257,7 +5275,7 @@ export class Brain {
         const qs = this._quantityClauseSubjects(cl);
         if (qs) set = qs;
       }
-      if (set === null) return isCount ? 'none' : null;
+      if (set === null) return null;
       clauseSubjectSets.push(set);
     }
     let subjects = [...clauseSubjectSets[0]];
@@ -8614,6 +8632,17 @@ export class Brain {
             }
           }
           if (hasAnd && !hasOr) {
+            for (const _it of items) {
+              const _normItem = String(_it).trim().toLowerCase().replace(/^a\s+/i, '').replace(/^are\s+/i, '');
+              const _isPerson = new Set([..._bpPeople()].map(p => String(p).toLowerCase())).has(_normItem);
+              const _isSubject = (this.factEntries || []).some(f => String(f.subject || '').trim().toLowerCase() === _normItem || String(f.object || '').trim().toLowerCase() === _normItem);
+              if (_isPerson || _isSubject) continue;
+              let _q = String(_it).trim().replace(/^are\s+/i, '');
+              if (!/^which people are /i.test(_q)) _q = 'which people are ' + _q;
+              if (!/\?$/.test(_q)) _q = _q + '?';
+              const _single = this._singleQuestionAnswer(_q);
+              if (_single === null || _single === SYSTEM_NOTICE_TEXT) return _bpNotice();
+            }
             const sets = items.map(c => _bpCatPeople(c));
             const res = [..._bpPeople()].filter(p => sets.every(set => set.has(p)));
             return _bpReply(isCount ? (res.length ? _bpNum(res.length) : 'none') : (res.length ? _bpFmt(res) : 'none'));

@@ -59,7 +59,7 @@ test('phase 56bq job B: material words', () => {
     assert.equal(b.respond('which things are made of tin?', { seed }).text, 'the kettle', 'seed ' + seed);
     assert.equal(b.respond('how many things are made of stone?', { seed }).text, 'one', 'seed ' + seed);
     assert.equal(b.respond('which things are made of stone?', { seed }).text, 'the mill', 'seed ' + seed);
-    assert.equal(b.respond('how many things are made of metal?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many things are made of metal?', { seed }).text, "The system doesn't know how to respond. Double-tap to teach it", 'seed ' + seed);
   }
 });
 
@@ -110,7 +110,7 @@ test('phase 56bq job F: untaught material', () => {
   for (const seed of SEEDS) {
     const b = setup();
     assert.equal(b.respond('how many stones do the things made of metal hold?', { seed }).text, 'none', 'seed ' + seed);
-    assert.equal(b.respond('how many things are made of metal?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many things are made of metal?', { seed }).text, "The system doesn't know how to respond. Double-tap to teach it", 'seed ' + seed);
     assert.equal(b.respond('which things are made of metal?', { seed }).text, 'The system doesn\'t know how to respond. Double-tap to teach it', 'seed ' + seed);
   }
 });

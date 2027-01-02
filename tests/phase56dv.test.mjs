@@ -63,7 +63,7 @@ test('phase 56dv block D: guards unchanged', () => {
     assert.equal(b.respond('which things are solid or green?', { seed }).text, NOTICE, 'seed ' + seed);
     assert.equal(b.respond('which things are made of wood or paint?', { seed }).text, NOTICE, 'seed ' + seed);
     assert.equal(b.respond('which things are thick?', { seed }).text, 'the morning fog', 'seed ' + seed);
-    assert.equal(b.respond('how many things are purple?', { seed }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many things are purple?', { seed }).text, "The system doesn't know how to respond. Double-tap to teach it", 'seed ' + seed);
     assert.equal(b.respond('which things are made of wood, tin, or stone?', { seed }).text, 'the gate, the kettle and the mill', 'seed ' + seed);
     assert.equal(b.respond('which things are made of wood, tin and stone?', { seed }).text, 'none', 'seed ' + seed);
     assert.equal(b.respond('which people are bakers, or painters?', { seed }).text, NOTICE, 'seed ' + seed);

@@ -88,9 +88,9 @@ test('phase 56z job B: negation in either half of a conjunction', () => {
     assert.equal(b.respond('how many people do not live in turku and work at initech?', { seed: 7 }).text, 'none', 'seed ' + seed);
 
     assert.equal(b.respond('who does not live in turku and work at beta?', { seed: 7 }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
-    assert.equal(b.respond('how many people do not live in turku and work at beta?', { seed: 7 }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many people do not live in turku and work at beta?', { seed: 7 }).text, "The system doesn't know how to respond. Double-tap to teach it", 'seed ' + seed);
     assert.equal(b.respond('who lives in turku and does not work at beta?', { seed: 7 }).text, SYSTEM_NOTICE_TEXT, 'seed ' + seed);
-    assert.equal(b.respond('how many people live in turku and do not work at beta?', { seed: 7 }).text, 'none', 'seed ' + seed);
+    assert.equal(b.respond('how many people live in turku and do not work at beta?', { seed: 7 }).text, "The system doesn't know how to respond. Double-tap to teach it", 'seed ' + seed);
   }
 });
 
