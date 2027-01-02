@@ -4718,6 +4718,7 @@ export class Brain {
     const negated = /\b(not|n't|doesn't|don't|didn't|do not|does not|did not)\b/i.test(c);
     let work = c;
     if (negated) work = work.replace(/\b(doesn't|don't|didn't|does not|do not|did not|not)\b/gi, '').replace(/\s+/g, ' ').trim();
+    if (/^in\s+\w+\s*$/i.test(work)) work = 'live ' + work;
     if (/\bhold\s+no\b/i.test(c)) { work = work.replace(/\bat all\b/gi, ''); work = work.replace(/\bno\b/gi, '').replace(/\s+/g, ' ').trim(); }
     const _qHoldM = /^(hold|holds|contain|contains|has|have|carry|carries)\s+(.+)$/i.exec(work);
     if (_qHoldM) {
@@ -4906,6 +4907,7 @@ export class Brain {
       }
       if (!bestRel) {
         if (isPeople && negated) { bestRel = 'category'; _fallbackUsed = true; }
+        else if (isPeople && !negated && /^(?:(?:is|are|was|were)\s+)?\w+$/i.test(work)) return new Set();
         else return null;
       }
       targetRelations.add(bestRel);
@@ -5236,6 +5238,7 @@ export class Brain {
       else work = work.replace(/\bthere\b/gi, this.lastPlace);
       work = work.replace(/\s+/g, ' ').trim();
     }
+    if (parseComparisonQuestion(text)) return null;
     const isCount = /^how\s+many\s+(?:people|persons|things|items|objects)\b/i.test(work);
     const isSet = /^(who|which|what)\b/i.test(work) && !isCount;
     if (!isCount && !isSet) return null;
@@ -5282,7 +5285,7 @@ export class Brain {
         const eq = parseEstimateQuestion(text);
         const inferred = eq ? answerEstimateQuestion(this.factEntries || [], eq) : null;
         if (inferred && inferred.status === 'answer') return null;
-        if (clauses.length > 1 && clauseSubjectSets.length > 1) {
+        if (/\bnot\b/i.test(String(text || '')) && clauses.length > 1 && clauseSubjectSets.length > 1) {
           let _unknownCondition = false;
           for (let ci = 1; ci < clauses.length; ci++) {
             const clTokens = this._normPredicateTokens(clauses[ci]);
@@ -5314,9 +5317,10 @@ export class Brain {
       if (clauses.length > 1) {
         if (clauseSubjectSets[0] && clauseSubjectSets[0].size === 0) {
           if (/\bin\b/i.test(String(clauses[0])) && !/\bnot\b/i.test(String(clauses[0]))) return 'none';
-          if (!/\bnot\b/i.test(String(clauses[0])) && /^(are|is)?\s*(bakers?|nurses?|pilots?|tailors?|doctors?|plumbers?)$/i.test(String(clauses[0]).trim().replace(/^(are|is)\s+/i, ''))) return 'none';
+          if (isPeopleQuery && !/\bnot\b/i.test(String(clauses[0])) && !parseEstimateQuestion(text) && !parseComparisonQuestion(text)) return 'none';
           if (isSet) return null;
         }
+        if (!/\bnot\b/i.test(String(text || '')) && !parseEstimateQuestion(text) && !parseComparisonQuestion(text)) return 'none';
         let _uc = false;
         for (let ci = 1; ci < clauses.length; ci++) {
           const clTokens = this._normPredicateTokens(clauses[ci]);
@@ -5330,7 +5334,6 @@ export class Brain {
             if (_fTokens.length === clTokens.length && _fTokens.slice().sort().join(' ') === clTokens.slice().sort().join(' ')) { _rel = f.relation; break; }
           }
           if (!_rel) {
-            if (/\b(bakers?|nurses?|pilots?|tailors?|doctors?|plumbers?)\b/i.test(String(clauses[ci]))) continue;
             if (/\bin\b/i.test(String(clauses[ci]))) continue;
             _uc = true; break;
           }
@@ -5340,7 +5343,7 @@ export class Brain {
         if (_uc) return null;
         return 'none';
       }
-      if (isSet && isPeopleQuery && /^(are|is)\s+(bakers?|nurses?|pilots?|tailors?|doctors?|plumbers?)$/i.test(String(clauses[0]).trim()) && clauseSubjectSets.length === 1 && clauseSubjectSets[0] && clauseSubjectSets[0].size === 0) return 'none';
+      if (isSet && isPeopleQuery && clauseSubjectSets.length === 1 && clauseSubjectSets[0] && clauseSubjectSets[0].size === 0 && /^(?:(?:is|are|was|were)\s+)?\w+$/i.test(String(clauses[0]).trim())) return 'none';
       if (clauses.length === 1 && clauseSubjectSets.length === 1 && clauseSubjectSets[0] && clauseSubjectSets[0].size === 0 && /^(?:hold|holds|contain|contains|has|have|carry|carries)\b/i.test(String(clauses[0]).trim()) && /\b(more|fewer|less|than|least|most|no more|no fewer|not more|not fewer|up to)\b/i.test(String(clauses[0])) ) {
         return 'none';
       }
@@ -8607,7 +8610,12 @@ export class Brain {
               const _normItem = String(_it).trim().toLowerCase().replace(/^a\s+/i, '');
               const _isPerson = new Set([..._bpPeople()].map(p => String(p).toLowerCase())).has(_normItem);
               const _isSubject = (this.factEntries || []).some(f => String(f.subject || '').trim().toLowerCase() === _normItem || String(f.object || '').trim().toLowerCase() === _normItem);
-              if (_isPerson || _isSubject) continue;
+              const _placeExists = (w) => (this.factEntries || []).some(f => f && f.relation === 'location' && String(f.object || '').trim().toLowerCase() === String(w).trim().toLowerCase());
+              const _isPlace = /^(in|live in|lives in)\s+\w+$/i.test(_normItem) || _placeExists(_normItem.replace(/^(in|live in|lives in)\s+/i, ''));
+              if (_isPerson || _isSubject || _isPlace) continue;
+              const _catValues = new Set((this.factEntries || []).filter(f => f && f.relation === 'category').map(f => String(f.object || '').trim().toLowerCase().replace(/^(?:a|an|the)\s+/i, '').replace(/s$/i, '')));
+              const _singular = _normItem.replace(/s$/i, '');
+              if (!_catValues.has(_singular)) return _bpNotice();
               const _single = this._singleQuestionAnswer('which people are ' + _it + '?');
               if (_single === null || _single === SYSTEM_NOTICE_TEXT) return _bpNotice();
             }
@@ -8687,7 +8695,10 @@ export class Brain {
               const _union = [];
               const _seen = new Set();
               let _anyNotice = false;
+              const _catValues = new Set((this.factEntries || []).filter(f => f && f.relation === 'category').map(f => String(f.object || '').trim().toLowerCase().replace(/^(?:a|an|the)\s+/i, '').replace(/s$/i, '')));
               for (const _part of _parts) {
+                const _p0 = String(_part).trim().toLowerCase();
+                if (/^\w+$/.test(_p0) && !_placeExists(_p0) && !_catValues.has(_p0.replace(/s$/i, ''))) { _anyNotice = true; break; }
                 const _p = String(_part).trim();
                 const _low = _p.toLowerCase();
                 let _q;
@@ -8752,6 +8763,8 @@ export class Brain {
       if (_m && /\bor\b/i.test(_m[2]) && !/live in|have (?:a )?job|not|neither/i.test(_m[2]) && !/,/.test(_m[2])) {
         const isCount = /^how many/i.test(raw);
         const cats = String(_m[2]).trim().split(/\s+or\s+/i).map(c => c.trim());
+        const _catValues = new Set((this.factEntries || []).filter(f => f && f.relation === 'category').map(f => String(f.object || '').trim().toLowerCase().replace(/^(?:a|an|the)\s+/i, '').replace(/s$/i, '')));
+        if (cats.some(c => !_catValues.has(c.toLowerCase().replace(/^(?:a|an|the)\s+/i, '').replace(/s$/i, '')))) return _bpNotice();
         if (isCount) {
           const set = new Set();
           for (const c of cats) for (const p of _bpCatPeople(c)) set.add(p);
@@ -9278,6 +9291,8 @@ export class Brain {
       if (_m) {
         const c1 = String(_m[1]).trim();
         const c2 = String(_m[2]).trim();
+        const _catValues = new Set((this.factEntries || []).filter(f => f && f.relation === 'category').map(f => String(f.object || '').trim().toLowerCase().replace(/^(?:a|an|the)\s+/i, '').replace(/s$/i, '')));
+        if ([c1, c2].some(c => !_catValues.has(c.toLowerCase().replace(/^(?:a|an|the)\s+/i, '').replace(/s$/i, '')))) return _bpNotice();
         const _ordered = [];
         for (const c of [c1, c2]) {
           const s = _bpCatPeople(c);
